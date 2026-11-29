@@ -207,7 +207,7 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
 
     def dispatch(self, request, *args, **kwargs):
         response = self._dispatch_confirm(request, *args, **kwargs)
-        response["Referrer-Policy"] = "no-referrer"
+        response["Referrer-Policy"] = "same-origin"
         response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         return response
 

@@ -258,14 +258,14 @@ class PasswordResetViewsIntegrationTests(TestCase):
         r_init = self.client.get(path_only)
         self.assertEqual(r_init.status_code, 302)
         self.assertIn("/set-password/", r_init.url)
-        self.assertEqual(r_init.headers.get("Referrer-Policy"), "no-referrer")
+        self.assertEqual(r_init.headers.get("Referrer-Policy"), "same-origin")
         self.assertIn("no-store", r_init.headers.get("Cache-Control", ""))
         self.assertIn(INTERNAL_RESET_SESSION_TOKEN, self.client.session)
 
         set_pw_url = r_init.url
         r_form = self.client.get(set_pw_url)
         self.assertEqual(r_form.status_code, 200)
-        self.assertEqual(r_form.headers.get("Referrer-Policy"), "no-referrer")
+        self.assertEqual(r_form.headers.get("Referrer-Policy"), "same-origin")
         self.assertIn("no-store", r_form.headers.get("Cache-Control", ""))
 
         # 不一致・強度不足・現在と同じパスワードは拒否され、入力値は画面に戻らない
@@ -279,7 +279,7 @@ class PasswordResetViewsIntegrationTests(TestCase):
                 {"new_password1": bad1, "new_password2": bad2},
             )
             self.assertEqual(r_err.status_code, 200)
-            self.assertEqual(r_err.headers.get("Referrer-Policy"), "no-referrer")
+            self.assertEqual(r_err.headers.get("Referrer-Policy"), "same-origin")
             self.assertIn("no-store", r_err.headers.get("Cache-Control", ""))
             self.assertNotContains(r_err, bad1)
         self.user.refresh_from_db()
@@ -361,7 +361,7 @@ class PasswordResetViewsIntegrationTests(TestCase):
         ):
             r_exp = self.client.get(confirm_url)
             self.assertEqual(r_exp.status_code, 200)
-            self.assertEqual(r_exp.headers.get("Referrer-Policy"), "no-referrer")
+            self.assertEqual(r_exp.headers.get("Referrer-Policy"), "same-origin")
             self.assertContains(r_exp, INVALID_RESET_LINK_MESSAGE)
             self.assertNotContains(r_exp, 'name="new_password1"')
 
