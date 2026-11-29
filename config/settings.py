@@ -86,6 +86,9 @@ else:
 # （nginx.conf で proxy_set_header X-Forwarded-Proto $scheme; を設定済みであること）
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
+# CSRF 検証失敗時の案内ビュー（素の 403 画面の代わりにリダイレクト案内／JSON 403 を返す）
+CSRF_FAILURE_VIEW = "accounts.views_csrf.csrf_failure"
+
 
 # Application definition
 
@@ -334,6 +337,10 @@ EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False").lower() in (
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "")
+# 共通メール送信部品（common/mail.py）の既定送信タイムアウト（秒）
+MAIL_SEND_TIMEOUT = int(os.getenv("MAIL_SEND_TIMEOUT") or "10")
+# パスワードリセットリンク（トークン）の有効期限（秒、既定 3600 = 1時間）
+PASSWORD_RESET_TIMEOUT = int(os.getenv("PASSWORD_RESET_TIMEOUT") or "3600")
 
 BOUNCE_INBOX_HOST = os.getenv("BOUNCE_INBOX_HOST", "")
 BOUNCE_INBOX_PORT = int(os.getenv("BOUNCE_INBOX_PORT", "993"))
