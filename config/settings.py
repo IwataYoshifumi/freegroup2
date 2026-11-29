@@ -86,6 +86,9 @@ else:
 # （nginx.conf で proxy_set_header X-Forwarded-Proto $scheme; を設定済みであること）
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
+# CSRF 検証失敗時の案内ビュー（素の 403 画面の代わりにリダイレクト案内／JSON 403 を返す）
+CSRF_FAILURE_VIEW = "accounts.views_csrf.csrf_failure"
+
 
 # Application definition
 
