@@ -5,7 +5,7 @@ from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -57,7 +57,8 @@ class DealModelValidationTests(TestCase):
         deal.closed_at = yesterday
         deal.full_clean()  # should not raise
 
-    def test_deal_person_cannot_be_primary_person(self):
+    def test_deal_person_allows_same_person_as_deal_primary_person(self):
+        """DealPerson.clean() は Deal.primary_person_id に依存せず、同一 Person の登録を許容する（フェーズ1a）。"""
         deal = Deal.objects.create(
             name="Test Deal",
             primary_person=self.primary_person,
@@ -67,12 +68,10 @@ class DealModelValidationTests(TestCase):
             deal=deal,
             person=self.primary_person,
             role=PersonRole.ATTENDEE,
+            is_primary=True,
         )
-        with self.assertRaises(ValidationError) as ctx:
-            deal_person.full_clean()
-        self.assertTrue(
-            any("主担当者（相手方）と同じPerson" in msg for msg in ctx.exception.messages)
-        )
+        deal_person.full_clean()  # should not raise
+        deal_person.save()
 
     def test_deal_person_other_person_succeeds(self):
         deal = Deal.objects.create(
@@ -2827,6 +2826,142 @@ class SafeDealModelFormMixinTests(TestCase):
             any("成約確定日に未来日は指定できません。" in str(msg) for msg in stage_or_all_errors),
             f"Expected error message not found in stage/non-field errors: {form.errors}",
         )
+
+
+class DealPersonPhase1aConstraintsAndMigrationTests(TestCase):
+    """フェーズ1a：DealPerson の previous_person・is_primary 部分一意制約および RunPython 移行の検証。"""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="p1a_deal_owner", password="password")
+        self.p1 = Person.objects.create()
+        self.p2 = Person.objects.create()
+        self.p_old1 = Person.objects.create()
+        self.p_old2 = Person.objects.create()
+
+    def test_unique_deal_person_when_previous_person_is_null_and_allows_coexistence_when_set(self):
+        """previous_person が空の行は重複不可、previous_person がある行は同じ人が並存できること。"""
+        deal = Deal.objects.create(name="制約テスト案件", owner=self.owner)
+
+        # previous_person=None の通常行
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p1,
+            role=PersonRole.CONTACT_WINDOW,
+        )
+
+        # previous_person=None の2行目は一意制約違反
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                DealPerson.objects.create(
+                    deal=deal,
+                    person=self.p1,
+                    role=PersonRole.DECISION_MAKER,
+                )
+
+        # previous_person がある行は同じ (deal, person) でも並存可能
+        dp_merged1 = DealPerson.objects.create(
+            deal=deal,
+            person=self.p1,
+            previous_person=self.p_old1,
+            role=PersonRole.ATTENDEE,
+        )
+        dp_merged2 = DealPerson.objects.create(
+            deal=deal,
+            person=self.p1,
+            previous_person=self.p_old2,
+            role=PersonRole.TECHNICAL,
+        )
+        self.assertIsNotNone(dp_merged1.pk)
+        self.assertIsNotNone(dp_merged2.pk)
+        self.assertEqual(DealPerson.objects.filter(deal=deal, person=self.p1).count(), 3)
+
+    def test_unique_deal_primary_person_at_most_one_per_deal(self):
+        """is_primary=True は案件ごとに1件まで（is_primary=False は複数可、別案件ではそれぞれ1件可）。"""
+        deal1 = Deal.objects.create(name="主担当制約案件1", owner=self.owner)
+        deal2 = Deal.objects.create(name="主担当制約案件2", owner=self.owner)
+
+        DealPerson.objects.create(
+            deal=deal1,
+            person=self.p1,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
+        # 同一案件に2件目の is_primary=True は制約違反
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                DealPerson.objects.create(
+                    deal=deal1,
+                    person=self.p2,
+                    role=PersonRole.DECISION_MAKER,
+                    is_primary=True,
+                )
+
+        # is_primary=False なら追加可能、別案件なら is_primary=True も可能
+        dp_non_primary = DealPerson.objects.create(
+            deal=deal1,
+            person=self.p2,
+            role=PersonRole.DECISION_MAKER,
+            is_primary=False,
+        )
+        dp_other_deal_primary = DealPerson.objects.create(
+            deal=deal2,
+            person=self.p2,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
+        self.assertFalse(dp_non_primary.is_primary)
+        self.assertTrue(dp_other_deal_primary.is_primary)
+
+    def test_migrate_primary_person_to_deal_person_runpython(self):
+        """RunPython 移行で primary_person ありの案件から行が作られ・既存行へ付与され、null の案件は何も作られないこと。"""
+        from importlib import import_module
+
+        from django.apps import apps as global_apps
+
+        # 1) primary_person あり・DealPerson 未登録 -> 窓口・is_primary=True で新規作成
+        deal_create_case = Deal.objects.create(
+            name="移行新規作成案件",
+            primary_person=self.p1,
+            owner=self.owner,
+        )
+        # 2) primary_person あり・同一人物の DealPerson が既存 -> 既存行に is_primary=True を付与（role 維持）
+        deal_existing_case = Deal.objects.create(
+            name="移行既存付与案件",
+            primary_person=self.p2,
+            owner=self.owner,
+        )
+        existing_dp = DealPerson.objects.create(
+            deal=deal_existing_case,
+            person=self.p2,
+            role=PersonRole.DECISION_MAKER,
+            is_primary=False,
+        )
+        # 3) primary_person=None -> 何も作らない
+        deal_null_case = Deal.objects.create(
+            name="移行NULL案件",
+            primary_person=None,
+            owner=self.owner,
+        )
+
+        migration = import_module(
+            "deals.migrations.0006_remove_dealperson_unique_deal_person_and_more"
+        )
+        migration.migrate_primary_person_to_deal_person(global_apps, None)
+        # 冪等性も検証
+        migration.migrate_primary_person_to_deal_person(global_apps, None)
+
+        created_dp = DealPerson.objects.get(deal=deal_create_case, person=self.p1)
+        self.assertTrue(created_dp.is_primary)
+        self.assertEqual(created_dp.role, PersonRole.CONTACT_WINDOW)
+        self.assertEqual(DealPerson.objects.filter(deal=deal_create_case).count(), 1)
+
+        existing_dp.refresh_from_db()
+        self.assertTrue(existing_dp.is_primary)
+        self.assertEqual(existing_dp.role, PersonRole.DECISION_MAKER)
+        self.assertEqual(DealPerson.objects.filter(deal=deal_existing_case).count(), 1)
+
+        self.assertEqual(DealPerson.objects.filter(deal=deal_null_case).count(), 0)
+
 
 
 

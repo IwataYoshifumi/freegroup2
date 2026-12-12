@@ -115,6 +115,41 @@ class ActivityModelValidationTests(TestCase):
         with self.assertRaises(IntegrityError):
             ActivityPerson.objects.create(activity=activity, person=self.person, role=PersonRole.CONTACT_WINDOW)
 
+    def test_activity_person_allows_coexistence_when_previous_person_is_set(self):
+        """previous_person が設定されている行は同じ (activity, person) でも並存できること。"""
+        activity = Activity.objects.create(
+            deal=self.deal,
+            activity_type=Activity.ActivityType.PHONE,
+            occurred_at=timezone.now(),
+            user=self.user,
+        )
+        old_person1 = Person.objects.create()
+        old_person2 = Person.objects.create()
+
+        ActivityPerson.objects.create(
+            activity=activity,
+            person=self.person,
+            role=PersonRole.ATTENDEE,
+        )
+        ap_merged1 = ActivityPerson.objects.create(
+            activity=activity,
+            person=self.person,
+            previous_person=old_person1,
+            role=PersonRole.CONTACT_WINDOW,
+        )
+        ap_merged2 = ActivityPerson.objects.create(
+            activity=activity,
+            person=self.person,
+            previous_person=old_person2,
+            role=PersonRole.DECISION_MAKER,
+        )
+        self.assertIsNotNone(ap_merged1.pk)
+        self.assertIsNotNone(ap_merged2.pk)
+        self.assertEqual(
+            ActivityPerson.objects.filter(activity=activity, person=self.person).count(),
+            3,
+        )
+
 
 class ActivityAdminTests(TestCase):
     """ActivityAdmin の保護制御検証（仕様書 §7.6.1）。"""

@@ -129,6 +129,13 @@ class ActivityPerson(models.Model):
         on_delete=models.CASCADE,
         related_name="activity_persons",
     )
+    previous_person = models.ForeignKey(
+        "persons.Person",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     role = models.CharField(max_length=30, choices=PersonRole.choices)
     memo = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -140,6 +147,7 @@ class ActivityPerson(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["activity", "person"],
+                condition=models.Q(previous_person__isnull=True),
                 name="unique_activity_person",
             ),
         ]

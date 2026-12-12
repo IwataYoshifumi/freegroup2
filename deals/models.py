@@ -250,7 +250,15 @@ class DealPerson(models.Model):
         on_delete=models.CASCADE,
         related_name="deal_persons",
     )
+    previous_person = models.ForeignKey(
+        "persons.Person",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     role = models.CharField(max_length=30, choices=PersonRole.choices)
+    is_primary = models.BooleanField(default=False, verbose_name="主担当")
     memo = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -261,20 +269,18 @@ class DealPerson(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["deal", "person"],
+                condition=models.Q(previous_person__isnull=True),
                 name="unique_deal_person",
+            ),
+            models.UniqueConstraint(
+                fields=["deal"],
+                condition=models.Q(is_primary=True),
+                name="unique_deal_primary_person",
             ),
         ]
 
     def clean(self):
         super().clean()
-        if (
-            self.deal_id
-            and self.person_id
-            and self.deal.primary_person_id == self.person_id
-        ):
-            raise ValidationError(
-                "主担当者（相手方）と同じPersonをDealPersonに登録することはできません。"
-            )
 
     def __str__(self):
         return f"{self.deal.name} - {self.person} ({self.get_role_display()})"
