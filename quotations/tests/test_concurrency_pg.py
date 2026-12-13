@@ -7,7 +7,9 @@ PostgreSQL 環境（TransactionTestCase）でのみ実行する。
 from datetime import date
 from decimal import Decimal
 import threading
+import time
 import unittest
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -43,12 +45,14 @@ from quotations.services import (
     finalize_quotation,
     issue_document_number,
     lose_quotation,
+    mark_invoice_issued,
     mark_invoice_paid,
     regenerate_order_receipt_pdf,
     register_internal_quotation_order,
     register_web_quotation_order,
     reissue_invoice,
     revise_quotation,
+    send_invoice_email,
 )
 
 User = get_user_model()
@@ -750,3 +754,161 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         self.assertEqual(len(rejected), 1)
         inv.refresh_from_db()
         self.assertIn(inv.status, {InvoiceStatus.PAID, InvoiceStatus.CANCELLED})
+
+    def test_concurrent_send_invoice_email_rejects_duplicate_send(self):
+        """請求書の同時メール送信で mail_sending_at により二重送信が拒否されること（§10.3 / §14）。"""
+        bank = BankAccount.objects.create(
+            bank_name="送信競合銀行",
+            branch_name="本店",
+            account_type=BankAccountType.ORDINARY,
+            account_number="4445555",
+            account_holder="カ）送信テスト",
+            is_default=True,
+            is_active=True,
+        )
+        inv = create_invoice(
+            self.user,
+            company=self.company,
+            title="メール同時送信テスト",
+            issued_on=date(2026, 12, 13),
+            due_on=date(2027, 1, 31),
+            bank_account=bank,
+        )
+        add_invoice_item(
+            inv,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="保守",
+            quantity=Decimal("1"),
+            unit_price=Decimal("15000"),
+            tax_category=self.tax10,
+        )
+        inv = finalize_invoice(inv.pk, self.user)
+
+        barrier = threading.Barrier(2)
+        successes: list[str] = []
+        rejected: list[ValidationError] = []
+        unexpected: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _slow_send_mail(**kwargs):
+            time.sleep(0.25)
+            return True
+
+        def _worker():
+            try:
+                barrier.wait(timeout=10)
+                res = send_invoice_email(
+                    inv.pk,
+                    self.user,
+                    to_email="dup@client.example.com",
+                    subject="二重送信確認",
+                    body="本文です。",
+                )
+                with lock:
+                    successes.append(res.invoice.status)
+            except ValidationError as exc:
+                with lock:
+                    rejected.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        with patch(
+            "quotations.services.invoice_mail.send_mail_safely",
+            side_effect=_slow_send_mail,
+        ):
+            t1 = threading.Thread(target=_worker)
+            t2 = threading.Thread(target=_worker)
+            t1.start()
+            t2.start()
+            t1.join(timeout=20)
+            t2.join(timeout=20)
+
+        self.assertEqual(unexpected, [])
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(rejected), 1)
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, InvoiceStatus.ISSUED)
+        self.assertIsNone(inv.mail_sending_at)
+
+    def test_concurrent_mark_invoice_issued_and_cancel_only_one_succeeds(self):
+        """確定請求書への同時「発行済にする」と「取消」で片方のみ成功すること（§10.3 / §14）。"""
+        bank = BankAccount.objects.create(
+            bank_name="発行競合銀行",
+            branch_name="本店",
+            account_type=BankAccountType.ORDINARY,
+            account_number="5556666",
+            account_holder="カ）発行テスト",
+            is_default=True,
+            is_active=True,
+        )
+        inv = create_invoice(
+            self.user,
+            company=self.company,
+            title="発行取消競合テスト",
+            issued_on=date(2026, 12, 13),
+            due_on=date(2027, 1, 31),
+            bank_account=bank,
+        )
+        add_invoice_item(
+            inv,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="設定費",
+            quantity=Decimal("1"),
+            unit_price=Decimal("30000"),
+            tax_category=self.tax10,
+        )
+        inv = finalize_invoice(inv.pk, self.user)
+
+        barrier = threading.Barrier(2)
+        successes: list[str] = []
+        rejected: list[ValidationError] = []
+        unexpected: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _issue():
+            try:
+                barrier.wait(timeout=10)
+                res = mark_invoice_issued(inv.pk, self.user)
+                with lock:
+                    successes.append(res.status)
+            except ValidationError as exc:
+                with lock:
+                    rejected.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        def _cancel():
+            try:
+                barrier.wait(timeout=10)
+                res = cancel_invoice(inv.pk, self.user)
+                with lock:
+                    successes.append(res.status)
+            except ValidationError as exc:
+                with lock:
+                    rejected.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_issue)
+        t2 = threading.Thread(target=_cancel)
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+
+        self.assertEqual(unexpected, [])
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(rejected), 1)
+        inv.refresh_from_db()
+        self.assertIn(inv.status, {InvoiceStatus.ISSUED, InvoiceStatus.CANCELLED})

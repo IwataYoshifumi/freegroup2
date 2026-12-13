@@ -10,6 +10,7 @@ from deals.models import Deal
 from persons.models import Person
 from quotations.currencies import get_currency_spec, get_enabled_currency_choices
 from quotations.forms.quotations import (
+    QuotationSendMailForm,
     _DealWithStageLabelField,
     get_selectable_deals_queryset,
 )
@@ -294,3 +295,9 @@ class InvoiceLinkDealForm(forms.Form):
             user,
             require_edit=True,
         )
+
+
+class InvoiceSendMailForm(QuotationSendMailForm):
+    """請求書メール送付フォーム（§10.3 / §6.5 / §15.2）。"""
+
+    pass

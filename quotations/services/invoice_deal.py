@@ -187,3 +187,122 @@ def link_invoice_to_deal(
             invoice=invoice,
             deal_closed_warning=deal_closed_warning,
         )
+
+
+@dataclass(frozen=True)
+class DealInvoiceCurrencyTotal:
+    """案件詳細「見積・請求」区画の通貨別請求合計・入金済合計・受注見積比較（§11.4）。"""
+
+    currency: str
+    currency_display: str
+    invoiced_subtotal: Decimal
+    invoiced_subtotal_display: str
+    invoiced_total: Decimal
+    invoiced_total_display: str
+    paid_subtotal: Decimal
+    paid_subtotal_display: str
+    paid_total: Decimal
+    paid_total_display: str
+    won_subtotal: Decimal
+    won_subtotal_display: str
+    diff_subtotal: Decimal
+    diff_subtotal_display: str
+    has_difference: bool
+    is_under_invoiced: bool
+    is_over_invoiced: bool
+
+
+@dataclass(frozen=True)
+class DealInvoiceSummary:
+    """案件詳細の「見積・請求」区画用請求サマリ（§11.4）。"""
+
+    invoices: list[Invoice]
+    currency_totals: list[DealInvoiceCurrencyTotal]
+
+
+def build_deal_invoice_summary(deal: Deal | None) -> DealInvoiceSummary:
+    """案件に紐づく請求一覧と、下書き・取消を除いた通貨別請求・入金済・受注比較を返す（§11.4）。"""
+    if deal is None:
+        return DealInvoiceSummary(invoices=[], currency_totals=[])
+
+    invoices = list(
+        deal.invoices.select_related("company", "person__primary_contact")
+        .prefetch_related("items__tax_category")
+        .order_by("-issued_on", "-created_at")
+    )
+
+    q_summary = build_deal_quotation_summary(deal, include_cost=False)
+    won_by_currency: dict[str, DealCurrencyTotal] = {
+        wt.currency: wt for wt in q_summary.won_totals
+    }
+
+    active_statuses = {
+        InvoiceStatus.FINALIZED,
+        InvoiceStatus.ISSUED,
+        InvoiceStatus.PAID,
+    }
+    invoiced_by_cur: dict[str, list[Invoice]] = {}
+    for inv in invoices:
+        if inv.status in active_statuses:
+            invoiced_by_cur.setdefault(inv.currency, []).append(inv)
+
+    currencies = sorted(
+        set(invoiced_by_cur.keys()) | set(won_by_currency.keys()),
+        key=lambda code: (0 if code == "JPY" else 1, code),
+    )
+
+    currency_totals: list[DealInvoiceCurrencyTotal] = []
+    for cur in currencies:
+        spec = get_currency_spec(cur)
+        zero = Decimal("0").quantize(spec.quantum)
+        invoiced_sub = zero
+        invoiced_tot = zero
+        paid_sub = zero
+        paid_tot = zero
+
+        for inv in invoiced_by_cur.get(cur, []):
+            if inv.subtotal is not None and inv.total is not None:
+                sub = inv.subtotal
+                tot = inv.total
+            else:
+                calc = inv.calculate_totals()
+                sub = calc.subtotal
+                tot = calc.total
+            invoiced_sub += sub
+            invoiced_tot += tot
+            if inv.status == InvoiceStatus.PAID:
+                paid_sub += sub
+                paid_tot += tot
+
+        wt = won_by_currency.get(cur)
+        won_sub = wt.subtotal if wt is not None else zero
+        diff_sub = invoiced_sub - won_sub
+        diff_sign = "+" if diff_sub > zero else ""
+        diff_disp = f"{diff_sign}{format_currency_amount(diff_sub, cur)}"
+
+        currency_totals.append(
+            DealInvoiceCurrencyTotal(
+                currency=cur,
+                currency_display=spec.name,
+                invoiced_subtotal=invoiced_sub,
+                invoiced_subtotal_display=format_currency_amount(invoiced_sub, cur),
+                invoiced_total=invoiced_tot,
+                invoiced_total_display=format_currency_amount(invoiced_tot, cur),
+                paid_subtotal=paid_sub,
+                paid_subtotal_display=format_currency_amount(paid_sub, cur),
+                paid_total=paid_tot,
+                paid_total_display=format_currency_amount(paid_tot, cur),
+                won_subtotal=won_sub,
+                won_subtotal_display=format_currency_amount(won_sub, cur),
+                diff_subtotal=diff_sub,
+                diff_subtotal_display=diff_disp,
+                has_difference=diff_sub != zero,
+                is_under_invoiced=diff_sub < zero,
+                is_over_invoiced=diff_sub > zero,
+            )
+        )
+
+    return DealInvoiceSummary(
+        invoices=invoices,
+        currency_totals=currency_totals,
+    )

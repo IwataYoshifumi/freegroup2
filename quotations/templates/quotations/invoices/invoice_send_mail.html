@@ -1,0 +1,106 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}メールで送付 — {{ invoice.display_number }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 780px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">
+        {% if is_resend %}請求書を再送する{% else %}請求書をメールで送付{% endif %}（{{ invoice.display_number }}）
+      </h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% if is_resend %}
+    <div class="app-alert app-alert--info" role="status" style="margin-bottom: 16px;">
+      この請求書はすでに発行済みです。再送しても状態や発行日時は変更されず、活動記録と送付履歴のみ追加されます。
+    </div>
+  {% endif %}
+
+  {% if not has_canonical_pdf %}
+    <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+      確定済みの請求書PDFが見つからないため送付できません。管理者にお問い合わせください。
+    </div>
+  {% endif %}
+
+  <section class="app-card" style="padding: 20px;">
+    <dl style="display: grid; grid-template-columns: 150px 1fr; gap: 6px 16px; margin: 0 0 18px; font-size: 13px;">
+      <dt>対象の請求書</dt><dd>{{ invoice.display_number }} {{ invoice.title }}</dd>
+      <dt>宛先</dt><dd>{{ invoice.display_recipient }} {{ invoice.recipient_title }}</dd>
+      <dt>お支払期限</dt><dd>{{ invoice.due_on|date:"Y-m-d" }}</dd>
+      <dt>税込合計</dt><dd><strong>{{ invoice.formatted_total }}</strong></dd>
+      <dt>添付ファイル</dt>
+      <dd>
+        {% if has_canonical_pdf %}
+          <a href="{% url 'quotations:invoice_pdf' pk=invoice.pk %}" target="_blank" rel="noopener">{{ pdf_filename }}</a>
+        {% else %}
+          なし
+        {% endif %}
+      </dd>
+    </dl>
+
+    <form method="post" id="invoiceSendMailForm" novalidate>
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 14px;">
+          {% for err in form.non_field_errors %}
+            <div>{{ err }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="app-field">
+          <label class="app-field__label" for="{{ form.to_email.id_for_label }}">{{ form.to_email.label }}</label>
+          {{ form.to_email }}
+          {% if form.to_email.errors %}
+            <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ form.to_email.errors }}</div>
+          {% endif %}
+        </div>
+
+        <div class="app-field">
+          <label class="app-field__label" for="{{ form.subject.id_for_label }}">{{ form.subject.label }}</label>
+          {{ form.subject }}
+          {% if form.subject.errors %}
+            <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ form.subject.errors }}</div>
+          {% endif %}
+        </div>
+
+        <div class="app-field">
+          <label class="app-field__label" for="{{ form.body.id_for_label }}">{{ form.body.label }}</label>
+          {{ form.body }}
+          {% if form.body.errors %}
+            <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ form.body.errors }}</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="submit" id="sendMailSubmitBtn" class="app-btn app-btn--primary" {% if not has_canonical_pdf %}disabled{% endif %}>
+          {% if is_resend %}再送する{% else %}送信する{% endif %}
+        </button>
+        <a href="{% url 'quotations:invoice_detail' pk=invoice.pk %}" class="app-btn">詳細に戻る</a>
+      </div>
+    </form>
+  </section>
+</div>
+
+<script>
+  (function () {
+    var form = document.getElementById('invoiceSendMailForm');
+    var btn = document.getElementById('sendMailSubmitBtn');
+    if (form && btn) {
+      form.addEventListener('submit', function () {
+        btn.disabled = true;
+        btn.textContent = '送信中...';
+      });
+    }
+  })();
+</script>
+{% endblock %}

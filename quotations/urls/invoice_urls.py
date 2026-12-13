@@ -19,9 +19,12 @@ from quotations.views import (
     InvoiceItemsView,
     InvoiceLinkDealView,
     InvoiceListView,
+    InvoiceMarkIssuedView,
     InvoiceMarkPaidView,
+    InvoicePdfView,
     InvoiceReassignDealView,
     InvoiceReissueView,
+    InvoiceSendMailView,
     InvoiceUnfinalizeView,
     InvoiceUpdateView,
 )
@@ -93,6 +96,11 @@ urlpatterns = [
         name="invoice_item_pick",
     ),
     path(
+        "invoices/<uuid:pk>/pdf/",
+        InvoicePdfView.as_view(),
+        name="invoice_pdf",
+    ),
+    path(
         "invoices/<uuid:pk>/finalize/",
         InvoiceFinalizeView.as_view(),
         name="invoice_finalize",
@@ -101,6 +109,16 @@ urlpatterns = [
         "invoices/<uuid:pk>/unfinalize/",
         InvoiceUnfinalizeView.as_view(),
         name="invoice_unfinalize",
+    ),
+    path(
+        "invoices/<uuid:pk>/mark-issued/",
+        InvoiceMarkIssuedView.as_view(),
+        name="invoice_mark_issued",
+    ),
+    path(
+        "invoices/<uuid:pk>/send/",
+        InvoiceSendMailView.as_view(),
+        name="invoice_send",
     ),
     path(
         "invoices/<uuid:pk>/mark-paid/",

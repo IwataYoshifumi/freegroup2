@@ -250,10 +250,16 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             self.request.user, deal
         )
         from quotations.permissions import can_view_deal_cost, is_document_admin
-        from quotations.services import build_deal_quotation_summary
+        from quotations.services import (
+            build_deal_invoice_summary,
+            build_deal_quotation_summary,
+        )
 
         can_view_quotations = self.request.user.has_perm(
             "quotations.view_quotation"
+        ) or is_document_admin(self.request.user)
+        can_view_invoices = self.request.user.has_perm(
+            "quotations.view_invoice"
         ) or is_document_admin(self.request.user)
         can_view_cost_flag = can_view_deal_cost(self.request.user, deal)
 
@@ -271,6 +277,7 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         )
         context["can_edit_deal"] = can_edit_deal(self.request.user, deal)
         context["can_view_quotations"] = can_view_quotations
+        context["can_view_invoices"] = can_view_invoices
         context["can_view_deal_cost"] = can_view_cost_flag
         if can_view_quotations:
             summary = build_deal_quotation_summary(
@@ -282,6 +289,8 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             )
         else:
             context["has_non_jpy_won_quotations"] = False
+        if can_view_invoices:
+            context["invoice_summary"] = build_deal_invoice_summary(deal)
         from attachments.forms import AttachmentUploadForm
 
         context["attachment_form"] = AttachmentUploadForm()

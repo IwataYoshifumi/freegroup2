@@ -15,6 +15,9 @@
       </div>
     </div>
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      {% if actions.view_pdf %}
+        <a href="{% url 'quotations:invoice_pdf' pk=invoice.pk %}" target="_blank" rel="noopener" class="app-btn">PDFを見る</a>
+      {% endif %}
       {% if actions.edit_header %}
         {% url 'quotations:invoice_edit' pk=invoice.pk as edit_url %}
         <a href="{% append_back_url edit_url back %}" class="app-btn">ヘッダ編集</a>
@@ -26,6 +29,16 @@
       {% if actions.unfinalize %}
         {% url 'quotations:invoice_unfinalize' pk=invoice.pk as unfinalize_url %}
         <a href="{% append_back_url unfinalize_url back %}" class="app-btn">確定の取り消し</a>
+      {% endif %}
+      {% if actions.send_mail %}
+        {% url 'quotations:invoice_send' pk=invoice.pk as send_url %}
+        <a href="{% append_back_url send_url back %}" class="app-btn app-btn--primary">
+          {% if invoice.status == 'issued' %}メールで送付（再送）{% else %}メールで送付{% endif %}
+        </a>
+      {% endif %}
+      {% if actions.mark_issued %}
+        {% url 'quotations:invoice_mark_issued' pk=invoice.pk as mark_issued_url %}
+        <a href="{% append_back_url mark_issued_url back %}" class="app-btn">発行済にする</a>
       {% endif %}
       {% if actions.mark_paid %}
         {% url 'quotations:invoice_mark_paid' pk=invoice.pk as mark_paid_url %}
@@ -57,6 +70,11 @@
   </div>
 
   {# 基本情報カード #}
+  {% if pdf_missing_error %}
+    <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+      {{ pdf_missing_error }}
+    </div>
+  {% endif %}
   <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
     <h2 style="font-size: 16px; margin: 0 0 12px;">基本情報</h2>
     <dl style="display: grid; grid-template-columns: 180px 1fr; gap: 8px 16px; margin: 0;">

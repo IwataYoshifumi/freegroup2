@@ -348,20 +348,32 @@
     </section>
   </div>
 
-  {% if can_view_quotations %}
+  {% if can_view_quotations or can_view_invoices %}
     <!-- 見積・請求カード（§11.4） -->
     <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; gap:8px; flex-wrap:wrap;">
         <h2 style="font-size:16px; margin:0;">見積・請求</h2>
-        {% if can_create_quotation %}
-          {% url 'quotations:quotation_create' as card_q_create_url %}
-          {% with deal_id_str=deal.id|stringformat:"s" %}
-            {% with card_q_url=card_q_create_url|add:"?deal_id="|add:deal_id_str %}
-              <a href="{% append_back_url card_q_url back %}" class="app-btn app-btn--primary app-btn--sm">新規見積作成</a>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          {% if can_create_quotation %}
+            {% url 'quotations:quotation_create' as card_q_create_url %}
+            {% with deal_id_str=deal.id|stringformat:"s" %}
+              {% with card_q_url=card_q_create_url|add:"?deal_id="|add:deal_id_str %}
+                <a href="{% append_back_url card_q_url back %}" class="app-btn app-btn--primary app-btn--sm">新規見積作成</a>
+              {% endwith %}
             {% endwith %}
-          {% endwith %}
-        {% endif %}
+          {% endif %}
+          {% if can_create_invoice %}
+            {% url 'quotations:invoice_create' as card_i_create_url %}
+            {% with deal_id_str=deal.id|stringformat:"s" %}
+              {% with card_i_url=card_i_create_url|add:"?deal_id="|add:deal_id_str %}
+                <a href="{% append_back_url card_i_url back %}" class="app-btn app-btn--secondary app-btn--sm">新規請求書作成</a>
+              {% endwith %}
+            {% endwith %}
+          {% endif %}
+        </div>
       </div>
+
+      {% if can_view_quotations %}
 
       <div class="app-table-wrapper" style="margin-bottom: 16px;">
         <table class="app-table" style="font-size: 13px;">
@@ -455,6 +467,91 @@
           </div>
         {% endif %}
       </div>
+      {% endif %}
+
+      {% if can_view_quotations and can_view_invoices %}
+        <hr style="border: 0; border-top: 1px solid var(--app-border, #e2e8f0); margin: 18px 0;">
+      {% endif %}
+
+      {% if can_view_invoices %}
+        <div>
+          <h3 style="font-size: 14px; margin: 0 0 10px;">請求書</h3>
+          <div class="app-table-wrapper" style="margin-bottom: 16px;">
+            <table class="app-table" style="font-size: 13px;">
+              <thead>
+                <tr>
+                  <th style="font-size: 12px; color: var(--app-muted, #64748b);">請求番号</th>
+                  <th style="font-size: 12px; color: var(--app-muted, #64748b);">件名</th>
+                  <th style="font-size: 12px; color: var(--app-muted, #64748b);">状態</th>
+                  <th style="font-size: 12px; color: var(--app-muted, #64748b); text-align: right;">税込合計</th>
+                  <th style="font-size: 12px; color: var(--app-muted, #64748b);">入金日</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for inv in invoice_summary.invoices %}
+                  <tr>
+                    <td style="white-space: nowrap;">
+                      {% url 'quotations:invoice_detail' pk=inv.pk as i_detail_url %}
+                      <a href="{% append_back_url i_detail_url back %}" style="font-weight: 600;">{{ inv.number }}</a>
+                    </td>
+                    <td>{{ inv.title }}</td>
+                    <td style="white-space: nowrap;">
+                      <span class="app-badge app-badge--neutral">{{ inv.display_status }}</span>
+                    </td>
+                    <td style="text-align: right; white-space: nowrap;">{{ inv.formatted_total }}</td>
+                    <td style="white-space: nowrap;">{{ inv.paid_on|date:"Y-m-d"|default:"—" }}</td>
+                  </tr>
+                {% empty %}
+                  <tr>
+                    <td colspan="5" class="app-muted" style="text-align:center; padding:12px;">請求書はまだ登録されていません。</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+
+          <div style="padding: 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 8px;">
+            <h4 style="font-size: 14px; margin: 0 0 8px;">請求合計・入金状況（下書き・取消を除く）</h4>
+            {% if invoice_summary.currency_totals %}
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
+                {% for ct in invoice_summary.currency_totals %}
+                  <div style="padding: 8px; border: 1px dashed var(--app-border, #e2e8f0); border-radius: 6px; font-size: 13px;">
+                    <div style="font-size: 12px; color: var(--app-muted, #64748b); margin-bottom: 6px;">{{ ct.currency_display }}</div>
+                    <dl style="display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0;">
+                      <dt>請求合計（税抜）</dt>
+                      <dd style="text-align: right; margin: 0; font-weight: 700;">{{ ct.invoiced_subtotal_display }}</dd>
+                      <dt>請求合計（税込）</dt>
+                      <dd style="text-align: right; margin: 0;">{{ ct.invoiced_total_display }}</dd>
+                      <dt>入金済合計（税抜）</dt>
+                      <dd style="text-align: right; margin: 0; font-weight: 700;">{{ ct.paid_subtotal_display }}</dd>
+                      {% if can_view_quotations %}
+                        <dt>受注見積合計（税抜）</dt>
+                        <dd style="text-align: right; margin: 0;">{{ ct.won_subtotal_display }}</dd>
+                        <dt style="font-weight: 700;">受注見積との差額（税抜）</dt>
+                        <dd style="text-align: right; margin: 0; font-weight: 700; {% if ct.has_difference %}color: {% if ct.is_under_invoiced %}#b45309{% else %}#dc2626{% endif %};{% endif %}">
+                          {{ ct.diff_subtotal_display }}
+                        </dd>
+                      {% endif %}
+                    </dl>
+                  </div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <p class="app-muted" style="margin: 0; font-size: 13px;">確定以降の請求書および受注見積はありません。</p>
+            {% endif %}
+          </div>
+
+          {% if not can_view_quotations and can_edit_deal %}
+            <div style="margin-top: 12px;">
+              <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="app-btn app-btn--primary app-btn--sm">受注した見積の合計を金額に反映</button>
+              </form>
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
     </section>
   {% elif can_edit_deal %}
     <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">

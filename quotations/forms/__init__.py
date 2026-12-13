@@ -6,6 +6,7 @@ from .invoices import (
     InvoiceMarkPaidForm,
     InvoiceReassignDealForm,
     InvoiceReissueForm,
+    InvoiceSendMailForm,
     InvoiceWizardContentForm,
 )
 from .masters import BankAccountForm, CompanyProfileForm, ItemCategoryForm, ItemForm
@@ -33,6 +34,7 @@ __all__ = [
     "InvoiceMarkPaidForm",
     "InvoiceReassignDealForm",
     "InvoiceReissueForm",
+    "InvoiceSendMailForm",
     "InvoiceWizardContentForm",
     "ItemCategoryForm",
     "ItemForm",

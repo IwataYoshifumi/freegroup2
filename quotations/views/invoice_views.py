@@ -2,16 +2,19 @@
 
 from decimal import Decimal
 import logging
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.generic import ListView
 
@@ -28,6 +31,7 @@ from quotations.forms import (
     InvoiceMarkPaidForm,
     InvoiceReassignDealForm,
     InvoiceReissueForm,
+    InvoiceSendMailForm,
     InvoiceWizardContentForm,
 )
 from quotations.forms.quotations import get_selectable_deals_queryset
@@ -52,17 +56,23 @@ from quotations.services import (
     INVOICE_COPY_MODE_ALL,
     INVOICE_COPY_MODE_SUMMARIZE_HEADINGS,
     build_deal_invoice_comparison,
+    build_invoice_email_defaults,
     build_invoice_item_tree_rows,
+    build_invoice_pdf_filename,
     calculate_document_totals,
     cancel_invoice,
     cancel_invoice_payment,
     create_invoice,
     create_invoice_from_quotation,
     finalize_invoice,
+    generate_invoice_pdf_bytes,
+    get_canonical_invoice_pdf_attachment,
     link_invoice_to_deal,
+    mark_invoice_issued,
     mark_invoice_paid,
     reassign_invoice_deal,
     reissue_invoice,
+    send_invoice_email,
     unfinalize_invoice,
     update_invoice_header,
 )
@@ -911,12 +921,32 @@ class InvoiceDetailView(_InvoiceObjectMixin, View):
             for att in invoice.attachments.select_related("uploaded_by").all()
         ]
 
+        canonical_att = get_canonical_invoice_pdf_attachment(invoice)
+        canonical_pdf_exists = bool(
+            canonical_att
+            and canonical_att.file
+            and canonical_att.file.storage.exists(canonical_att.file.name)
+        )
         st = invoice.status
+        expects_finalized_pdf = st in (
+            InvoiceStatus.FINALIZED,
+            InvoiceStatus.ISSUED,
+            InvoiceStatus.PAID,
+        )
+        pdf_missing_error = (
+            "確定済みの請求書PDFが見つかりません。管理者にお問い合わせください。"
+            if expects_finalized_pdf and not canonical_pdf_exists
+            else ""
+        )
         actions = {
+            "view_pdf": st == InvoiceStatus.DRAFT or canonical_pdf_exists or expects_finalized_pdf,
             "edit_header": can_edit and st == InvoiceStatus.DRAFT,
             "edit_items": can_edit and st == InvoiceStatus.DRAFT,
             "finalize": can_finalize and st == InvoiceStatus.DRAFT,
             "unfinalize": can_finalize and st == InvoiceStatus.FINALIZED,
+            "mark_issued": can_finalize and st == InvoiceStatus.FINALIZED,
+            "send_mail": can_finalize
+            and st in (InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED),
             "mark_paid": can_finalize and st == InvoiceStatus.ISSUED,
             "cancel_payment": can_finalize and st == InvoiceStatus.PAID,
             "cancel": can_finalize
@@ -944,6 +974,7 @@ class InvoiceDetailView(_InvoiceObjectMixin, View):
                 "correction_invoices": correction_invoices,
                 "item_rows": item_rows,
                 "calc_error": calc_error,
+                "pdf_missing_error": pdf_missing_error,
                 "subtotal_display": subtotal_disp,
                 "tax_display": tax_disp,
                 "total_display": total_disp,
@@ -1624,3 +1655,192 @@ class InvoiceLinkDealView(_InvoiceObjectMixin, View):
                 form.add_error(None, str(exc) or "この操作を行う権限がありません。")
 
         return self._render_link(request, invoice, form)
+
+
+class InvoicePdfView(_InvoiceObjectMixin, View):
+    """請求書 PDF 表示（下書き：透かしプレビュー生成、確定以降：保存済み正PDF配信、§10.4 / §16.1）。"""
+
+    required_permission_func = staticmethod(can_view_invoice)
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        filename = build_invoice_pdf_filename(invoice)
+        quoted_filename = quote(filename)
+        disposition = (
+            f'inline; filename="invoice.pdf"; filename*=UTF-8\'\'{quoted_filename}'
+        )
+
+        if invoice.status == InvoiceStatus.DRAFT:
+            try:
+                pdf_bytes = generate_invoice_pdf_bytes(invoice, watermark=True)
+            except ValidationError as exc:
+                for msg in exc.messages:
+                    messages.error(request, msg)
+                return redirect(
+                    reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+                )
+            except Exception as exc:
+                logger.exception(
+                    "下書き請求書PDFの生成に失敗しました: invoice_id=%s exception_type=%s",
+                    invoice.pk,
+                    type(exc).__name__,
+                )
+                messages.error(
+                    request,
+                    "請求書PDFの生成に失敗しました。明細や入力内容をご確認ください。",
+                )
+                return redirect(
+                    reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+                )
+
+            response = HttpResponse(pdf_bytes, content_type="application/pdf")
+            response["Content-Disposition"] = disposition
+            return response
+
+        # 確定以降は保存済みの「正」PDF のみを返し、その場での再生成は行わない（§14-15）
+        canonical_att = get_canonical_invoice_pdf_attachment(invoice)
+        if (
+            canonical_att is None
+            or not canonical_att.file
+            or not canonical_att.file.storage.exists(canonical_att.file.name)
+        ):
+            messages.error(
+                request,
+                "確定済みの請求書PDFが見つかりません。管理者にお問い合わせください。",
+            )
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+
+        try:
+            with canonical_att.file.open("rb") as fp:
+                pdf_bytes = fp.read()
+        except Exception as exc:
+            logger.exception(
+                "確定時請求書PDFの読み込みに失敗しました: invoice_id=%s attachment_id=%s exception_type=%s",
+                invoice.pk,
+                canonical_att.pk,
+                type(exc).__name__,
+            )
+            messages.error(
+                request,
+                "確定済みの請求書PDFを読み込めませんでした。管理者にお問い合わせください。",
+            )
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = disposition
+        return response
+
+
+class InvoiceMarkIssuedView(_SimpleInvoiceConfirmView):
+    """確定済み請求書を手動で発行済にする（メール送信・活動作成なし、§10.3）。"""
+
+    action_title = "請求書を発行済にする"
+    action_description = (
+        "印刷・郵送などで先方へ送付した請求書の状態を「発行済」へ変更します。"
+        "（メールは送信されず、活動記録も自動作成されません。）"
+    )
+    submit_label = "発行済にする"
+    allowed_statuses = (InvoiceStatus.FINALIZED,)
+
+    def perform_action(self, invoice: Invoice, request) -> tuple[Invoice, str]:
+        updated = mark_invoice_issued(invoice, request.user)
+        return updated, f"請求書「{updated.number}」を発行済にしました。"
+
+
+@method_decorator(transaction.non_atomic_requests, name="dispatch")
+class InvoiceSendMailView(_InvoiceObjectMixin, View):
+    """請求書のメール送付画面（同期送付・非 ATOMIC リクエスト、§10.3 / §6.5 / §16.1）。"""
+
+    required_permission_func = staticmethod(can_finalize_invoice)
+    template_name = "quotations/invoices/invoice_send_mail.html"
+
+    def _has_canonical_pdf(self, invoice: Invoice) -> bool:
+        att = get_canonical_invoice_pdf_attachment(invoice)
+        return bool(
+            att and att.file and att.file.storage.exists(att.file.name)
+        )
+
+    def _render_send(self, request, invoice: Invoice, form: InvoiceSendMailForm):
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "form": form,
+                "is_resend": invoice.status == InvoiceStatus.ISSUED,
+                "has_canonical_pdf": self._has_canonical_pdf(invoice),
+                "pdf_filename": build_invoice_pdf_filename(invoice),
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.status not in (InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED):
+            messages.error(request, "確定または発行済の請求書のみメール送付できます。")
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+        form = InvoiceSendMailForm(initial=build_invoice_email_defaults(invoice))
+        return self._render_send(request, invoice, form)
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.status not in (InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED):
+            messages.error(request, "確定または発行済の請求書のみメール送付できます。")
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+        form = InvoiceSendMailForm(request.POST)
+        if form.is_valid():
+            cd = form.cleaned_data
+            try:
+                result = send_invoice_email(
+                    invoice,
+                    request.user,
+                    to_email=cd["to_email"],
+                    subject=cd["subject"],
+                    body=cd["body"],
+                )
+                if result.is_resend:
+                    messages.success(
+                        request,
+                        f"請求書「{result.invoice.number}」をメールで再送しました。",
+                    )
+                elif result.status_changed_concurrently:
+                    messages.success(
+                        request,
+                        f"請求書「{result.invoice.number}」をメールで送付しました。",
+                    )
+                    messages.warning(
+                        request,
+                        "送信中に他の操作により請求書の状態が変更されていたため、状態は上書きしませんでした。",
+                    )
+                else:
+                    messages.success(
+                        request,
+                        f"請求書「{result.invoice.number}」をメールで送付し、「発行済」にしました。",
+                    )
+
+                if result.activity_error:
+                    messages.warning(
+                        request,
+                        "メール送付は完了しましたが、関連活動の自動作成に失敗しました。必要に応じて手動で記録してください。",
+                    )
+                return redirect(
+                    reverse(
+                        "quotations:invoice_detail",
+                        kwargs={"pk": result.invoice.pk},
+                    )
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return self._render_send(request, invoice, form)

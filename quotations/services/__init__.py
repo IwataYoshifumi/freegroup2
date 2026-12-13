@@ -9,8 +9,11 @@ from .calculation import (
 )
 from .invoice_deal import (
     DealInvoiceComparisonRow,
+    DealInvoiceCurrencyTotal,
+    DealInvoiceSummary,
     InvoiceDealLinkResult,
     build_deal_invoice_comparison,
+    build_deal_invoice_summary,
     link_invoice_to_deal,
     reassign_invoice_deal,
 )
@@ -25,6 +28,13 @@ from .invoice_items import (
     reorder_invoice_items,
     update_invoice_item,
 )
+from .invoice_mail import (
+    InvoiceSendResult,
+    build_invoice_detail_url_text,
+    build_invoice_email_defaults,
+    resolve_invoice_recipient_email,
+    send_invoice_email,
+)
 from .invoice_status import (
     INVOICE_COPY_MODE_ALL,
     INVOICE_COPY_MODE_SUMMARIZE_HEADINGS,
@@ -33,6 +43,7 @@ from .invoice_status import (
     create_invoice,
     create_invoice_from_quotation,
     finalize_invoice,
+    mark_invoice_issued,
     mark_invoice_paid,
     reissue_invoice,
     unfinalize_invoice,
@@ -54,12 +65,15 @@ from .merge_transfer import (
 )
 from .numbering import format_document_number, issue_document_number
 from .pdf import (
+    build_invoice_pdf_filename,
     build_order_form_pdf_filename,
     build_order_receipt_pdf_filename,
     build_quotation_pdf_filename,
+    generate_invoice_pdf_bytes,
     generate_order_form_pdf_bytes,
     generate_order_receipt_pdf_bytes,
     generate_quotation_pdf_bytes,
+    get_canonical_invoice_pdf_attachment,
     get_canonical_order_receipt_attachment,
     get_canonical_quotation_pdf_attachment,
 )
@@ -112,12 +126,15 @@ from .quotation_status import (
 
 __all__ = [
     "DealInvoiceComparisonRow",
+    "DealInvoiceCurrencyTotal",
+    "DealInvoiceSummary",
     "DealQuotationSummary",
     "DocumentTotals",
     "INTERNAL_ORDER_CHANNELS",
     "INVOICE_COPY_MODE_ALL",
     "INVOICE_COPY_MODE_SUMMARIZE_HEADINGS",
     "InvoiceDealLinkResult",
+    "InvoiceSendResult",
     "InvoiceTreeRow",
     "QuotationCostSummary",
     "QuotationDealLinkResult",
@@ -131,8 +148,12 @@ __all__ = [
     "add_quotation_item_from_catalog",
     "apply_rounding",
     "build_deal_invoice_comparison",
+    "build_deal_invoice_summary",
     "build_deal_quotation_summary",
+    "build_invoice_detail_url_text",
+    "build_invoice_email_defaults",
     "build_invoice_item_tree_rows",
+    "build_invoice_pdf_filename",
     "build_order_form_pdf_filename",
     "build_order_receipt_pdf_filename",
     "build_quotation_email_defaults",
@@ -157,9 +178,11 @@ __all__ = [
     "finalize_invoice",
     "finalize_quotation",
     "format_document_number",
+    "generate_invoice_pdf_bytes",
     "generate_order_form_pdf_bytes",
     "generate_order_receipt_pdf_bytes",
     "generate_quotation_pdf_bytes",
+    "get_canonical_invoice_pdf_attachment",
     "get_canonical_order_receipt_attachment",
     "get_canonical_quotation_pdf_attachment",
     "get_previous_detail_margin_rate",
@@ -169,6 +192,7 @@ __all__ = [
     "link_invoice_to_deal",
     "link_quotation_to_deal",
     "lose_quotation",
+    "mark_invoice_issued",
     "mark_invoice_paid",
     "mark_quotation_submitted",
     "reassign_invoice_deal",
@@ -181,12 +205,14 @@ __all__ = [
     "reissue_invoice",
     "reorder_invoice_items",
     "reorder_quotation_items",
+    "resolve_invoice_recipient_email",
     "restore_quotations_and_invoices_for_person_undo",
     "revise_quotation",
     "save_bank_account",
     "save_company_profile",
     "save_item",
     "save_item_category",
+    "send_invoice_email",
     "send_quotation_email",
     "switch_default_bank_account",
     "switch_default_tax_category",
