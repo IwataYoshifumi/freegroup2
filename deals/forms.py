@@ -347,17 +347,35 @@ class DealReassignOwnerForm(forms.Form):
 
 
 class DealReassignPrimaryPersonForm(forms.Form):
-    """案件主担当者（相手方Person）付け替えフォーム（仕様書 v1.5 §2.6.1）。"""
+    """案件主担当者（相手方Person）付け替えフォーム（仕様書 v1.16 §2.6.1 / §5.2）。"""
 
     new_person = forms.ModelChoiceField(
-        queryset=Person.objects.all(),
+        queryset=Person.objects.filter(status=Person.Status.ACTIVE),
         widget=forms.Select(attrs={"class": "app-select app-input"}),
         label="新主担当者（相手方）",
     )
 
 
 class DealPersonForm(forms.ModelForm):
-    """案件関係者（社外）追加フォーム。"""
+    """案件関係者（社外）追加フォーム（previous_person を問わず全行重複チェック、active 限定）。"""
+
+    def __init__(self, *args, deal=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.deal = deal
+        self.fields["person"].queryset = Person.objects.filter(
+            status=Person.Status.ACTIVE
+        )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        person = cleaned_data.get("person")
+        if person is not None and person.status != Person.Status.ACTIVE:
+            raise ValidationError("有効（通常）状態のパーソン以外は追加できません。")
+        target_deal = self.deal or getattr(self.instance, "deal", None)
+        if target_deal is not None and person is not None:
+            if DealPerson.objects.filter(deal=target_deal, person=person).exists():
+                raise ValidationError("この相手方はすでに登録されています。")
+        return cleaned_data
 
     class Meta:
         model = DealPerson

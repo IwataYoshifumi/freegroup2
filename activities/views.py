@@ -24,7 +24,12 @@ from activities.permissions import (
     can_view_activity,
     visible_activities_for,
 )
-from activities.services import archive_activity, get_unfollowed_campaign_persons
+from activities.services import (
+    add_activity_person,
+    archive_activity,
+    get_activity_person_row,
+    get_unfollowed_campaign_persons,
+)
 from back_navigator.back_navigator import BackNavigator
 from companies.models import Company
 from deals.models import PersonRole, UserRole
@@ -448,17 +453,20 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
             deal = activity.deal
             # 相手方パーソン
             if deal.primary_person and deal.primary_person.status == Person.Status.ACTIVE:
-                ActivityPerson.objects.get_or_create(
-                    activity=activity,
-                    person=deal.primary_person,
-                    defaults={"role": PersonRole.CONTACT_WINDOW},
-                )
+                if get_activity_person_row(activity, deal.primary_person) is None:
+                    ActivityPerson.objects.create(
+                        activity=activity,
+                        person=deal.primary_person,
+                        role=PersonRole.CONTACT_WINDOW,
+                    )
             for dp in deal.deal_persons.filter(person__status=Person.Status.ACTIVE):
-                ActivityPerson.objects.get_or_create(
-                    activity=activity,
-                    person=dp.person,
-                    defaults={"role": dp.role, "memo": dp.memo},
-                )
+                if get_activity_person_row(activity, dp.person) is None:
+                    ActivityPerson.objects.create(
+                        activity=activity,
+                        person=dp.person,
+                        role=dp.role,
+                        memo=dp.memo,
+                    )
 
             # 社内同席者
             if deal.owner:
@@ -482,11 +490,15 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         if person_id:
             try:
                 person = Person.objects.get(pk=person_id)
-                ActivityPerson.objects.get_or_create(
-                    activity=activity,
-                    person=person,
-                    defaults={"role": PersonRole.ATTENDEE},
-                )
+                if (
+                    person.status == Person.Status.ACTIVE
+                    and get_activity_person_row(activity, person) is None
+                ):
+                    ActivityPerson.objects.create(
+                        activity=activity,
+                        person=person,
+                        role=PersonRole.ATTENDEE,
+                    )
             except (Person.DoesNotExist, ValueError):
                 pass
 
@@ -630,19 +642,25 @@ class ActivityAddPersonView(LoginRequiredMixin, View):
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
-        form = ActivityPersonForm(request.POST)
+        form = ActivityPersonForm(request.POST, activity=activity)
         if form.is_valid():
-            rel = form.save(commit=False)
-            rel.activity = activity
             try:
-                rel.full_clean()
-                rel.save()
+                rel = add_activity_person(
+                    activity=activity,
+                    person=form.cleaned_data["person"],
+                    role=form.cleaned_data["role"],
+                    memo=form.cleaned_data["memo"],
+                )
                 if not _is_wizard_request(request):
                     messages.success(request, f"関係者「{rel.person}」を追加しました。")
             except Exception as e:
                 messages.error(request, f"関係者の追加に失敗しました: {e}")
         else:
-            messages.error(request, "入力内容をご確認ください。")
+            non_field = form.non_field_errors()
+            messages.error(
+                request,
+                non_field[0] if non_field else "入力内容をご確認ください。",
+            )
         next_url = request.POST.get("next") or reverse("activities:activity_detail", kwargs={"pk": activity.pk})
         return redirect(next_url)
 
@@ -725,7 +743,7 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.exclude(status=Person.Status.MERGED)
+                Person.objects.filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -957,7 +975,7 @@ class ActivityMembersView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.exclude(status=Person.Status.MERGED)
+                Person.objects.filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(

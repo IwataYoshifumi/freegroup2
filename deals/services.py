@@ -1,8 +1,11 @@
+from dataclasses import dataclass
+
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
 from actionlogs.models import ActionLog
-from deals.models import Deal
+from deals.models import Deal, DealPerson, PersonRole
 from deals.permissions import (
     can_approve_deal,
     can_archive_deal,
@@ -12,8 +15,160 @@ from deals.permissions import (
     can_view_deal,
     visible_deals_for,
 )
+from persons.models import Person
 
 DEAL_CLOSED_STAGE_VALUES = {Deal.Stage.WON, Deal.Stage.LOST}
+
+
+@dataclass
+class GroupedPersonDisplay:
+    """画面表示用に同一 Person の複数関係行を 1 人分にまとめた結果（仕様書 v1.16 §8.2）。"""
+
+    person: Person
+    person_id: object
+    rows: list
+    representative: object
+    roles: list[str]
+    role_labels: list[str]
+    role_display: str
+    memos: list[str]
+    memo_display: str
+    is_primary: bool
+
+
+def group_persons_for_display(rows) -> list[GroupedPersonDisplay]:
+    """同一 person_id の DealPerson / ActivityPerson 複数行を 1 人分にまとめて返す（仕様書 v1.16 §8.2）。
+
+    - 役割：表示名を重複を除いて「、」で連結
+    - メモ：空でないものを改行で連結
+    - 主担当：いずれかの行が is_primary=True なら True
+    """
+    grouped: dict = {}
+    for row in rows:
+        pid = row.person_id
+        if pid not in grouped:
+            grouped[pid] = []
+        grouped[pid].append(row)
+
+    results: list[GroupedPersonDisplay] = []
+    for pid, group_rows in grouped.items():
+        representative = next(
+            (r for r in group_rows if getattr(r, "previous_person_id", None) is None),
+            group_rows[0],
+        )
+        roles: list[str] = []
+        role_labels: list[str] = []
+        memos: list[str] = []
+        for r in group_rows:
+            if r.role not in roles:
+                roles.append(r.role)
+                role_labels.append(r.get_role_display())
+            memo_text = (r.memo or "").strip()
+            if memo_text:
+                memos.append(memo_text)
+        results.append(
+            GroupedPersonDisplay(
+                person=representative.person,
+                person_id=pid,
+                rows=group_rows,
+                representative=representative,
+                roles=roles,
+                role_labels=role_labels,
+                role_display="、".join(role_labels),
+                memos=memos,
+                memo_display="\n".join(memos),
+                is_primary=any(getattr(r, "is_primary", False) for r in group_rows),
+            )
+        )
+    return results
+
+
+def get_deal_person_row(deal: Deal, person: Person) -> DealPerson | None:
+    """(deal, person) に一致する DealPerson 行を 1 件返す（仕様書 v1.16 §2.6.1）。
+
+    Person マージで同じ人が 2 件並んでいる場合でも MultipleObjectsReturned を起こさず、
+    previous_person が空の行を優先し、なければ created_at 順の先頭行を返す。
+    """
+    rows = deal.deal_persons.filter(person=person)
+    return (
+        rows.filter(previous_person__isnull=True).first()
+        or rows.order_by("created_at").first()
+    )
+
+
+def create_deal_with_primary_person(
+    deal: Deal,
+    primary_person: Person,
+    user,
+    role: str = PersonRole.CONTACT_WINDOW,
+) -> Deal:
+    """案件新規作成時、主担当となる DealPerson（is_primary=True）を同一トランザクションで作成する（仕様書 v1.16 §2.6.1）。"""
+    if primary_person is None or primary_person.status != Person.Status.ACTIVE:
+        raise ValidationError("有効（通常）状態のパーソンを指定してください。")
+
+    with transaction.atomic():
+        deal.created_by = user
+        if not deal.updated_by_id:
+            deal.updated_by = user
+        # TODO(phase-1b): Deal.primary_person 廃止時に同期設定を削除する
+        deal.primary_person = primary_person
+        deal.save()
+        DealPerson.objects.create(
+            deal=deal,
+            person=primary_person,
+            role=role,
+            is_primary=True,
+        )
+    return deal
+
+
+def add_deal_person(
+    deal: Deal,
+    person: Person,
+    role: str = PersonRole.CONTACT_WINDOW,
+    memo: str = "",
+) -> DealPerson:
+    """案件関係者を手動追加する（previous_person の有無を問わず全行で重複チェック、active のみ許可）。"""
+    if person is None or person.status != Person.Status.ACTIVE:
+        raise ValidationError("有効（通常）状態のパーソン以外は追加できません。")
+    if deal.deal_persons.filter(person=person).exists():
+        raise ValidationError("この相手方はすでに登録されています。")
+
+    deal_person = DealPerson(
+        deal=deal,
+        person=person,
+        role=role,
+        memo=memo,
+    )
+    deal_person.full_clean()
+    deal_person.save()
+    return deal_person
+
+
+def delete_deal_person(deal_or_row, person_or_user=None, user=None) -> int:
+    """案件から指定した人の DealPerson 行をすべて削除する（仕様書 v1.16 §2.6.1 / §8.2）。
+
+    同じ人の行が複数ある場合は全行を削除する。
+    ただし、そのうち 1 行でも is_primary=True（主担当）が含まれる場合は
+    1 行も削除せずに ValueError で拒否する。操作ログは残さない。
+    """
+    if isinstance(deal_or_row, DealPerson):
+        deal = deal_or_row.deal
+        person_id = deal_or_row.person_id
+    else:
+        deal = deal_or_row
+        person_id = person_or_user.id if isinstance(person_or_user, Person) else person_or_user
+
+    with transaction.atomic():
+        rows = list(deal.deal_persons.filter(person_id=person_id))
+        if any(row.is_primary for row in rows):
+            raise ValueError(
+                "主担当の相手方は削除できません。"
+                "先に別の相手方を主担当に指定してから削除してください。"
+            )
+        for row in rows:
+            row.delete()
+        return len(rows)
 
 
 def close_deal(deal: Deal, stage: str, user, closed_at=None, lost_reason="") -> Deal:
@@ -68,14 +223,45 @@ def reassign_deal_owner(deal: Deal, new_owner, user) -> Deal:
         return deal
 
 
-def reassign_deal_primary_person(deal: Deal, new_person, user) -> Deal:
-    """主担当パーソン（primary_person）を変更する（仕様書 §2.6.1）。"""
+def reassign_deal_primary_person(deal: Deal, new_person: Person, user) -> Deal:
+    """相手方の主担当（DealPerson.is_primary）を変更する（仕様書 v1.16 §2.6.1）。
+
+    移行期間中は Deal.primary_person も同じ値に同期更新する（フェーズ1b で削除）。
+    """
     with transaction.atomic():
-        old_primary_person_id = deal.primary_person_id
+        old_primary = deal.deal_persons.filter(is_primary=True).first()
+        # TODO(phase-1b): Deal.primary_person 削除時に `else deal.primary_person_id` を `else None` に変更する
+        old_primary_person_id = (
+            old_primary.person_id if old_primary else deal.primary_person_id
+        )
 
-        # new_person が既存の DealPerson なら重複防止のため削除
-        deal.deal_persons.filter(person=new_person).delete()
+        if old_primary is not None and old_primary.person_id == new_person.id:
+            if deal.primary_person_id != new_person.id:
+                # TODO(phase-1b): Deal.primary_person 削除時に同期処理を削除する
+                deal.primary_person = new_person
+                deal.updated_by = user
+                deal.save(update_fields=["primary_person", "updated_by", "updated_at"])
+            return deal
 
+        if old_primary is not None:
+            old_primary.is_primary = False
+            old_primary.save(update_fields=["is_primary"])
+
+        new_dp = get_deal_person_row(deal, new_person)
+        if new_dp is None:
+            if new_person.status != Person.Status.ACTIVE:
+                raise ValidationError("無効（アーカイブ済み・マージ済み）のパーソンは登録できません。")
+            DealPerson.objects.create(
+                deal=deal,
+                person=new_person,
+                is_primary=True,
+                role=PersonRole.DECISION_MAKER,
+            )
+        else:
+            new_dp.is_primary = True
+            new_dp.save(update_fields=["is_primary"])
+
+        # TODO(phase-1b): Deal.primary_person 削除時に同期更新を削除する
         deal.primary_person = new_person
         deal.updated_by = user
         deal.save(update_fields=["primary_person", "updated_by", "updated_at"])

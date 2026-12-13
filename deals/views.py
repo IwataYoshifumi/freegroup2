@@ -38,8 +38,10 @@ from deals.permissions import (
     visible_deals_for,
 )
 from deals.services import (
+    add_deal_person,
     archive_deal,
     close_deal,
+    get_deal_person_row,
     reassign_deal_owner,
     reassign_deal_primary_person,
 )
@@ -316,17 +318,16 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
 
         # 関連 Person (DealPerson) の自動紐付け
         if person_obj:
-            try:
-                defaults = {"role": PersonRole.CONTACT_WINDOW}
-                if hasattr(DealPerson, "is_primary"):
-                    defaults["is_primary"] = True
-                DealPerson.objects.get_or_create(
+            if (
+                person_obj.status == Person.Status.ACTIVE
+                and get_deal_person_row(deal, person_obj) is None
+            ):
+                DealPerson.objects.create(
                     deal=deal,
                     person=person_obj,
-                    defaults=defaults,
+                    role=PersonRole.CONTACT_WINDOW,
+                    is_primary=True,
                 )
-            except Exception:
-                pass
 
         ActionLog.record(
             user=self.request.user,
@@ -635,19 +636,25 @@ class DealAddPersonView(LoginRequiredMixin, View):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
-        form = DealPersonForm(request.POST)
+        form = DealPersonForm(request.POST, deal=deal)
         if form.is_valid():
-            person_rel = form.save(commit=False)
-            person_rel.deal = deal
             try:
-                person_rel.full_clean()
-                person_rel.save()
+                person_rel = add_deal_person(
+                    deal=deal,
+                    person=form.cleaned_data["person"],
+                    role=form.cleaned_data["role"],
+                    memo=form.cleaned_data["memo"],
+                )
                 if not _is_wizard_request(request):
                     messages.success(request, f"関係者「{person_rel.person}」を追加しました。")
             except Exception as e:
                 messages.error(request, f"関係者の追加に失敗しました: {e}")
         else:
-            messages.error(request, "入力内容をご確認ください。")
+            non_field = form.non_field_errors()
+            messages.error(
+                request,
+                non_field[0] if non_field else "入力内容をご確認ください。",
+            )
         next_url = request.POST.get("next") or reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         return redirect(next_url)
 
@@ -729,7 +736,7 @@ class DealPersonManageView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.exclude(status=Person.Status.MERGED)
+                Person.objects.filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -963,7 +970,7 @@ class DealMembersView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.exclude(status=Person.Status.MERGED)
+                Person.objects.filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(

@@ -268,16 +268,29 @@ class DealServiceTests(TestCase):
         from actionlogs.models import ActionLog
         from deals.services import reassign_deal_primary_person
 
-        # new_person を事前に DealPerson（関係者）として登録しておく
-        DealPerson.objects.create(deal=self.deal, person=self.new_person, role=PersonRole.CONTACT_WINDOW)
-        self.assertTrue(DealPerson.objects.filter(deal=self.deal, person=self.new_person).exists())
+        # 旧主担当と新主担当を事前に DealPerson として登録しておく
+        old_dp = DealPerson.objects.create(
+            deal=self.deal,
+            person=self.primary_person,
+            role=PersonRole.DECISION_MAKER,
+            is_primary=True,
+        )
+        new_dp = DealPerson.objects.create(
+            deal=self.deal,
+            person=self.new_person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=False,
+        )
 
         reassigned = reassign_deal_primary_person(self.deal, self.new_person, user=self.user)
+        # 移行期間同期：Deal.primary_person と DealPerson.is_primary が両方一致すること
         self.assertEqual(reassigned.primary_person, self.new_person)
         self.assertEqual(reassigned.updated_by, self.user)
 
-        # 二重登録防止のため DealPerson レコードが削除されていること
-        self.assertFalse(DealPerson.objects.filter(deal=self.deal, person=self.new_person).exists())
+        old_dp.refresh_from_db()
+        new_dp.refresh_from_db()
+        self.assertFalse(old_dp.is_primary)
+        self.assertTrue(new_dp.is_primary)
 
         log = ActionLog.objects.filter(action="primary_person_changed").latest("created_at")
         self.assertEqual(log.data["new_primary_person_id"], str(self.new_person.id))
@@ -2961,6 +2974,268 @@ class DealPersonPhase1aConstraintsAndMigrationTests(TestCase):
         self.assertEqual(DealPerson.objects.filter(deal=deal_existing_case).count(), 1)
 
         self.assertEqual(DealPerson.objects.filter(deal=deal_null_case).count(), 0)
+
+
+class DealPhase2ServicesAndFormsTests(TestCase):
+    """フェーズ2：サービス層・group_persons_for_display・重複チェック・active 限定の検証。"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="p2_deal_user", password="password")
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="add_deal"),
+            Permission.objects.get(codename="change_deal"),
+            Permission.objects.get(codename="view_deal"),
+        )
+        self.p_active1 = Person.objects.create()
+        Contact.objects.create(
+            person=self.p_active1,
+            last_name="佐藤",
+            first_name="一郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_active1.primary_contact = Contact.objects.get(person=self.p_active1)
+        self.p_active1.save(update_fields=["primary_contact"])
+
+        self.p_active2 = Person.objects.create()
+        self.p_old = Person.objects.create()
+        self.p_archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        Contact.objects.create(
+            person=self.p_archived,
+            last_name="退会検索テスト",
+            first_name="花子",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_archived.primary_contact = Contact.objects.get(person=self.p_archived)
+        self.p_archived.save(update_fields=["primary_contact"])
+        self.p_merged = Person.objects.create(
+            status=Person.Status.MERGED,
+            merged_into=self.p_active1,
+        )
+
+    def test_create_deal_with_primary_person(self):
+        """create_deal_with_primary_person が案件・is_primary=True（初期役割=窓口）・primary_person同期を作成し、非activeを拒否すること。"""
+        from deals.services import create_deal_with_primary_person
+
+        deal = Deal(name="サービス起票案件", owner=self.user)
+        created = create_deal_with_primary_person(deal, self.p_active1, self.user)
+        self.assertEqual(created.primary_person, self.p_active1)
+        self.assertEqual(created.created_by, self.user)
+        dp = DealPerson.objects.get(deal=created, person=self.p_active1)
+        self.assertTrue(dp.is_primary)
+        self.assertEqual(dp.role, PersonRole.CONTACT_WINDOW)
+
+        with self.assertRaises(ValidationError):
+            create_deal_with_primary_person(
+                Deal(name="無効パーソン案件", owner=self.user),
+                self.p_archived,
+                self.user,
+            )
+
+    def test_delete_deal_person_rejects_when_any_row_is_primary_and_deletes_all_rows_otherwise(self):
+        """主担当の行を含む人は 1 行も消さずに拒否し、主担当が含まれない 2 行は両方消えること。"""
+        from deals.services import delete_deal_person
+
+        deal = Deal.objects.create(name="削除テスト案件", owner=self.user)
+        # 同じ人 p_active1 に通常行（非主担当）とマージ由来行（主担当）が並んでいる状態
+        dp_non_primary = DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            role=PersonRole.ATTENDEE,
+            is_primary=False,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            previous_person=self.p_old,
+            role=PersonRole.DECISION_MAKER,
+            is_primary=True,
+        )
+        # 同じ人 p_active2 には非主担当の 2 行（previous_person あり含む）
+        dp_other_1 = DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active2,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=False,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active2,
+            previous_person=self.p_old,
+            role=PersonRole.TECHNICAL,
+            is_primary=False,
+        )
+
+        # 非主担当行を経由して渡しても、同じ人に主担当行が含まれるため 1 行も消えず拒否される
+        with self.assertRaises(ValueError):
+            delete_deal_person(dp_non_primary, self.user)
+        self.assertEqual(deal.deal_persons.filter(person=self.p_active1).count(), 2)
+
+        # (deal, person) 指定でも同様
+        with self.assertRaises(ValueError):
+            delete_deal_person(deal, self.p_active1, self.user)
+        self.assertEqual(deal.deal_persons.filter(person=self.p_active1).count(), 2)
+
+        # 主担当を含まない p_active2 は 2 行とも削除される
+        deleted_count = delete_deal_person(dp_other_1, self.user)
+        self.assertEqual(deleted_count, 2)
+        self.assertEqual(deal.deal_persons.filter(person=self.p_active2).count(), 0)
+
+    def test_get_deal_person_row_and_reassign_sync_with_duplicate_rows(self):
+        """get_deal_person_row は previous_person が空の行を優先し、2行並存でも reassign_deal_primary_person が移行期間同期を含めて正常動作すること。"""
+        from actionlogs.models import ActionLog
+        from deals.services import get_deal_person_row, reassign_deal_primary_person
+
+        deal = Deal.objects.create(
+            name="付け替え同期案件",
+            primary_person=self.p_active1,
+            owner=self.user,
+        )
+        dp_old_primary = DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
+        # p_active2 はマージ由来行（先に作成）＋通常行（後に作成）の 2 行並存
+        dp_merged = DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active2,
+            previous_person=self.p_old,
+            role=PersonRole.ATTENDEE,
+            is_primary=False,
+        )
+        dp_normal = DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active2,
+            role=PersonRole.DECISION_MAKER,
+            is_primary=False,
+        )
+
+        chosen = get_deal_person_row(deal, self.p_active2)
+        self.assertEqual(chosen.pk, dp_normal.pk)
+
+        reassign_deal_primary_person(deal, self.p_active2, self.user)
+        deal.refresh_from_db()
+        dp_old_primary.refresh_from_db()
+        dp_merged.refresh_from_db()
+        dp_normal.refresh_from_db()
+
+        self.assertEqual(deal.primary_person, self.p_active2)
+        self.assertFalse(dp_old_primary.is_primary)
+        self.assertFalse(dp_merged.is_primary)
+        self.assertTrue(dp_normal.is_primary)
+
+        # 同じ人への再指定は何もせず ActionLog も増えないこと
+        before_count = ActionLog.objects.filter(action="primary_person_changed").count()
+        reassign_deal_primary_person(deal, self.p_active2, self.user)
+        after_count = ActionLog.objects.filter(action="primary_person_changed").count()
+        self.assertEqual(before_count, after_count)
+
+    def test_group_persons_for_display_combines_roles_memos_and_primary(self):
+        """group_persons_for_display が同一人物の複数行を 1 人に束ねること。"""
+        from deals.services import group_persons_for_display
+
+        deal = Deal.objects.create(name="表示まとめ案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            role=PersonRole.DECISION_MAKER,
+            memo="決済権限あり",
+            is_primary=False,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            previous_person=self.p_old,
+            role=PersonRole.CONTACT_WINDOW,
+            memo="",
+            is_primary=True,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            previous_person=self.p_archived,
+            role=PersonRole.DECISION_MAKER,
+            memo="旧担当メモ",
+            is_primary=False,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active2,
+            role=PersonRole.ATTENDEE,
+            memo="同席のみ",
+            is_primary=False,
+        )
+
+        grouped = group_persons_for_display(deal.deal_persons.select_related("person").all())
+        self.assertEqual(len(grouped), 2)
+
+        first = grouped[0]
+        self.assertEqual(first.person, self.p_active1)
+        self.assertEqual(len(first.rows), 3)
+        self.assertEqual(first.role_display, "決裁者、担当窓口")
+        self.assertEqual(first.memo_display, "決済権限あり\n旧担当メモ")
+        self.assertTrue(first.is_primary)
+
+        second = grouped[1]
+        self.assertEqual(second.person, self.p_active2)
+        self.assertEqual(second.role_display, "同席者")
+        self.assertFalse(second.is_primary)
+
+    def test_manual_add_rejects_duplicate_even_when_only_previous_person_row_exists_and_rejects_inactive(self):
+        """previous_person がある行だけでも手動追加不可で、archived/merged は追加候補に出ず保存時も弾かれること。"""
+        from deals.forms import DealPersonForm
+        from deals.services import add_deal_person
+
+        deal = Deal.objects.create(name="重複・非active検証案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            previous_person=self.p_old,
+            role=PersonRole.CONTACT_WINDOW,
+        )
+
+        # サービス層：previous_person あり行と同人物は拒否、archived/merged も拒否
+        with self.assertRaises(ValidationError):
+            add_deal_person(deal, self.p_active1, role=PersonRole.ATTENDEE)
+        with self.assertRaises(ValidationError):
+            add_deal_person(deal, self.p_archived, role=PersonRole.ATTENDEE)
+        with self.assertRaises(ValidationError):
+            add_deal_person(deal, self.p_merged, role=PersonRole.ATTENDEE)
+
+        # フォーム層：previous_person あり行と同人物は拒否、archived/merged も選択肢外で拒否
+        dup_form = DealPersonForm(
+            data={"person": str(self.p_active1.id), "role": PersonRole.ATTENDEE, "memo": ""},
+            deal=deal,
+        )
+        self.assertFalse(dup_form.is_valid())
+
+        archived_form = DealPersonForm(
+            data={"person": str(self.p_archived.id), "role": PersonRole.ATTENDEE, "memo": ""},
+            deal=deal,
+        )
+        self.assertFalse(archived_form.is_valid())
+
+        merged_form = DealPersonForm(
+            data={"person": str(self.p_merged.id), "role": PersonRole.ATTENDEE, "memo": ""},
+            deal=deal,
+        )
+        self.assertFalse(merged_form.is_valid())
+
+        # 追加候補検索（DealPersonManageView / DealMembersView）：archived が出ないこと
+        self.client.login(username="p2_deal_user", password="password")
+        for url_name in ("deals:deal_persons_manage", "deals:deal_members"):
+            res = self.client.get(reverse(url_name, kwargs={"pk": deal.pk}) + "?q=退会検索テスト")
+            self.assertEqual(res.status_code, 200)
+            self.assertNotIn(self.p_archived, list(res.context["candidate_persons"]))
+
+        # DealAddPersonView 経由の POST でも重複（previous_person あり行）が弾かれ行が増えないこと
+        add_url = reverse("deals:deal_add_person", kwargs={"pk": deal.pk})
+        self.client.post(
+            add_url,
+            data={"person": str(self.p_active1.id), "role": PersonRole.ATTENDEE, "memo": ""},
+        )
+        self.assertEqual(deal.deal_persons.filter(person=self.p_active1).count(), 1)
 
 
 

@@ -1997,6 +1997,167 @@ class ActivityTitleFieldTests(TestCase):
         self.assertContains(res_detail, "UI表示確認用タイトル")
 
 
+class ActivityPhase2ServicesAndFormsTests(TestCase):
+    """フェーズ2：活動側サービス層・重複チェック・active 限定・案件からの複数行引き継ぎ検証。"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="p2_act_user", password="password")
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="add_activity"),
+            Permission.objects.get(codename="change_activity"),
+            Permission.objects.get(codename="view_activity"),
+        )
+        self.company = Company.objects.create(organization="フェーズ2活動会社")
+        self.p_active1 = Person.objects.create()
+        Contact.objects.create(
+            person=self.p_active1,
+            company=self.company,
+            last_name="鈴木",
+            first_name="次郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_active1.primary_contact = Contact.objects.get(person=self.p_active1)
+        self.p_active1.save(update_fields=["primary_contact"])
+
+        self.p_old = Person.objects.create()
+        self.p_archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        Contact.objects.create(
+            person=self.p_archived,
+            company=self.company,
+            last_name="活動アーカイブ検索",
+            first_name="三郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_archived.primary_contact = Contact.objects.get(person=self.p_archived)
+        self.p_archived.save(update_fields=["primary_contact"])
+
+    def test_delete_activity_person_deletes_all_rows_for_same_person_without_actionlog(self):
+        """同じ人が 2 行あるとき delete_activity_person で両方削除され、ActionLog が残らないこと。"""
+        from actionlogs.models import ActionLog
+        from activities.services import delete_activity_person, get_activity_person_row
+
+        activity = Activity.objects.create(
+            occurred_at=timezone.now(),
+            activity_type=ActivityType.VISIT,
+            user=self.user,
+        )
+        ap_merged = ActivityPerson.objects.create(
+            activity=activity,
+            person=self.p_active1,
+            previous_person=self.p_old,
+            role=PersonRole.ATTENDEE,
+        )
+        ap_normal = ActivityPerson.objects.create(
+            activity=activity,
+            person=self.p_active1,
+            role=PersonRole.CONTACT_WINDOW,
+        )
+
+        self.assertEqual(get_activity_person_row(activity, self.p_active1).pk, ap_normal.pk)
+
+        before_logs = ActionLog.objects.count()
+        deleted = delete_activity_person(ap_merged, self.user)
+        self.assertEqual(deleted, 2)
+        self.assertEqual(activity.activity_persons.filter(person=self.p_active1).count(), 0)
+        self.assertEqual(ActionLog.objects.count(), before_logs)
+
+    def test_activity_create_does_not_crash_when_deal_has_two_rows_for_same_person(self):
+        """マージで同じ人が 2 行並んでいる案件から活動を作成しても MultipleObjectsReturned 等で落ちないこと。"""
+        deal = Deal.objects.create(
+            name="2行並存元案件",
+            company=self.company,
+            primary_person=self.p_active1,
+            owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            previous_person=self.p_old,
+            role=PersonRole.DECISION_MAKER,
+            memo="マージ元メモ",
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            role=PersonRole.CONTACT_WINDOW,
+            memo="通常メモ",
+            is_primary=True,
+        )
+
+        self.client.login(username="p2_act_user", password="password")
+        res = self.client.post(
+            f"{reverse('activities:activity_create')}?person={self.p_active1.id}",
+            data={
+                "activity_type": ActivityType.PHONE,
+                "direction": Direction.OUTGOING,
+                "occurred_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
+                "deal": str(deal.id),
+                "person_id": str(self.p_active1.id),
+                "memo": "2行並存引き継ぎテスト",
+            },
+        )
+        self.assertEqual(res.status_code, 302)
+        activity = Activity.objects.get(memo="2行並存引き継ぎテスト")
+        self.assertEqual(
+            activity.activity_persons.filter(person=self.p_active1).count(),
+            1,
+        )
+
+    def test_manual_add_rejects_duplicate_with_previous_person_row_and_excludes_archived(self):
+        """previous_person あり行と同じ人を手動追加できず、archived は追加候補にも出ず保存時も弾かれること。"""
+        from activities.forms import ActivityPersonForm
+        from activities.services import add_activity_person, group_persons_for_display
+
+        activity = Activity.objects.create(
+            occurred_at=timezone.now(),
+            activity_type=ActivityType.VISIT,
+            user=self.user,
+        )
+        ActivityPerson.objects.create(
+            activity=activity,
+            person=self.p_active1,
+            previous_person=self.p_old,
+            role=PersonRole.ATTENDEE,
+            memo="マージメモ",
+        )
+
+        # group_persons_for_display が activities.services からも使えること
+        grouped = group_persons_for_display(
+            activity.activity_persons.select_related("person").all()
+        )
+        self.assertEqual(len(grouped), 1)
+        self.assertFalse(grouped[0].is_primary)
+
+        with self.assertRaises(ValidationError):
+            add_activity_person(activity, self.p_active1, role=PersonRole.CONTACT_WINDOW)
+        with self.assertRaises(ValidationError):
+            add_activity_person(activity, self.p_archived, role=PersonRole.ATTENDEE)
+
+        dup_form = ActivityPersonForm(
+            data={"person": str(self.p_active1.id), "role": PersonRole.ATTENDEE, "memo": ""},
+            activity=activity,
+        )
+        self.assertFalse(dup_form.is_valid())
+
+        archived_form = ActivityPersonForm(
+            data={"person": str(self.p_archived.id), "role": PersonRole.ATTENDEE, "memo": ""},
+            activity=activity,
+        )
+        self.assertFalse(archived_form.is_valid())
+
+        self.client.login(username="p2_act_user", password="password")
+        for url_name in ("activities:activity_persons_manage", "activities:activity_members"):
+            res = self.client.get(reverse(url_name, kwargs={"pk": activity.pk}) + "?q=活動アーカイブ検索")
+            self.assertEqual(res.status_code, 200)
+            self.assertNotIn(self.p_archived, list(res.context["candidate_persons"]))
+
+        self.client.post(
+            reverse("activities:activity_add_person", kwargs={"pk": activity.pk}),
+            data={"person": str(self.p_active1.id), "role": PersonRole.ATTENDEE, "memo": ""},
+        )
+        self.assertEqual(activity.activity_persons.filter(person=self.p_active1).count(), 1)
+
+
 
 
 
