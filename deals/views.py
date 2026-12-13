@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
 from django.db.models import OuterRef, Q, Subquery
 from django.http import JsonResponse
@@ -40,6 +40,7 @@ from deals.permissions import (
 )
 from deals.services import (
     add_deal_person,
+    apply_won_quotations_to_deal_amount,
     archive_deal,
     change_deal_stage,
     close_deal,
@@ -262,12 +263,19 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             self.request.user.has_perm("quotations.add_quotation")
             or is_document_admin(self.request.user)
         )
+        context["can_edit_deal"] = can_edit_deal(self.request.user, deal)
         context["can_view_quotations"] = can_view_quotations
         context["can_view_deal_cost"] = can_view_cost_flag
         if can_view_quotations:
-            context["quotation_summary"] = build_deal_quotation_summary(
+            summary = build_deal_quotation_summary(
                 deal, include_cost=can_view_cost_flag
             )
+            context["quotation_summary"] = summary
+            context["has_non_jpy_won_quotations"] = any(
+                wt.currency != "JPY" for wt in summary.won_totals
+            )
+        else:
+            context["has_non_jpy_won_quotations"] = False
         from attachments.forms import AttachmentUploadForm
 
         context["attachment_form"] = AttachmentUploadForm()
@@ -1202,27 +1210,29 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
         return redirect(redirect_url)
 
 
+def _get_safe_deal_redirect_url(request, deal: Deal) -> str:
+    """案件連動操作後の安全なリダイレクト先を解決する。"""
+    raw_next = (request.POST.get("next") or request.GET.get("next") or "").strip()
+    if raw_next and url_has_allowed_host_and_scheme(
+        raw_next,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return raw_next
+    url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
+    return BackNavigator(request).append_url(url)
+
+
 class DealChangeStageView(LoginRequiredMixin, PermissionRequiredMixin, View):
     """オープンなステージ間の変更エンドポイント（見積書DB §11.1 / §16.1 #20）。"""
 
     permission_required = "deals.change_deal"
 
-    def _get_redirect_url(self, request, deal: Deal) -> str:
-        raw_next = (request.POST.get("next") or request.GET.get("next") or "").strip()
-        if raw_next and url_has_allowed_host_and_scheme(
-            raw_next,
-            allowed_hosts={request.get_host()},
-            require_https=request.is_secure(),
-        ):
-            return raw_next
-        url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        return BackNavigator(request).append_url(url)
-
     def get(self, request, pk):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
-        return redirect(self._get_redirect_url(request, deal))
+        return redirect(_get_safe_deal_redirect_url(request, deal))
 
     def post(self, request, pk):
         deal = get_object_or_404(Deal, pk=pk)
@@ -1237,6 +1247,112 @@ class DealChangeStageView(LoginRequiredMixin, PermissionRequiredMixin, View):
             )
         except ValueError as exc:
             messages.error(request, str(exc))
-        return redirect(self._get_redirect_url(request, deal))
+        return redirect(_get_safe_deal_redirect_url(request, deal))
+
+
+class DealCloseWonView(LoginRequiredMixin, View):
+    """見積受注確認からの案件受注遷移エンドポイント（見積書DB §11.2 / §16.1 #21-2）。"""
+
+    def post(self, request, pk):
+        deal = get_object_or_404(Deal, pk=pk)
+        if not can_edit_deal(request.user, deal):
+            raise PermissionDenied
+        if deal.is_archived:
+            messages.error(request, "アーカイブ済みの案件は受注に変更できません。")
+            return redirect(_get_safe_deal_redirect_url(request, deal))
+
+        from quotations.models import Quotation, QuotationStatus
+
+        closed_date = timezone.localdate()
+        quotation_id = (request.POST.get("quotation_id") or "").strip()
+        if quotation_id:
+            try:
+                q = Quotation.objects.filter(
+                    pk=quotation_id, deal=deal, status=QuotationStatus.WON
+                ).first()
+                if q is not None and q.closed_at is not None:
+                    closed_date = timezone.localtime(q.closed_at).date()
+            except (ValueError, ValidationError):
+                pass
+
+        try:
+            updated = close_deal(
+                deal=deal,
+                stage=Stage.WON,
+                user=request.user,
+                closed_at=closed_date,
+            )
+            messages.success(
+                request,
+                f"案件「{updated.name}」を受注（成約確定日: {updated.closed_at:%Y-%m-%d}）に更新しました。",
+            )
+        except (ValidationError, ValueError) as exc:
+            messages.error(request, str(exc))
+        return redirect(_get_safe_deal_redirect_url(request, deal))
+
+
+class DealCloseLostView(LoginRequiredMixin, View):
+    """見積失注確認からの案件失注遷移エンドポイント（見積書DB §11.2 / §16.1 #21-2）。"""
+
+    def post(self, request, pk):
+        deal = get_object_or_404(Deal, pk=pk)
+        if not can_edit_deal(request.user, deal):
+            raise PermissionDenied
+        if deal.is_archived:
+            messages.error(request, "アーカイブ済みの案件は失注に変更できません。")
+            return redirect(_get_safe_deal_redirect_url(request, deal))
+
+        from quotations.models import Quotation, QuotationStatus
+
+        closed_date = timezone.localdate()
+        lost_reason = (request.POST.get("lost_reason") or "").strip()
+        quotation_id = (request.POST.get("quotation_id") or "").strip()
+        if quotation_id:
+            try:
+                q = Quotation.objects.filter(
+                    pk=quotation_id, deal=deal, status=QuotationStatus.LOST
+                ).first()
+                if q is not None:
+                    if q.closed_at is not None:
+                        closed_date = timezone.localtime(q.closed_at).date()
+                    if (q.lost_reason or "").strip():
+                        lost_reason = q.lost_reason.strip()
+            except (ValueError, ValidationError):
+                pass
+
+        if not lost_reason:
+            messages.error(request, "失注理由が指定されていないため、案件を失注にできません。")
+            return redirect(_get_safe_deal_redirect_url(request, deal))
+
+        try:
+            updated = close_deal(
+                deal=deal,
+                stage=Stage.LOST,
+                user=request.user,
+                closed_at=closed_date,
+                lost_reason=lost_reason,
+            )
+            messages.success(
+                request,
+                f"案件「{updated.name}」を失注に更新しました。",
+            )
+        except (ValidationError, ValueError) as exc:
+            messages.error(request, str(exc))
+        return redirect(_get_safe_deal_redirect_url(request, deal))
+
+
+class DealApplyQuotationAmountView(LoginRequiredMixin, View):
+    """受注見積合計の案件金額反映エンドポイント（見積書DB §11.3 / §16.1 #21）。"""
+
+    def post(self, request, pk):
+        deal = get_object_or_404(Deal, pk=pk)
+        if not can_edit_deal(request.user, deal):
+            raise PermissionDenied
+        updated = apply_won_quotations_to_deal_amount(deal, request.user)
+        messages.success(
+            request,
+            f"受注した見積（円建て）の税抜合計 ¥{updated.amount:,} を案件金額に反映しました。",
+        )
+        return redirect(_get_safe_deal_redirect_url(request, deal))
 
 

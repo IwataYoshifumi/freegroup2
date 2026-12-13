@@ -28,11 +28,13 @@ from deals.permissions import can_edit_deal, can_view_deal, visible_deals_for
 from persons.models import Person
 from quotations.currencies import format_currency_amount
 from quotations.forms import (
+    QuotationCancelOrderForm,
     QuotationCopyForm,
     QuotationHeaderForm,
     QuotationLinkDealForm,
     QuotationLoseForm,
     QuotationReassignDealForm,
+    QuotationRegisterOrderForm,
     QuotationSendMailForm,
     QuotationWizardContentForm,
 )
@@ -40,6 +42,7 @@ from quotations.forms.quotations import get_selectable_deals_queryset
 from quotations.models import (
     CompanyProfile,
     DocumentItemType,
+    OrderChannel,
     Quotation,
     QuotationStatus,
 )
@@ -58,15 +61,19 @@ from quotations.services import (
     calc_cost_amount,
     calculate_document_totals,
     cancel_quotation,
+    cancel_quotation_order,
     copy_quotation,
     create_quotation,
     finalize_quotation,
     generate_quotation_pdf_bytes,
+    get_canonical_order_receipt_attachment,
     get_canonical_quotation_pdf_attachment,
     link_quotation_to_deal,
     lose_quotation,
     mark_quotation_submitted,
     reassign_quotation_deal,
+    regenerate_order_receipt_pdf,
+    register_internal_quotation_order,
     revise_quotation,
     send_quotation_email,
     unfinalize_quotation,
@@ -886,15 +893,61 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 QuotationStatus.WON,
             ),
             "copy": can_copy,
+            "register_order": can_edit
+            and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
+            "cancel_order": can_edit and st == QuotationStatus.WON,
+            "regenerate_order_receipt": can_edit
+            and st == QuotationStatus.WON
+            and quotation.order_channel == OrderChannel.WEB
+            and quotation.closed_at is not None
+            and get_canonical_order_receipt_attachment(quotation) is None,
         }
 
+        can_edit_deal_flag = bool(
+            quotation.deal_id is not None and can_edit_deal(user, quotation.deal)
+        )
         suggest_deal_stage_quotation = bool(
             st == QuotationStatus.SUBMITTED
-            and quotation.deal_id is not None
+            and can_edit_deal_flag
+            and not quotation.deal.is_archived
             and quotation.deal.stage
             in (Stage.INITIAL_MEETING, Stage.NEEDS_ANALYSIS)
-            and can_edit_deal(user, quotation.deal)
         )
+        deal_archived_for_close = False
+        suggest_deal_won = False
+        suggest_deal_lost = False
+        if (
+            st == QuotationStatus.WON
+            and can_edit_deal_flag
+            and quotation.deal.stage != Stage.WON
+        ):
+            if quotation.deal.is_archived:
+                deal_archived_for_close = True
+            else:
+                suggest_deal_won = True
+        elif (
+            st == QuotationStatus.LOST
+            and can_edit_deal_flag
+            and quotation.deal.stage not in (Stage.WON, Stage.LOST)
+        ):
+            has_other_active_quotations = (
+                Quotation.objects.filter(
+                    deal_id=quotation.deal_id,
+                    status__in=(
+                        QuotationStatus.DRAFT,
+                        QuotationStatus.FINALIZED,
+                        QuotationStatus.SUBMITTED,
+                        QuotationStatus.WON,
+                    ),
+                )
+                .exclude(pk=quotation.pk)
+                .exists()
+            )
+            if not has_other_active_quotations:
+                if quotation.deal.is_archived:
+                    deal_archived_for_close = True
+                else:
+                    suggest_deal_lost = True
 
         return render(
             request,
@@ -911,6 +964,9 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 "calc_error": calc_error,
                 "pdf_missing_error": pdf_missing_error,
                 "suggest_deal_stage_quotation": suggest_deal_stage_quotation,
+                "deal_archived_for_close": deal_archived_for_close,
+                "suggest_deal_won": suggest_deal_won,
+                "suggest_deal_lost": suggest_deal_lost,
                 "subtotal_display": subtotal_disp,
                 "tax_display": tax_disp,
                 "total_display": total_disp,
@@ -1793,3 +1849,201 @@ class QuotationSendMailView(_QuotationObjectMixin, View):
                 form.add_error(None, str(exc) or "この操作を行う権限がありません。")
 
         return self._render_send(request, quotation, form)
+
+
+class QuotationRegisterOrderView(_QuotationObjectMixin, View):
+    """社内の受注登録画面（§8.3 / §16.1 #9）。"""
+
+    required_permission_func = staticmethod(can_edit_quotation)
+    template_name = "quotations/quotations/quotation_register_order.html"
+
+    def _get_warnings(self, quotation: Quotation) -> list[str]:
+        warnings = []
+        if quotation.is_expired:
+            warnings.append(
+                "この見積書は有効期限を過ぎています（失効中）。遅れて届いた発注書等としてこのまま受注登録できます。"
+            )
+        if quotation.deal_id is not None:
+            if quotation.deal.is_archived:
+                warnings.append(
+                    f"紐づく案件「{quotation.deal.name}」はアーカイブ済みです。確認のうえ受注登録を行ってください。"
+                )
+            elif quotation.deal.stage in (Stage.WON, Stage.LOST):
+                warnings.append(
+                    f"紐づく案件「{quotation.deal.name}」のステージはすでに「{quotation.deal.get_stage_display()}」です。"
+                    "このまま見積書を受注登録できます。"
+                )
+        return warnings
+
+    def _render_order(self, request, quotation: Quotation, form: QuotationRegisterOrderForm):
+        return render(
+            request,
+            self.template_name,
+            {
+                "quotation": quotation,
+                "form": form,
+                "warnings": self._get_warnings(quotation),
+                "back": BackNavigator(request),
+                "active_menu": "quotations:quotation_list",
+            },
+        )
+
+    def get(self, request, pk):
+        quotation = self.get_quotation(pk)
+        if quotation.status not in (
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+        ):
+            messages.error(request, "確定済みまたは提出済みの見積書のみ受注登録できます。")
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            )
+        form = QuotationRegisterOrderForm(quotation=quotation)
+        return self._render_order(request, quotation, form)
+
+    def post(self, request, pk):
+        quotation = self.get_quotation(pk)
+        if quotation.status not in (
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+        ):
+            messages.error(request, "確定済みまたは提出済みの見積書のみ受注登録できます。")
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            )
+        form = QuotationRegisterOrderForm(
+            request.POST, request.FILES, quotation=quotation
+        )
+        if form.is_valid():
+            cd = form.cleaned_data
+            uploaded_files = request.FILES.getlist("attachment")
+            if not uploaded_files and cd.get("attachment") is not None:
+                uploaded_files = [cd["attachment"]]
+            try:
+                result = register_internal_quotation_order(
+                    quotation,
+                    request.user,
+                    order_channel=cd["order_channel"],
+                    closed_at=cd["closed_at"],
+                    orderer_name=cd["orderer_name"],
+                    customer_order_number=cd["customer_order_number"],
+                    uploaded_files=uploaded_files,
+                )
+                messages.success(
+                    request,
+                    f"見積書「{result.quotation.display_number}」を受注として登録しました。",
+                )
+                if result.activity_error:
+                    messages.warning(
+                        request,
+                        "受注登録は完了しましたが、関連活動の自動記録に失敗しました。",
+                    )
+                return redirect(
+                    reverse(
+                        "quotations:quotation_detail",
+                        kwargs={"pk": result.quotation.pk},
+                    )
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return self._render_order(request, quotation, form)
+
+
+class QuotationCancelOrderView(_QuotationObjectMixin, View):
+    """見積書の受注取り消し画面（§6.2 / §16.1 #9）。"""
+
+    required_permission_func = staticmethod(can_edit_quotation)
+    template_name = "quotations/quotations/quotation_cancel_order.html"
+
+    def _render_cancel(
+        self, request, quotation: Quotation, form: QuotationCancelOrderForm
+    ):
+        target_label = "提出済" if quotation.submitted_at is not None else "確定"
+        return render(
+            request,
+            self.template_name,
+            {
+                "quotation": quotation,
+                "form": form,
+                "target_label": target_label,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:quotation_list",
+            },
+        )
+
+    def get(self, request, pk):
+        quotation = self.get_quotation(pk)
+        if quotation.status != QuotationStatus.WON:
+            messages.error(request, "受注状態の見積書のみ受注を取り消せます。")
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            )
+        form = QuotationCancelOrderForm()
+        return self._render_cancel(request, quotation, form)
+
+    def post(self, request, pk):
+        quotation = self.get_quotation(pk)
+        if quotation.status != QuotationStatus.WON:
+            messages.error(request, "受注状態の見積書のみ受注を取り消せます。")
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            )
+        form = QuotationCancelOrderForm(request.POST)
+        if form.is_valid():
+            try:
+                updated = cancel_quotation_order(
+                    quotation,
+                    request.user,
+                    reason=form.cleaned_data["reason"],
+                )
+                messages.success(
+                    request,
+                    f"見積書「{updated.display_number}」の受注を取り消し、「{updated.get_status_display()}」に戻しました。",
+                )
+                return redirect(
+                    reverse("quotations:quotation_detail", kwargs={"pk": updated.pk})
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return self._render_cancel(request, quotation, form)
+
+
+class QuotationRegenerateOrderReceiptView(_SimpleQuotationConfirmView):
+    """発注受付記録 PDF の作り直し画面（§8.5 / §16.1 #19-5）。"""
+
+    required_permission_func = staticmethod(can_edit_quotation)
+    action_title = "発注受付記録 PDF を作り直す"
+    action_description = (
+        "Web 発注時に記録された元の受付日時・発注者情報・接続元 IP アドレスをもとに、"
+        "発注受付記録 PDF を再生成して添付ファイルとして保存します（欄外に本日の作成日が印字されます）。"
+    )
+    submit_label = "作り直す"
+    allowed_statuses = (QuotationStatus.WON,)
+
+    def _check_status_or_redirect(self, request, quotation: Quotation):
+        redir = super()._check_status_or_redirect(request, quotation)
+        if redir is not None:
+            return redir
+        if (
+            quotation.order_channel != OrderChannel.WEB
+            or quotation.closed_at is None
+            or get_canonical_order_receipt_attachment(quotation) is not None
+        ):
+            messages.error(
+                request,
+                "現在この見積書で発注受付記録 PDF を作り直す必要はありません。",
+            )
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            )
+        return None
+
+    def perform_action(self, quotation, request):
+        regenerate_order_receipt_pdf(quotation, request.user)
+        return quotation, "発注受付記録 PDF を作り直しました。"

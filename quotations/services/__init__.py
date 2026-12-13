@@ -20,8 +20,11 @@ from .merge_transfer import (
 )
 from .numbering import format_document_number, issue_document_number
 from .pdf import (
+    build_order_receipt_pdf_filename,
     build_quotation_pdf_filename,
+    generate_order_receipt_pdf_bytes,
     generate_quotation_pdf_bytes,
+    get_canonical_order_receipt_attachment,
     get_canonical_quotation_pdf_attachment,
 )
 from .quotation_deal import (
@@ -51,6 +54,14 @@ from .quotation_items import (
     reorder_quotation_items,
     update_quotation_item,
 )
+from .quotation_order import (
+    INTERNAL_ORDER_CHANNELS,
+    QuotationOrderResult,
+    cancel_quotation_order,
+    regenerate_order_receipt_pdf,
+    register_internal_quotation_order,
+    register_web_quotation_order,
+)
 from .quotation_status import (
     cancel_quotation,
     copy_quotation,
@@ -66,8 +77,10 @@ from .quotation_status import (
 __all__ = [
     "DealQuotationSummary",
     "DocumentTotals",
+    "INTERNAL_ORDER_CHANNELS",
     "QuotationCostSummary",
     "QuotationDealLinkResult",
+    "QuotationOrderResult",
     "QuotationSendResult",
     "QuotationTreeRow",
     "add_overhead_item",
@@ -75,6 +88,7 @@ __all__ = [
     "add_quotation_item_from_catalog",
     "apply_rounding",
     "build_deal_quotation_summary",
+    "build_order_receipt_pdf_filename",
     "build_quotation_email_defaults",
     "build_quotation_item_tree_rows",
     "build_quotation_pdf_filename",
@@ -85,12 +99,15 @@ __all__ = [
     "calculate_document_totals",
     "calculate_quotation_cost_summary",
     "cancel_quotation",
+    "cancel_quotation_order",
     "copy_quotation",
     "create_quotation",
     "delete_quotation_item",
     "finalize_quotation",
     "format_document_number",
+    "generate_order_receipt_pdf_bytes",
     "generate_quotation_pdf_bytes",
+    "get_canonical_order_receipt_attachment",
     "get_canonical_quotation_pdf_attachment",
     "get_previous_detail_margin_rate",
     "has_item_price_changed",
@@ -100,6 +117,9 @@ __all__ = [
     "mark_quotation_submitted",
     "reassign_quotation_deal",
     "refresh_quotation_item_price",
+    "regenerate_order_receipt_pdf",
+    "register_internal_quotation_order",
+    "register_web_quotation_order",
     "reorder_quotation_items",
     "restore_quotations_and_invoices_for_person_undo",
     "revise_quotation",

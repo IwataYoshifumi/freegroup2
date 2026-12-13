@@ -44,6 +44,18 @@
           {% if quotation.status == 'submitted' %}メールで送付（再送）{% else %}メールで送付{% endif %}
         </a>
       {% endif %}
+      {% if actions.register_order %}
+        {% url 'quotations:quotation_register_order' pk=quotation.pk as register_order_url %}
+        <a href="{% append_back_url register_order_url back %}" class="app-btn app-btn--primary">受注登録</a>
+      {% endif %}
+      {% if actions.regenerate_order_receipt %}
+        {% url 'quotations:quotation_regenerate_order_receipt' pk=quotation.pk as regen_receipt_url %}
+        <a href="{% append_back_url regen_receipt_url back %}" class="app-btn">発注受付記録 PDF を作り直す</a>
+      {% endif %}
+      {% if actions.cancel_order %}
+        {% url 'quotations:quotation_cancel_order' pk=quotation.pk as cancel_order_url %}
+        <a href="{% append_back_url cancel_order_url back %}" class="app-btn app-btn--danger">受注の取り消し</a>
+      {% endif %}
       {% if actions.revise %}
         {% url 'quotations:quotation_revise' pk=quotation.pk as revise_url %}
         <a href="{% append_back_url revise_url back %}" class="app-btn">改訂</a>
@@ -87,6 +99,32 @@
         <input type="hidden" name="stage" value="quotation">
         <input type="hidden" name="next" value="{{ request.get_full_path }}">
         <button type="submit" class="app-btn app-btn--primary app-btn--sm">見積提示に変更する</button>
+      </form>
+    </div>
+  {% endif %}
+
+  {% if deal_archived_for_close %}
+    <div class="app-alert app-alert--warning" role="region" aria-label="案件アーカイブ済み" style="margin-bottom: 16px;">
+      案件がアーカイブされています。
+    </div>
+  {% elif suggest_deal_won %}
+    <div class="app-alert app-alert--info" role="region" aria-label="案件受注の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+      <span>案件「{{ quotation.deal.name }}」の現在のステージは「{{ quotation.deal.get_stage_display }}」です。案件を受注にしますか？</span>
+      <form method="post" action="{% url 'deals:deal_close_won' pk=quotation.deal_id %}" style="margin: 0;">
+        {% csrf_token %}
+        <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button type="submit" class="app-btn app-btn--primary app-btn--sm">案件を受注にする</button>
+      </form>
+    </div>
+  {% elif suggest_deal_lost %}
+    <div class="app-alert app-alert--info" role="region" aria-label="案件失注の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+      <span>案件「{{ quotation.deal.name }}」には他の有効な見積がありません。案件を失注にしますか？</span>
+      <form method="post" action="{% url 'deals:deal_close_lost' pk=quotation.deal_id %}" style="margin: 0;">
+        {% csrf_token %}
+        <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button type="submit" class="app-btn app-btn--danger app-btn--sm">案件を失注にする</button>
       </form>
     </div>
   {% endif %}
@@ -141,6 +179,11 @@
       {% if quotation.submitted_at %}
         <dt>提出日時</dt><dd>{{ quotation.submitted_at|date:"Y-m-d H:i" }}</dd>
       {% endif %}
+      {% if quotation.status == 'won' and quotation.closed_at %}
+        <dt>受注日時</dt><dd>{{ quotation.closed_at|date:"Y-m-d H:i" }}</dd>
+      {% elif quotation.status == 'lost' and quotation.closed_at %}
+        <dt>失注日時</dt><dd>{{ quotation.closed_at|date:"Y-m-d H:i" }}</dd>
+      {% endif %}
       {% if quotation.lost_reason %}
         <dt>失注理由</dt><dd>{{ quotation.lost_reason }}</dd>
       {% endif %}
@@ -150,6 +193,34 @@
       <dt>更新者・日時</dt><dd>{{ quotation.updated_by|default:"-" }}（{{ quotation.updated_at|date:"Y-m-d H:i" }}）</dd>
     </dl>
   </section>
+
+  {% if quotation.status == 'won' %}
+    {# 受注情報カード #}
+    <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
+      <h2 style="font-size: 16px; margin: 0 0 12px;">受注情報</h2>
+      <dl style="display: grid; grid-template-columns: 180px 1fr; gap: 8px 16px; margin: 0;">
+        <dt>発注受付経路</dt><dd>{{ quotation.get_order_channel_display|default:"-" }}</dd>
+        <dt>受注日時</dt><dd>{{ quotation.closed_at|date:"Y-m-d H:i"|default:"-" }}</dd>
+        <dt>発注者氏名</dt><dd>{{ quotation.orderer_name|default:"-" }}</dd>
+        {% if quotation.orderer_organization %}
+          <dt>発注者会社名・部署</dt><dd>{{ quotation.orderer_organization }}</dd>
+        {% endif %}
+        {% if quotation.orderer_email %}
+          <dt>発注者メール</dt><dd>{{ quotation.orderer_email }}</dd>
+        {% endif %}
+        {% if quotation.orderer_phone %}
+          <dt>発注者電話</dt><dd>{{ quotation.orderer_phone }}</dd>
+        {% endif %}
+        <dt>先方注文番号</dt><dd>{{ quotation.customer_order_number|default:"-" }}</dd>
+        {% if quotation.orderer_comment %}
+          <dt>発注者コメント</dt><dd style="white-space: pre-wrap;">{{ quotation.orderer_comment }}</dd>
+        {% endif %}
+        {% if quotation.order_ip %}
+          <dt>発注元IPアドレス</dt><dd>{{ quotation.order_ip }}</dd>
+        {% endif %}
+      </dl>
+    </section>
+  {% endif %}
 
   {# 明細（階層表示・下書き＆編集権限ありなら編集リンク付き）＋合計・原価 #}
   <section class="app-card" style="padding: 20px; margin-bottom: 16px;">

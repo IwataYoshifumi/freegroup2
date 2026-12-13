@@ -400,6 +400,20 @@
           {% else %}
             <p class="app-muted" style="margin: 0; font-size: 13px;">受注した見積はありません。</p>
           {% endif %}
+          {% if can_edit_deal %}
+            <div style="margin-top: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="app-btn app-btn--primary app-btn--sm">受注した見積の合計を金額に反映</button>
+              </form>
+              {% if has_non_jpy_won_quotations %}
+                <span style="font-size: 12px; color: var(--app-muted, #64748b);">
+                  ※ 円以外の見積があるため、日本円（JPY）の受注見積のみ合計します。
+                </span>
+              {% endif %}
+            </div>
+          {% endif %}
         </div>
 
         {% if can_view_deal_cost %}
@@ -433,6 +447,14 @@
           </div>
         {% endif %}
       </div>
+    </section>
+  {% elif can_edit_deal %}
+    <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+      <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button type="submit" class="app-btn app-btn--primary app-btn--sm">受注した見積の合計を金額に反映</button>
+      </form>
     </section>
   {% endif %}
 

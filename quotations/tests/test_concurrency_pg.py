@@ -16,10 +16,14 @@ from django.db import connection
 from django.db.transaction import TransactionManagementError
 from django.test import TransactionTestCase
 
+from django.utils import timezone
+
+from attachments.models import Attachment
 from companies.models import Company
 from quotations.models import (
     DocumentItemType,
     DocumentType,
+    OrderChannel,
     Quotation,
     QuotationStatus,
     TaxCategory,
@@ -31,6 +35,9 @@ from quotations.services import (
     finalize_quotation,
     issue_document_number,
     lose_quotation,
+    regenerate_order_receipt_pdf,
+    register_internal_quotation_order,
+    register_web_quotation_order,
     revise_quotation,
 )
 
@@ -287,3 +294,144 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         )
         with self.assertRaises(TransactionManagementError):
             Quotation.objects.select_for_update(of=("self",)).get(pk=quotation.pk)
+
+    def test_concurrent_web_and_internal_order_only_one_succeeds(self):
+        """Web 発注と社内受注登録が同時に起きても、受注になるのは 1 回だけであること（§8.1）。"""
+        quotation = create_quotation(
+            self.user,
+            company=self.company,
+            title="同時受注テスト",
+            issued_on=date(2026, 12, 13),
+        )
+        add_quotation_item(
+            quotation,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("30000"),
+            tax_category=self.tax10,
+        )
+        quotation = finalize_quotation(quotation.pk, self.user)
+
+        barrier = threading.Barrier(2)
+        successes: list[str] = []
+        val_errors: list[ValidationError] = []
+        unexpected: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _web_worker():
+            try:
+                barrier.wait(timeout=10)
+                register_web_quotation_order(
+                    quotation.pk,
+                    orderer_name="Web顧客",
+                    orderer_email="web@example.jp",
+                    order_ip="203.0.113.10",
+                )
+                with lock:
+                    successes.append("web")
+            except ValidationError as exc:
+                with lock:
+                    val_errors.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        def _internal_worker():
+            try:
+                barrier.wait(timeout=10)
+                register_internal_quotation_order(
+                    quotation.pk,
+                    self.user,
+                    order_channel=OrderChannel.FAX,
+                    orderer_name="社内担当",
+                )
+                with lock:
+                    successes.append("internal")
+            except ValidationError as exc:
+                with lock:
+                    val_errors.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_web_worker)
+        t2 = threading.Thread(target=_internal_worker)
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+
+        self.assertEqual(unexpected, [])
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(val_errors), 1)
+
+    def test_concurrent_regenerate_order_receipt_creates_only_one(self):
+        """発注受付記録 PDF の作り直しを並行実行しても 1 件しか作られないこと（§8.5）。"""
+        quotation = create_quotation(
+            self.user,
+            company=self.company,
+            title="同時受付記録再生成テスト",
+            issued_on=date(2026, 12, 13),
+        )
+        add_quotation_item(
+            quotation,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("30000"),
+            tax_category=self.tax10,
+        )
+        quotation = finalize_quotation(quotation.pk, self.user)
+        Quotation.objects.filter(pk=quotation.pk).update(
+            status=QuotationStatus.WON,
+            order_channel=OrderChannel.WEB,
+            closed_at=timezone.now(),
+            orderer_name="顧客",
+            orderer_email="c@example.jp",
+        )
+
+        barrier = threading.Barrier(2)
+        success_ids: list = []
+        val_errors: list[ValidationError] = []
+        unexpected: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _worker():
+            try:
+                barrier.wait(timeout=10)
+                att = regenerate_order_receipt_pdf(quotation.pk, self.user)
+                with lock:
+                    success_ids.append(att.pk)
+            except ValidationError as exc:
+                with lock:
+                    val_errors.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_worker)
+        t2 = threading.Thread(target=_worker)
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+
+        self.assertEqual(unexpected, [])
+        self.assertEqual(len(success_ids), 1)
+        self.assertEqual(len(val_errors), 1)
+        self.assertEqual(
+            Attachment.objects.filter(
+                quotation=quotation,
+                auto_generated_kind=Attachment.AutoGeneratedKind.ORDER_RECEIPT,
+            ).count(),
+            1,
+        )

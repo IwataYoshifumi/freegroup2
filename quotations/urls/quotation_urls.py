@@ -3,6 +3,7 @@
 from django.urls import path
 
 from quotations.views import (
+    QuotationCancelOrderView,
     QuotationCancelView,
     QuotationCopyView,
     QuotationCreateWizardStep1View,
@@ -27,6 +28,8 @@ from quotations.views import (
     QuotationMarkSubmittedView,
     QuotationPdfView,
     QuotationReassignDealView,
+    QuotationRegenerateOrderReceiptView,
+    QuotationRegisterOrderView,
     QuotationReviseView,
     QuotationSendMailView,
     QuotationUnfinalizeView,
@@ -138,6 +141,21 @@ urlpatterns = [
         "quotations/<uuid:pk>/send/",
         QuotationSendMailView.as_view(),
         name="quotation_send",
+    ),
+    path(
+        "quotations/<uuid:pk>/register-order/",
+        QuotationRegisterOrderView.as_view(),
+        name="quotation_register_order",
+    ),
+    path(
+        "quotations/<uuid:pk>/cancel-order/",
+        QuotationCancelOrderView.as_view(),
+        name="quotation_cancel_order",
+    ),
+    path(
+        "quotations/<uuid:pk>/regenerate-order-receipt/",
+        QuotationRegenerateOrderReceiptView.as_view(),
+        name="quotation_regenerate_order_receipt",
     ),
     path(
         "quotations/<uuid:pk>/lose/",

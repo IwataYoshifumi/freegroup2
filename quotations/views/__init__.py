@@ -23,6 +23,7 @@ from .quotation_item_views import (
     QuotationItemsView,
 )
 from .quotation_views import (
+    QuotationCancelOrderView,
     QuotationCancelView,
     QuotationCopyView,
     QuotationCreateWizardStep1View,
@@ -36,6 +37,8 @@ from .quotation_views import (
     QuotationMarkSubmittedView,
     QuotationPdfView,
     QuotationReassignDealView,
+    QuotationRegenerateOrderReceiptView,
+    QuotationRegisterOrderView,
     QuotationReviseView,
     QuotationSendMailView,
     QuotationUnfinalizeView,
@@ -61,6 +64,7 @@ __all__ = [
     "ItemSearchView",
     "ItemUpdateView",
     "PersonPickerView",
+    "QuotationCancelOrderView",
     "QuotationCancelView",
     "QuotationCopyView",
     "QuotationCreateWizardStep1View",
@@ -86,6 +90,8 @@ __all__ = [
     "QuotationPdfView",
     "QuotationPickerView",
     "QuotationReassignDealView",
+    "QuotationRegenerateOrderReceiptView",
+    "QuotationRegisterOrderView",
     "QuotationReviseView",
     "QuotationSendMailView",
     "QuotationUnfinalizeView",

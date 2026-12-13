@@ -349,8 +349,8 @@ def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
             content_object=locked_deal,
             object_repr=locked_deal.name,
             data={
-                "old_amount": old_amount,
-                "new_amount": new_amount,
+                "old_amount": str(old_amount) if old_amount is not None else None,
+                "new_amount": str(new_amount),
                 "quotation_count": len(won_quotations),
             },
         )

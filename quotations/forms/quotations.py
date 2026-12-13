@@ -1,18 +1,20 @@
 """見積書（ウィザード・ヘッダ編集・失注・コピー・案件操作）のフォーム（仕様書 §6 / Step 3a-2）。"""
 
 from datetime import timedelta
+from pathlib import Path
 
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
 
+from attachments.forms import BLOCKED_EXTENSIONS, MAX_ATTACHMENT_SIZE
 from companies.models import Company
 from deals.models import Deal, Stage
 from deals.permissions import can_edit_deal, visible_deals_for
 from persons.models import Person
 from quotations.currencies import get_enabled_currency_choices
-from quotations.models import CompanyProfile, Quotation
+from quotations.models import CompanyProfile, OrderChannel, Quotation
 from quotations.permissions import is_document_admin
 
 
@@ -344,4 +346,106 @@ class QuotationSendMailForm(forms.Form):
         val = (self.cleaned_data.get("body") or "").strip()
         if not val:
             raise ValidationError("本文を入力してください。")
+        return val
+
+
+class QuotationRegisterOrderForm(forms.Form):
+    """社内の受注登録フォーム（§8.3）。"""
+
+    order_channel = forms.ChoiceField(
+        label="発注受付経路",
+        choices=[
+            (OrderChannel.FAX.value, OrderChannel.FAX.label),
+            (OrderChannel.EMAIL.value, OrderChannel.EMAIL.label),
+            (OrderChannel.PHONE.value, OrderChannel.PHONE.label),
+            (OrderChannel.OTHER.value, OrderChannel.OTHER.label),
+        ],
+        required=True,
+        error_messages={"required": "発注受付経路を選択してください。"},
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+    closed_at = forms.DateTimeField(
+        label="受注日時",
+        required=True,
+        error_messages={"required": "受注日時を入力してください。"},
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"],
+        widget=forms.DateTimeInput(
+            attrs={"class": "app-input app-input--date", "type": "datetime-local"},
+            format="%Y-%m-%dT%H:%M",
+        ),
+    )
+    orderer_name = forms.CharField(
+        label="発注者氏名",
+        max_length=255,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "app-input", "placeholder": "例: 鈴木 一郎"}),
+    )
+    customer_order_number = forms.CharField(
+        label="先方注文番号",
+        max_length=100,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "app-input", "placeholder": "例: PO-2026-001"}),
+    )
+    attachment = forms.FileField(
+        label="注文書等の添付（任意・15MB以下）",
+        required=False,
+        widget=forms.FileInput(attrs={"class": "app-input"}),
+    )
+
+    def __init__(self, *args, quotation: Quotation, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.quotation = quotation
+        if not self.is_bound:
+            now_local = timezone.localtime().replace(second=0, microsecond=0)
+            self.initial.setdefault("closed_at", now_local.strftime("%Y-%m-%dT%H:%M"))
+            if quotation.person_id is not None:
+                self.initial.setdefault("orderer_name", quotation.person.display_name)
+
+    def clean_closed_at(self):
+        dt = self.cleaned_data.get("closed_at")
+        if dt is not None:
+            now_min = timezone.now().replace(second=0, microsecond=0)
+            if dt.replace(second=0, microsecond=0) > now_min:
+                raise ValidationError("受注日時に未来の日時は指定できません。")
+        return dt
+
+    def clean_orderer_name(self):
+        return (self.cleaned_data.get("orderer_name") or "").strip()
+
+    def clean_customer_order_number(self):
+        return (self.cleaned_data.get("customer_order_number") or "").strip()
+
+    def clean_attachment(self):
+        f = self.cleaned_data.get("attachment")
+        if not f:
+            return f
+        if f.size > MAX_ATTACHMENT_SIZE:
+            raise ValidationError("ファイルサイズは15MB以下にしてください。")
+        ext = Path(f.name).suffix.lower()
+        if ext in BLOCKED_EXTENSIONS:
+            raise ValidationError("このファイル形式はセキュリティ上の理由によりアップロードできません。")
+        return f
+
+
+class QuotationCancelOrderForm(forms.Form):
+    """受注の取り消しフォーム（§6.2）。"""
+
+    reason = forms.CharField(
+        label="取り消し理由",
+        max_length=500,
+        required=True,
+        error_messages={"required": "取り消し理由は必須です。"},
+        widget=forms.Textarea(
+            attrs={
+                "class": "app-textarea app-input",
+                "rows": 3,
+                "placeholder": "例: 誤登録のため取り消し（別の見積で再受注など）",
+            }
+        ),
+    )
+
+    def clean_reason(self):
+        val = (self.cleaned_data.get("reason") or "").strip()
+        if not val:
+            raise ValidationError("取り消し理由は必須です。")
         return val
