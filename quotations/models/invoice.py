@@ -1,0 +1,175 @@
+"""請求書モデル（仕様書 §10.1 / 付録A.5）。"""
+
+import uuid
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from quotations.currencies import CURRENCIES
+from quotations.models.choices import InvoiceStatus, RoundingMethod
+
+
+class Invoice(models.Model):
+    """請求書（仕様書 §10）。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    deal = models.ForeignKey(
+        "deals.Deal",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="invoices",
+        verbose_name="案件",
+    )
+    number = models.CharField("請求番号", max_length=30, unique=True)
+    company = models.ForeignKey(
+        "companies.Company",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="invoices",
+        verbose_name="宛先会社",
+    )
+    person = models.ForeignKey(
+        "persons.Person",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="invoices",
+        verbose_name="請求先担当者",
+    )
+    previous_person = models.ForeignKey(
+        "persons.Person",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="元のパーソン",
+    )
+    recipient_name = models.CharField("宛先名", max_length=255, blank=True, default="")
+    recipient_address = models.TextField("宛先住所", blank=True, default="")
+    recipient_title = models.CharField("宛名", max_length=255, blank=True, default="")
+    mail_sending_at = models.DateTimeField("送付中の印", null=True, blank=True)
+    corrected_from = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="corrections",
+        verbose_name="訂正元",
+    )
+    title = models.CharField("件名", max_length=255)
+    issued_on = models.DateField("請求日")
+    transaction_on = models.DateField("取引日")
+    due_on = models.DateField("支払期限")
+    bank_account = models.ForeignKey(
+        "quotations.BankAccount",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="invoices",
+        verbose_name="振込先口座",
+    )
+    bank_account_text = models.TextField("振込先", blank=True, default="")
+    registration_number = models.CharField(
+        "登録番号", max_length=14, blank=True, default=""
+    )
+    currency = models.CharField("通貨", max_length=3, default="JPY")
+    status = models.CharField(
+        "状態",
+        max_length=20,
+        choices=InvoiceStatus.choices,
+        default=InvoiceStatus.DRAFT,
+    )
+    paid_on = models.DateField("入金日", null=True, blank=True)
+    cancel_reason = models.CharField("取消理由", max_length=255, blank=True, default="")
+    amount_rounding = models.CharField(
+        "金額の端数処理",
+        max_length=20,
+        choices=RoundingMethod.choices,
+        default=RoundingMethod.FLOOR,
+    )
+    tax_rounding = models.CharField(
+        "消費税の端数処理",
+        max_length=20,
+        choices=RoundingMethod.choices,
+        default=RoundingMethod.FLOOR,
+    )
+    subtotal = models.DecimalField(
+        "税抜合計", max_digits=15, decimal_places=2, null=True, blank=True
+    )
+    tax_amount = models.DecimalField(
+        "消費税額", max_digits=15, decimal_places=2, null=True, blank=True
+    )
+    total = models.DecimalField(
+        "税込合計", max_digits=15, decimal_places=2, null=True, blank=True
+    )
+    tax_breakdown = models.JSONField("税率別内訳", default=list, blank=True)
+    note = models.TextField("備考（社外向け）", blank=True, default="")
+    memo = models.TextField("社内メモ", blank=True, default="")
+    finalized_at = models.DateTimeField("確定日時", null=True, blank=True)
+    finalized_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="確定者",
+    )
+    issued_at = models.DateTimeField("発行日時", null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="作成者",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="更新者",
+    )
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        ordering = ["-issued_on", "-created_at"]
+        verbose_name = "請求書"
+        verbose_name_plural = "請求書"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(company__isnull=False) | models.Q(person__isnull=False),
+                name="invoice_require_company_or_person",
+            ),
+        ]
+        permissions = [
+            ("finalize_invoice", "請求書を確定できる"),
+        ]
+
+    def calculate_totals(self):
+        """共通の金額計算関数（§5.6）で合計・税率別内訳を計算して返す。"""
+        from quotations.services.calculation import calculate_document_totals
+
+        return calculate_document_totals(self)
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.company_id is None and self.person_id is None:
+            errors["company"] = "会社または請求先担当者のどちらかを指定してください。"
+        currency = (self.currency or "").strip().upper()
+        self.currency = currency
+        if currency not in CURRENCIES:
+            errors["currency"] = f"未対応の通貨コードです: {currency}"
+        if self.status == InvoiceStatus.PAID and self.paid_on is None:
+            errors["paid_on"] = "入金済の請求書には入金日が必須です。"
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.number} {self.title}".strip()

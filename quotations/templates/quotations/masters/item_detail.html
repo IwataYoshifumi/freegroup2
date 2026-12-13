@@ -1,0 +1,43 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ item.name }} — 品目詳細 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 800px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">品目詳細</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% if can_manage_item %}
+        {% url 'quotations:item_edit' pk=item.pk as edit_url %}
+        <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--primary">編集する</a>
+      {% endif %}
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <dl style="display: grid; grid-template-columns: 180px 1fr; gap: 10px 16px; margin: 0;">
+      <dt>品名</dt><dd>{{ item.name }}</dd>
+      <dt>メーカー名</dt><dd>{{ item.maker_name|default:"-" }}</dd>
+      <dt>型番</dt><dd>{{ item.model_number|default:"-" }}</dd>
+      <dt>カテゴリー</dt><dd>{{ item.category.name|default:"-" }}</dd>
+      <dt>単位</dt><dd>{{ item.unit|default:"-" }}</dd>
+      <dt>通貨</dt><dd>{{ item.currency }}</dd>
+      <dt>標準単価</dt><dd>{{ item.standard_unit_price|default_if_none:"-" }}</dd>
+      {% if can_view_cost %}
+        <dt>標準仕入れ単価</dt><dd>{{ item.standard_cost_unit_price|default_if_none:"-" }}</dd>
+      {% endif %}
+      <dt>既定の税区分</dt><dd>{{ item.default_tax_category.name|default:"-" }}</dd>
+      <dt>並び順</dt><dd>{{ item.sort_order }}</dd>
+      <dt>有効</dt><dd>{% if item.is_active %}有効{% else %}無効{% endif %}</dd>
+      {% if can_view_cost %}
+        <dt>社内メモ</dt><dd style="white-space: pre-wrap;">{{ item.memo|default:"-" }}</dd>
+      {% endif %}
+    </dl>
+  </section>
+</div>
+{% endblock %}

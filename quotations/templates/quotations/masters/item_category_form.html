@@ -1,0 +1,50 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{% if is_create %}新規カテゴリー{% else %}カテゴリー編集{% endif %} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 640px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">
+        {% if is_create %}品目カテゴリーを登録{% else %}品目カテゴリーを編集{% endif %}
+      </h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <form method="post">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        {% for field in form %}
+          <div class="app-field">
+            <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+              <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">
+                {{ field.errors }}
+              </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="submit" class="app-btn app-btn--primary">保存する</button>
+        <a href="{% url 'quotations:item_category_list' %}" class="app-btn">一覧に戻る</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

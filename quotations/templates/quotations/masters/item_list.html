@@ -1,0 +1,111 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}品目一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">品目一覧</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% if can_manage_item %}
+        {% url 'quotations:item_create' as create_url %}
+        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規品目</a>
+      {% endif %}
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+    <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+      <div>
+        <label style="display: block; font-size: 12px;">検索（品名・メーカー・型番）</label>
+        <input type="text" name="q" value="{{ current_q }}" class="app-input" placeholder="キーワード">
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">カテゴリー</label>
+        <select name="category" class="app-select app-input">
+          <option value="">すべて</option>
+          {% for cat in categories %}
+            <option value="{{ cat.pk }}" {% if current_category == cat.pk|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">メーカー</label>
+        <select name="maker" class="app-select app-input">
+          <option value="">すべて</option>
+          {% for m in makers %}
+            <option value="{{ m }}" {% if current_maker == m %}selected{% endif %}>{{ m }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">状態</label>
+        <select name="active" class="app-select app-input">
+          <option value="active" {% if current_active == 'active' %}selected{% endif %}>有効のみ</option>
+          <option value="inactive" {% if current_active == 'inactive' %}selected{% endif %}>無効のみ</option>
+          <option value="all" {% if current_active == 'all' %}selected{% endif %}>すべて</option>
+        </select>
+      </div>
+      <button type="submit" class="app-btn app-btn--primary">絞り込む</button>
+    </form>
+  </section>
+
+  <section class="app-card" style="padding: 16px;">
+    <table class="app-table" style="width: 100%;">
+      <thead>
+        <tr>
+          <th>品名</th>
+          <th>型番</th>
+          <th>メーカー</th>
+          <th>カテゴリー</th>
+          <th>単位</th>
+          <th>通貨</th>
+          <th style="text-align: right;">標準単価</th>
+          {% if can_view_cost %}
+            <th style="text-align: right;">標準仕入れ単価</th>
+          {% endif %}
+          <th>状態</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+          <tr>
+            <td>
+              {% url 'quotations:item_detail' pk=item.pk as detail_url %}
+              <a href="{% append_back_url detail_url back %}">{{ item.name }}</a>
+            </td>
+            <td>{{ item.model_number|default:"-" }}</td>
+            <td>{{ item.maker_name|default:"-" }}</td>
+            <td>{{ item.category.name|default:"-" }}</td>
+            <td>{{ item.unit|default:"-" }}</td>
+            <td>{{ item.currency }}</td>
+            <td style="text-align: right;">{{ item.standard_unit_price|default_if_none:"-" }}</td>
+            {% if can_view_cost %}
+              <td style="text-align: right;">{{ item.standard_cost_unit_price|default_if_none:"-" }}</td>
+            {% endif %}
+            <td>{% if item.is_active %}有効{% else %}無効{% endif %}</td>
+            <td>
+              {% if can_manage_item %}
+                {% url 'quotations:item_edit' pk=item.pk as edit_url %}
+                <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--sm">編集</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="{% if can_view_cost %}10{% else %}9{% endif %}" style="text-align: center; color: var(--app-muted, #64748b);">
+              該当する品目はありません。
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endblock %}

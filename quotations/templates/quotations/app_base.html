@@ -1,0 +1,23 @@
+{# 見積書DBアプリ用ベース。base.html を継承し、サイドバー（quotations/_sidebar.html）を組み込む。 #}
+{% extends "base.html" %}
+
+{% block app_name %}見積・請求{% endblock %}
+{% block drawer_title %}見積・請求{% endblock %}
+
+{% block app_content %}
+  <div class="app-main-area">
+    {% include "quotations/_sidebar.html" %}
+    <main class="app-main">
+      {% block page_messages %}
+        {% include "core/includes/messages.html" %}
+      {% endblock %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+{% endblock %}
+
+{% block body_class %}has-sidebar{% endblock %}
+
+{% block drawer_content %}
+  {% include "quotations/_sidebar.html" %}
+{% endblock %}

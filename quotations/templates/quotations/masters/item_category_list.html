@@ -1,0 +1,51 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}品目カテゴリー一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 880px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">品目カテゴリー一覧</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% url 'quotations:item_category_create' as create_url %}
+      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規カテゴリー</a>
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 16px;">
+    <table class="app-table" style="width: 100%;">
+      <thead>
+        <tr>
+          <th>カテゴリー名</th>
+          <th style="width: 100px; text-align: right;">並び順</th>
+          <th style="width: 100px;">状態</th>
+          <th style="width: 100px;">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cat in categories %}
+          <tr>
+            <td>{{ cat.name }}</td>
+            <td style="text-align: right;">{{ cat.sort_order }}</td>
+            <td>{% if cat.is_active %}有効{% else %}無効{% endif %}</td>
+            <td>
+              {% url 'quotations:item_category_edit' pk=cat.pk as edit_url %}
+              <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--sm">編集</a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="4" style="text-align: center; color: var(--app-muted, #64748b);">
+              カテゴリーはまだ登録されていません。
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endblock %}

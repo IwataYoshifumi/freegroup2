@@ -1,0 +1,57 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}自社設定 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 880px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">自社設定</h1>
+      <p style="font-size: 13px; color: var(--app-muted, #64748b); margin: 4px 0 0;">
+        見積書・請求書の発行者情報・印影・端数処理・採番接頭辞を設定します。
+      </p>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% if email_missing_warning %}
+    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+      Web 受注の通知先がない場合があります（自社設定のメールアドレスが空です）。
+    </div>
+  {% endif %}
+
+  <section class="app-card" style="padding: 20px;">
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+        {% for field in form %}
+          <div class="app-field" {% if field.name == 'quotation_default_note' or field.name == 'invoice_default_note' or field.name == 'email_signature' or field.name == 'address' %}style="grid-column: 1 / -1;"{% endif %}>
+            <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+              <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">
+                {{ field.errors }}
+              </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="submit" class="app-btn app-btn--primary">保存する</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}
