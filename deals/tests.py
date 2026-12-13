@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -28,8 +28,14 @@ class DealModelValidationTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="owner", password="password")
         self.user2 = User.objects.create_user(username="user2", password="password")
-        self.primary_person = Person.objects.create()
+        self.person1 = Person.objects.create()
         self.person2 = Person.objects.create()
+
+    def test_deal_model_does_not_have_primary_person_field(self):
+        """Deal モデルから primary_person フィールドが削除されていること（フェーズ1b）。"""
+        field_names = {f.name for f in Deal._meta.get_fields()}
+        self.assertNotIn("primary_person", field_names)
+        self.assertFalse(hasattr(Deal, "primary_person"))
 
     def test_closed_at_future_date_raises_validation_error(self):
         tomorrow = timezone.localdate() + timedelta(days=1)
@@ -55,7 +61,7 @@ class DealModelValidationTests(TestCase):
         deal.closed_at = yesterday
         deal.full_clean()  # should not raise
 
-    def test_deal_person_allows_same_person_as_deal_primary_person(self):
+    def test_deal_person_allows_primary_role_assignment(self):
         """DealPerson.clean() が同一 Person の主担当登録を許容すること。"""
         deal = Deal.objects.create(
             name="Test Deal",
@@ -63,7 +69,7 @@ class DealModelValidationTests(TestCase):
         )
         deal_person = DealPerson(
             deal=deal,
-            person=self.primary_person,
+            person=self.person1,
             role=PersonRole.ATTENDEE,
             is_primary=True,
         )
@@ -77,7 +83,7 @@ class DealModelValidationTests(TestCase):
         )
         DealPerson.objects.create(
             deal=deal,
-            person=self.primary_person,
+            person=self.person1,
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
@@ -217,7 +223,7 @@ class DealServiceTests(TestCase):
         self.user = User.objects.create_user(username="operator", password="password")
         self.owner = User.objects.create_user(username="owner", password="password")
         self.new_owner = User.objects.create_user(username="new_owner", password="password")
-        self.primary_person = Person.objects.create()
+        self.old_person = Person.objects.create()
         self.new_person = Person.objects.create()
         self.deal = Deal.objects.create(
             name="大型システム更改案件",
@@ -278,7 +284,7 @@ class DealServiceTests(TestCase):
         # 旧主担当と新主担当を事前に DealPerson として登録しておく
         old_dp = DealPerson.objects.create(
             deal=self.deal,
-            person=self.primary_person,
+            person=self.old_person,
             role=PersonRole.DECISION_MAKER,
             is_primary=True,
         )
@@ -290,9 +296,8 @@ class DealServiceTests(TestCase):
         )
 
         reassigned = reassign_deal_primary_person(self.deal, self.new_person, user=self.user)
-        # primary_partner（DealPerson.is_primary=True）および移行期間同期の両方が一致すること
+        # DealPerson.is_primary=True（primary_partner）が一致すること
         self.assertEqual(reassigned.primary_partner, self.new_person)
-        self.assertEqual(reassigned.primary_person, self.new_person)
         self.assertEqual(reassigned.updated_by, self.user)
 
         old_dp.refresh_from_db()
@@ -302,7 +307,7 @@ class DealServiceTests(TestCase):
 
         log = ActionLog.objects.filter(action="primary_person_changed").latest("created_at")
         self.assertEqual(log.data["new_primary_person_id"], str(self.new_person.id))
-        self.assertEqual(log.data["old_primary_person_id"], str(self.primary_person.id))
+        self.assertEqual(log.data["old_primary_person_id"], str(self.old_person.id))
 
     def test_archive_deal(self):
         from actionlogs.models import ActionLog
@@ -2972,55 +2977,74 @@ class DealPersonPhase1aConstraintsAndMigrationTests(TestCase):
         self.assertFalse(dp_non_primary.is_primary)
         self.assertTrue(dp_other_deal_primary.is_primary)
 
+
+class DealMigration0006RunPythonTests(TransactionTestCase):
+    """deals 0006 の RunPython データ移行を 0005→0006 への実マイグレーションで検証する。"""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="p1a_mig_owner", password="password")
+        self.p1 = Person.objects.create()
+        self.p2 = Person.objects.create()
+
     def test_migrate_primary_person_to_deal_person_runpython(self):
-        """RunPython 移行で primary_person ありの案件から行が作られ・既存行へ付与され、null の案件は何も作られないこと。"""
-        from importlib import import_module
+        """0005→0006 マイグレーションで primary_person ありの案件から行が作られ・既存行へ付与され、null の案件は何も作られないこと。"""
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
 
-        from django.apps import apps as global_apps
+        executor = MigrationExecutor(connection)
+        all_leaves = executor.loader.graph.leaf_nodes()
+        other_leaves = [node for node in all_leaves if node[0] != "deals"]
+        migrate_from = other_leaves + [("deals", "0005_cleanup_merged_deal_persons")]
+        migrate_to = other_leaves + [("deals", "0006_remove_dealperson_unique_deal_person_and_more")]
 
-        # 1) primary_person あり・DealPerson 未登録 -> 窓口・is_primary=True で新規作成
-        deal_create_case = Deal.objects.create(
-            name="移行新規作成案件",
-            primary_person=self.p1,
-            owner=self.owner,
-        )
-        # 2) primary_person あり・同一人物の DealPerson が既存 -> 既存行に is_primary=True を付与（role 維持）
-        deal_existing_case = Deal.objects.create(
-            name="移行既存付与案件",
-            primary_person=self.p2,
-            owner=self.owner,
-        )
-        existing_dp = DealPerson.objects.create(
-            deal=deal_existing_case,
-            person=self.p2,
-            role=PersonRole.DECISION_MAKER,
-            is_primary=False,
-        )
-        # 3) primary_person=None -> 何も作らない
-        deal_null_case = Deal.objects.create(
-            name="移行NULL案件",
-            primary_person=None,
-            owner=self.owner,
-        )
+        try:
+            executor.migrate(migrate_from)
+            old_apps = executor.loader.project_state(migrate_from).apps
+            OldDeal = old_apps.get_model("deals", "Deal")
+            OldDealPerson = old_apps.get_model("deals", "DealPerson")
 
-        migration = import_module(
-            "deals.migrations.0006_remove_dealperson_unique_deal_person_and_more"
-        )
-        migration.migrate_primary_person_to_deal_person(global_apps, None)
-        # 冪等性も検証
-        migration.migrate_primary_person_to_deal_person(global_apps, None)
+            # 1) primary_person あり・DealPerson 未登録 -> 窓口・is_primary=True で新規作成
+            deal_create_case = OldDeal.objects.create(
+                name="移行新規作成案件",
+                primary_person_id=self.p1.id,
+                owner_id=self.owner.id,
+            )
+            # 2) primary_person あり・同一人物の DealPerson が既存 -> 既存行に is_primary=True を付与（role 維持）
+            deal_existing_case = OldDeal.objects.create(
+                name="移行既存付与案件",
+                primary_person_id=self.p2.id,
+                owner_id=self.owner.id,
+            )
+            existing_dp = OldDealPerson.objects.create(
+                deal_id=deal_existing_case.id,
+                person_id=self.p2.id,
+                role=PersonRole.DECISION_MAKER,
+            )
+            # 3) primary_person=None -> 何も作らない
+            deal_null_case = OldDeal.objects.create(
+                name="移行NULL案件",
+                primary_person_id=None,
+                owner_id=self.owner.id,
+            )
 
-        created_dp = DealPerson.objects.get(deal=deal_create_case, person=self.p1)
-        self.assertTrue(created_dp.is_primary)
-        self.assertEqual(created_dp.role, PersonRole.CONTACT_WINDOW)
-        self.assertEqual(DealPerson.objects.filter(deal=deal_create_case).count(), 1)
+            executor_to = MigrationExecutor(connection)
+            executor_to.migrate(migrate_to)
+            new_apps = executor_to.loader.project_state(migrate_to).apps
+            NewDealPerson = new_apps.get_model("deals", "DealPerson")
 
-        existing_dp.refresh_from_db()
-        self.assertTrue(existing_dp.is_primary)
-        self.assertEqual(existing_dp.role, PersonRole.DECISION_MAKER)
-        self.assertEqual(DealPerson.objects.filter(deal=deal_existing_case).count(), 1)
+            created_dp = NewDealPerson.objects.get(deal_id=deal_create_case.id, person_id=self.p1.id)
+            self.assertTrue(created_dp.is_primary)
+            self.assertEqual(created_dp.role, PersonRole.CONTACT_WINDOW)
+            self.assertEqual(NewDealPerson.objects.filter(deal_id=deal_create_case.id).count(), 1)
 
-        self.assertEqual(DealPerson.objects.filter(deal=deal_null_case).count(), 0)
+            refreshed_existing = NewDealPerson.objects.get(pk=existing_dp.pk)
+            self.assertTrue(refreshed_existing.is_primary)
+            self.assertEqual(refreshed_existing.role, PersonRole.DECISION_MAKER)
+            self.assertEqual(NewDealPerson.objects.filter(deal_id=deal_existing_case.id).count(), 1)
+
+            self.assertEqual(NewDealPerson.objects.filter(deal_id=deal_null_case.id).count(), 0)
+        finally:
+            MigrationExecutor(connection).migrate(all_leaves)
 
 
 class DealPhase2ServicesAndFormsTests(TestCase):
@@ -3060,12 +3084,12 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         )
 
     def test_create_deal_with_primary_person(self):
-        """create_deal_with_primary_person が案件・is_primary=True（初期役割=窓口）・primary_person同期を作成し、非activeを拒否すること。"""
+        """create_deal_with_primary_person が案件・is_primary=True（初期役割=窓口）を作成し、非activeを拒否すること。"""
         from deals.services import create_deal_with_primary_person
 
         deal = Deal(name="サービス起票案件", owner=self.user)
         created = create_deal_with_primary_person(deal, self.p_active1, self.user)
-        self.assertEqual(created.primary_person, self.p_active1)
+        self.assertEqual(created.primary_partner, self.p_active1)
         self.assertEqual(created.created_by, self.user)
         dp = DealPerson.objects.get(deal=created, person=self.p_active1)
         self.assertTrue(dp.is_primary)
@@ -3127,8 +3151,8 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         self.assertEqual(deleted_count, 2)
         self.assertEqual(deal.deal_persons.filter(person=self.p_active2).count(), 0)
 
-    def test_get_deal_person_row_and_reassign_sync_with_duplicate_rows(self):
-        """get_deal_person_row は previous_person が空の行を優先し、2行並存でも reassign_deal_primary_person が移行期間同期を含めて正常動作すること。"""
+    def test_get_deal_person_row_and_reassign_with_duplicate_rows(self):
+        """get_deal_person_row は previous_person が空の行を優先し、2行並存でも reassign_deal_primary_person が正常動作すること。"""
         from actionlogs.models import ActionLog
         from deals.services import get_deal_person_row, reassign_deal_primary_person
 
@@ -3166,7 +3190,7 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         dp_merged.refresh_from_db()
         dp_normal.refresh_from_db()
 
-        self.assertEqual(deal.primary_person, self.p_active2)
+        self.assertEqual(deal.primary_partner, self.p_active2)
         self.assertFalse(dp_old_primary.is_primary)
         self.assertFalse(dp_merged.is_primary)
         self.assertTrue(dp_normal.is_primary)

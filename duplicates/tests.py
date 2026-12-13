@@ -3229,7 +3229,6 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         # 案件1: 統合元Bのみ（主担当・アーカイブ済み）
         deal_b_only = Deal.objects.create(
             name="Bのみアーカイブ案件",
-            primary_person=merged,
             owner=self.user,
             is_archived=True,
             stage=Stage.WON,
@@ -3246,7 +3245,6 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         # 案件2: A（主担当）と B（非主担当）が両方存在
         deal_both = Deal.objects.create(
             name="A・B共存案件",
-            primary_person=surviving,
             owner=self.user,
         )
         dp_a = DealPerson.objects.create(
@@ -3310,7 +3308,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         self.assertTrue(dp_b_only.is_primary)
         self.assertEqual(dp_b_only.role, PersonRole.DECISION_MAKER)
         self.assertEqual(dp_b_only.memo, "B主担当メモ")
-        self.assertEqual(deal_b_only.primary_person, surviving)
+        self.assertEqual(deal_b_only.primary_partner, surviving)
 
         # 案件2: 削除されず 2 行並び、それぞれの is_primary・role・memo が混ざらない
         self.assertEqual(deal_both.deal_persons.filter(person=surviving).count(), 2)
@@ -3345,7 +3343,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         self.assertContains(resp, "2 件の案件の相手方")
         self.assertContains(resp, "1 件の活動の参加者")
 
-        # 復元で元の person に戻り、previous_person が空・Deal.primary_person も戻ること
+        # 復元で元の person に戻り、previous_person が空・主担当（primary_partner）も戻ること
         self._run_execute_merge_undo(merge_log)
 
         deal_b_only.refresh_from_db()
@@ -3359,7 +3357,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         self.assertEqual(dp_b_only.person, merged)
         self.assertIsNone(dp_b_only.previous_person)
         self.assertTrue(dp_b_only.is_primary)
-        self.assertEqual(deal_b_only.primary_person, merged)
+        self.assertEqual(deal_b_only.primary_partner, merged)
 
         self.assertEqual(dp_a.person, surviving)
         self.assertEqual(dp_b.person, merged)

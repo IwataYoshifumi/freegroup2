@@ -84,13 +84,6 @@ class Deal(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=255)
-    primary_person = models.ForeignKey(
-        "persons.Person",
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="deals_as_primary",
-    )
     company = models.ForeignKey(
         "companies.Company",
         on_delete=models.PROTECT,

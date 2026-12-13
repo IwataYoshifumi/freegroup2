@@ -440,7 +440,7 @@ def Execute_Merge_Undo(merge_log, form, user):
     """
     from activities.models import ActivityPerson  # 循環 import を避けるため遅延 import
     from contacts.models import Contact  # 循環 import を避けるため遅延 import
-    from deals.models import Deal, DealPerson  # 循環 import を避けるため遅延 import
+    from deals.models import DealPerson  # 循環 import を避けるため遅延 import
 
     # ---- v1.5.0: 復元権限チェック（atomic 外、仕様書 §13.3） ----
     # superuser / 実行者本人 / persons.undo_merge Permission 持ちのいずれかで通過。
@@ -480,13 +480,9 @@ def Execute_Merge_Undo(merge_log, form, user):
             )
 
         # 手順 4b (v1.16 §8.3): DealPerson・ActivityPerson の 1 段階ロールバック
-        restored_dps = _restore_person_relations(
+        _restore_person_relations(
             DealPerson, "deal_id", surviving_person, merged_person
         )
-        # TODO(phase-1b): Deal.primary_person 削除時に同期復元を除去する
-        for deal_id, rows in restored_dps.items():
-            if any(row.is_primary for row in rows):
-                Deal.objects.filter(pk=deal_id).update(primary_person=merged_person)
 
         _restore_person_relations(
             ActivityPerson, "activity_id", surviving_person, merged_person

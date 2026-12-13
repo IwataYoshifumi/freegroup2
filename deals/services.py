@@ -110,8 +110,6 @@ def create_deal_with_primary_person(
         deal.created_by = user
         if not deal.updated_by_id:
             deal.updated_by = user
-        # TODO(phase-1b): Deal.primary_person 廃止時に同期設定を削除する
-        deal.primary_person = primary_person
         deal.save()
         DealPerson.objects.create(
             deal=deal,
@@ -224,23 +222,12 @@ def reassign_deal_owner(deal: Deal, new_owner, user) -> Deal:
 
 
 def reassign_deal_primary_person(deal: Deal, new_person: Person, user) -> Deal:
-    """相手方の主担当（DealPerson.is_primary）を変更する（仕様書 v1.16 §2.6.1）。
-
-    移行期間中は Deal.primary_person も同じ値に同期更新する（フェーズ1b で削除）。
-    """
+    """相手方の主担当（DealPerson.is_primary）を変更する（仕様書 v1.16 §2.6.1）。"""
     with transaction.atomic():
         old_primary = deal.deal_persons.filter(is_primary=True).first()
-        # TODO(phase-1b): Deal.primary_person 削除時に `else deal.primary_person_id` を `else None` に変更する
-        old_primary_person_id = (
-            old_primary.person_id if old_primary else deal.primary_person_id
-        )
+        old_primary_person_id = old_primary.person_id if old_primary else None
 
         if old_primary is not None and old_primary.person_id == new_person.id:
-            if deal.primary_person_id != new_person.id:
-                # TODO(phase-1b): Deal.primary_person 削除時に同期処理を削除する
-                deal.primary_person = new_person
-                deal.updated_by = user
-                deal.save(update_fields=["primary_person", "updated_by", "updated_at"])
             return deal
 
         if old_primary is not None:
@@ -261,10 +248,8 @@ def reassign_deal_primary_person(deal: Deal, new_person: Person, user) -> Deal:
             new_dp.is_primary = True
             new_dp.save(update_fields=["is_primary"])
 
-        # TODO(phase-1b): Deal.primary_person 削除時に同期更新を削除する
-        deal.primary_person = new_person
         deal.updated_by = user
-        deal.save(update_fields=["primary_person", "updated_by", "updated_at"])
+        deal.save(update_fields=["updated_by", "updated_at"])
 
         ActionLog.record(
             user=user,

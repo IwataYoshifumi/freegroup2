@@ -141,22 +141,17 @@ class Person(models.Model):
         - 状態を問わず QuerySet.update() で付け替え、行は削除しない。
         - DealPerson / ActivityPerson は previous_person に self を記録し、
           統合先に同じ人がいても 2 行並べる（role・memo の混合や is_primary の変更はしない）。
-        - 移行期間のため Deal.primary_person の付け替えは残す（フェーズ 1b で削除）。
         """
         from activities.models import ActivityPerson
-        from deals.models import Deal, DealPerson
+        from deals.models import DealPerson
 
-        # TODO(phase-1b): Deal.primary_person 削除時に除去する
-        # 1. Deal.primary_person の付け替え（重複 DealPerson は削除しない）
-        Deal.objects.filter(primary_person=self).update(primary_person=surviving_person)
-
-        # 2. DealPerson の付け替え（previous_person に self を記録、is_primary・role・memo 不変）
+        # 1. DealPerson の付け替え（previous_person に self を記録、is_primary・role・memo 不変）
         DealPerson.objects.filter(person=self).update(
             person=surviving_person,
             previous_person=self,
         )
 
-        # 3. ActivityPerson の付け替え（previous_person に self を記録、role・memo 混合なし）
+        # 2. ActivityPerson の付け替え（previous_person に self を記録、role・memo 混合なし）
         ActivityPerson.objects.filter(person=self).update(
             person=surviving_person,
             previous_person=self,
