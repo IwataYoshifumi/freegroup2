@@ -26,10 +26,6 @@
 
   <section class="app-card" style="max-width:1100px;">
     <div class="app-detail-item">
-      <div class="app-detail-label">Person ID</div>
-      <div class="app-detail-value">{{ person.id }}</div>
-    </div>
-    <div class="app-detail-item">
       <div class="app-detail-label">代表表示</div>
       <div class="app-detail-value" style="display:flex; align-items:center; justify-content:space-between;">
         <span>{{ person }}</span>
@@ -61,7 +57,7 @@
 
   {% if active_contacts_remaining %}
     <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
-      <div class="app-section__header"><h2>active Contact</h2></div>
+      <div class="app-section__header"><h2>有効な連絡先</h2></div>
       <div class="app-table-wrapper">
         <table class="app-table app-table--nowrap">
           <thead>
@@ -93,7 +89,7 @@
   {% endif %}
 
   <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
-    <div class="app-section__header"><h2>inactive Contact 履歴</h2></div>
+    <div class="app-section__header"><h2>過去の連絡先の履歴</h2></div>
     {% include "contacts/_inactive_contacts.html" %}
   </section>
 

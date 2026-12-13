@@ -251,7 +251,9 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
     context_object_name = "person"
 
     def get_queryset(self):
-        return Person.objects.select_related("primary_contact", "merged_into")
+        return Person.objects.select_related(
+            "primary_contact", "merged_into__primary_contact"
+        )
 
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
@@ -399,7 +401,14 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
 
         context["active_contacts_remaining"] = person.get_active_contacts()
         context["inactive_contacts"] = person.get_inactive_contacts()
-        context["merge_logs"] = PersonMergeLog.get_for_person(person)
+        merge_logs = list(
+            PersonMergeLog.get_for_person(person).select_related(
+                "surviving_person__primary_contact",
+                "merged_person__primary_contact",
+            )
+        )
+        PersonMergeLog.attach_display_names(merge_logs)
+        context["merge_logs"] = merge_logs
         context["admin_url"] = reverse(
             "admin:persons_person_change", args=[person.id]
         )

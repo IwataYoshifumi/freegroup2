@@ -59,8 +59,17 @@ def build_contact_detail_context(contact, user):
         other_active_contacts = Contact.objects.none()
 
     # 重複候補・マージログ・previous_person
-    pending_duplicates = DuplicateCandidate.get_pending(contact)
-    merge_logs = PersonMergeLog.get_for_person(contact.person)
+    pending_duplicates = DuplicateCandidate.get_pending(contact).select_related(
+        "person_a__primary_contact",
+        "person_b__primary_contact",
+    )
+    merge_logs = list(
+        PersonMergeLog.get_for_person(contact.person).select_related(
+            "surviving_person__primary_contact",
+            "merged_person__primary_contact",
+        )
+    )
+    PersonMergeLog.attach_display_names(merge_logs)
     previous_person = contact.previous_person
 
     # 同一 Person 配下の inactive Contact 履歴（自分自身は除外）。

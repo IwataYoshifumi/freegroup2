@@ -1181,12 +1181,19 @@ class ContactDetailViewTests(TestCase):
         self.assertIn("マージ候補", resp.content.decode())
 
     def test_n8_detail_sections_link_without_disabled_placeholder(self):
-        """N8b: contact_detail の重複候補・マージログ欄に「詳細（準備中）」が出ず正しい画面へリンクする。"""
+        """N8b: contact_detail の重複候補・マージログ欄に「詳細（準備中）」・UUID・内部値が出ず氏名と業務語が出る。"""
+        import re
         import uuid
         from django.utils import timezone
         from duplicates.models import PersonMergeLog
 
         other_grouped = Person.objects.create()
+        other_grouped_c = Contact.objects.create(
+            person=other_grouped, status=Contact.Status.PRIMARY, full_name="重複相手花子"
+        )
+        other_grouped.primary_contact = other_grouped_c
+        other_grouped.save(update_fields=["primary_contact", "updated_at"])
+
         other_ungrouped = Person.objects.create()
         gid = uuid.uuid4()
         for other, grp in ((other_grouped, gid), (other_ungrouped, None)):
@@ -1210,6 +1217,8 @@ class ContactDetailViewTests(TestCase):
         log = PersonMergeLog.objects.create(
             surviving_person=self.person_a,
             merged_person=merged_p,
+            merged_person_name="連絡先統合元",
+            surviving_person_name="A-name",
             executed_at=timezone.now(),
         )
 
@@ -1217,6 +1226,8 @@ class ContactDetailViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.content.decode()
         self.assertNotIn("詳細（準備中）", body)
+        self.assertIn("重複候補（未確認）", body)
+        self.assertNotIn("重複候補（pending）", body)
         self.assertIn(
             reverse("duplicates:duplicate_group_detail", kwargs={"group_id": gid}),
             body,
@@ -1225,6 +1236,31 @@ class ContactDetailViewTests(TestCase):
         self.assertIn(
             reverse("duplicates:merge_log_detail", kwargs={"pk": log.pk}), body
         )
+
+        pending_section = body.split("<h3>重複候補（未確認）</h3>", 1)[1].split(
+            "<h3>", 1
+        )[0]
+        pending_text = re.sub(r"<[^>]+>", "", pending_section)
+        self.assertIn("A-name", pending_text)
+        self.assertIn("重複相手花子", pending_text)
+        self.assertIn("(氏名なし)", pending_text)
+        self.assertIn("中確信度", pending_text)
+        self.assertIn("スコア：120", pending_text)
+        self.assertNotIn("rank=", pending_text)
+        self.assertNotIn(str(self.person_a.id), pending_text)
+        self.assertNotIn(str(other_grouped.id), pending_text)
+        self.assertNotIn(str(other_ungrouped.id), pending_text)
+
+        merge_log_section = body.split("<h3>マージログ</h3>", 1)[1].split(
+            "<h3>", 1
+        )[0]
+        merge_log_text = re.sub(r"<[^>]+>", "", merge_log_section)
+        self.assertIn("連絡先統合元 → A-name", merge_log_text)
+        self.assertIn("復元可能", merge_log_text)
+        self.assertNotIn("status=", merge_log_text)
+        self.assertNotIn("undoable", merge_log_text)
+        self.assertNotIn(str(self.person_a.id), merge_log_text)
+        self.assertNotIn(str(merged_p.id), merge_log_text)
 
     def test_n9_previous_person(self):
         """N9: previous_person がある → context に含まれる。"""
@@ -1457,7 +1493,7 @@ class ContactDetailViewTests(TestCase):
         ids = [c.id for c in resp.context["inactive_contacts"]]
         self.assertIn(inactive.id, ids)
         body = resp.content.decode()
-        self.assertIn("過去のコンタクト（inactive 履歴）", body)
+        self.assertIn("過去の連絡先の履歴", body)
         self.assertIn("A-inactive-old", body)
 
     def test_inactive_contacts_excludes_self(self):
@@ -1484,8 +1520,8 @@ class ContactDetailViewTests(TestCase):
         resp = self.client.get(self._url())
         self.assertEqual(list(resp.context["inactive_contacts"]), [])
         body = resp.content.decode()
-        self.assertIn("過去のコンタクト（inactive 履歴）", body)
-        self.assertIn("inactive Contact なし", body)
+        self.assertIn("過去の連絡先の履歴", body)
+        self.assertIn("履歴はありません", body)
 
     def test_inactive_contacts_shown_in_archived_person(self):
         """archived Person 配下の Contact からも inactive 履歴が見える（表示のみモード）。"""

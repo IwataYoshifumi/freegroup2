@@ -26,10 +26,6 @@
 
   <section class="app-card" style="max-width:1100px;">
     <div class="app-detail-item">
-      <div class="app-detail-label">Person ID</div>
-      <div class="app-detail-value">{{ person.id }}</div>
-    </div>
-    <div class="app-detail-item">
       <div class="app-detail-label">代表表示</div>
       <div class="app-detail-value">{{ person }}</div>
     </div>
@@ -45,13 +41,18 @@
 
   {% if person.merged_into %}
     <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
-      <div class="app-section__header"><h2>統合先 Person</h2></div>
+      <div class="app-section__header"><h2>統合先のパーソン</h2></div>
       {% url 'persons:person_detail' pk=person.merged_into.id as merged_into_url %}
-      <p>
+      <p style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <a href="{% append_back_url merged_into_url back %}">
+          {{ person.merged_into.primary_contact.full_name|default:"(氏名なし)" }}
+        </a>
         <a href="{% append_back_url merged_into_url back %}" class="app-btn app-btn--secondary app-btn--sm">
           統合先のパーソン詳細を見る
         </a>
-        <span class="app-muted" style="margin-left:8px;">{{ person.merged_into.id }}</span>
+        {% if debug %}
+          <code class="app-debug-uid" style="font-size:12px;">{{ person.merged_into.id }}</code>
+        {% endif %}
       </p>
     </section>
   {% endif %}
@@ -63,7 +64,7 @@
 
   {% if active_contacts_remaining %}
     <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
-      <div class="app-section__header"><h2>残存 active Contact</h2></div>
+      <div class="app-section__header"><h2>残っている有効な連絡先</h2></div>
       <div class="app-table-wrapper">
         <table class="app-table app-table--nowrap">
           <thead>
@@ -95,7 +96,7 @@
   {% endif %}
 
   <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
-    <div class="app-section__header"><h2>inactive Contact 履歴</h2></div>
+    <div class="app-section__header"><h2>過去の連絡先の履歴</h2></div>
     {% include "contacts/_inactive_contacts.html" %}
   </section>
 

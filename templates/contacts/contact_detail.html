@@ -269,14 +269,14 @@
       マージ関連情報
     </summary>
     <div style="margin-top:var(--app-space-md);">
-      {# 重複候補（pending） #}
-      <div class="app-section__header"><h3>重複候補（pending）</h3></div>
+      {# 重複候補（未確認） #}
+      <div class="app-section__header"><h3>重複候補（未確認）</h3></div>
       {% if pending_duplicates %}
         <ul>
           {% for dc in pending_duplicates %}
             <li>
-              {{ dc.person_a_id }} ↔ {{ dc.person_b_id }}
-              <span class="app-muted">（rank={{ dc.rank }}, score={{ dc.score }}）</span>
+              {{ dc.person_a.primary_contact.full_name|default:"(氏名なし)" }} ↔ {{ dc.person_b.primary_contact.full_name|default:"(氏名なし)" }}
+              <span class="app-muted">（一致度：{{ dc.get_rank_display }}、スコア：{{ dc.score }}）</span>
               {% if dc.group_id %}
                 {% url 'duplicates:duplicate_group_detail' group_id=dc.group_id as dc_detail_url %}
               {% else %}
@@ -296,8 +296,8 @@
         <ul>
           {% for ml in merge_logs %}
             <li>
-              {{ ml.merged_person_id }} → {{ ml.surviving_person_id }}
-              <span class="app-muted">（status={{ ml.status }}）</span>
+              {{ ml.merged_person_display_name }} → {{ ml.surviving_person_display_name }}
+              <span class="app-muted">（{{ ml.get_status_display }}）</span>
               {% url 'duplicates:merge_log_detail' pk=ml.pk as merge_log_detail_url %}
               <a href="{% append_back_url merge_log_detail_url back %}">詳細</a>
             </li>
@@ -317,8 +317,8 @@
         </p>
       {% endif %}
 
-      {# inactive Contact 履歴（同一 Person 配下、自分自身を除く） #}
-      <div class="app-section__header" style="margin-top:var(--app-space-md);"><h3>過去のコンタクト（inactive 履歴）</h3></div>
+      {# 過去の連絡先の履歴（同一パーソン配下、自分自身を除く） #}
+      <div class="app-section__header" style="margin-top:var(--app-space-md);"><h3>過去の連絡先の履歴</h3></div>
       {% include "contacts/_inactive_contacts.html" %}
     </div>
   </details>

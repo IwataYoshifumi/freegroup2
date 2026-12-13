@@ -859,8 +859,13 @@ class PersonDetailViewTests(TestCase):
         self.assertNotIn(self.SELF_LINK_LABEL, resp2.content.decode())
 
     def test_active_person_with_null_primary_renders_orphan_page(self):
-        """active + primary_contact NULL → orphan テンプレート + Admin リンク。"""
+        """active + primary_contact NULL → orphan テンプレート + Admin リンク + 内部語なし。"""
         person = Person.objects.create()
+        Contact.objects.create(
+            person=person,
+            status=Contact.Status.ACTIVE,
+            full_name="有効サブ太郎",
+        )
         resp = self.client.get(self._url(person))
         self.assertEqual(resp.status_code, 200)
         self.assertTemplateUsed(resp, "persons/person_detail_orphan.html")
@@ -868,11 +873,22 @@ class PersonDetailViewTests(TestCase):
         self.assertNotIn("activities", resp.context)
         body = resp.content.decode()
         self.assertIn("Django Admin で編集", body)
-        self.assertIn("primary_contact 未設定", body)
+        self.assertIn("主連絡先未設定", body)
+        self.assertIn("有効な連絡先一覧", body)
+        self.assertNotIn("Person ID", body)
+        self.assertNotIn("primary_contact", body)
+        self.assertNotIn("active Contact", body)
 
     def test_merged_person_renders_merged_page(self):
-        """merged → merged テンプレート + merged_into リンク表示。"""
+        """merged → merged テンプレート + 統合先パーソン氏名リンク表示（内部語・生UUIDなし）。"""
         surviving = Person.objects.create()
+        surviving_c = Contact.objects.create(
+            person=surviving,
+            status=Contact.Status.PRIMARY,
+            full_name="統合先太郎",
+        )
+        surviving.primary_contact = surviving_c
+        surviving.save(update_fields=["primary_contact", "updated_at"])
         merged = Person.objects.create(
             status=Person.Status.MERGED, merged_into=surviving
         )
@@ -882,20 +898,40 @@ class PersonDetailViewTests(TestCase):
         self.assertNotIn("deals", resp.context)
         self.assertNotIn("activities", resp.context)
         body = resp.content.decode()
-        self.assertIn("統合先 Person", body)
-        self.assertIn(str(surviving.id), body)
+        self.assertIn("統合先のパーソン", body)
+        self.assertIn("統合先太郎", body)
+        self.assertIn(
+            reverse("persons:person_detail", kwargs={"pk": surviving.id}), body
+        )
+        self.assertIn("過去の連絡先の履歴", body)
+        self.assertNotIn("Person ID", body)
+        self.assertNotIn("統合先 Person", body)
+        self.assertNotIn("残存 active Contact", body)
+        self.assertNotIn("inactive Contact", body)
+        self.assertNotIn(f">{surviving.id}<", body)
 
     def test_archived_person_renders_archived_page(self):
-        """archived → archived テンプレート使用。"""
+        """archived → archived テンプレート使用（内部語なし）。"""
         archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        Contact.objects.create(
+            person=archived,
+            status=Contact.Status.ACTIVE,
+            full_name="アーカイブ内有効",
+        )
         resp = self.client.get(self._url(archived))
         self.assertEqual(resp.status_code, 200)
         self.assertTemplateUsed(resp, "persons/person_detail_archived.html")
         self.assertNotIn("deals", resp.context)
         self.assertNotIn("activities", resp.context)
         # status バッジは status_badge タグで日本語ラベル表示（HIG 原則4・英字値は出さない）
-        self.assertIn("アーカイブ", resp.content.decode())
-        self.assertNotIn(">archived<", resp.content.decode())
+        body = resp.content.decode()
+        self.assertIn("アーカイブ", body)
+        self.assertIn("有効な連絡先", body)
+        self.assertIn("過去の連絡先の履歴", body)
+        self.assertNotIn(">archived<", body)
+        self.assertNotIn("Person ID", body)
+        self.assertNotIn("active Contact", body)
+        self.assertNotIn("inactive Contact", body)
 
     def test_merged_person_shows_merge_logs(self):
         """merged Person はマージ履歴セクションを表示。"""
@@ -963,7 +999,7 @@ class PersonDetailViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.content.decode()
         self.assertNotIn("詳細（準備中）", body)
-        pending_section = body.split("<h3>重複候補（pending）</h3>", 1)[1].split(
+        pending_section = body.split("<h3>重複候補（未確認）</h3>", 1)[1].split(
             "<h3>", 1
         )[0]
         self.assertIn(
@@ -973,8 +1009,86 @@ class PersonDetailViewTests(TestCase):
         self.assertIn(reverse("duplicates:duplicate_group_list"), pending_section)
         self.assertIn(">詳細</a>", pending_section)
 
+    def test_active_person_merge_info_shows_names_and_business_terms_without_uuids(self):
+        """active Person 詳細のマージ関連情報欄に氏名と業務語が出て、UUID・内部値が出ないこと。"""
+        import re
+        import uuid
+        from duplicates.models import DuplicateCandidate
+
+        active_p, primary_c = self._make_active_with_primary()
+        primary_c.full_name = "主役太郎"
+        primary_c.save(update_fields=["full_name", "updated_at"])
+
+        other_named = Person.objects.create(status=Person.Status.ACTIVE)
+        other_c = Contact.objects.create(
+            person=other_named, status=Contact.Status.PRIMARY, full_name="候補花子"
+        )
+        other_named.primary_contact = other_c
+        other_named.save(update_fields=["primary_contact", "updated_at"])
+
+        other_nameless = Person.objects.create(status=Person.Status.ACTIVE)
+        gid = uuid.uuid4()
+        for other in (other_named, other_nameless):
+            pa, pb = (active_p, other) if active_p.id < other.id else (other, active_p)
+            DuplicateCandidate.objects.create(
+                person_a=pa,
+                person_b=pb,
+                group_id=gid,
+                score=95,
+                rank=DuplicateCandidate.Rank.EXACT_MATCH,
+                review_status=DuplicateCandidate.ReviewStatus.PENDING,
+            )
+
+        merged_src = Person.objects.create(status=Person.Status.ACTIVE)
+        merged_c = Contact.objects.create(
+            person=merged_src, status=Contact.Status.PRIMARY, full_name="統合元次郎"
+        )
+        merged_c.person = active_p
+        merged_c.previous_person = merged_src
+        merged_c.previous_status = Contact.Status.PRIMARY
+        merged_c.status = Contact.Status.INACTIVE
+        merged_c.save()
+        merged_src.mark_as_merged(active_p)
+        PersonMergeLog.create(active_p, merged_src, self.user)
+
+        resp = self.client.get(self._url(active_p))
+        self.assertEqual(resp.status_code, 200)
+        body = resp.content.decode()
+
+        self.assertIn("重複候補（未確認）", body)
+        self.assertIn("過去の連絡先の履歴", body)
+        self.assertNotIn("重複候補（pending）", body)
+        self.assertNotIn("過去のコンタクト（inactive 履歴）", body)
+        self.assertNotIn("inactive Contact なし", body)
+
+        pending_section = body.split("<h3>重複候補（未確認）</h3>", 1)[1].split(
+            "<h3>", 1
+        )[0]
+        pending_text = re.sub(r"<[^>]+>", "", pending_section)
+        self.assertIn("主役太郎", pending_text)
+        self.assertIn("候補花子", pending_text)
+        self.assertIn("(氏名なし)", pending_text)
+        self.assertIn("完全一致", pending_text)
+        self.assertIn("スコア：95", pending_text)
+        self.assertNotIn("rank=", pending_text)
+        self.assertNotIn("pending", pending_text)
+        self.assertNotIn(str(active_p.id), pending_text)
+        self.assertNotIn(str(other_named.id), pending_text)
+        self.assertNotIn(str(other_nameless.id), pending_text)
+
+        merge_log_section = body.split("<h3>マージログ</h3>", 1)[1].split(
+            "<h3>", 1
+        )[0]
+        merge_log_text = re.sub(r"<[^>]+>", "", merge_log_section)
+        self.assertIn("統合元次郎 → 主役太郎", merge_log_text)
+        self.assertIn("復元可能", merge_log_text)
+        self.assertNotIn("status=", merge_log_text)
+        self.assertNotIn("undoable", merge_log_text)
+        self.assertNotIn(str(active_p.id), merge_log_text)
+        self.assertNotIn(str(merged_src.id), merge_log_text)
+
     def test_merged_person_shows_inactive_contacts(self):
-        """merged Person は inactive Contact 履歴セクションを表示。"""
+        """merged Person は過去の連絡先の履歴セクションを表示。"""
         surviving = Person.objects.create()
         merged = Person.objects.create(
             status=Person.Status.MERGED, merged_into=surviving
@@ -986,7 +1100,7 @@ class PersonDetailViewTests(TestCase):
         )
         resp = self.client.get(self._url(merged))
         body = resp.content.decode()
-        self.assertIn("inactive Contact 履歴", body)
+        self.assertIn("過去の連絡先の履歴", body)
         self.assertIn("inactive-name", body)
 
 
