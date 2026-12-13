@@ -24,6 +24,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -309,12 +311,26 @@ def Execute_Merge_Only(candidate, surviving_person, merged_person, form, user):
                 )
 
         # ---- B. マージ実行（§9.3.1 手順 5〜10） ----
-        # 手順 5: PersonMergeLog 作成 + 2 回目 save で duplicate_candidate / note セット
+        # 手順 5: PersonMergeLog 作成 + 2 回目 save で duplicate_candidate / note / 氏名をセット
+        # （transfer_contacts_to / mark_as_merged の前なので両方の primary_contact が残っている）
+        merged_primary = merged_person.primary_contact
         merge_log = PersonMergeLog.create(surviving_person, merged_person, user)
         merge_log.duplicate_candidate = candidate
         merge_log.note = note
+        merge_log.surviving_person_name = (
+            surviving_primary.full_name if surviving_primary is not None else ""
+        )
+        merge_log.merged_person_name = (
+            merged_primary.full_name if merged_primary is not None else ""
+        )
         merge_log.save(
-            update_fields=["duplicate_candidate", "note", "updated_at"]
+            update_fields=[
+                "duplicate_candidate",
+                "note",
+                "surviving_person_name",
+                "merged_person_name",
+                "updated_at",
+            ]
         )
 
         # 手順 6: merged_person 配下 Contact を surviving_person に付け替え
@@ -356,6 +372,49 @@ def Execute_Merge_Only(candidate, surviving_person, merged_person, form, user):
         merge_log.record_merge_action(user)
 
 
+def _restore_person_relations(model_cls, parent_field_name, surviving_person, merged_person):
+    """DealPerson / ActivityPerson の 1 段階復元共通ヘルパー（仕様書 v1.16 §8.3）。
+
+    person=surviving_person かつ previous_person=merged_person の行だけを created_at 順に取得し、
+    親（deal / activity）ごとに：
+      - すでに merged_person の previous_person が空の行がある場合は previous_person を空にせず person のみ戻す
+      - ない場合は先頭 1 件のみ previous_person=None とし、残りは previous_person を維持して person のみ戻す
+    """
+    targets = list(
+        model_cls.objects.filter(
+            person=surviving_person,
+            previous_person=merged_person,
+        ).order_by("created_at")
+    )
+    grouped = defaultdict(list)
+    for row in targets:
+        grouped[getattr(row, parent_field_name)].append(row)
+
+    for parent_id, rows in grouped.items():
+        has_empty_row = model_cls.objects.filter(
+            **{
+                parent_field_name: parent_id,
+                "person": merged_person,
+                "previous_person__isnull": True,
+            }
+        ).exists()
+        if not has_empty_row:
+            model_cls.objects.filter(pk=rows[0].pk).update(
+                person=merged_person,
+                previous_person=None,
+            )
+            if len(rows) > 1:
+                model_cls.objects.filter(pk__in=[r.pk for r in rows[1:]]).update(
+                    person=merged_person,
+                )
+        else:
+            model_cls.objects.filter(pk__in=[r.pk for r in rows]).update(
+                person=merged_person,
+            )
+
+    return grouped
+
+
 def Execute_Merge_Undo(merge_log, form, user):
     """マージ復元の本体（仕様書 §9.5 / §13.4.5 / §11.4.6、D-4f-2 で note 連携）。
 
@@ -364,7 +423,8 @@ def Execute_Merge_Undo(merge_log, form, user):
            form: MergeUndoForm（cleaned_data['note'] を ActionLog に転記）
            user: User（復元実行者、PersonMergeLog.undone_by および ActionLog.user
                  に記録）
-    [出力] None
+    [出力] dict（contacts_restored_count / deal_persons_restored_count /
+                activity_persons_restored_count）
     [例外] ValidationError（merge_log が undoable でない場合。トランザクション開始前
            に送出するので DB は不変）
 
@@ -393,7 +453,9 @@ def Execute_Merge_Undo(merge_log, form, user):
       同一トランザクション内なので実用上問題なく、コードの読みやすさを優先する判断
       （レビュー回答「補足」）。
     """
+    from activities.models import ActivityPerson  # 循環 import を避けるため遅延 import
     from contacts.models import Contact  # 循環 import を避けるため遅延 import
+    from deals.models import DealPerson  # 循環 import を避けるため遅延 import
 
     # ---- v1.5.0: 復元権限チェック（atomic 外、仕様書 §13.3） ----
     # superuser / 実行者本人 / persons.undo_merge Permission 持ちのいずれかで通過。
@@ -413,9 +475,11 @@ def Execute_Merge_Undo(merge_log, form, user):
     # ---- B. トランザクション内（§9.5.2 手順 1〜7） ----
     with transaction.atomic():
         # 手順 1〜4: Contact のロールバック（merged_person 由来の Contact 群）
-        rollback_targets = Contact.objects.filter(
-            person=surviving_person,
-            previous_person=merged_person,
+        rollback_targets = list(
+            Contact.objects.filter(
+                person=surviving_person,
+                previous_person=merged_person,
+            )
         )
         for contact in rollback_targets:
             contact.person = contact.previous_person
@@ -431,6 +495,15 @@ def Execute_Merge_Undo(merge_log, form, user):
                     "updated_at",
                 ]
             )
+
+        # 手順 4b (v1.16 §8.3): DealPerson・ActivityPerson の 1 段階ロールバック
+        restored_deals_grouped = _restore_person_relations(
+            DealPerson, "deal_id", surviving_person, merged_person
+        )
+
+        restored_activities_grouped = _restore_person_relations(
+            ActivityPerson, "activity_id", surviving_person, merged_person
+        )
 
         # 手順 5: merged_person を active 化
         merged_person.mark_as_active()
@@ -456,6 +529,16 @@ def Execute_Merge_Undo(merge_log, form, user):
 
         # ActionLog 記録（D-4f-2：form.cleaned_data['note'] を data['note'] に転記）
         merge_log.record_undo_action(user, note)
+
+    return {
+        "contacts_restored_count": len(rollback_targets),
+        "deal_persons_restored_count": sum(
+            len(rows) for rows in restored_deals_grouped.values()
+        ),
+        "activity_persons_restored_count": sum(
+            len(rows) for rows in restored_activities_grouped.values()
+        ),
+    }
 
 
 # ---- v1.5.0 で追加: 権限判定ヘルパ（仕様書 §13.1 / §13.3 / §13.4 / §13.7） ----

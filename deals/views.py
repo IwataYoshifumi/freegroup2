@@ -38,8 +38,13 @@ from deals.permissions import (
     visible_deals_for,
 )
 from deals.services import (
+    add_deal_person,
     archive_deal,
     close_deal,
+    create_deal_with_primary_person,
+    delete_deal_person,
+    get_deal_person_row,
+    group_persons_for_display,
     reassign_deal_owner,
     reassign_deal_primary_person,
 )
@@ -124,11 +129,18 @@ class DealListView(LoginRequiredMixin, ListView):
             qs = qs.filter(
                 Q(name__icontains=q)
                 | Q(company__organization__icontains=q)
-                | Q(primary_person__primary_contact__last_name__icontains=q)
-                | Q(primary_person__primary_contact__first_name__icontains=q)
-            )
+                | (
+                    Q(deal_persons__is_primary=True)
+                    & (
+                        Q(deal_persons__person__primary_contact__last_name__icontains=q)
+                        | Q(deal_persons__person__primary_contact__first_name__icontains=q)
+                    )
+                )
+            ).distinct()
 
-        return qs.select_related("company", "owner", "primary_person__primary_contact")
+        return qs.select_related("company", "owner").prefetch_related(
+            Deal.primary_partner_prefetch()
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -191,11 +203,10 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         return Deal.objects.select_related(
             "company",
             "owner",
-            "primary_person__primary_contact",
             "source_campaign",
             "created_by",
             "updated_by",
-        )
+        ).prefetch_related(Deal.primary_partner_prefetch())
 
     def get_object(self, queryset=None):
         obj = super().get_object(queryset=queryset)
@@ -221,11 +232,12 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             .prefetch_related("activity_persons__person__primary_contact")
             .order_by("-occurred_at")
         )
-        context["deal_persons"] = (
+        raw_deal_persons = list(
             deal.deal_persons.filter(person__status=Person.Status.ACTIVE)
             .select_related("person__primary_contact__company")
             .all()
         )
+        context["deal_persons"] = group_persons_for_display(raw_deal_persons)
         context["deal_users"] = deal.deal_users.select_related("user").all()
         context["attachments"] = deal.attachments.select_related("uploaded_by").all()
         context["can_edit"] = can_edit_deal(self.request.user, deal)
@@ -264,7 +276,6 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
             try:
                 person = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
                 if person:
-                    initial["primary_person"] = person.pk
                     if not company_id and person.primary_contact and person.primary_contact.company_id:
                         company_id = str(person.primary_contact.company_id)
             except Exception:
@@ -306,27 +317,19 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
                 pass
 
         if person_obj:
-            if not deal.primary_person_id:
-                deal.primary_person = person_obj
             if not deal.company_id and person_obj.primary_contact and person_obj.primary_contact.company_id:
                 deal.company = person_obj.primary_contact.company
 
-        deal.save()
+        if person_obj and person_obj.status == Person.Status.ACTIVE:
+            deal = create_deal_with_primary_person(
+                deal,
+                person_obj,
+                self.request.user,
+                role=PersonRole.CONTACT_WINDOW,
+            )
+        else:
+            deal.save()
         self.object = deal
-
-        # 関連 Person (DealPerson) の自動紐付け
-        if person_obj:
-            try:
-                defaults = {"role": PersonRole.CONTACT_WINDOW}
-                if hasattr(DealPerson, "is_primary"):
-                    defaults["is_primary"] = True
-                DealPerson.objects.get_or_create(
-                    deal=deal,
-                    person=person_obj,
-                    defaults=defaults,
-                )
-            except Exception:
-                pass
 
         ActionLog.record(
             user=self.request.user,
@@ -569,8 +572,9 @@ class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
 
     def get_initial(self):
         initial = super().get_initial()
-        if self.deal.primary_person:
-            initial["new_person"] = self.deal.primary_person
+        primary_partner = self.deal.primary_partner
+        if primary_partner:
+            initial["new_person"] = primary_partner
         return initial
 
     def form_valid(self, form):
@@ -635,19 +639,25 @@ class DealAddPersonView(LoginRequiredMixin, View):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
-        form = DealPersonForm(request.POST)
+        form = DealPersonForm(request.POST, deal=deal)
         if form.is_valid():
-            person_rel = form.save(commit=False)
-            person_rel.deal = deal
             try:
-                person_rel.full_clean()
-                person_rel.save()
+                person_rel = add_deal_person(
+                    deal=deal,
+                    person=form.cleaned_data["person"],
+                    role=form.cleaned_data["role"],
+                    memo=form.cleaned_data["memo"],
+                )
                 if not _is_wizard_request(request):
                     messages.success(request, f"関係者「{person_rel.person}」を追加しました。")
             except Exception as e:
                 messages.error(request, f"関係者の追加に失敗しました: {e}")
         else:
-            messages.error(request, "入力内容をご確認ください。")
+            non_field = form.non_field_errors()
+            messages.error(
+                request,
+                non_field[0] if non_field else "入力内容をご確認ください。",
+            )
         next_url = request.POST.get("next") or reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         return redirect(next_url)
 
@@ -660,9 +670,12 @@ class DealDeletePersonView(LoginRequiredMixin, View):
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
         rel = get_object_or_404(DealPerson, pk=person_rel_id, deal=deal)
-        rel.delete()
-        if not _is_wizard_request(request):
-            messages.success(request, "関係者を解除しました。")
+        try:
+            delete_deal_person(rel, request.user)
+            if not _is_wizard_request(request):
+                messages.success(request, "関係者を解除しました。")
+        except ValueError as e:
+            messages.error(request, str(e))
         next_url = request.POST.get("next") or reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         return redirect(next_url)
 
@@ -711,25 +724,26 @@ class DealPersonManageView(LoginRequiredMixin, View):
 
     def get(self, request, pk):
         deal = get_object_or_404(
-            Deal.objects.select_related("company", "owner", "primary_person__primary_contact"),
+            Deal.objects.select_related("company", "owner"),
             pk=pk,
         )
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
 
-        deal_persons = deal.deal_persons.select_related(
-            "person__primary_contact__company",
-        ).all()
+        raw_deal_persons = list(
+            deal.deal_persons.select_related(
+                "person__primary_contact__company",
+            ).all()
+        )
+        grouped_deal_persons = group_persons_for_display(raw_deal_persons)
 
-        existing_person_ids = set(deal_persons.values_list("person_id", flat=True))
-        if deal.primary_person_id:
-            existing_person_ids.add(deal.primary_person_id)
+        existing_person_ids = {dp.person_id for dp in raw_deal_persons}
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.exclude(status=Person.Status.MERGED)
+                Person.objects.filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -760,7 +774,8 @@ class DealPersonManageView(LoginRequiredMixin, View):
             "deals/deal_persons_manage.html",
             {
                 "deal": deal,
-                "deal_persons": deal_persons,
+                "deal_persons": grouped_deal_persons,
+                "raw_deal_persons": raw_deal_persons,
                 "candidate_persons": person_qs,
                 "current_q": q,
                 "q": q,
@@ -951,19 +966,20 @@ class DealMembersView(LoginRequiredMixin, View):
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
 
-        deal_persons = deal.deal_persons.select_related(
-            "person__primary_contact__company",
-        ).all()
+        raw_member_persons = list(
+            deal.deal_persons.select_related(
+                "person__primary_contact__company",
+            ).all()
+        )
+        grouped_member_persons = group_persons_for_display(raw_member_persons)
 
-        existing_person_ids = set(deal_persons.values_list("person_id", flat=True))
-        if deal.primary_person_id:
-            existing_person_ids.add(deal.primary_person_id)
+        existing_person_ids = {dp.person_id for dp in raw_member_persons}
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.exclude(status=Person.Status.MERGED)
+                Person.objects.filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -992,7 +1008,8 @@ class DealMembersView(LoginRequiredMixin, View):
             "deals/deal_members.html",
             {
                 "deal": deal,
-                "deal_persons": deal_persons,
+                "deal_persons": grouped_member_persons,
+                "raw_deal_persons": raw_member_persons,
                 "candidate_persons": person_qs,
                 "current_q": q,
                 "q": q,

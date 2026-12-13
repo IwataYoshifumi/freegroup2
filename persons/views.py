@@ -371,14 +371,14 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
     def _get_person_deals_and_activities(person):
         from activities.models import Activity
         from deals.models import Deal
-        from django.db.models import Q
 
         deals = (
             Deal.objects.filter(
-                Q(primary_person=person) | Q(deal_persons__person=person),
+                deal_persons__person=person,
                 is_archived=False,
             )
-            .select_related("owner", "primary_person", "company")
+            .select_related("owner", "company")
+            .prefetch_related(Deal.primary_partner_prefetch())
             .distinct()
             .order_by("-updated_at")
         )

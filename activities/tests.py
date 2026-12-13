@@ -33,8 +33,13 @@ class ActivityModelValidationTests(TestCase):
         self.person2 = Person.objects.create()
         self.deal = Deal.objects.create(
             name="Activity Test Deal",
-            primary_person=self.person,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
 
     def test_occurred_at_future_datetime_raises_validation_error(self):
@@ -115,6 +120,41 @@ class ActivityModelValidationTests(TestCase):
         with self.assertRaises(IntegrityError):
             ActivityPerson.objects.create(activity=activity, person=self.person, role=PersonRole.CONTACT_WINDOW)
 
+    def test_activity_person_allows_coexistence_when_previous_person_is_set(self):
+        """previous_person が設定されている行は同じ (activity, person) でも並存できること。"""
+        activity = Activity.objects.create(
+            deal=self.deal,
+            activity_type=Activity.ActivityType.PHONE,
+            occurred_at=timezone.now(),
+            user=self.user,
+        )
+        old_person1 = Person.objects.create()
+        old_person2 = Person.objects.create()
+
+        ActivityPerson.objects.create(
+            activity=activity,
+            person=self.person,
+            role=PersonRole.ATTENDEE,
+        )
+        ap_merged1 = ActivityPerson.objects.create(
+            activity=activity,
+            person=self.person,
+            previous_person=old_person1,
+            role=PersonRole.CONTACT_WINDOW,
+        )
+        ap_merged2 = ActivityPerson.objects.create(
+            activity=activity,
+            person=self.person,
+            previous_person=old_person2,
+            role=PersonRole.DECISION_MAKER,
+        )
+        self.assertIsNotNone(ap_merged1.pk)
+        self.assertIsNotNone(ap_merged2.pk)
+        self.assertEqual(
+            ActivityPerson.objects.filter(activity=activity, person=self.person).count(),
+            3,
+        )
+
 
 class ActivityAdminTests(TestCase):
     """ActivityAdmin の保護制御検証（仕様書 §7.6.1）。"""
@@ -128,8 +168,13 @@ class ActivityAdminTests(TestCase):
         self.person = Person.objects.create()
         self.deal = Deal.objects.create(
             name="Admin Test Deal",
-            primary_person=self.person,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         self.activity = Activity.objects.create(
             deal=self.deal,
@@ -247,7 +292,13 @@ class ActivityPermissionTests(TestCase):
         self.privileged_user.user_permissions.add(change_act_perm, view_all_perm, edit_all_perm)
 
         self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="紐付き案件", primary_person=self.person, owner=self.user)
+        self.deal = Deal.objects.create(name="紐付き案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
         self.activity = Activity.objects.create(
             deal=self.deal,
             activity_type=Activity.ActivityType.VISIT,
@@ -330,7 +381,13 @@ class ActivityViewTests(TestCase):
         self.attendee.user_permissions.add(add_perm, change_perm)
 
         self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="提案中案件", primary_person=self.person, owner=self.user)
+        self.deal = Deal.objects.create(name="提案中案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
         self.activity = Activity.objects.create(
             deal=self.deal,
             activity_type=ActivityType.VISIT,
@@ -516,9 +573,14 @@ class ActivityViewTests(TestCase):
         deal_company = Company.objects.create(organization="株式会社テスト商事")
         deal_with_company = Deal.objects.create(
             name="商事案件",
-            primary_person=self.person,
             company=deal_company,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=deal_with_company,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         act_deal_company = Activity.objects.create(
             deal=deal_with_company,
@@ -1167,8 +1229,13 @@ class ActivityCreateInitialParamTests(TestCase):
         self.deal1 = Deal.objects.create(
             name="商事向け案件",
             company=self.company1,
-            primary_person=self.person1,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal1,
+            person=self.person1,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         self.deal2 = Deal.objects.create(
             name="別会社向け案件",
@@ -1326,7 +1393,7 @@ class ActivityWizardTests(TestCase):
         self.assertEqual(res_detail.status_code, 200)
 
     def test_activity_create_auto_copies_deal_members(self):
-        """案件から活動を作成した際、案件の primary_person、deal_persons、owner、deal_users が自動的に初期コピーされること。"""
+        """案件から活動を作成した際、案件の主担当を含む deal_persons、owner、deal_users が自動的に初期コピーされること。"""
         deal_owner = User.objects.create_user(username="deal_owner_user", password="password")
         deal_member = User.objects.create_user(username="deal_member_user", password="password")
 
@@ -1343,8 +1410,13 @@ class ActivityWizardTests(TestCase):
             name="メンバー引き継ぎ元案件",
             company=self.company,
             owner=deal_owner,
-            primary_person=person1,
             created_by=self.user,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=person1,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         DealPerson.objects.create(
             deal=deal,
@@ -1561,7 +1633,7 @@ class ActivityPersonMergeTests(TestCase):
         self.target_person.save(update_fields=["primary_contact"])
 
     def test_activity_person_merge_transfer_and_role_merge(self):
-        """マージ時に ActivityPerson がマージ先へ移行し、重複解消・role/memoマージされること。"""
+        """マージ時に ActivityPerson が削除・role/memo混合されず target へ 2 行並び、previous_person が記録されること（フェーズ3）。"""
         # act1: source (DECISION_MAKER, "重要決裁者") と target (ATTENDEE, "") が存在
         act1 = Activity.objects.create(
             activity_type=ActivityType.VISIT,
@@ -1570,13 +1642,13 @@ class ActivityPersonMergeTests(TestCase):
             user=self.user,
             memo="活動1",
         )
-        ActivityPerson.objects.create(
+        ap_source1 = ActivityPerson.objects.create(
             activity=act1,
             person=self.source_person,
             role=PersonRole.DECISION_MAKER,
             memo="重要決裁者",
         )
-        ActivityPerson.objects.create(
+        ap_target1 = ActivityPerson.objects.create(
             activity=act1,
             person=self.target_person,
             role=PersonRole.ATTENDEE,
@@ -1605,23 +1677,30 @@ class ActivityPersonMergeTests(TestCase):
         )
         self.source_person.mark_as_merged(self.target_person)
 
-        # 検証1: act1 で source が削除され、target のみ 1 件存在すること
+        # 検証1: act1 で削除されず、target に 2 件並んでいること
         self.assertFalse(act1.activity_persons.filter(person=self.source_person).exists())
-        self.assertEqual(act1.activity_persons.filter(person=self.target_person).count(), 1)
+        self.assertEqual(act1.activity_persons.filter(person=self.target_person).count(), 2)
 
-        # 検証2: act1 の target の ActivityPerson に、より優先度の高い role と memo が引き継がれていること
-        target_ap1 = act1.activity_persons.filter(person=self.target_person).first()
-        self.assertEqual(target_ap1.role, PersonRole.DECISION_MAKER)
-        self.assertEqual(target_ap1.memo, "重要決裁者")
+        # 検証2: act1 の target 行と source 由来行それぞれの role / memo が混ざらず保持され、previous_person が記録されること
+        ap_target1.refresh_from_db()
+        ap_source1.refresh_from_db()
+        self.assertEqual(ap_target1.role, PersonRole.ATTENDEE)
+        self.assertEqual(ap_target1.memo, "")
+        self.assertIsNone(ap_target1.previous_person)
+        self.assertEqual(ap_source1.person, self.target_person)
+        self.assertEqual(ap_source1.previous_person, self.source_person)
+        self.assertEqual(ap_source1.role, PersonRole.DECISION_MAKER)
+        self.assertEqual(ap_source1.memo, "重要決裁者")
 
-        # 検証3: act2 の ActivityPerson が target に移行されていること
+        # 検証3: act2 の ActivityPerson が target に移行され previous_person に source が入ること
         self.assertFalse(act2.activity_persons.filter(person=self.source_person).exists())
         self.assertEqual(act2.activity_persons.filter(person=self.target_person).count(), 1)
         target_ap2 = act2.activity_persons.filter(person=self.target_person).first()
+        self.assertEqual(target_ap2.previous_person, self.source_person)
         self.assertEqual(target_ap2.role, PersonRole.CONTACT_WINDOW)
         self.assertEqual(target_ap2.memo, "窓口担当")
 
-        # 検証4: 活動詳細画面で「Person <UUID>」が生露出せず、「マージ済み」文字列も存在せず、相手方関係者が正常に1件表示されること
+        # 検証4: 活動詳細画面で「Person <UUID>」が生露出せず、「マージ済み」文字列も存在しないこと
         resp1 = self.client.get(reverse("activities:activity_detail", kwargs={"pk": act1.pk}))
         self.assertEqual(resp1.status_code, 200)
         content1 = resp1.content.decode("utf-8")
@@ -1630,6 +1709,7 @@ class ActivityPersonMergeTests(TestCase):
         self.assertIn("佐藤 次郎（本）", content1)
         self.assertNotContains(resp1, "マージ済み")
         self.assertEqual(len(resp1.context["activity_persons"]), 1)
+        self.assertEqual(resp1.context["activity_persons"][0].role_display, "決裁者、同席者")
 
         resp2 = self.client.get(reverse("activities:activity_detail", kwargs={"pk": act2.pk}))
         self.assertEqual(resp2.status_code, 200)
@@ -1960,6 +2040,290 @@ class ActivityTitleFieldTests(TestCase):
         self.assertEqual(res_detail.status_code, 200)
         self.assertContains(res_detail, "タイトル:")
         self.assertContains(res_detail, "UI表示確認用タイトル")
+
+
+class ActivityPhase2ServicesAndFormsTests(TestCase):
+    """フェーズ2：活動側サービス層・重複チェック・active 限定・案件からの複数行引き継ぎ検証。"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="p2_act_user", password="password")
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="add_activity"),
+            Permission.objects.get(codename="change_activity"),
+            Permission.objects.get(codename="view_activity"),
+        )
+        self.company = Company.objects.create(organization="フェーズ2活動会社")
+        self.p_active1 = Person.objects.create()
+        Contact.objects.create(
+            person=self.p_active1,
+            company=self.company,
+            last_name="鈴木",
+            first_name="次郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_active1.primary_contact = Contact.objects.get(person=self.p_active1)
+        self.p_active1.save(update_fields=["primary_contact"])
+
+        self.p_old = Person.objects.create()
+        self.p_archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        Contact.objects.create(
+            person=self.p_archived,
+            company=self.company,
+            last_name="活動アーカイブ検索",
+            first_name="三郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_archived.primary_contact = Contact.objects.get(person=self.p_archived)
+        self.p_archived.save(update_fields=["primary_contact"])
+
+    def test_delete_activity_person_deletes_all_rows_for_same_person_without_actionlog(self):
+        """同じ人が 2 行あるとき delete_activity_person で両方削除され、ActionLog が残らないこと。"""
+        from actionlogs.models import ActionLog
+        from activities.services import delete_activity_person, get_activity_person_row
+
+        activity = Activity.objects.create(
+            occurred_at=timezone.now(),
+            activity_type=ActivityType.VISIT,
+            user=self.user,
+        )
+        ap_merged = ActivityPerson.objects.create(
+            activity=activity,
+            person=self.p_active1,
+            previous_person=self.p_old,
+            role=PersonRole.ATTENDEE,
+        )
+        ap_normal = ActivityPerson.objects.create(
+            activity=activity,
+            person=self.p_active1,
+            role=PersonRole.CONTACT_WINDOW,
+        )
+
+        self.assertEqual(get_activity_person_row(activity, self.p_active1).pk, ap_normal.pk)
+
+        before_logs = ActionLog.objects.count()
+        deleted = delete_activity_person(ap_merged, self.user)
+        self.assertEqual(deleted, 2)
+        self.assertEqual(activity.activity_persons.filter(person=self.p_active1).count(), 0)
+        self.assertEqual(ActionLog.objects.count(), before_logs)
+
+    def test_activity_create_does_not_crash_when_deal_has_two_rows_for_same_person(self):
+        """マージで同じ人が 2 行並んでいる案件から活動を作成しても MultipleObjectsReturned 等で落ちないこと。"""
+        deal = Deal.objects.create(
+            name="2行並存元案件",
+            company=self.company,
+            owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            previous_person=self.p_old,
+            role=PersonRole.DECISION_MAKER,
+            memo="マージ元メモ",
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.p_active1,
+            role=PersonRole.CONTACT_WINDOW,
+            memo="通常メモ",
+            is_primary=True,
+        )
+
+        self.client.login(username="p2_act_user", password="password")
+        res = self.client.post(
+            f"{reverse('activities:activity_create')}?person={self.p_active1.id}",
+            data={
+                "activity_type": ActivityType.PHONE,
+                "direction": Direction.OUTGOING,
+                "occurred_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
+                "deal": str(deal.id),
+                "person_id": str(self.p_active1.id),
+                "memo": "2行並存引き継ぎテスト",
+            },
+        )
+        self.assertEqual(res.status_code, 302)
+        activity = Activity.objects.get(memo="2行並存引き継ぎテスト")
+        self.assertEqual(
+            activity.activity_persons.filter(person=self.p_active1).count(),
+            1,
+        )
+
+    def test_manual_add_rejects_duplicate_with_previous_person_row_and_excludes_archived(self):
+        """previous_person あり行と同じ人を手動追加できず、archived は追加候補にも出ず保存時も弾かれること。"""
+        from activities.forms import ActivityPersonForm
+        from activities.services import add_activity_person, group_persons_for_display
+
+        activity = Activity.objects.create(
+            occurred_at=timezone.now(),
+            activity_type=ActivityType.VISIT,
+            user=self.user,
+        )
+        ActivityPerson.objects.create(
+            activity=activity,
+            person=self.p_active1,
+            previous_person=self.p_old,
+            role=PersonRole.ATTENDEE,
+            memo="マージメモ",
+        )
+
+        # group_persons_for_display が activities.services からも使えること
+        grouped = group_persons_for_display(
+            activity.activity_persons.select_related("person").all()
+        )
+        self.assertEqual(len(grouped), 1)
+        self.assertFalse(grouped[0].is_primary)
+
+        with self.assertRaises(ValidationError):
+            add_activity_person(activity, self.p_active1, role=PersonRole.CONTACT_WINDOW)
+        with self.assertRaises(ValidationError):
+            add_activity_person(activity, self.p_archived, role=PersonRole.ATTENDEE)
+
+        dup_form = ActivityPersonForm(
+            data={"person": str(self.p_active1.id), "role": PersonRole.ATTENDEE, "memo": ""},
+            activity=activity,
+        )
+        self.assertFalse(dup_form.is_valid())
+
+        archived_form = ActivityPersonForm(
+            data={"person": str(self.p_archived.id), "role": PersonRole.ATTENDEE, "memo": ""},
+            activity=activity,
+        )
+        self.assertFalse(archived_form.is_valid())
+
+        self.client.login(username="p2_act_user", password="password")
+        for url_name in ("activities:activity_persons_manage", "activities:activity_members"):
+            res = self.client.get(reverse(url_name, kwargs={"pk": activity.pk}) + "?q=活動アーカイブ検索")
+            self.assertEqual(res.status_code, 200)
+            self.assertNotIn(self.p_archived, list(res.context["candidate_persons"]))
+
+        self.client.post(
+            reverse("activities:activity_add_person", kwargs={"pk": activity.pk}),
+            data={"person": str(self.p_active1.id), "role": PersonRole.ATTENDEE, "memo": ""},
+        )
+        self.assertEqual(activity.activity_persons.filter(person=self.p_active1).count(), 1)
+
+
+class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
+    """フェーズ4b：活動側の1人まとめ表示・「外す」一括削除・admin 保護の検証。"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="p4b_act_user", password="password")
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="add_activity"),
+            Permission.objects.get(codename="change_activity"),
+            Permission.objects.get(codename="view_activity"),
+        )
+        self.superuser = User.objects.create_superuser(
+            username="p4b_act_admin", email="p4b_act@example.com", password="password"
+        )
+        self.company = Company.objects.create(organization="活動4b株式会社")
+
+        self.p1 = Person.objects.create(status=Person.Status.ACTIVE)
+        c1 = Contact.objects.create(
+            person=self.p1,
+            company=self.company,
+            last_name="活動まとめ",
+            first_name="一郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p1.primary_contact = c1
+        self.p1.save(update_fields=["primary_contact"])
+
+        self.p2 = Person.objects.create(status=Person.Status.ACTIVE)
+        c2 = Contact.objects.create(
+            person=self.p2,
+            company=self.company,
+            last_name="活動まとめ",
+            first_name="二郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p2.primary_contact = c2
+        self.p2.save(update_fields=["primary_contact"])
+
+        self.p_merged = Person.objects.create(status=Person.Status.MERGED, merged_into=self.p1)
+
+        self.activity = Activity.objects.create(
+            title="フェーズ4b活動",
+            activity_type=ActivityType.VISIT,
+            direction=Direction.OUTGOING,
+            occurred_at=timezone.now(),
+            user=self.user,
+        )
+        self.ap1_normal = ActivityPerson.objects.create(
+            activity=self.activity,
+            person=self.p1,
+            role=PersonRole.ATTENDEE,
+            memo="通常活動メモ",
+        )
+        self.ap1_merged = ActivityPerson.objects.create(
+            activity=self.activity,
+            person=self.p1,
+            previous_person=self.p_merged,
+            role=PersonRole.DECISION_MAKER,
+            memo="マージ活動メモ",
+        )
+        self.ap2 = ActivityPerson.objects.create(
+            activity=self.activity,
+            person=self.p2,
+            role=PersonRole.CONTACT_WINDOW,
+            memo="二郎メモ",
+        )
+
+    def test_activity_views_group_same_person_rows_and_show_grouped_count(self):
+        self.client.login(username="p4b_act_user", password="password")
+
+        # 1. 活動詳細（3行 -> 2人にまとまり、バッジも2名）
+        resp_detail = self.client.get(reverse("activities:activity_detail", kwargs={"pk": self.activity.pk}))
+        self.assertEqual(resp_detail.status_code, 200)
+        self.assertEqual(len(resp_detail.context["activity_persons"]), 2)
+        self.assertContains(resp_detail, "2名")
+        self.assertContains(resp_detail, "同席者、決裁者")
+        self.assertContains(resp_detail, "通常活動メモ")
+        self.assertContains(resp_detail, "マージ活動メモ")
+
+        # 2. 活動一覧（同じ人がカンマ区切りで重複表示されないこと）
+        resp_list = self.client.get(reverse("activities:activity_list") + "?mode=all&user_id=")
+        self.assertEqual(resp_list.status_code, 200)
+        list_html = resp_list.content.decode("utf-8")
+        self.assertIn("活動まとめ 一郎", list_html)
+        self.assertNotIn("活動まとめ 一郎, 活動まとめ 一郎", list_html)
+
+        # 3. 参加者管理・メンバー画面（通常=2人まとめ、編集=生3行）
+        for url_name in ("activities:activity_persons_manage", "activities:activity_members"):
+            url = reverse(url_name, kwargs={"pk": self.activity.pk})
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(len(resp.context["activity_persons"]), 2)
+            self.assertContains(resp, "2名")
+            self.assertContains(resp, "同席者、決裁者")
+
+            resp_edit = self.client.get(f"{url}?edit=1")
+            self.assertEqual(resp_edit.status_code, 200)
+            self.assertEqual(len(resp_edit.context["raw_activity_persons"]), 3)
+            self.assertContains(resp_edit, "2名")
+
+    def test_activity_delete_person_view_deletes_all_rows_for_person(self):
+        self.client.login(username="p4b_act_user", password="password")
+        manage_url = reverse("activities:activity_persons_manage", kwargs={"pk": self.activity.pk})
+        del_url = reverse(
+            "activities:activity_delete_person",
+            kwargs={"pk": self.activity.pk, "person_rel_id": self.ap1_normal.id},
+        )
+        resp = self.client.post(del_url, data={"next": manage_url}, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.activity.activity_persons.filter(person=self.p1).count(), 0)
+        self.assertContains(resp, "1名")
+
+    def test_activity_person_admin_readonly_previous_person(self):
+        from django.test import RequestFactory
+
+        site = AdminSite()
+        ap_admin = ActivityPersonAdmin(ActivityPerson, site)
+        rf = RequestFactory()
+        req = rf.get("/admin/")
+        req.user = self.superuser
+
+        for obj in (None, self.ap1_normal):
+            self.assertEqual(ap_admin.get_readonly_fields(req, obj), ["previous_person"])
 
 
 

@@ -84,13 +84,6 @@ class Deal(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=255)
-    primary_person = models.ForeignKey(
-        "persons.Person",
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="deals_as_primary",
-    )
     company = models.ForeignKey(
         "companies.Company",
         on_delete=models.PROTECT,
@@ -220,6 +213,39 @@ class Deal(models.Model):
         """現在の stage に応じたバッジ用インラインスタイル文字列を返す。"""
         return self.STAGE_BADGE_STYLES.get(self.stage, self.DEFAULT_STAGE_BADGE_STYLE)
 
+    @staticmethod
+    def primary_partner_prefetch():
+        """Deal 一覧・詳細で主担当パーソンを N+1 なく解決するための Prefetch を返す。"""
+        return models.Prefetch(
+            "deal_persons",
+            queryset=DealPerson.objects.filter(is_primary=True).select_related(
+                "person__primary_contact",
+                "person__merged_into",
+            ),
+            to_attr="_prefetched_primary_deal_persons",
+        )
+
+    @property
+    def primary_partner(self):
+        """相手方の主担当パーソン（DealPerson.is_primary=True）を返す。"""
+        if hasattr(self, "_prefetched_primary_deal_persons"):
+            dps = self._prefetched_primary_deal_persons
+            return dps[0].person if dps else None
+        if (
+            hasattr(self, "_prefetched_objects_cache")
+            and "deal_persons" in self._prefetched_objects_cache
+        ):
+            for dp in self.deal_persons.all():
+                if dp.is_primary:
+                    return dp.person
+            return None
+        dp = (
+            self.deal_persons.filter(is_primary=True)
+            .select_related("person__primary_contact", "person__merged_into")
+            .first()
+        )
+        return dp.person if dp else None
+
     @property
     def expected_value(self):
         """予想売上（金額 × 確度%）。未入力時は None。"""
@@ -250,7 +276,15 @@ class DealPerson(models.Model):
         on_delete=models.CASCADE,
         related_name="deal_persons",
     )
+    previous_person = models.ForeignKey(
+        "persons.Person",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     role = models.CharField(max_length=30, choices=PersonRole.choices)
+    is_primary = models.BooleanField(default=False, verbose_name="主担当")
     memo = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -261,20 +295,18 @@ class DealPerson(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["deal", "person"],
+                condition=models.Q(previous_person__isnull=True),
                 name="unique_deal_person",
+            ),
+            models.UniqueConstraint(
+                fields=["deal"],
+                condition=models.Q(is_primary=True),
+                name="unique_deal_primary_person",
             ),
         ]
 
     def clean(self):
         super().clean()
-        if (
-            self.deal_id
-            and self.person_id
-            and self.deal.primary_person_id == self.person_id
-        ):
-            raise ValidationError(
-                "主担当者（相手方）と同じPersonをDealPersonに登録することはできません。"
-            )
 
     def __str__(self):
         return f"{self.deal.name} - {self.person} ({self.get_role_display()})"

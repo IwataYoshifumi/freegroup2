@@ -915,6 +915,29 @@ class PersonDetailViewTests(TestCase):
         # デフォルト status は UNDOABLE → 「復元可能」バッジが出る
         self.assertIn("復元可能", body)
 
+    def test_active_person_merge_logs_section_links_to_merge_log_detail(self):
+        """active Person 詳細のマージログ欄が「詳細（準備中）」ではなくマージログ詳細へリンクすること。"""
+        active_p, _ = self._make_active_with_primary()
+        merged_p = Person.objects.create(
+            status=Person.Status.MERGED, merged_into=active_p
+        )
+        log = PersonMergeLog.objects.create(
+            surviving_person=active_p,
+            merged_person=merged_p,
+            executed_at=timezone.now(),
+            executed_by=self.user,
+        )
+        resp = self.client.get(self._url(active_p))
+        self.assertEqual(resp.status_code, 200)
+        body = resp.content.decode()
+        detail_url = reverse("duplicates:merge_log_detail", kwargs={"pk": log.pk})
+        self.assertIn(detail_url, body)
+        merge_log_section = body.split("<h3>マージログ</h3>", 1)[1].split(
+            "<h3>", 1
+        )[0]
+        self.assertNotIn("詳細（準備中）", merge_log_section)
+        self.assertIn(">詳細</a>", merge_log_section)
+
     def test_merged_person_shows_inactive_contacts(self):
         """merged Person は inactive Contact 履歴セクションを表示。"""
         surviving = Person.objects.create()
@@ -1796,8 +1819,13 @@ class PersonDetailActionButtonsTests(TestCase):
         # 関連案件
         self.deal1 = Deal.objects.create(
             name="花子主担当案件",
-            primary_person=self.person,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal1,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         self.deal2 = Deal.objects.create(
             name="花子関係者案件",
@@ -1841,9 +1869,10 @@ class PersonDetailActionButtonsTests(TestCase):
         activities_list = list(resp.context["activities"])
         self.assertIn(self.activity, activities_list)
 
-        # 2. テーブル内に各案件・活動名が表示されていること
+        # 2. テーブル内に各案件・活動名・主担当が表示されていること
         self.assertIn("花子主担当案件", html)
         self.assertIn("花子関係者案件", html)
+        self.assertIn("佐藤 花子", html)
         self.assertIn("花子様訪問商談", html)
 
         # 3. 画面上部のアクション帯に新規案件・活動記録ボタンが存在しないこと
@@ -1946,6 +1975,49 @@ class PersonDetailActionButtonsTests(TestCase):
         self.assertIn("紐づく案件はありません。", html)
         self.assertIn("活動履歴（0件）", html)
         self.assertIn("紐づく活動履歴はありません。", html)
+
+    def test_person_detail_deals_distinct_when_multiple_deal_person_rows_and_shows_primary_partner(self):
+        """同一人物にマージ由来を含む2行の DealPerson があっても関連案件が重複せず、主担当列は is_primary=True の人を表示すること。"""
+        from deals.models import Deal, DealPerson, PersonRole
+
+        merged_old = Person.objects.create(status=Person.Status.MERGED, merged_into=self.person)
+        other_primary = Person.objects.create(status=Person.Status.ACTIVE)
+        other_contact = Contact.objects.create(
+            person=other_primary,
+            last_name="別社",
+            first_name="主担当",
+            status=Contact.Status.PRIMARY,
+        )
+        other_primary.primary_contact = other_contact
+        other_primary.save(update_fields=["primary_contact"])
+
+        dup_deal = Deal.objects.create(name="2行並存重複防止案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=dup_deal,
+            person=self.person,
+            role=PersonRole.ATTENDEE,
+            is_primary=False,
+        )
+        DealPerson.objects.create(
+            deal=dup_deal,
+            person=self.person,
+            previous_person=merged_old,
+            role=PersonRole.TECHNICAL,
+            is_primary=False,
+        )
+        DealPerson.objects.create(
+            deal=dup_deal,
+            person=other_primary,
+            role=PersonRole.DECISION_MAKER,
+            is_primary=True,
+        )
+
+        url = reverse("persons:person_detail", kwargs={"pk": self.person.pk})
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        deals_list = list(resp.context["deals"])
+        self.assertEqual(deals_list.count(dup_deal), 1)
+        self.assertContains(resp, "別社 主担当")
 
 
 class ViewerActionButtonsGuardedTests(TestCase):

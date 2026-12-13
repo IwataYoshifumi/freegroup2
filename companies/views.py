@@ -74,7 +74,14 @@ class CompanyDetailView(LoginRequiredMixin, DetailView):
         context["contacts"] = company.contacts.order_by(
             "last_name", "first_name"
         )
-        deals = company.deals.filter(is_archived=False).order_by("-created_at")
+        from deals.models import Deal
+
+        deals = (
+            company.deals.filter(is_archived=False)
+            .select_related("owner")
+            .prefetch_related(Deal.primary_partner_prefetch())
+            .order_by("-created_at")
+        )
         context["deals"] = deals
         from activities.models import Activity
         context["activities"] = (

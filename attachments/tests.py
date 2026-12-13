@@ -14,7 +14,7 @@ from django.utils import timezone
 from activities.models import Activity
 from attachments.admin import AttachmentAdmin
 from attachments.models import Attachment
-from deals.models import Deal
+from deals.models import Deal, DealPerson, DealUser, PersonRole, UserRole
 from persons.models import Person
 
 User = get_user_model()
@@ -32,8 +32,13 @@ class AttachmentModelConstraintTests(TestCase):
         self.person = Person.objects.create()
         self.deal = Deal.objects.create(
             name="Test Deal",
-            primary_person=self.person,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         self.activity = Activity.objects.create(
             deal=self.deal,
@@ -114,8 +119,13 @@ class AttachmentDeletionSignalTests(TransactionTestCase):
         self.person = Person.objects.create()
         self.deal = Deal.objects.create(
             name="Test Deal Signal",
-            primary_person=self.person,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         self.activity = Activity.objects.create(
             deal=self.deal,
@@ -234,8 +244,13 @@ class AttachmentServiceTests(TransactionTestCase):
         self.privileged_user.user_permissions.add(edit_all_deals_perm)
 
         self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="添付ファイルテスト案件", primary_person=self.person, owner=self.owner)
-        from deals.models import DealUser, UserRole
+        self.deal = Deal.objects.create(name="添付ファイルテスト案件", owner=self.owner)
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
         DealUser.objects.create(deal=self.deal, user=self.attendee, role=UserRole.SUPPORT)
 
         self.attachment = Attachment.objects.create(
@@ -315,8 +330,13 @@ class AttachmentViewTests(TestCase):
             )
 
         self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="ViewTest案件", primary_person=self.person, owner=self.owner)
-        from deals.models import DealUser, UserRole
+        self.deal = Deal.objects.create(name="ViewTest案件", owner=self.owner)
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
         DealUser.objects.create(deal=self.deal, user=self.attendee, role=UserRole.SUPPORT)
 
         self.attachment = Attachment.objects.create(

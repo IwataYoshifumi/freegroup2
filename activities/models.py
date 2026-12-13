@@ -102,6 +102,22 @@ class Activity(models.Model):
         if self.occurred_at and self.occurred_at > timezone.now():
             raise ValidationError({"occurred_at": "実施日時に未来の日時は指定できません。"})
 
+    @property
+    def grouped_activity_persons(self):
+        """同一人物の ActivityPerson 複数行を 1 人分にまとめて返す（仕様書 v1.16 §8.2）。"""
+        from deals.services import group_persons_for_display
+
+        if (
+            hasattr(self, "_prefetched_objects_cache")
+            and "activity_persons" in self._prefetched_objects_cache
+        ):
+            rows = list(self.activity_persons.all())
+        else:
+            rows = list(
+                self.activity_persons.select_related("person__primary_contact").all()
+            )
+        return group_persons_for_display(rows)
+
     def has_view_permission(self, user):
         from activities.permissions import can_view_activity
 
@@ -129,6 +145,13 @@ class ActivityPerson(models.Model):
         on_delete=models.CASCADE,
         related_name="activity_persons",
     )
+    previous_person = models.ForeignKey(
+        "persons.Person",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     role = models.CharField(max_length=30, choices=PersonRole.choices)
     memo = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -140,6 +163,7 @@ class ActivityPerson(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["activity", "person"],
+                condition=models.Q(previous_person__isnull=True),
                 name="unique_activity_person",
             ),
         ]

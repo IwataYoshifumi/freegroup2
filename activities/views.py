@@ -24,7 +24,14 @@ from activities.permissions import (
     can_view_activity,
     visible_activities_for,
 )
-from activities.services import archive_activity, get_unfollowed_campaign_persons
+from activities.services import (
+    add_activity_person,
+    archive_activity,
+    delete_activity_person,
+    get_activity_person_row,
+    get_unfollowed_campaign_persons,
+    group_persons_for_display,
+)
 from back_navigator.back_navigator import BackNavigator
 from companies.models import Company
 from deals.models import PersonRole, UserRole
@@ -356,11 +363,12 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         activity = self.object
-        context["activity_persons"] = (
+        raw_activity_persons = list(
             activity.activity_persons.filter(person__status=Person.Status.ACTIVE)
             .select_related("person__primary_contact__company")
             .all()
         )
+        context["activity_persons"] = group_persons_for_display(raw_activity_persons)
         context["activity_users"] = activity.activity_users.select_related("user").all()
         context["attachments"] = activity.attachments.select_related("uploaded_by").all()
         context["can_edit"] = can_edit_activity(self.request.user, activity)
@@ -446,19 +454,17 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         # 案件に紐づく場合の初期自動引き継ぎ
         if activity.deal:
             deal = activity.deal
-            # 相手方パーソン
-            if deal.primary_person and deal.primary_person.status == Person.Status.ACTIVE:
-                ActivityPerson.objects.get_or_create(
-                    activity=activity,
-                    person=deal.primary_person,
-                    defaults={"role": PersonRole.CONTACT_WINDOW},
-                )
-            for dp in deal.deal_persons.filter(person__status=Person.Status.ACTIVE):
-                ActivityPerson.objects.get_or_create(
-                    activity=activity,
-                    person=dp.person,
-                    defaults={"role": dp.role, "memo": dp.memo},
-                )
+            # 相手方パーソン（主担当 DealPerson を含めてコピー）
+            for dp in deal.deal_persons.filter(person__status=Person.Status.ACTIVE).order_by(
+                "-is_primary", "created_at"
+            ):
+                if get_activity_person_row(activity, dp.person) is None:
+                    ActivityPerson.objects.create(
+                        activity=activity,
+                        person=dp.person,
+                        role=dp.role,
+                        memo=dp.memo,
+                    )
 
             # 社内同席者
             if deal.owner:
@@ -482,11 +488,15 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         if person_id:
             try:
                 person = Person.objects.get(pk=person_id)
-                ActivityPerson.objects.get_or_create(
-                    activity=activity,
-                    person=person,
-                    defaults={"role": PersonRole.ATTENDEE},
-                )
+                if (
+                    person.status == Person.Status.ACTIVE
+                    and get_activity_person_row(activity, person) is None
+                ):
+                    ActivityPerson.objects.create(
+                        activity=activity,
+                        person=person,
+                        role=PersonRole.ATTENDEE,
+                    )
             except (Person.DoesNotExist, ValueError):
                 pass
 
@@ -630,19 +640,25 @@ class ActivityAddPersonView(LoginRequiredMixin, View):
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
-        form = ActivityPersonForm(request.POST)
+        form = ActivityPersonForm(request.POST, activity=activity)
         if form.is_valid():
-            rel = form.save(commit=False)
-            rel.activity = activity
             try:
-                rel.full_clean()
-                rel.save()
+                rel = add_activity_person(
+                    activity=activity,
+                    person=form.cleaned_data["person"],
+                    role=form.cleaned_data["role"],
+                    memo=form.cleaned_data["memo"],
+                )
                 if not _is_wizard_request(request):
                     messages.success(request, f"関係者「{rel.person}」を追加しました。")
             except Exception as e:
                 messages.error(request, f"関係者の追加に失敗しました: {e}")
         else:
-            messages.error(request, "入力内容をご確認ください。")
+            non_field = form.non_field_errors()
+            messages.error(
+                request,
+                non_field[0] if non_field else "入力内容をご確認ください。",
+            )
         next_url = request.POST.get("next") or reverse("activities:activity_detail", kwargs={"pk": activity.pk})
         return redirect(next_url)
 
@@ -655,7 +671,7 @@ class ActivityDeletePersonView(LoginRequiredMixin, View):
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
         rel = get_object_or_404(ActivityPerson, pk=person_rel_id, activity=activity)
-        rel.delete()
+        delete_activity_person(rel, request.user)
         if not _is_wizard_request(request):
             messages.success(request, "関係者を解除しました。")
         next_url = request.POST.get("next") or reverse("activities:activity_detail", kwargs={"pk": activity.pk})
@@ -715,17 +731,20 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
 
-        activity_persons = activity.activity_persons.select_related(
-            "person__primary_contact__company",
-        ).all()
+        raw_activity_persons = list(
+            activity.activity_persons.select_related(
+                "person__primary_contact__company",
+            ).all()
+        )
+        grouped_activity_persons = group_persons_for_display(raw_activity_persons)
 
-        existing_person_ids = set(activity_persons.values_list("person_id", flat=True))
+        existing_person_ids = {ap.person_id for ap in raw_activity_persons}
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.exclude(status=Person.Status.MERGED)
+                Person.objects.filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -756,7 +775,8 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
             "activities/activity_persons_manage.html",
             {
                 "activity": activity,
-                "activity_persons": activity_persons,
+                "activity_persons": grouped_activity_persons,
+                "raw_activity_persons": raw_activity_persons,
                 "candidate_persons": person_qs,
                 "current_q": q,
                 "q": q,
@@ -947,17 +967,20 @@ class ActivityMembersView(LoginRequiredMixin, View):
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
 
-        activity_persons = activity.activity_persons.select_related(
-            "person__primary_contact__company",
-        ).all()
+        raw_member_persons = list(
+            activity.activity_persons.select_related(
+                "person__primary_contact__company",
+            ).all()
+        )
+        grouped_member_persons = group_persons_for_display(raw_member_persons)
 
-        existing_person_ids = set(activity_persons.values_list("person_id", flat=True))
+        existing_person_ids = {ap.person_id for ap in raw_member_persons}
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.exclude(status=Person.Status.MERGED)
+                Person.objects.filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -986,7 +1009,8 @@ class ActivityMembersView(LoginRequiredMixin, View):
             "activities/activity_members.html",
             {
                 "activity": activity,
-                "activity_persons": activity_persons,
+                "activity_persons": grouped_member_persons,
+                "raw_activity_persons": raw_member_persons,
                 "candidate_persons": person_qs,
                 "current_q": q,
                 "q": q,

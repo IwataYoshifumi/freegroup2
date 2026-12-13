@@ -22,6 +22,9 @@ class ActivityPersonAdmin(admin.ModelAdmin):
     list_filter = ("role",)
     autocomplete_fields = ("activity", "person")
 
+    def get_readonly_fields(self, request, obj=None):
+        return ["previous_person"]
+
 
 @admin.register(ActivityUser)
 class ActivityUserAdmin(admin.ModelAdmin):

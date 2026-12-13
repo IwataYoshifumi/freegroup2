@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from activities.models import Activity, ActivityPerson, ActivityUser
+from persons.models import Person
 
 
 class ActivityForm(forms.ModelForm):
@@ -62,7 +63,27 @@ class ActivityForm(forms.ModelForm):
 
 
 class ActivityPersonForm(forms.ModelForm):
-    """活動関係者（社外パーソン）追加フォーム。"""
+    """活動関係者（社外パーソン）追加フォーム（previous_person を問わず全行重複チェック、active 限定）。"""
+
+    def __init__(self, *args, activity=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.activity = activity
+        self.fields["person"].queryset = Person.objects.filter(
+            status=Person.Status.ACTIVE
+        )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        person = cleaned_data.get("person")
+        if person is not None and person.status != Person.Status.ACTIVE:
+            raise ValidationError("有効（通常）状態のパーソン以外は追加できません。")
+        target_activity = self.activity or getattr(self.instance, "activity", None)
+        if target_activity is not None and person is not None:
+            if ActivityPerson.objects.filter(
+                activity=target_activity, person=person
+            ).exists():
+                raise ValidationError("この相手方はすでに登録されています。")
+        return cleaned_data
 
     class Meta:
         model = ActivityPerson

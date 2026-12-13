@@ -133,8 +133,8 @@
                 <a href="{% append_back_url detail_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="詳細" aria-label="詳細"><i class="bi bi-search"></i></a>
               </td>
               <td>{{ log.executed_at|date:"Y/m/d H:i" }}</td>
-              <td>{{ log.surviving_person.primary_contact.full_name|default:"(氏名なし)" }}</td>
-              <td>{{ log.merged_person.primary_contact.full_name|default:"(氏名なし)" }}</td>
+              <td>{{ log.surviving_person_display_name }}</td>
+              <td>{{ log.merged_person_display_name }}</td>
               <td>
                 {% if log.status == "undoable" %}
                   <span class="app-status-badge app-status-badge--success">復元可能</span>
@@ -160,9 +160,9 @@
         <a href="{% append_back_url detail_url back %}" class="app-list-card" style="display:block; text-decoration:none; color:inherit;">
           <div class="app-list-card__main">
             <strong>
-              {{ log.surviving_person.primary_contact.full_name|default:"(氏名なし)" }}
+              {{ log.surviving_person_display_name }}
               ←
-              {{ log.merged_person.primary_contact.full_name|default:"(氏名なし)" }}
+              {{ log.merged_person_display_name }}
             </strong>
             {% if log.status == "undoable" %}
               <span class="app-status-badge app-status-badge--success">復元可能</span>
