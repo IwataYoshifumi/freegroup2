@@ -498,9 +498,8 @@
             <li>
               {{ ml.merged_person_id }} → {{ ml.surviving_person_id }}
               <span class="app-muted">（status={{ ml.status }}）</span>
-              <a href="#" class="is-disabled" aria-disabled="true" title="準備中">
-                詳細（準備中）
-              </a>
+              {% url 'duplicates:merge_log_detail' pk=ml.pk as merge_log_detail_url %}
+              <a href="{% append_back_url merge_log_detail_url back %}">詳細</a>
             </li>
           {% endfor %}
         </ul>

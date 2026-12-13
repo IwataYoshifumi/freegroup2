@@ -2720,6 +2720,8 @@ class _PersonMergeLogViewTestBase(_DuplicatesTestBase):
         self.merged_contact.previous_status = Contact.Status.PRIMARY
         self.merged_contact.status = Contact.Status.INACTIVE
         self.merged_contact.save()
+        # 実際のマージ後状態（status='merged', primary_contact=None）に揃える。
+        self.merged.mark_as_merged(self.surviving)
 
     def _make_log(self, *, user=None, status=None, executed_at=None):
         log = PersonMergeLog.create(self.surviving, self.merged, user or self.user)
@@ -2873,6 +2875,41 @@ class PersonMergeLogDetailViewTests(_PersonMergeLogViewTestBase):
         resp = self.client.get(self._url(log.pk))
         self.assertContains(resp, "このマージを復元する")
 
+    def test_detail_shows_deal_and_activity_undo_preview_without_stale_notice(self):
+        """詳細画面に案件の相手方・活動の参加者プレビューが出て、古い実装予定文言が無いこと。"""
+        from activities.models import Activity, ActivityPerson, ActivityType
+        from deals.models import Deal, DealPerson, PersonRole
+
+        deal = Deal.objects.create(name="詳細プレビュー案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.surviving,
+            previous_person=self.merged,
+            role=PersonRole.TECHNICAL,
+        )
+        act = Activity.objects.create(
+            occurred_at=timezone.now(),
+            activity_type=ActivityType.VISIT,
+            user=self.user,
+            memo="詳細プレビュー活動",
+        )
+        ActivityPerson.objects.create(
+            activity=act,
+            person=self.surviving,
+            previous_person=self.merged,
+            role=PersonRole.DECISION_MAKER,
+        )
+
+        log = self._make_log(status=PersonMergeLog.Status.UNDOABLE)
+        resp = self.client.get(self._url(log.pk))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "案件の相手方（1件）")
+        self.assertContains(resp, "詳細プレビュー案件")
+        self.assertContains(resp, "活動の参加者（1件）")
+        self.assertContains(resp, "技術・実務評価者")
+        self.assertContains(resp, "決裁者")
+        self.assertNotContains(resp, "D-4f-2 で実装予定")
+
     def test_undo_button_hidden_when_undone(self):
         """undone（is_undoable=False）のとき復元ボタンは表示されない。"""
         log = self._make_log(status=PersonMergeLog.Status.UNDONE)
@@ -2928,15 +2965,6 @@ class PersonMergeLogConfirmUndoViewTests(_PersonMergeLogViewTestBase):
     def _detail_url(self, pk):
         return reverse("duplicates:merge_log_detail", kwargs={"pk": pk})
 
-    def _prepare_merged_state(self):
-        """Execute_Merge_Undo 実行可能なマージ後状態に merged Person を整える
-        （mark_as_active() のガード `status in (MERGED, ARCHIVED)` を通すため）。
-        """
-        self.merged.status = Person.Status.MERGED
-        self.merged.merged_into = self.surviving
-        self.merged.primary_contact = None
-        self.merged.save()
-
     # ---- GET ----
     def test_get_unauthenticated_redirects(self):
         log = self._make_log()
@@ -2985,8 +3013,29 @@ class PersonMergeLogConfirmUndoViewTests(_PersonMergeLogViewTestBase):
 
     # ---- POST ----
     def test_post_valid_executes_undo(self):
-        """valid POST → Execute_Merge_Undo 実行 → status=undone + 成功 message + 20 番リダイレクト。"""
-        self._prepare_merged_state()
+        """valid POST → Execute_Merge_Undo 実行 → status=undone + 3件数メッセージ（業務語）+ 20 番リダイレクト。"""
+        from activities.models import Activity, ActivityPerson, ActivityType
+        from deals.models import Deal, DealPerson, PersonRole
+
+        deal = Deal.objects.create(name="メッセージ確認案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.surviving,
+            previous_person=self.merged,
+            role=PersonRole.CONTACT_WINDOW,
+        )
+        act = Activity.objects.create(
+            occurred_at=timezone.now(),
+            activity_type=ActivityType.VISIT,
+            user=self.user,
+        )
+        ActivityPerson.objects.create(
+            activity=act,
+            person=self.surviving,
+            previous_person=self.merged,
+            role=PersonRole.ATTENDEE,
+        )
+
         log = self._make_log(status=PersonMergeLog.Status.UNDOABLE)
         resp = self.client.post(
             self._url(log.pk),
@@ -2999,10 +3048,15 @@ class PersonMergeLogConfirmUndoViewTests(_PersonMergeLogViewTestBase):
         self.assertEqual(log.undone_by, self.user)
         msgs = [str(m) for m in resp.context["messages"]]
         self.assertTrue(any("マージを復元しました" in m for m in msgs))
+        self.assertTrue(any("連絡先 1 件" in m for m in msgs))
+        self.assertTrue(any("案件の相手方 1 件" in m for m in msgs))
+        self.assertTrue(any("活動の参加者 1 件" in m for m in msgs))
+        self.assertTrue(any("有効な状態" in m for m in msgs))
+        self.assertFalse(any("active 状態" in m for m in msgs))
+        self.assertFalse(any("Contact" in m for m in msgs))
 
     def test_post_valid_records_action_log_with_note(self):
         """valid POST → ActionLog に action='undone' + data={"note": ...} 記録。"""
-        self._prepare_merged_state()
         log = self._make_log(status=PersonMergeLog.Status.UNDOABLE)
         self.client.post(
             self._url(log.pk),
@@ -3014,7 +3068,6 @@ class PersonMergeLogConfirmUndoViewTests(_PersonMergeLogViewTestBase):
 
     def test_post_valid_does_not_change_merge_log_note(self):
         """復元 note は merge_log.note に書かれない（マージ時 note と分離）。"""
-        self._prepare_merged_state()
         log = self._make_log(status=PersonMergeLog.Status.UNDOABLE)
         log.note = "マージ時のメモ"
         log.save(update_fields=["note", "updated_at"])
@@ -3082,6 +3135,41 @@ class PersonMergeLogDetailUndoLinkTests(_PersonMergeLogViewTestBase):
         # append_back_url で ?back=... が付くため、URL の先頭部分のみで照合
         self.assertContains(resp, confirm_undo_url)
         self.assertContains(resp, "このマージを復元する")
+
+    def test_detail_shows_deal_and_activity_undo_preview_without_stale_notice(self):
+        """詳細画面に案件の相手方・活動の参加者プレビューが出て、古い実装予定文言が無いこと。"""
+        from activities.models import Activity, ActivityPerson, ActivityType
+        from deals.models import Deal, DealPerson, PersonRole
+
+        deal = Deal.objects.create(name="詳細プレビュー案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.surviving,
+            previous_person=self.merged,
+            role=PersonRole.TECHNICAL,
+        )
+        act = Activity.objects.create(
+            occurred_at=timezone.now(),
+            activity_type=ActivityType.VISIT,
+            user=self.user,
+            memo="詳細プレビュー活動",
+        )
+        ActivityPerson.objects.create(
+            activity=act,
+            person=self.surviving,
+            previous_person=self.merged,
+            role=PersonRole.DECISION_MAKER,
+        )
+
+        log = self._make_log(status=PersonMergeLog.Status.UNDOABLE)
+        resp = self.client.get(self._url(log.pk))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "案件の相手方（1件）")
+        self.assertContains(resp, "詳細プレビュー案件")
+        self.assertContains(resp, "活動の参加者（1件）")
+        self.assertContains(resp, "技術・実務評価者")
+        self.assertContains(resp, "決裁者")
+        self.assertNotContains(resp, "D-4f-2 で実装予定")
 
 
 class Phase7DuplicatesViewAuthTests(_PersonMergeLogViewTestBase):
@@ -3216,7 +3304,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
 
         form = MergeUndoForm(data={"confirmed": "on", "note": "フェーズ3テスト復元"})
         self.assertTrue(form.is_valid(), form.errors)
-        Execute_Merge_Undo(merge_log, form, self.user)
+        return Execute_Merge_Undo(merge_log, form, self.user)
 
     def test_execute_merge_only_transfers_without_deleting_or_mixing_preserves_is_primary_and_skips_updated_at(self):
         """Execute_Merge_Only で統合先に同じ人がいても 2 行並び、役割/メモ・is_primary・archived/closed・updated_at が保たれること。"""
@@ -3344,7 +3432,15 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         self.assertContains(resp, "1 件の活動の参加者")
 
         # 復元で元の person に戻り、previous_person が空・主担当（primary_partner）も戻ること
-        self._run_execute_merge_undo(merge_log)
+        undo_result = self._run_execute_merge_undo(merge_log)
+        self.assertEqual(
+            undo_result,
+            {
+                "contacts_restored_count": 1,
+                "deal_persons_restored_count": 2,
+                "activity_persons_restored_count": 1,
+            },
+        )
 
         deal_b_only.refresh_from_db()
         deal_both.refresh_from_db()
@@ -3472,4 +3568,107 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         form = MergeUndoForm(data={"confirmed": "on", "note": "分岐4確認"})
         self.assertTrue(form.is_valid(), form.errors)
         return form
+
+
+class Phase6PersonMergeLogNameTests(_PersonMergeLogViewTestBase):
+    """フェーズ6：PersonMergeLog の氏名保存・解決順・3画面表示の検証。"""
+
+    def test_execute_merge_only_saves_both_names_and_shows_on_all_three_screens(self):
+        """Execute_Merge_Only で両方の氏名が保存され、一覧・詳細・復元確認に出ること。"""
+        from duplicates.services.merge_executor import Execute_Merge_Only
+
+        surviving, _ = self._make_person_with_primary("残存花子", created_by=self.user)
+        merged, _ = self._make_person_with_primary("統合三郎", created_by=self.user)
+        candidate = self._make_candidate(surviving, merged, group_id=uuid.uuid4())
+        choice = "person_a" if candidate.person_a_id == surviving.id else "person_b"
+        form = MergeForm(
+            candidate=candidate,
+            surviving_person=surviving,
+            merged_person=merged,
+            data={
+                "review_decision": "merged",
+                "review_result": ["same_card"],
+                "surviving_person_choice": choice,
+            },
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        Execute_Merge_Only(candidate, surviving, merged, form, self.user)
+
+        log = PersonMergeLog.objects.get(
+            surviving_person=surviving, merged_person=merged
+        )
+        self.assertEqual(log.surviving_person_name, "残存花子")
+        self.assertEqual(log.merged_person_name, "統合三郎")
+
+        for url in (
+            reverse("duplicates:merge_log_list"),
+            reverse("duplicates:merge_log_detail", kwargs={"pk": log.pk}),
+            reverse("duplicates:merge_log_confirm_undo", kwargs={"pk": log.pk}),
+        ):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "残存花子")
+            self.assertContains(resp, "統合三郎")
+            self.assertNotContains(resp, "(氏名なし)")
+
+    def test_legacy_empty_name_undoable_falls_back_to_previous_primary_on_three_screens(self):
+        """保存列が空の既存 UNDOABLE ログは Contact(previous_person, previous_status='primary') で補完。"""
+        log = self._make_log(status=PersonMergeLog.Status.UNDOABLE)
+        self.assertEqual(log.merged_person_name, "")
+
+        for url in (
+            reverse("duplicates:merge_log_list"),
+            reverse("duplicates:merge_log_detail", kwargs={"pk": log.pk}),
+            reverse("duplicates:merge_log_confirm_undo", kwargs={"pk": log.pk}),
+        ):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "統合元次郎")
+            self.assertNotContains(resp, "(氏名なし)")
+
+    def test_legacy_empty_name_undone_uses_primary_contact(self):
+        """保存列が空の UNDONE ログは復元済み merged_person.primary_contact から氏名が出る。"""
+        undone_merged, undone_pc = self._make_person_with_primary(
+            "復元済み四郎", created_by=self.user
+        )
+        log = PersonMergeLog.create(self.surviving, undone_merged, self.user)
+        log.mark_as_undone(self.user)
+
+        self.assertEqual(log.get_merged_person_display_name(), "復元済み四郎")
+
+        list_resp = self.client.get(
+            reverse("duplicates:merge_log_list") + "?searched=1&status=undone"
+        )
+        self.assertContains(list_resp, "復元済み四郎")
+        detail_resp = self.client.get(
+            reverse("duplicates:merge_log_detail", kwargs={"pk": log.pk})
+        )
+        self.assertContains(detail_resp, "復元済み四郎")
+
+    def test_unresolvable_name_falls_back_to_no_name_without_surviving_fallback(self):
+        """保存列も Contact 痕跡も無い LOCKED ログは統合先氏名へフォールバックせず '(氏名なし)' になる。"""
+        # merged_contact の previous_person を別の人（surviving）へ上書きし、元氏名が辿れない LOCKED 状態を模擬
+        self.merged_contact.previous_person = self.surviving
+        self.merged_contact.save(update_fields=["previous_person", "updated_at"])
+        log = self._make_log(status=PersonMergeLog.Status.LOCKED)
+
+        self.assertEqual(log.get_merged_person_display_name(), "(氏名なし)")
+
+        list_resp = self.client.get(
+            reverse("duplicates:merge_log_list") + "?searched=1&status=locked"
+        )
+        self.assertContains(list_resp, "(氏名なし)")
+        detail_resp = self.client.get(
+            reverse("duplicates:merge_log_detail", kwargs={"pk": log.pk})
+        )
+        self.assertContains(detail_resp, "(氏名なし)")
+
+        # UNDOABLE でも previous_person/primary が無ければ '(氏名なし)'（get_same_person_unit に逃げない）
+        log_undoable = self._make_log(status=PersonMergeLog.Status.UNDOABLE)
+        self.assertEqual(log_undoable.get_merged_person_display_name(), "(氏名なし)")
+        confirm_resp = self.client.get(
+            reverse("duplicates:merge_log_confirm_undo", kwargs={"pk": log_undoable.pk})
+        )
+        self.assertContains(confirm_resp, "(氏名なし)")
+
 

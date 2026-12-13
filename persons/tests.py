@@ -915,6 +915,29 @@ class PersonDetailViewTests(TestCase):
         # デフォルト status は UNDOABLE → 「復元可能」バッジが出る
         self.assertIn("復元可能", body)
 
+    def test_active_person_merge_logs_section_links_to_merge_log_detail(self):
+        """active Person 詳細のマージログ欄が「詳細（準備中）」ではなくマージログ詳細へリンクすること。"""
+        active_p, _ = self._make_active_with_primary()
+        merged_p = Person.objects.create(
+            status=Person.Status.MERGED, merged_into=active_p
+        )
+        log = PersonMergeLog.objects.create(
+            surviving_person=active_p,
+            merged_person=merged_p,
+            executed_at=timezone.now(),
+            executed_by=self.user,
+        )
+        resp = self.client.get(self._url(active_p))
+        self.assertEqual(resp.status_code, 200)
+        body = resp.content.decode()
+        detail_url = reverse("duplicates:merge_log_detail", kwargs={"pk": log.pk})
+        self.assertIn(detail_url, body)
+        merge_log_section = body.split("<h3>マージログ</h3>", 1)[1].split(
+            "<h3>", 1
+        )[0]
+        self.assertNotIn("詳細（準備中）", merge_log_section)
+        self.assertIn(">詳細</a>", merge_log_section)
+
     def test_merged_person_shows_inactive_contacts(self):
         """merged Person は inactive Contact 履歴セクションを表示。"""
         surviving = Person.objects.create()

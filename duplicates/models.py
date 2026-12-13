@@ -348,6 +348,8 @@ class PersonMergeLog(models.Model):
         on_delete=models.PROTECT,
         related_name="merge_logs_as_merged",
     )
+    surviving_person_name = models.CharField(max_length=255, blank=True, default="")
+    merged_person_name = models.CharField(max_length=255, blank=True, default="")
     duplicate_candidate = models.ForeignKey(
         DuplicateCandidate,
         on_delete=models.PROTECT,
@@ -480,9 +482,112 @@ class PersonMergeLog(models.Model):
         """
         return cls._get_for_person(person, status=cls.Status.UNDOABLE)
 
+    @classmethod
+    def build_previous_primary_name_map(cls, person_ids):
+        """指定 Person ID 群について、直近マージの元 primary Contact から氏名辞書を返す。"""
+        from contacts.models import Contact  # 循環 import を避けるため遅延 import
+
+        ids = [pid for pid in person_ids if pid is not None]
+        if not ids:
+            return {}
+        name_map = {}
+        for c in Contact.objects.filter(
+            previous_person_id__in=ids,
+            previous_status=Contact.Status.PRIMARY,
+        ):
+            if c.full_name:
+                name_map.setdefault(c.previous_person_id, c.full_name)
+        return name_map
+
+    @classmethod
+    def attach_display_names(cls, logs):
+        """一覧表示用：必要な Contact 補完を 1 クエリでまとめ引きし、各ログへキャッシュする。"""
+        logs_list = list(logs)
+        need_prev_ids = []
+        for log in logs_list:
+            if (
+                not log.merged_person_name
+                and log.status == cls.Status.UNDOABLE
+                and log.merged_person_id
+            ):
+                need_prev_ids.append(log.merged_person_id)
+            if (
+                not log.surviving_person_name
+                and log.surviving_person_id
+                and (
+                    log.surviving_person.primary_contact is None
+                    or not log.surviving_person.primary_contact.full_name
+                )
+            ):
+                need_prev_ids.append(log.surviving_person_id)
+        prev_name_map = cls.build_previous_primary_name_map(need_prev_ids)
+        for log in logs_list:
+            log._cached_merged_display_name = log.get_merged_person_display_name(
+                prev_name_map
+            )
+            log._cached_surviving_display_name = (
+                log.get_surviving_person_display_name(prev_name_map)
+            )
+        return logs_list
+
     # ------------------------------------------------------------------
     # インスタンスメソッド（仕様書 §10.8.2）
     # ------------------------------------------------------------------
+
+    def _lookup_previous_primary_name(self, person_id, prev_name_map):
+        if prev_name_map is not None:
+            return prev_name_map.get(person_id, "")
+        return self.build_previous_primary_name_map([person_id]).get(person_id, "")
+
+    def get_merged_person_display_name(self, prev_name_map=None):
+        """統合元（merged_person）の表示氏名を解決する。
+
+        解決順:
+          1. 保存済み氏名（merged_person_name）
+          2. 復元可能（status='undoable'）なら Contact(previous_person, previous_status='primary')
+          3. 復元済み（status='undone'）なら merged_person.primary_contact
+          4. いずれも無ければ '(氏名なし)'（統合先へのフォールバックは行わない）
+        """
+        if self.merged_person_name:
+            return self.merged_person_name
+        if self.status == self.Status.UNDOABLE and self.merged_person_id:
+            name = self._lookup_previous_primary_name(
+                self.merged_person_id, prev_name_map
+            )
+            if name:
+                return name
+        if self.status == self.Status.UNDONE and self.merged_person_id:
+            pc = self.merged_person.primary_contact
+            if pc is not None and pc.full_name:
+                return pc.full_name
+        return "(氏名なし)"
+
+    def get_surviving_person_display_name(self, prev_name_map=None):
+        """統合先（surviving_person）の表示氏名を解決する。"""
+        if self.surviving_person_name:
+            return self.surviving_person_name
+        if self.surviving_person_id:
+            pc = self.surviving_person.primary_contact
+            if pc is not None and pc.full_name:
+                return pc.full_name
+            name = self._lookup_previous_primary_name(
+                self.surviving_person_id, prev_name_map
+            )
+            if name:
+                return name
+        return "(氏名なし)"
+
+    @property
+    def merged_person_display_name(self):
+        if hasattr(self, "_cached_merged_display_name"):
+            return self._cached_merged_display_name
+        return self.get_merged_person_display_name()
+
+    @property
+    def surviving_person_display_name(self):
+        if hasattr(self, "_cached_surviving_display_name"):
+            return self._cached_surviving_display_name
+        return self.get_surviving_person_display_name()
 
     def is_undoable(self):
         """復元可能かどうかの判定（仕様書 §10.8.2）。

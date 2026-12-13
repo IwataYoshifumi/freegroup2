@@ -311,12 +311,26 @@ def Execute_Merge_Only(candidate, surviving_person, merged_person, form, user):
                 )
 
         # ---- B. マージ実行（§9.3.1 手順 5〜10） ----
-        # 手順 5: PersonMergeLog 作成 + 2 回目 save で duplicate_candidate / note セット
+        # 手順 5: PersonMergeLog 作成 + 2 回目 save で duplicate_candidate / note / 氏名をセット
+        # （transfer_contacts_to / mark_as_merged の前なので両方の primary_contact が残っている）
+        merged_primary = merged_person.primary_contact
         merge_log = PersonMergeLog.create(surviving_person, merged_person, user)
         merge_log.duplicate_candidate = candidate
         merge_log.note = note
+        merge_log.surviving_person_name = (
+            surviving_primary.full_name if surviving_primary is not None else ""
+        )
+        merge_log.merged_person_name = (
+            merged_primary.full_name if merged_primary is not None else ""
+        )
         merge_log.save(
-            update_fields=["duplicate_candidate", "note", "updated_at"]
+            update_fields=[
+                "duplicate_candidate",
+                "note",
+                "surviving_person_name",
+                "merged_person_name",
+                "updated_at",
+            ]
         )
 
         # 手順 6: merged_person 配下 Contact を surviving_person に付け替え
@@ -409,7 +423,8 @@ def Execute_Merge_Undo(merge_log, form, user):
            form: MergeUndoForm（cleaned_data['note'] を ActionLog に転記）
            user: User（復元実行者、PersonMergeLog.undone_by および ActionLog.user
                  に記録）
-    [出力] None
+    [出力] dict（contacts_restored_count / deal_persons_restored_count /
+                activity_persons_restored_count）
     [例外] ValidationError（merge_log が undoable でない場合。トランザクション開始前
            に送出するので DB は不変）
 
@@ -460,9 +475,11 @@ def Execute_Merge_Undo(merge_log, form, user):
     # ---- B. トランザクション内（§9.5.2 手順 1〜7） ----
     with transaction.atomic():
         # 手順 1〜4: Contact のロールバック（merged_person 由来の Contact 群）
-        rollback_targets = Contact.objects.filter(
-            person=surviving_person,
-            previous_person=merged_person,
+        rollback_targets = list(
+            Contact.objects.filter(
+                person=surviving_person,
+                previous_person=merged_person,
+            )
         )
         for contact in rollback_targets:
             contact.person = contact.previous_person
@@ -480,11 +497,11 @@ def Execute_Merge_Undo(merge_log, form, user):
             )
 
         # 手順 4b (v1.16 §8.3): DealPerson・ActivityPerson の 1 段階ロールバック
-        _restore_person_relations(
+        restored_deals_grouped = _restore_person_relations(
             DealPerson, "deal_id", surviving_person, merged_person
         )
 
-        _restore_person_relations(
+        restored_activities_grouped = _restore_person_relations(
             ActivityPerson, "activity_id", surviving_person, merged_person
         )
 
@@ -512,6 +529,16 @@ def Execute_Merge_Undo(merge_log, form, user):
 
         # ActionLog 記録（D-4f-2：form.cleaned_data['note'] を data['note'] に転記）
         merge_log.record_undo_action(user, note)
+
+    return {
+        "contacts_restored_count": len(rollback_targets),
+        "deal_persons_restored_count": sum(
+            len(rows) for rows in restored_deals_grouped.values()
+        ),
+        "activity_persons_restored_count": sum(
+            len(rows) for rows in restored_activities_grouped.values()
+        ),
+    }
 
 
 # ---- v1.5.0 で追加: 権限判定ヘルパ（仕様書 §13.1 / §13.3 / §13.4 / §13.7） ----

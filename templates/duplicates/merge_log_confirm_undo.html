@@ -16,9 +16,9 @@
 
   <div class="app-alert app-alert--danger" style="max-width:1100px;">
     <strong>この操作は取り消せません。</strong>
-    {{ merged_person.primary_contact.full_name|default:"(氏名なし)" }} を有効状態に戻し、
+    {{ merge_log.merged_person_display_name }} を有効状態に戻し、
     {{ undo_preview.contacts_to_restore|length }} 件の連絡先が
-    {{ merged_person.primary_contact.full_name|default:"(氏名なし)" }} 配下に戻されます。
+    {{ merge_log.merged_person_display_name }} 配下に戻されます。
     あわせて、{{ undo_preview.deal_persons_to_restore_count }} 件の案件の相手方、
     {{ undo_preview.activity_persons_to_restore_count }} 件の活動の参加者も戻されます。
   </div>
@@ -36,11 +36,11 @@
       </div>
       <div class="app-detail-item">
         <dt class="app-detail-label">サバイブ側</dt>
-        <dd class="app-detail-value">{{ surviving_person.primary_contact.full_name|default:"(氏名なし)" }}</dd>
+        <dd class="app-detail-value">{{ merge_log.surviving_person_display_name }}</dd>
       </div>
       <div class="app-detail-item">
         <dt class="app-detail-label">マージド側</dt>
-        <dd class="app-detail-value">{{ merged_person.primary_contact.full_name|default:"(氏名なし)" }}</dd>
+        <dd class="app-detail-value">{{ merge_log.merged_person_display_name }}</dd>
       </div>
     </dl>
   </section>
@@ -49,7 +49,7 @@
     <div class="app-section__header"><h2>復元プレビュー</h2></div>
     <div class="app-form-grid">
       <div class="app-form__group">
-        <h3>マージド側（{{ merged_person.primary_contact.full_name|default:"-" }}）に戻る連絡先</h3>
+        <h3>マージド側（{{ merge_log.merged_person_display_name }}）に戻る連絡先</h3>
         {% if undo_preview.contacts_to_restore %}
           <dl class="app-detail-list">
             {% for c in undo_preview.contacts_to_restore %}

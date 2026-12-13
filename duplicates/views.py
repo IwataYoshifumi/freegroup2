@@ -8,8 +8,8 @@ DuplicateCandidateGroupUpdateView：重複候補レビュー画面（URL 17 番�
   仕様書 §11.5.2 の 5 ステップで次ペアを表示、POST で 3 値分岐サービス。
 PersonMergeLogListView：マージログ一覧（URL 19 番、D-4f-1）。
   status / user で絞り込み、-executed_at 降順、20 件ページネーション。
-PersonMergeLogDetailView：マージログ詳細（URL 20 番、D-4f-1）。
-  実行情報 + status + 復元プレビュー（get_undo_preview）+ 復元ボタン（D-4f-2 で実装）。
+PersonMergeLogDetailView：マージログ詳細（URL 20 番、D-4f-1 / D-4f-2）。
+  実行情報 + status + 復元プレビュー（get_undo_preview）+ 復元確認画面へのリンク。
 PersonMergeLogConfirmUndoView：マージ復元確認 + 実行（URL 21 番、D-4f-2）。
   GET で確認画面、POST で MergeUndoForm 検証 → Execute_Merge_Undo 実行。
   is_undoable 競合検出と messages による UX フィードバック付き。
@@ -754,15 +754,9 @@ class DuplicateCandidateGroupDetailView(
         merged_person_ids = [
             ml.merged_person_id for ml in merge_log_by_candidate.values()
         ]
-        name_by_prev_person = {}
-        if merged_person_ids:
-            for c in Contact.objects.filter(
-                previous_person_id__in=merged_person_ids,
-                previous_status=Contact.Status.PRIMARY,
-            ):
-                name_by_prev_person.setdefault(
-                    c.previous_person_id, c.full_name
-                )
+        name_by_prev_person = PersonMergeLog.build_previous_primary_name_map(
+            merged_person_ids
+        )
 
         for candidate in reviewed_candidates:
             ml = merge_log_by_candidate.get(candidate.id)
@@ -1218,6 +1212,7 @@ class PersonMergeLogListView(LoginRequiredMixin, PermissionRequiredMixin, ListVi
             "",
             ["status", "user", "searched", "page"],
         )
+        PersonMergeLog.attach_display_names(context["merge_logs"])
         context["back"] = back
         context["valid_statuses"] = list(self._VALID_STATUSES)
         context["selected_statuses"] = self._get_selected_statuses()
@@ -1237,8 +1232,8 @@ class PersonMergeLogDetailView(LoginRequiredMixin, PermissionRequiredMixin, View
     表示内容：実行情報 / status / surviving / merged / duplicate_candidate /
     undone 情報 / note / 復元プレビュー（get_undo_preview の dict）。
 
-    復元ボタン：is_undoable=True のときテンプレ側で「準備中」グレーアウト表示
-    （21 番 PersonMergeLogConfirmUndoView は D-4f-2 で別途実装）。
+    復元ボタン：is_undoable=True のとき 21 番 PersonMergeLogConfirmUndoView への
+    リンクを表示。
 
     認可（Phase 7 段3-2、rev20 No.20 ★2）：persons.merge_person（No.19 一覧と同一）。
     """
@@ -1349,30 +1344,23 @@ class PersonMergeLogConfirmUndoView(LoginRequiredMixin, PermissionRequiredMixin,
         if not form.is_valid():
             return self._render_confirm_page(request, merge_log, form)
 
-        # 復元実行前に preview の Contact 件数を取得（成功 message に使用）。
-        # merged.primary_contact はマージ完了直後 None なので、復元すると ACTIVE に
-        # 戻る Contact（contacts_to_restore のうち previous_status='primary' の 1 件）の
-        # full_name を表示用に取得する。
-        preview = merge_log.get_undo_preview()
-        contacts_to_restore_count = preview["contacts_to_restore"].count()
-        restored_primary = preview["contacts_to_restore"].filter(
-            previous_status="primary"
-        ).first()
-        merged_person_name = (
-            restored_primary.full_name if restored_primary else "(氏名なし)"
-        )
+        merged_person_name = merge_log.get_merged_person_display_name()
 
         try:
-            Execute_Merge_Undo(merge_log, form, request.user)
+            undo_result = Execute_Merge_Undo(merge_log, form, request.user)
         except ValidationError as e:
             messages.error(request, str(e))
             return redirect("duplicates:merge_log_detail", pk=merge_log.pk)
 
+        contacts_count = undo_result["contacts_restored_count"]
+        deal_persons_count = undo_result["deal_persons_restored_count"]
+        activity_persons_count = undo_result["activity_persons_restored_count"]
         messages.success(
             request,
             (
-                f"マージを復元しました。{merged_person_name} が active 状態に戻り、"
-                f"{contacts_to_restore_count} 件の Contact が戻されました。"
+                f"マージを復元しました。{merged_person_name} が有効な状態に戻り、"
+                f"連絡先 {contacts_count} 件、案件の相手方 {deal_persons_count} 件、"
+                f"活動の参加者 {activity_persons_count} 件が戻されました。"
             ),
         )
         return redirect("duplicates:merge_log_detail", pk=merge_log.pk)
