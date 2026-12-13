@@ -5,6 +5,7 @@ User-Person 紐づけの入口を確認画面 accounts:link_user_person_confirm 
 """
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
 
@@ -106,9 +107,10 @@ class HomeNoCandidatePromptTests(TestCase):
 
 
 class CrossAppNavDrawerTests(TestCase):
-    """横断ナビ（名刺管理・メール配信・ユーザ管理）はトップバー（PC横並び .app-app-switcher ＋
-    スマホ▼ .app-app-dropdown）に出し、ドロワー（≡）はアプリ内サイドバーのみ。≡ は
-    サイドバーありページ（body.has-sidebar）でのみ。カウントは一意な nav aria-label で確認。
+    """横断ナビ（名刺管理・会社管理・案件管理・活動管理・メール配信・ユーザ管理の 6 アプリ構成）は
+    トップバー（PC横並び .app-app-switcher ＋ スマホ▼ .app-app-dropdown）に出し、
+    ドロワー（≡）はアプリ内サイドバーのみ。≡ はサイドバーありページ（body.has-sidebar）でのみ。
+    カウントは一意な nav aria-label で確認。
 
     横断ナビ aria-label="アプリ切り替え" は常に2（switcher＋dropdown、どちらもトップバー）。
     3 になる場合はドロワーに横断ナビが残っている＝撤去漏れの検出になる。"""
@@ -116,6 +118,14 @@ class CrossAppNavDrawerTests(TestCase):
     def test_home_has_no_sidebar_flag_and_nav_only_in_topbar(self):
         user = User.objects.create_user(
             username="nav_user", password="d", email="n@example.com"
+        )
+        user.user_permissions.add(
+            Permission.objects.get(
+                codename="view_person", content_type__app_label="persons"
+            ),
+            Permission.objects.get(
+                codename="view_campaign", content_type__app_label="mailings"
+            ),
         )
         self.client.force_login(user)
         resp = self.client.get(reverse("home"))
@@ -129,6 +139,26 @@ class CrossAppNavDrawerTests(TestCase):
         self.assertContains(resp, "メール配信", count=2)
         # 権限の無いユーザにはユーザ管理は出ない（出し分け維持）。
         self.assertNotContains(resp, "ユーザ管理")
+
+    def test_home_without_permissions_hides_nav_items(self):
+        user = User.objects.create_user(
+            username="nav_noperm", password="d", email="noperm@example.com"
+        )
+        self.client.force_login(user)
+        resp = self.client.get(reverse("home"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, '<body class="">')
+        self.assertContains(resp, 'aria-label="アプリ切り替え"', count=2)
+        self.assertContains(resp, 'class="app-app-dropdown"')
+        for label in (
+            "名刺管理",
+            "会社管理",
+            "案件管理",
+            "活動管理",
+            "メール配信",
+            "ユーザ管理",
+        ):
+            self.assertNotContains(resp, label)
 
     def test_home_user_mgmt_shown_for_superuser(self):
         admin = User.objects.create_superuser(

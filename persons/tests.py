@@ -938,6 +938,41 @@ class PersonDetailViewTests(TestCase):
         self.assertNotIn("詳細（準備中）", merge_log_section)
         self.assertIn(">詳細</a>", merge_log_section)
 
+    def test_active_person_pending_duplicates_links_without_disabled_placeholder(self):
+        """active Person 詳細の重複候補（pending）欄に「詳細（準備中）」が無く既存画面へリンクすること。"""
+        import uuid
+
+        from duplicates.models import DuplicateCandidate
+
+        active_p, _ = self._make_active_with_primary()
+        other_grouped = Person.objects.create(status=Person.Status.ACTIVE)
+        other_ungrouped = Person.objects.create(status=Person.Status.ACTIVE)
+        gid = uuid.uuid4()
+        for other, grp in ((other_grouped, gid), (other_ungrouped, None)):
+            pa, pb = (active_p, other) if active_p.id < other.id else (other, active_p)
+            DuplicateCandidate.objects.create(
+                person_a=pa,
+                person_b=pb,
+                group_id=grp,
+                score=100,
+                rank=DuplicateCandidate.Rank.EXACT_MATCH,
+                review_status=DuplicateCandidate.ReviewStatus.PENDING,
+            )
+
+        resp = self.client.get(self._url(active_p))
+        self.assertEqual(resp.status_code, 200)
+        body = resp.content.decode()
+        self.assertNotIn("詳細（準備中）", body)
+        pending_section = body.split("<h3>重複候補（pending）</h3>", 1)[1].split(
+            "<h3>", 1
+        )[0]
+        self.assertIn(
+            reverse("duplicates:duplicate_group_detail", kwargs={"group_id": gid}),
+            pending_section,
+        )
+        self.assertIn(reverse("duplicates:duplicate_group_list"), pending_section)
+        self.assertIn(">詳細</a>", pending_section)
+
     def test_merged_person_shows_inactive_contacts(self):
         """merged Person は inactive Contact 履歴セクションを表示。"""
         surviving = Person.objects.create()
