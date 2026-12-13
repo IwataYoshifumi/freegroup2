@@ -4,13 +4,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 import secrets
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from companies.models import Company
+from deals.permissions import can_view_deal
 from persons.models import Person
 from quotations.currencies import get_enabled_currency_codes
 from quotations.models import (
@@ -20,6 +21,12 @@ from quotations.models import (
     Quotation,
     QuotationItem,
     QuotationStatus,
+)
+from quotations.permissions import (
+    can_edit_quotation,
+    can_finalize_quotation,
+    can_view_quotation,
+    is_document_admin,
 )
 from quotations.services.calculation import calculate_document_totals
 from quotations.services.numbering import issue_document_number
@@ -178,6 +185,10 @@ def create_quotation(
     memo: str = "",
 ) -> Quotation:
     """見積書を下書きで新規作成し、番号採番と自社設定初期値反映を行う（§6.3）。"""
+    if not user or not user.is_authenticated or not user.has_perm("quotations.add_quotation"):
+        raise PermissionDenied("見積書を作成する権限がありません。")
+    if deal is not None and not (is_document_admin(user) or can_view_deal(user, deal)):
+        raise PermissionDenied("指定された案件を閲覧する権限がありません。")
     _validate_selected_company_and_person(company=company, person=person)
 
     profile = CompanyProfile.load()
@@ -255,6 +266,8 @@ def update_quotation_header(
 
     with transaction.atomic():
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if not can_edit_quotation(user, quotation):
+            raise PermissionDenied("この見積書を編集する権限がありません。")
         if quotation.status != QuotationStatus.DRAFT:
             raise ValidationError("確定済みの見積書ヘッダは変更できません。")
 
@@ -313,6 +326,8 @@ def finalize_quotation(quotation_or_id, user) -> Quotation:
             Quotation.objects.select_for_update(of=("self",))
             .get(pk=q_id)
         )
+        if not can_finalize_quotation(user, quotation):
+            raise PermissionDenied("この見積書を確定する権限がありません。")
         revised_from = None
         if quotation.revised_from_id is not None:
             revised_from = Quotation.objects.select_for_update(of=("self",)).get(
@@ -434,6 +449,8 @@ def unfinalize_quotation(quotation_or_id, user) -> Quotation:
 
     with transaction.atomic():
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if not can_finalize_quotation(user, quotation):
+            raise PermissionDenied("この見積書の確定を取り消す権限がありません。")
         if quotation.status != QuotationStatus.FINALIZED:
             raise ValidationError("提出前かつ確定状態の見積書のみ確定を取り消せます。")
 
@@ -486,6 +503,8 @@ def mark_quotation_submitted(quotation_or_id, user) -> Quotation:
 
     with transaction.atomic():
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if not can_finalize_quotation(user, quotation):
+            raise PermissionDenied("この見積書を提出済にする権限がありません。")
         if quotation.status != QuotationStatus.FINALIZED:
             raise ValidationError("確定状態の見積書のみ提出済にできます。")
 
@@ -530,6 +549,8 @@ def lose_quotation(
 
     with transaction.atomic():
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if not can_finalize_quotation(user, quotation):
+            raise PermissionDenied("この見積書を失注にする権限がありません。")
         if quotation.status not in (
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,
@@ -572,6 +593,8 @@ def cancel_quotation(quotation_or_id, user) -> Quotation:
 
     with transaction.atomic():
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if not can_finalize_quotation(user, quotation):
+            raise PermissionDenied("この見積書を取り消す権限がありません。")
         if quotation.status not in (
             QuotationStatus.DRAFT,
             QuotationStatus.FINALIZED,
@@ -603,6 +626,8 @@ def revise_quotation(source_or_id, user) -> Quotation:
 
     with transaction.atomic():
         source = Quotation.objects.select_for_update(of=("self",)).get(pk=src_id)
+        if not can_finalize_quotation(user, source):
+            raise PermissionDenied("この見積書を改訂する権限がありません。")
         if source.status not in (
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,
@@ -688,11 +713,20 @@ def revise_quotation(source_or_id, user) -> Quotation:
 
 def copy_quotation(source_or_id, user, *, target_deal=None) -> Quotation:
     """見積書を別の案件または案件なしへ新しい見積番号でコピーする（§6.7 / §12.4）。"""
+    if not user or not user.is_authenticated or not user.has_perm("quotations.add_quotation"):
+        raise PermissionDenied("見積書を作成する権限がありません。")
+    if target_deal is not None and not (
+        is_document_admin(user) or can_view_deal(user, target_deal)
+    ):
+        raise PermissionDenied("コピー先の案件を閲覧する権限がありません。")
+
     src_id = source_or_id.id if isinstance(source_or_id, Quotation) else source_or_id
     profile = CompanyProfile.load()
 
     with transaction.atomic():
         source = Quotation.objects.select_for_update(of=("self",)).get(pk=src_id)
+        if not can_view_quotation(user, source):
+            raise PermissionDenied("コピー元の見積書を閲覧する権限がありません。")
         issued_on = timezone.localdate()
         valid_until = _resolve_valid_until(issued_on, profile)
 

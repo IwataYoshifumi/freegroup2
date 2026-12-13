@@ -1,6 +1,7 @@
 from dataclasses import dataclass
+from decimal import Decimal
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
@@ -279,3 +280,78 @@ def archive_deal(deal: Deal, user) -> Deal:
             data={"deal_id": str(deal.id)},
         )
         return deal
+
+
+def change_deal_stage(deal: Deal, stage: str, user) -> Deal:
+    """オープンなステージ間で案件ステージを変更する（見積書DB仕様書 §11.1 / 付録A.7）。"""
+    open_stage_values = {s for s, _label in Deal.Stage.active_choices()}
+    if stage not in open_stage_values:
+        raise ValueError(
+            "change_deal_stage() はオープンなステージ間の遷移専用です（受注・失注は close_deal を使用してください）。"
+        )
+    if not user or not user.is_authenticated or not can_edit_deal(user, deal):
+        raise PermissionDenied("この案件を編集する権限がありません。")
+
+    with transaction.atomic():
+        locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+        if locked_deal.stage in DEAL_CLOSED_STAGE_VALUES:
+            raise ValueError("受注・失注済みの案件のステージは変更できません。")
+
+        old_stage = locked_deal.stage
+        locked_deal.stage = stage
+        locked_deal.updated_by = user
+        locked_deal.clean()
+        locked_deal.save(update_fields=["stage", "updated_by", "updated_at"])
+
+        ActionLog.record(
+            user=user,
+            action="stage_changed",
+            content_object=locked_deal,
+            object_repr=locked_deal.name,
+            data={"from_stage": old_stage, "to_stage": stage},
+        )
+        return locked_deal
+
+
+def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
+    """受注した円建て見積の税抜合計の和を案件金額に反映する（見積書DB仕様書 §11.3 / 付録A.7）。"""
+    if not user or not user.is_authenticated or not can_edit_deal(user, deal):
+        raise PermissionDenied("この案件を編集する権限がありません。")
+
+    from quotations.models import Quotation, QuotationStatus
+
+    with transaction.atomic():
+        locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+        won_quotations = list(
+            Quotation.objects.filter(
+                deal=locked_deal,
+                status=QuotationStatus.WON,
+                currency="JPY",
+            )
+        )
+        total_subtotal = Decimal("0")
+        for q in won_quotations:
+            if q.subtotal is not None:
+                total_subtotal += q.subtotal
+            else:
+                total_subtotal += q.calculate_totals().subtotal
+
+        old_amount = locked_deal.amount
+        new_amount = int(total_subtotal)
+        locked_deal.amount = new_amount
+        locked_deal.updated_by = user
+        locked_deal.clean()
+        locked_deal.save(update_fields=["amount", "updated_by", "updated_at"])
+
+        ActionLog.record(
+            user=user,
+            action="deal_amount_applied",
+            content_object=locked_deal,
+            object_repr=locked_deal.name,
+            data={
+                "old_amount": old_amount,
+                "new_amount": new_amount,
+                "quotation_count": len(won_quotations),
+            },
+        )
+        return locked_deal

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Max
 
@@ -15,6 +15,7 @@ from quotations.models import (
     QuotationStatus,
     TaxCategory,
 )
+from quotations.permissions import can_edit_quotation
 from quotations.services.calculation import (
     apply_rounding,
     calc_item_amount,
@@ -66,9 +67,11 @@ def _compute_unit_price_from_margin(
     return apply_rounding(raw_unit_price, amount_rounding, currency)
 
 
-def _lock_draft_quotation(quotation_or_id) -> Quotation:
+def _lock_draft_quotation(quotation_or_id, user=None) -> Quotation:
     q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
     quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+    if user is not None and not can_edit_quotation(user, quotation):
+        raise PermissionDenied("この見積書を編集する権限がありません。")
     if quotation.status != QuotationStatus.DRAFT:
         raise ValidationError("確定済みの見積書の明細は変更できません。")
     return quotation
@@ -183,7 +186,7 @@ def add_quotation_item(
 ) -> QuotationItem:
     """見積項目を 1 行追加する（§5.5 / §7.2 / §7.4 / §14-26）。"""
     with transaction.atomic():
-        quotation = _lock_draft_quotation(quotation_or_id)
+        quotation = _lock_draft_quotation(quotation_or_id, user)
 
         if tax_category is not None and not tax_category.is_active:
             raise ValidationError("無効な税区分は選択できません。")
@@ -260,7 +263,7 @@ def update_quotation_item(
 
     with transaction.atomic():
         initial_row = QuotationItem.objects.select_related("quotation").get(pk=row_id)
-        quotation = _lock_draft_quotation(initial_row.quotation_id)
+        quotation = _lock_draft_quotation(initial_row.quotation_id, user)
         row = QuotationItem.objects.select_related("tax_category").get(
             pk=row_id, quotation=quotation
         )
@@ -326,7 +329,7 @@ def delete_quotation_item(row_or_id, user) -> int:
 
     with transaction.atomic():
         initial_row = QuotationItem.objects.only("id", "quotation_id").get(pk=row_id)
-        quotation = _lock_draft_quotation(initial_row.quotation_id)
+        quotation = _lock_draft_quotation(initial_row.quotation_id, user)
         row = QuotationItem.objects.get(pk=row_id, quotation=quotation)
 
         all_rows = list(QuotationItem.objects.filter(quotation=quotation).only("id", "parent_id"))
@@ -355,7 +358,7 @@ def reorder_quotation_items(
     ordered_updates: [{"id": item_id, "parent_id": parent_id_or_None, "sort_order": int}, ...]
     """
     with transaction.atomic():
-        quotation = _lock_draft_quotation(quotation_or_id)
+        quotation = _lock_draft_quotation(quotation_or_id, user)
         items_by_id = {
             row.id: row
             for row in QuotationItem.objects.filter(quotation=quotation).select_related(
@@ -402,7 +405,7 @@ def bulk_update_margin_rate(
         raise ValidationError("対象の明細行を 1 行以上選択してください。")
 
     with transaction.atomic():
-        quotation = _lock_draft_quotation(quotation_or_id)
+        quotation = _lock_draft_quotation(quotation_or_id, user)
         rows = list(
             QuotationItem.objects.filter(quotation=quotation, pk__in=item_ids)
             .select_related("tax_category")
@@ -447,7 +450,7 @@ def add_overhead_item(
         raise ValidationError("諸経費料率は 0 以上を指定してください。")
 
     with transaction.atomic():
-        quotation = _lock_draft_quotation(quotation_or_id)
+        quotation = _lock_draft_quotation(quotation_or_id, user)
 
         if parent is not None:
             parent_obj = QuotationItem.objects.get(pk=parent.id, quotation=quotation)
@@ -530,7 +533,7 @@ def add_quotation_item_from_catalog(
         raise ValidationError("無効な品目は選択できません。")
 
     with transaction.atomic():
-        quotation = _lock_draft_quotation(quotation_or_id)
+        quotation = _lock_draft_quotation(quotation_or_id, user)
         if catalog_item.currency != quotation.currency:
             raise ValidationError(
                 f"品目の通貨（{catalog_item.currency}）が見積書の通貨（{quotation.currency}）と異なります。"
@@ -617,7 +620,7 @@ def refresh_quotation_item_price(row_or_id, user) -> QuotationItem:
 
     with transaction.atomic():
         initial_row = QuotationItem.objects.only("id", "quotation_id").get(pk=row_id)
-        quotation = _lock_draft_quotation(initial_row.quotation_id)
+        quotation = _lock_draft_quotation(initial_row.quotation_id, user)
         row = QuotationItem.objects.select_related("item", "tax_category").get(
             pk=row_id, quotation=quotation
         )

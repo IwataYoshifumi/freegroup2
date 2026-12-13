@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
@@ -35,6 +36,7 @@ class QuotationItemServiceTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.user = User.objects.create_user(username="q_item_user", password="pw")
+        cls.user.groups.add(Group.objects.get(name="document_editor"))
         cls.company = Company.objects.create(organization="株式会社明細テスト")
         cls.tax_10 = TaxCategory.objects.get(is_default=True)
         cls.tax_8 = TaxCategory.objects.get(is_reduced=True)

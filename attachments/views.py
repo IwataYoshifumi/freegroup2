@@ -52,7 +52,17 @@ class ProtectedFileDownloadView(LoginRequiredMixin, PermissionRequiredMixin, Vie
 
     def get(self, request, pk, model_name="attachments"):
         model, _permission = get_registry_entry(model_name)
-        obj = get_object_or_404(model, pk=pk)
+        if model is Attachment:
+            qs = model.objects.select_related(
+                "quotation_item__quotation",
+                "quotation",
+                "invoice",
+                "deal",
+                "activity",
+            )
+            obj = get_object_or_404(qs, pk=pk)
+        else:
+            obj = get_object_or_404(model, pk=pk)
 
         if not can_view_attachment(request.user, obj):
             raise PermissionDenied
@@ -79,10 +89,30 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         deal_id = request.POST.get("deal_id") or request.GET.get("deal_id")
         activity_id = request.POST.get("activity_id") or request.GET.get("activity_id")
+        quotation_id = request.POST.get("quotation_id") or request.GET.get("quotation_id")
+        invoice_id = request.POST.get("invoice_id") or request.GET.get("invoice_id")
+        quotation_item_id = (
+            request.POST.get("quotation_item_id") or request.GET.get("quotation_item_id")
+        )
+
+        provided = [
+            x
+            for x in (deal_id, activity_id, quotation_id, invoice_id, quotation_item_id)
+            if x
+        ]
+        redirect_url = reverse("home")
+        if len(provided) == 0:
+            messages.error(request, "添付先の案件・活動・帳票・見積項目が指定されていません。")
+            return redirect(redirect_url)
+        if len(provided) > 1:
+            messages.error(request, "添付先は 1 つだけ指定してください。")
+            return redirect(redirect_url)
 
         deal = None
         activity = None
-        redirect_url = reverse("home")
+        quotation = None
+        invoice = None
+        quotation_item = None
 
         if deal_id:
             deal = get_object_or_404(Deal, pk=deal_id)
@@ -94,9 +124,31 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             if not can_edit_activity(request.user, activity):
                 raise PermissionDenied
             redirect_url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})
-        else:
-            messages.error(request, "添付先の案件または活動が指定されていません。")
-            return redirect(redirect_url)
+        elif quotation_id:
+            from quotations.models import Quotation
+            from quotations.permissions import can_edit_quotation
+
+            quotation = get_object_or_404(Quotation, pk=quotation_id)
+            if not can_edit_quotation(request.user, quotation):
+                raise PermissionDenied
+        elif invoice_id:
+            from quotations.models import Invoice
+            from quotations.permissions import can_edit_invoice
+
+            invoice = get_object_or_404(Invoice, pk=invoice_id)
+            if not can_edit_invoice(request.user, invoice):
+                raise PermissionDenied
+        elif quotation_item_id:
+            from quotations.models import QuotationItem
+            from quotations.permissions import can_edit_quotation
+
+            probe = get_object_or_404(QuotationItem, pk=quotation_item_id)
+            if not can_edit_quotation(request.user, probe.quotation):
+                raise PermissionDenied
+            if probe.item_type != "heading":
+                messages.error(request, "見積項目に添付できるのは見出し行だけです。")
+                return redirect(request.POST.get("next") or request.GET.get("next") or redirect_url)
+            quotation_item = probe
 
         next_url = request.POST.get("next") or request.GET.get("next")
         if next_url:
@@ -126,6 +178,29 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
         created_attachments = []
         try:
             with transaction.atomic():
+                if quotation_item_id:
+                    from quotations.models import Quotation, QuotationItem
+
+                    locked_q = Quotation.objects.select_for_update(of=("self",)).get(
+                        pk=quotation_item.quotation_id
+                    )
+                    quotation_item = QuotationItem.objects.filter(
+                        pk=quotation_item_id, quotation=locked_q
+                    ).first()
+                    if quotation_item is None or quotation_item.item_type != "heading":
+                        raise ValueError("添付先の見出し行が見つからないか種別が変更されています。")
+
+                if deal:
+                    target_type, target_id = "deal", str(deal.id)
+                elif activity:
+                    target_type, target_id = "activity", str(activity.id)
+                elif quotation:
+                    target_type, target_id = "quotation", str(quotation.id)
+                elif invoice:
+                    target_type, target_id = "invoice", str(invoice.id)
+                else:
+                    target_type, target_id = "quotation_item", str(quotation_item.id)
+
                 for f in files:
                     attachment = Attachment(
                         file=f,
@@ -135,13 +210,17 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     )
                     if deal:
                         attachment.deal = deal
-                    if activity:
+                    elif activity:
                         attachment.activity = activity
+                    elif quotation:
+                        attachment.quotation = quotation
+                    elif invoice:
+                        attachment.invoice = invoice
+                    elif quotation_item:
+                        attachment.quotation_item = quotation_item
                     attachment.save()
                     created_attachments.append(attachment)
 
-                    target_type = "deal" if deal else "activity"
-                    target_id = str(deal.id) if deal else str(activity.id)
                     ActionLog.record(
                         user=request.user,
                         action="attachment_uploaded",

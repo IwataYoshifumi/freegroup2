@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
@@ -59,6 +60,7 @@ class QuotationStatusLifecycleTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.user = User.objects.create_user(username="q_status_user", password="pw")
+        cls.user.groups.add(Group.objects.get(name="document_editor"))
         cls.company = Company.objects.create(
             organization="株式会社みどり商事",
             address="名古屋市中区栄 1-2-3",
@@ -266,6 +268,10 @@ class QuotationReviseAndCopyTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.user = User.objects.create_user(username="q_rev_user", password="pw")
+        cls.user.groups.add(
+            Group.objects.get(name="document_editor"),
+            Group.objects.get(name="deal_editor"),
+        )
         cls.company = Company.objects.create(organization="株式会社改訂テスト")
         cls.person = _make_person_with_contact("担当 一郎", company=cls.company)
         cls.prev_person = _make_person_with_contact("旧パーソン")
@@ -382,7 +388,9 @@ class QuotationReviseAndCopyTests(TestCase):
 
         comp2 = Company.objects.create(organization="株式会社コピー先")
         p2 = _make_person_with_contact("コピー先 主担当", company=comp2)
-        deal2 = create_deal_with_primary_person(Deal(name="案件2", company=comp2), p2, self.user)
+        deal2 = create_deal_with_primary_person(
+            Deal(name="案件2", company=comp2, owner=self.user), p2, self.user
+        )
 
         copied = copy_quotation(src, self.user, target_deal=deal2)
         self.assertNotEqual(copied.number, src.number)

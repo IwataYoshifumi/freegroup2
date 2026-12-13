@@ -47,6 +47,14 @@ class Activity(models.Model):
         blank=True,
         related_name="activities",
     )
+    quotation = models.ForeignKey(
+        "quotations.Quotation",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="activities",
+        verbose_name="関連見積書",
+    )
     activity_type = models.CharField(max_length=30, choices=ActivityType.choices)
     direction = models.CharField(
         max_length=10, choices=Direction.choices, blank=True, default=""
@@ -101,6 +109,24 @@ class Activity(models.Model):
         super().clean()
         if self.occurred_at and self.occurred_at > timezone.now():
             raise ValidationError({"occurred_at": "実施日時に未来の日時は指定できません。"})
+        if self.quotation_id is not None:
+            if self.campaign_id is not None:
+                raise ValidationError(
+                    {"quotation": "キャンペーンが紐づく活動には関連見積書を設定できません。"}
+                )
+            quotation = self.quotation
+            if quotation.deal_id is not None:
+                if self.deal_id is None:
+                    self.deal = quotation.deal
+                elif self.deal_id != quotation.deal_id:
+                    raise ValidationError(
+                        {"quotation": "関連見積書の案件と活動の案件が一致していません。"}
+                    )
+            else:
+                if self.deal_id is not None:
+                    raise ValidationError(
+                        {"quotation": "案件なしの見積書を設定する場合、活動の案件も空にしてください。"}
+                    )
 
     @property
     def grouped_activity_persons(self):

@@ -431,6 +431,7 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
         company = self._get_target_company()
         if company:
             kwargs["company"] = company
@@ -544,6 +545,11 @@ class ActivityUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView
     form_class = ActivityForm
     template_name = "activities/activity_form.html"
     permission_required = "activities.change_activity"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
 
     def get_object(self, queryset=None):
         obj = super().get_object(queryset=queryset)

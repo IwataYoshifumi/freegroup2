@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from actionlogs.models import ActionLog
@@ -9,14 +10,30 @@ from attachments.permissions import (
 )
 
 
-def delete_attachment(attachment: Attachment, user):
-    """添付ファイルを物理削除する（仕様書 §4.4.2）。実ファイル削除は post_delete シグナルに委譲。"""
+def _get_attachment_target_meta(attachment: Attachment) -> tuple[str, str, str]:
     if attachment.deal_id:
-        target_type, target_id = "deal", str(attachment.deal_id)
-        target_name = attachment.deal.name
-    else:
-        target_type, target_id = "activity", str(attachment.activity_id)
-        target_name = str(attachment.activity)
+        return ("deal", str(attachment.deal_id), attachment.deal.name)
+    if attachment.activity_id:
+        return ("activity", str(attachment.activity_id), str(attachment.activity))
+    if attachment.quotation_id:
+        return ("quotation", str(attachment.quotation_id), str(attachment.quotation))
+    if attachment.invoice_id:
+        return ("invoice", str(attachment.invoice_id), str(attachment.invoice))
+    if attachment.quotation_item_id:
+        return (
+            "quotation_item",
+            str(attachment.quotation_item_id),
+            str(attachment.quotation_item),
+        )
+    return ("unknown", "", "")
+
+
+def delete_attachment(attachment: Attachment, user):
+    """添付ファイルを物理削除する（仕様書 §4.4.2 / §12.2）。実ファイル削除は post_delete シグナルに委譲。"""
+    if attachment.auto_generated_kind:
+        raise ValidationError("システムが自動保存した添付ファイルは削除できません。")
+
+    target_type, target_id, target_name = _get_attachment_target_meta(attachment)
 
     with transaction.atomic():
         ActionLog.record(

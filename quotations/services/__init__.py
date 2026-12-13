@@ -14,6 +14,11 @@ from .masters import (
     switch_default_tax_category,
 )
 from .numbering import format_document_number, issue_document_number
+from .quotation_deal import (
+    QuotationDealLinkResult,
+    link_quotation_to_deal,
+    reassign_quotation_deal,
+)
 from .quotation_items import (
     QuotationTreeRow,
     add_overhead_item,
@@ -43,6 +48,7 @@ from .quotation_status import (
 __all__ = [
     "DocumentTotals",
     "QuotationCostSummary",
+    "QuotationDealLinkResult",
     "QuotationTreeRow",
     "add_overhead_item",
     "add_quotation_item",
@@ -63,8 +69,10 @@ __all__ = [
     "get_previous_detail_margin_rate",
     "has_item_price_changed",
     "issue_document_number",
+    "link_quotation_to_deal",
     "lose_quotation",
     "mark_quotation_submitted",
+    "reassign_quotation_deal",
     "refresh_quotation_item_price",
     "reorder_quotation_items",
     "revise_quotation",

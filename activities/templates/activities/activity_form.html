@@ -136,6 +136,15 @@
           {% if form.campaign.errors %}<div class="app-form__error">{{ form.campaign.errors }}</div>{% endif %}
         </div>
 
+        {# 関連見積書 #}
+        <div class="app-form__group app-form__group--full">
+          <label class="app-form__label" for="{{ form.quotation.id_for_label }}">
+            {{ form.quotation.label }}{% if form.quotation.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
+          </label>
+          {{ form.quotation }}
+          {% if form.quotation.errors %}<div class="app-form__error">{{ form.quotation.errors }}</div>{% endif %}
+        </div>
+
         {# 活動内容メモ: 1行・全幅 #}
         <div class="app-form__group app-form__group--full">
           <label class="app-form__label" for="{{ form.memo.id_for_label }}">
