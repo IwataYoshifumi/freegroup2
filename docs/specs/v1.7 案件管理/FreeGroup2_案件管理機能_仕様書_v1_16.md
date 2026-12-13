@@ -1,64 +1,52 @@
-# FreeGroup2 案件管理（Deal）・活動記録（Activity）・会社（Company）機能 仕様書 v1.15
+# FreeGroup2 案件管理（Deal）・活動記録（Activity）・会社（Company）機能 仕様書 v1.16
 
-**作成日**：2026-09-15
-**位置づけ**：v1.14は実装着手前レビュー（2名）で「LGTM・完全FIX（凍結）」の判定を受けた。v1.15はその際の申し送り1点（`_normalize_url_string()`単体呼び出し時の防御）のみを反映した最終確定版。業務ルール・スコア・ランク判定・画面仕様に変更はない（防御的コーディングの追加のみ）。
+**作成日**：2026-12-13（v1.15は2026-12-12）
+**v1.16について**：v1.15と内容は同じで、版番号だけを上げた版（リポジトリ内の同名の古いファイルとの取り違え防止。変更履歴の末尾を参照）。
+**位置づけ**：v1.13に対し、**軽微な整理の版**（見積書DB仕様書の参照をv0.6.24にそろえる、活動側で人を外す関数`delete_activity_person()`を案件側と同じ形で定める）。なお、関与者の追加・削除・変更を操作ログ（ActionLog）に残す案は検討したが**見送った**（ログは主にKPI用で、そこまで重要でないため。たんたんの決定）。詳細は直後の「v1.13からの主な変更点」。
+
+**（v1.13の位置づけ）**：v1.12のレビュー指摘（実装の順番、まとめ表示した人の「外す」、帳票の付け替えの呼び出し元など）を反映した版（直後の「v1.12からの主な変更点」）。
+
+**（v1.12の位置づけ）**：v1.11のレビュー指摘（復元時の行の衝突、手動追加時の重複チェック、人で行を探す処理）を反映した版（直後の「v1.11からの主な変更点」）。
+
+**（v1.11の位置づけ）**：v1.10に対し、**Personマージ時のDealPerson／ActivityPersonの扱いを「付け替えない（読み取り時にたどる）」から「付け替える（`previous_person`で復元）」に変更した版**（たんたんの決定、見積書DB仕様書v0.6.16〜v0.6.18と同じ方針）。詳細は直後の「v1.10からの主な変更点」を参照。
+
+**（v1.10の位置づけ）**：v1.9に対し、2件のレビューで判明した`DealPersonInline.has_delete_permission()`のDjango API誤用を修正した版。v1.9で追加した`DealPersonInline`のコード例は、単体登録`DealPersonAdmin`と同じ「`obj`は対象インスタンス」という前提のまま`has_delete_permission()`をコピーしていたが、`InlineModelAdmin.has_delete_permission(request, obj=None)`に渡される`obj`は実際には編集中の親オブジェクト（`Deal`）であり、子行（`DealPerson`）ではない。`obj.is_primary`へのアクセスは`Deal`インスタンスに対して行われるため、`DealPerson`をインラインとして組み込んだ`DealAdmin`の変更画面を開いた瞬間に`AttributeError`でクラッシュする欠陥だった。行単位の削除拒否をインラインで実現するAPIはDjangoに存在しないため、`DealPersonInline`は`can_delete = False`でインライン全体からの削除を禁止し、削除は`DealPersonAdmin`（単体登録、正しく機能する）または`DealDeletePersonView`（`delete_deal_person()`経由）に一本化する方針に改めた（§7.6.1）。
 **スコープ**：Deal・Activity・Attachment・DealPerson/DealUser・ActivityPerson/ActivityUser・Company・CompanyDuplicateCandidate。
 
 > **本仕様書と実装指示書の分担**（★v0.9で明示）
 > 本仕様書は**データモデル・業務ルール・権限設計**を正本とする。マイグレーションの作成順序、admin登録、URLネームスペース、docstring規約、BackNavigatorの起点、テストの置き場と必須項目、CreateViewの画面構成、指示書の分割ステップといった**実装の段取り**は、本仕様書には含めず実装指示書側に記載する（§9.2に一覧）。URL・View名の正本は既存の`URL一覧表`への追記として別途作成する（CLAUDE.md §3）。
 
-## v1.14からの主な変更点（★実装着手前レビューで完全LGTM、防御的コーディング1点のみ追加して最終確定）
+## v1.13からの主な変更点（★軽微な整理。操作ログは見送り）
 
-実装着手前の2名によるレビューで、v1.14は「ロジック変更なしの純粋なリファクタリングとして正しく機能している」として**完全LGTM（完全FIX・凍結）**の判定を受けた。以下1点の申し送りのみを反映し、v1.15を最終版とする。
+- **見積書DB仕様書の参照を最新のv0.6.24にそろえた**（冒頭・§8.1・§9.2。v1.11・v1.12の過去の記述と履歴は、その時点の版の番号に戻した）。
+- **活動側で人を外す関数`delete_activity_person()`を、案件側の`delete_deal_person()`と同じ形で作る**（`activities/services.py`、ログなしの通常の削除関数。主担当のガードは活動側にはない。実コードに既存の名前がなければ新設。§8.2・§9.2）。案件側は従来どおり`delete_deal_person()`の名前と、主担当（`is_primary=True`）の削除ガード（§2.6.1）を維持する。
+- **関与者（相手方・参加者・社内担当者・同席者）の追加・削除・変更の操作ログは見送り**（ログは主にKPI用で重要度が低いため。たんたんの決定）。そのため、関数化（`add_*`・`update_*`）、操作ログのaction値、adminの全面禁止、マージ・復元のログへの件数の追加は、本書に入れない。adminは§7.6.1のv1.10の方針のまま。
+- v1.11・v1.12・v1.13で決めた、付け替え方式・C案の一意制約・復元の重複の扱い・重複チェック・人で行を探す処理・まとめて「外す」・実装の順番は変更なし。
 
-- **`_normalize_url_string()`に単体呼び出し時の防御を追加**：現在の呼び出し順序（`_extract_netloc()`・`normalize_website()`経由）では`None`や空文字列が`_normalize_url_string()`に直接渡ることはないが、将来の単体テストや別関数からの直接呼び出しに備え、関数冒頭に`if not url: return ''`のガードを追加した（§6.5.1）
+## v1.12からの主な変更点（★レビュー指摘を反映）
 
-## v1.13からの主な変更点（★実装着手前レビューでLGTM、軽微な指摘1点のみ解消して確定）
+- **重要1：実装の順番（§9.2）**。**案件管理のv1.7〜v1.13の実装を先に終え、そのあとに見積書DBのStep 2（会社・パーソンのマージ・復元への付け替え）に入る**。実コードが本書v1.7より前の状態のため、順番を逆にすると、帳票・案件・活動の付け替えを同じ入口（`transfer_relations_to()`）に足せない。
+- **重要2：まとめて表示した人の「外す」（§8.2）**。まとめて表示した人の「外す」は、**その人の行（`person`が同じ全部の行）をすべて消す**。**どれか1行が主担当（`is_primary=True`）なら、`delete_deal_person()`の主担当のガードで止める**（1行も消さない）。**行ごとの削除は、役割・メモの編集画面の中だけに置く**（活動側も同じ）。
+- **軽微**：会社のマージは`Person`の関数ではないので、「会社の付け替えは会社のマージ処理（`execute_company_merge()`）から呼ぶ」と§9.2に明記。§8.3に、復元で`previous_person`を空にしなかった行は「`person=B`、`previous_person=B`（自分自身を指す）」になるが意図どおり、と一言追記。見積書DB仕様書の参照を、次の版のv0.6.22にそろえた（冒頭・§8.1・§9.2）。
 
-実装着手前の2名によるレビューで、v1.13は「住所前方一致バグの解消」「`url_mismatch`のnetloc純化」のいずれも的確に是正されているとして**LGTM（合格）**の判定を受けた。仕様書はv1.13の内容のまま**FIX（凍結）**とし、以下の軽微な指摘1点のみを反映してv1.14とする。
+## v1.11からの主な変更点（★レビュー指摘3点を反映）
 
-- **`normalize_website()`と`_extract_netloc()`のnetloc抽出ロジックの重複を解消**：両関数とも「URL文字列の前処理（strip・lower・スキーム補完）→`urlparse()`→`netloc`の`www.`除去」という同一のコードを別々に持っていた。実害はないが保守性の観点から、`normalize_website()`の内部で`_extract_netloc()`を呼び、その結果にパスの第1セグメントを付け足す形に整理した（§6.5.1）
+- **重要1：復元で同じ`(案件, B)`の行が2件以上になる場合の扱い（§8.3）**。XをBにマージ後、BをAにマージし、Bを復元すると、Bに戻る行が「Bの元からの行（`previous_person`空）」と「Xから来てBに付いていた行」で、同じ`(deal, B)`で`previous_person`が空の行が2件以上になりうる。そのまま全部の`previous_person`を空にすると部分ユニーク制約に違反する。**戻す時は、同じ`(deal, B)`で`previous_person`が空になる行が1件だけになるようにする**（1件目だけ`previous_person`を空にし、残りは`previous_person`を空にせず制約の対象外のままにする）。`ActivityPerson`も同じ。
+- **重要2：手で人を追加する時の重複チェック（§5.1）**。フォームの重複チェックは、**`previous_person`を問わず、その案件（活動）の全部の行**を見て「すでに登録されています」と弾く（画面上は同じ人が2件並ぶのは付け替えの結果だけで、手動で3件目を足させない）。**DBの制約だけを部分ユニーク（`previous_person`が空の行だけ）**にする。
+- **重要3：人で行を探す処理（§2.6.1）**。`reassign_deal_primary_person()`・`delete_deal_person()`の呼び出し側など、人（`person`）で行を探す処理は、**`previous_person`が空の行を優先し、なければ最初の1行を使う**（`get_or_create`は同じ`(deal, person)`が2件あると`MultipleObjectsReturned`になるため使わない）。**新しい主担当が今の主担当と同じ人なら何もしない**（行が2件並ぶ場合も同じ）。
+- **軽微**：見積書DB仕様書の参照を最新のv0.6.20に直した（冒頭・§8.1・§9.2）。§9.2に「帳票（見積書・請求書）の付け替えも`transfer_relations_to()`から呼ぶ」を追記。
 
-コード君向け実装指示書を作成する際は、以下のモジュール配置を明記する（レビューでの申し送り）。
+## v1.10からの主な変更点（★Personマージ時の扱いを「付け替える」方式に変更）
 
-- `_check_address_match`：`companies/services.py`内の既存関数
-- `normalize_phone_value`：`contacts/services/normalization.py`からimport
-- `_extract_netloc`：`companies/services.py`内に新設（`normalize_website`・`calculate_company_match`双方から利用）
+**決定（2026-12-12、たんたん）**：Personマージ時に、案件の相手方（`DealPerson`）と活動の参加者（`ActivityPerson`）を、**読み取り時にたどる方式をやめ、マージ時に統合先へ付け替える**。見積書DB仕様書（v0.6.18 §12.4）と同じ方針にそろえる。Contactは現状どおり（付け替える）。メール配信・タグ・ユーザー紐付け・AccessListは別の扱いのまま変えない。
 
-## v1.12からの主な変更点（★即死級バグ：住所前方一致の実装ミス／URL不一致判定の設計改善／ドキュメント表記ズレの是正）
-
-実装着手前の2名によるレビューで、v1.12にさらに3点の問題が判明した。うち1点は「v1.11で防ごうとした誤結合が別の形で大量再発する」即死級のバグだった。
-
-- **①【最重要・即死級バグ】住所の前方一致が「先頭5文字スライス比較」になっていた欠陥を修正**：v1.12で追加した住所比較コードは`normalized_address_a[:5] == normalized_address_b[:5]`（先頭5文字が一致すればTrue）という実装になっていた。日本の住所は先頭5文字が「都道府県名＋市区町村名」に相当することが多く（例：「愛知県豊田」「東京都渋谷」）、この実装では**同じ市区町村内にある無関係な別住所同士が住所一致（+20点）を獲得してしまう**。ドメイン一致（100点）を持つCATV共用ドメインや親会社共用ドメインのケースで、この住所加点が加わると`possible_low`（120点）に到達し、v1.11で足切りしたはずの誤結合が住所経由で大量に復活する重大な事故だった。**是正**：本来意図されていた「一方の住所が他方の前方一致になっている（ビル名・部屋番号の有無を救済する）」という判定に修正した。あわせて、実際のコードベース（`companies/services.py`）を確認した結果、この前方一致判定は既に`_check_address_match()`として実装済みであることが判明したため、新規にコードを書かず既存関数を呼ぶ形に修正した
-- **②【設計改善】電話・住所の正規化は既存関数の呼び出しに統一**：v1.12では「電話・住所の比較が生文字列完全一致のままだった」という前提で正規化コードを新規に書き起こしたが、レビューで実際のコードベース（`companies/services.py`・`contacts/services/normalization.py`）を確認した結果、電話は既存の`normalize_phone_value()`（全角数字・漢数字の半角化＋数字以外除去）、住所は上記`_check_address_match()`が**既に実装済み**であることが判明した。v1.12の新規インライン実装はいずれもこれら既存関数より機能が後退していた（電話：全角数字・漢数字の変換が漏れる／住所：①の即死級バグ）。**是正**：新規コードを削除し、既存の`normalize_phone_value()`・`_check_address_match()`をそのまま呼ぶ形に修正した（§6.5.1）。実装着手前レビューの本来の目的（仕様と実コードの食い違いを潰す）に即し、今回は仕様書側が実コードより古い前提を置いてしまっていた
-- **③【設計改善】`url_mismatch`の判定基準を「ドメイン（netloc）自体の食い違い」に純化**：v1.12は「同じ会社の名刺2枚のURLがトップページと下層ページで異なるだけで`url_mismatch`が誤発動する」問題に対し、`determine_company_rank()`側で「`name_match`が真の場合はこの足切りをスキップする」という対症療法を採った。しかしこの例外には別の穴があった：全国に多数存在する同名企業（例：「株式会社田中製作所」東京支店・大阪支店ではなく無関係な同名の別法人）が、CATV等の共用ドメイン（+100点）と会社名一致（+100点）で200点に達した場合、`name_match=True`であるため`url_mismatch`足切りが無条件にスキップされ、ドメインが全く異なる別法人であっても`possible_high`（住所加点次第では`exact_match`）に誤昇格してしまう。**是正**：問題の根本原因は「下層ページ違いを、ページ違いのレベル（パスまで含めた正規化）で食い違い判定していたこと」にあったため、`url_mismatch`の定義自体を「正規化後URL（ドメイン＋パス）の食い違い」から「**Webサイトのドメイン（netloc）自体の食い違い**」に変更した。同一ドメイン内のパス違い（トップページと下層ページ）はそもそも`url_mismatch`ではなく単なる`url_match=False`（加点なしだが足切りもなし）として扱われるようになったため、`determine_company_rank()`側の`not name_match`という危うい迂回路が不要になり、v1.11の原案どおりの単純な`if url_mismatch: return None`に戻した。これにより「同一会社の下層ページ違いによる見逃し」と「同名他社のドメイン違いによる誤結合」の両方を、判定関数側に特例を持たせることなく解消した（§6.5.1・§6.5.2）
-- **④ドキュメントの表記ズレを修正**：v1.12で`has_backing`から`url_match`を除去した際、§6.5.2の`possible_low`必須条件テーブルの記述「(電話一致 OR 住所一致 OR URL一致)のいずれか1項目以上が必須」が古いまま残っていた。コードと一致するよう「(電話一致 OR 住所一致)のいずれか1項目以上が必須」に修正した
-- **⑤`_build_duplicate_groups()`のグループオブジェクトの構造を補足**：コード例中の`group.candidates`・`g.max_score`が何を想定したオブジェクトかが示されていなかったため、簡単な説明コメントを追加した（§6.5.3.1）
-
-## v1.11からの主な変更点（★実装着手前レビューで判明した5点を反映：url_mismatch誤爆・電話/住所正規化欠落・index.html誤検出ほか）
-
-実装着手前の2名によるレビューで、v1.11の設計上の欠陥・実装バグ化リスクが5点判明した。
-
-- **①【最重要】`url_mismatch`足切りが会社名完全一致を無条件に握りつぶす欠陥を修正**：v1.11の`determine_company_rank()`は`name_match`を一切見ずに`url_mismatch`を最優先で足切りしていた。しかし`normalize_website()`は「ドメイン＋パスの最初のセグメント」までしか見ないため、同じ会社の名刺2枚のURLがトップページ（`/`）と下層ページ（`/products/`等）で異なるだけで`url_mismatch=True`になり得る。この場合、会社名・ドメインが完全一致し220点を超えていても、無条件に候補外（`None`、DBにすら記録されない）にされ、「自動リンクされるべき明白な重複が誰にも見えない形で永久に見逃される」という、今回の是正の目的（誤結合を減らす）とは逆方向の見逃し事故を生む。これは仕様書自身が明記する「会社名一致は`exact_match`／`possible_high`の必須条件から絶対に外さない」という設計思想とも矛盾していた。**是正**：`url_mismatch`による足切りは`name_match`が偽の場合のみ発動するよう条件を絞った（§6.5.2）
-- **②`calculate_company_match()`の電話・住所比較が生の文字列完全一致のままだった欠陥を修正**：§6.5.1のスコア表は「電話：数字のみに正規化した後の完全一致」「住所：空白除去後、完全一致または5文字以上の前方一致」と定めていたが、直下のコード例は`phone_a == phone_b`／`address_a == address_b`という正規化なしの比較のままだった。v1.11で`possible_low`に「電話または住所の追加裏付け必須」を導入したため、このバグを放置すると「0565-12-3456」と「0565123456」のようなハイフン有無だけで`phone_match`が`False`になり、本来救済すべき「社名変更後も同一メールドメイン＋同一拠点」のケースが軒並み足切りされる実害があった。**是正**：`calculate_company_match()`内に数字抽出・空白除去・前方一致の正規化コードを明記した（§6.5.1）
-- **③`normalize_website()`のトップページファイル名誤検出を是正**：`https://example.co.jp/`と`https://example.co.jp/index.html`は同一会社の同一トップページを指すが、パスの最初のセグメントをそのまま比較キーに使うと`example.co.jp`と`example.co.jp/index.html`という別物として扱われ、`url_mismatch`が誤って発動する。**是正**：`index.html`／`index.htm`／`index.php`等の一般的なトップページファイル名をセグメント抽出から除外するガードを追加した（§6.5.1）
-- **④§6.5.4のプレフィルタの仕様上の割り切りを明記**：`possible_mid`は`(会社名一致 OR ドメイン一致 OR URL一致)`のいずれか1つで140点以上に到達できるが、§6.5.4のSQLプレフィルタは`organization`・`domain`の2条件のみで絞り込んでいるため、「社名不一致・ドメイン未設定・URL一致＋電話・住所一致（計140点）」というpossible_mid該当ケースは、プレフィルタの時点で0件になりPythonのスコア計算にすら到達しない。URLに索引を張るとフルスキャンになり重いため、この割り切りは意図的な性能対策として維持するが、不具合と誤解されないよう§6.5.4に既知の制約として明記した
-- **⑤`_build_duplicate_groups()`のソート優先度定義とデッドコードの整理**：ソート処理が参照する`_group_rank_priority()`の戻り値の数値体系が示されておらず、実装者が「優先度1＝最優先」と誤解して符号を逆に付けるリスクがあったため、`RANK_PRIORITY`マッピング（`exact_match`／`possible_high`＝3、`possible_mid`＝2、`possible_low`＝1）を明記した（§6.5.3.1）。あわせて、`determine_company_rank()`の`has_backing`が参照する`url_match`は、`url_match=True`かつ`(name_match or domain_match)=True`の場合スコアが必ず200点以上になり`possible_low`到達前に上位ランクで`return`されるため実質デッドコードだった点を整理し、`has_backing = phone_match or address_match`に簡素化した（§6.5.2）
-
-## v1.10からの主な変更点（★Company重複判定の是正：単独一致の足切り・possible_lowの是正・レビュー画面のグルーピング明文化）
-
-実データ（名刺インポート・会社リンク）運用において、以下2つの深刻な誤結合事象が確認された。
-
-- **地域CATV・プロバイダ共用ドメインによる誤結合**：`aitai.ne.jp`（ひまわりネットワーク等の地域CATV）を利用する無関係な中小企業同士が、ドメイン一致（+100点）のみで重複候補（`possible_high`、200点）として束ねられていた。除外リストへの追加で一時対応してきたが、未知の共用ドメインが現れるたびに設定を追加し続ける「モグラ叩き運用」の限界が露呈した
-- **グループ企業・親族企業（共用独自ドメイン）の巻き込み**：「ノックス電子株式会社」が親会社「野場電工株式会社」の独自メールドメイン（`noba.co.jp`）を社員メールとして共用していたケースで、v1.10の仕様（社名不一致・ドメイン一致＝`possible_low`、100点）では、社名・電話・住所・URLがすべて異なる無関係な別会社が重複候補レビュー画面に抽出された。さらに全ランクを一括で連結するUnion-Findであったため、野場電工同士の`possible_high`グループ（200点）にノックス電子（100点）が巻き込まれ、1つの巨大カードとして誤表示された
-
-これらを踏まえ、以下の是正を行った（§6.5.1・§6.5.2・§6.5.3）。
-
-- **単独一致（追加裏付けなしの会社名のみ／ドメインのみ／URLのみ、各100点）の候補化を完全廃止し、足切り（候補外）とする**。社名単独一致は従来から候補外だったが、ドメイン単独一致・URL単独一致も同様に候補外とする。これにより、未知のCATVや親会社共用ドメインが混入しても、社名・電話・住所の裏付けがなければレビュー画面に一切浮上しなくなる
-- **`possible_low`の閾値を140点未満から「120点以上」に是正し、必須条件に「電話・住所・URLのいずれか1項目以上の追加一致」を新設**：条件は`(会社名一致 OR ドメイン一致)` AND `(電話一致 OR 住所一致 OR URL一致)`とする。これにより「社名変更があったが同一メールドメインかつ同一拠点」という実務上あり得るケースは救済しつつ、ドメイン共用だけの無関係な別会社は排除する
-- **Webサイト（URL）の不一致足切りを新設**：比較元の双方が`website`を保持しており、正規化後のURLが明確に異なる場合は、メールドメインが同一であってもグループ会社・別法人とみなし、候補外とする
-- **重複候補レビュー画面のランク別独立グルーピングを明文化**：`_build_duplicate_groups()`は全ランク一括のUnion-Findを禁止し、`exact_match`／`possible_high`、`possible_mid`、`possible_low`のランクごとに独立してUnion-Findを実行する（§6.5.3.1、新設）
-- **重複候補レビュー画面への「HP（URL）」列常設を明文化**：スコア判定に使う5要素（社名・ドメイン・代表電話・HP・住所）をすべてテーブル上で比較できるようにする（§6.5.3.1、新設）
+- **付け替える**：マージされる側Bの`DealPerson`／`ActivityPerson`を、削除せずに統合先Aへ`update()`で付け替える。付け替える行には、元のパーソンを`previous_person`（FK(Person)、null可、`on_delete=SET_NULL`、`related_name="+"`）に記録する。**統合先に同じ人がいても行を削除せず、2件並べる**（役割が2つ並んでも矛盾しない）。**役割・メモは混ぜない**（旧実装の「重複を削除して役割をマージする」処理は廃止する）（§8.1・§8.2）
+- **一意制約は部分ユニークに緩める（C案）**：`unique(deal, person) WHERE previous_person IS NULL`、`unique(activity, person) WHERE previous_person IS NULL`。手で追加した行（`previous_person`が空）の二重登録は従来どおり防ぎ、マージで動いた行は何件でも並べられる。`unique_deal_primary_person`（主担当は1件）は変えない（§5.1）
+- **主担当の印（`is_primary`）は付け替えでも外さない**：主担当は1案件に1件だけなので、AとBが両方とも主担当という状態は元から作れず、付け替えでも衝突しない。B側の行が主担当だったなら、その行が主担当の印を持ったまま統合先Aの名前で表示され、復元でBに戻る（§2.6.1・§8.2）
+- **復元**：既存のPersonマージ復元（`Execute_Merge_Undo`、1段階前まで、統合先が再マージされた前のログはlocked）に、案件・活動の戻しを足す。**`person`が今は統合先を指していて、`previous_person`が復元するパーソン（元のB）の行だけ**、`person`をBに戻し、`previous_person`を空にする（§8.3）
+- **画面では、同じ統合先の人が2件並ぶ場合に1人にまとめて表示する**（役割は「、」でつなぎ、メモは並べる。§8.2）
+- **案件・活動の選択肢（相手方・参加者の追加候補）は、`status`が`active`のパーソンだけ**。保存時にも`active`でなければ弾く（§5.2）
+- **実コードの状態について（重要）**：実コードは本書v1.7以降より前の状態（`Deal.primary_person`がまだ残っている）で、`transfer_relations_to()`は既に付け替えているが、重複行を削除して役割を混ぜており、**復元は案件・活動を戻さない**。実装指示書向けの注意を§9.2に追記した
 
 ## v1.9からの主な変更点（★DealPersonInlineのDjango API誤用を修正）
 
@@ -321,7 +309,7 @@ v1.1のレビューで見つかった2点を修正した。
 - Company重複検出のスコア表を`organization`／`org_domain_name`の2項目に簡素化（電話・住所・URLは削除）
 - 自動リンク条件を「exact_match（会社名かつドメイン両方一致）のみ」に統一
 - 既存実装（`is_generic_email_domain()`／`derive_org_domain_name()`／`Person.get_surviving_person()`）を新設せず流用
-- `Deal.company`はCompanyマージ時に付け替える（`Deal.primary_person`とは非対称、理由は復元機能の有無）
+- `Deal.company`はCompanyマージ時に付け替える（★v1.11：DealPerson／ActivityPersonも付け替える方式に変わったため、Person側との非対称はなくなった。違いは復元の仕組み（Personは`previous_person`、Companyは復元なし）だけ）
 - CheckConstraintの引数を`check=`から`condition=`に修正（Django 6対応）
 - アクセス制御にActivity/Attachmentの判定ロジックを追加
 
@@ -417,6 +405,8 @@ v0.8までのコード例は自動命名を前提に書かれていたため、*
 | `Contact.company` → Company | `contacts` | `company.contacts.all()` |
 | `DealPerson.person` → Person | `deal_persons` | `person.deal_persons.all()`（**★v1.7**：`is_primary=True`で絞れば相手方の主担当が得られる。旧`Deal.primary_person`／`deals_as_primary`は廃止） |
 | `ActivityPerson.person` → Person | `activity_persons` | `person.activity_persons.all()` |
+| `DealPerson.previous_person` → Person（★v1.11） | `+`（逆引きなし） | マージで付け替えた行の元のパーソン。監査・復元用（逆引きは不要なので`+`） |
+| `ActivityPerson.previous_person` → Person（★v1.11） | `+`（逆引きなし） | 同上 |
 | `Company.merged_into` → Company(self) | `merged_companies` | `company.merged_companies.all()` |
 | `CompanyDuplicateCandidate.company_a` → Company | `duplicate_candidates_as_a` | |
 | `CompanyDuplicateCandidate.company_b` → Company | `duplicate_candidates_as_b` | |
@@ -889,6 +879,16 @@ def can_reassign_deal_primary_person(user, deal):
     return deal.owner_id == user.id
 
 
+def get_deal_person_row(deal, person):
+    """★v1.12で新設：(deal, person)で行を1件に決める。
+    Personマージで同じ人が2件並ぶことがあるため（§8）、get()/get_or_create()は
+    MultipleObjectsReturnedになる。previous_personが空の行（手動追加行・元からの行）を
+    優先し、なければ最初の1行（created_at順）を返す。なければNone。"""
+    rows = deal.deal_persons.filter(person=person)
+    return (rows.filter(previous_person__isnull=True).first()
+            or rows.order_by('created_at').first())
+
+
 def reassign_deal_primary_person(deal, new_primary_person, user):
     """相手方の主担当付け替えの実行。呼び出し前に
     can_reassign_deal_primary_person(user, deal) のチェック（Service層）と、
@@ -899,20 +899,29 @@ def reassign_deal_primary_person(deal, new_primary_person, user):
     未登録ならroleを問い合わせた上で新規作成）」という2段階の更新に変更した。
     unique_deal_primary_person制約に一時的にも違反しないよう、
     旧主担当を先にFalseへ更新してから新主担当をTrueにする順序を守ること。
+
+    ★v1.12：Personマージで同じ人が2件並ぶことがあるため、get_or_createは使わず
+    get_deal_person_row()で行を決める。新しい主担当が今の主担当と同じ人なら
+    何もしない（行が2件並んでいても同じ）。
     """
     with transaction.atomic():
         old_primary = deal.deal_persons.filter(is_primary=True).first()
         old_primary_person_id = old_primary.person_id if old_primary else None
 
+        if old_primary_person_id == new_primary_person.id:
+            return  # ★v1.12：同じ人への付け替えは何もしない（ActionLogも残さない）
+
         if old_primary:
             old_primary.is_primary = False
             old_primary.save(update_fields=['is_primary'])
 
-        new_dp, created = DealPerson.objects.get_or_create(
-            deal=deal, person=new_primary_person,
-            defaults={'is_primary': True, 'role': PersonRole.DECISION_MAKER},
-        )
-        if not created:
+        new_dp = get_deal_person_row(deal, new_primary_person)
+        if new_dp is None:
+            new_dp = DealPerson.objects.create(
+                deal=deal, person=new_primary_person,
+                is_primary=True, role=PersonRole.DECISION_MAKER,
+            )
+        else:
             new_dp.is_primary = True
             new_dp.save(update_fields=['is_primary'])
 
@@ -951,6 +960,10 @@ def delete_deal_person(deal_person, user):
 ```
 
 `DealDeletePersonView`（§9.2）は`rel.delete()`を直接呼ぶのではなく、この`delete_deal_person()`を経由するよう実装指示書に明記する（§9.2参照）。`ValueError`はViewの`try/except`でフォームエラーとして表示し、500にしない（他のService関数の入力検証、§6.5.5の`execute_company_merge()`と同じ扱い）。
+
+**★v1.11：Personマージとの関係**。Personマージの付け替え（§8）は、`DealPerson`の`person`と`previous_person`だけを書き換え、**`is_primary`には触れない**。`is_primary`の一意制約（`unique_deal_primary_person`）は主担当1件を保証するので、付け替えで衝突しない。付け替えは`reassign_deal_primary_person()`・`delete_deal_person()`を経由しない（マージは管理者の操作でサービス関数の状態確認の対象外。§8.1）。マージの付け替えは行を削除しないので、`delete_deal_person()`の主担当削除ガードにも影響しない。
+
+**★v1.12：人で行を探す処理の規約（重要）**。Personマージで同じ`(deal, person)`の行が2件並ぶことがある（§8）。`reassign_deal_primary_person()`のほか、`delete_deal_person()`を呼ぶ前に人から行を探す画面処理、役割・メモの更新、主担当の判定など、**人（`person`）で行を探す処理は`get()`・`get_or_create()`・`update_or_create()`を使わない**（`MultipleObjectsReturned`になる）。`get_deal_person_row()`（`previous_person`が空の行を優先し、なければ最初の1行）を使う。画面の編集・削除ボタンは行の`id`で指定し、人で引かない（§8.2）。`ActivityPerson`も同じ（`get_activity_person_row()`を同型で用意する）。
 
 **★v1.7の申し送り：既存参照箇所の書き換え**。`Deal.primary_person`を直接参照していた以下の箇所は、`DealPerson`経由（`deal.deal_persons.filter(is_primary=True)`）に書き換える。
 
@@ -1183,6 +1196,7 @@ def get_queryset(self):
 | `person`（ActivityPersonのみ） | FK(Person, **CASCADE**)。必須（★v0.4でon_delete明記、DealPersonと統一） |
 | `user`（ActivityUserのみ） | FK(User, **CASCADE**)。必須（★v0.4でon_delete明記） |
 | `role` | 同席者／決裁者／窓口 等（ActivityPerson）、同席者／協力担当 等（ActivityUser） |
+| `previous_person`（ActivityPersonのみ、★v1.11） | FK(Person, **SET_NULL**, null=True, blank=True, `related_name="+"`)。Personマージで付け替えた行の元のパーソン。通常は空。復元（§8.3）に使う。画面からは編集させない（admin含め読み取り専用） |
 
 **最低1人ルールは設けない。** 実施者（`Activity.user`）だけの単独活動（研修・資料作成等）が正当にあり得るため、ActivityPersonが0件の状態を許容する。
 
@@ -1212,6 +1226,8 @@ def get_queryset(self):
 **Personマージへの対応（★v0.7で再修正）**。クリックした時点のPersonと、営業担当がActivity記録時に指定するPersonは、途中でPersonマージが起きていると一致しないことがある（`ActivityPerson.person`はマージ時にFKを付け替えない方針、§8.1）。放置すると「実際はフォロー済みなのに、いつまでも未フォロー扱いになり続ける」誤検出が起きる。
 
 v0.6時点の実装は「突き合わせ判定」のみ生存Person基準にしていたが、**返す一覧自体は元のPerson（マージで死んだ側を含む）のまま**だった。この状態で§3.5.2の画面仕様（各行から生成される「フォロー記録」リンク→Activity新規作成画面へ、そのPersonを初期値として引き継ぐ）を実行すると、**営業担当が死んだPerson（`status=merged`）に対してActivityを作ってしまう**。ActivityPersonはマージ時にFKを付け替えない方針のため、この記録は生存Person側の画面には二度と出てこない。「フォロー済みなのに出続ける」不具合が「間違った相手に記録してしまう」というより悪い不具合に置き換わっていたことになる。
+
+**★v1.11の注記**：本節の前提「`ActivityPerson`はマージ時にFKを付け替えない」は、v1.11で**逆になった**（マージ時に統合先へ付け替える、§8.1）。このため、フォロー済み側（`followed_persons`）は、`ActivityPerson.person`がもともと統合先を指すので`get_surviving_person()`による解決は実質不要になる（残しても害はなく、旧データ・多段マージの取りこぼしへの保険として**残す**）。**クリック側（`TrackingLink.person`、mailings側）は別の扱いのままで付け替えられないので、`get_surviving_person()`による正規化は引き続き必須**。
 
 **修正**：クリック側も生存Person基準に正規化する。また、Python内包表記でリストを返すと`filter`/`order_by`/ページネーションが効かなくなり、§3.5.2の画面要件（「未フォローのみ表示」フィルタ）を満たせないため、**QuerySetとして返す**よう修正する。`select_related('merged_into')`を付けることで、生存解決ループの追加クエリもほぼ発生しない。
 
@@ -1544,11 +1560,11 @@ def delete_attachment(attachment, user):
 
 ## 5.1 フィールド定義
 
-**DealPerson**：`deal`（FK, CASCADE）／`person`（FK, CASCADE）／`role`（CharField(max_length=50, choices=PersonRole.choices)、**§2.9.4参照**）／`is_primary`（BooleanField(default=False)、**★v1.7で追加。相手方の主担当を示す。詳細は§2.6.1参照**）／`memo`（CharField(max_length=255, blank=True)）／`created_at`
+**DealPerson**：`deal`（FK, CASCADE）／`person`（FK, CASCADE）／`role`（CharField(max_length=50, choices=PersonRole.choices)、**§2.9.4参照**）／`is_primary`（BooleanField(default=False)、**★v1.7で追加。相手方の主担当を示す。詳細は§2.6.1参照**）／`memo`（CharField(max_length=255, blank=True)）／`previous_person`（FK(Person, **SET_NULL**, null=True, blank=True, `related_name="+"`)、**★v1.11で追加**。Personマージで付け替えた行の元のパーソン。通常は空。§8）／`created_at`
 
 **DealUser**：`deal`（FK, CASCADE）／`user`（FK, CASCADE）／`role`（CharField(max_length=50, choices=UserRole.choices)、**§2.9.5参照**）／`memo`（CharField(max_length=255, blank=True)）／`created_at`
 
-**ActivityPerson／ActivityUser**：§3.4参照。`role`の選択肢はDealPerson／DealUserと共通（§2.9.4／§2.9.5）
+**ActivityPerson／ActivityUser**：§3.4参照（`ActivityPerson`には★v1.11で`previous_person`を追加）。`role`の選択肢はDealPerson／DealUserと共通（§2.9.4／§2.9.5）
 
 **★v0.8：`UserRole`に`observer`（閲覧者）を追加**。§7.6でviewerロールに`view_all_deals`／`view_all_activities`を配らない方針を確定したため、viewerに特定の案件・活動を見せる唯一の手段がDealUser／ActivityUserへの登録となる。この「閲覧目的の登録」を`other`に混ぜると業務データとしてのDealUserの意味が濁るため、専用の値を設ける。
 
@@ -1557,17 +1573,25 @@ def delete_attachment(attachment, user):
 連打・画面リロード等による同一人物・同一ユーザーの重複登録を防ぐため、4モデルすべてに複合ユニーク制約を設ける。
 
 ```python
-# DealPerson
+# DealPerson（★v1.11：部分ユニーク制約に変更。マージで動いた行（previous_personあり）は対象外）
 constraints = [
-    models.UniqueConstraint(fields=['deal', 'person'], name='unique_deal_person'),
+    models.UniqueConstraint(
+        fields=['deal', 'person'],
+        condition=models.Q(previous_person__isnull=True),
+        name='unique_deal_person',
+    ),
 ]
 # DealUser
 constraints = [
     models.UniqueConstraint(fields=['deal', 'user'], name='unique_deal_user'),
 ]
-# ActivityPerson
+# ActivityPerson（★v1.11：同上）
 constraints = [
-    models.UniqueConstraint(fields=['activity', 'person'], name='unique_activity_person'),
+    models.UniqueConstraint(
+        fields=['activity', 'person'],
+        condition=models.Q(previous_person__isnull=True),
+        name='unique_activity_person',
+    ),
 ]
 # ActivityUser
 constraints = [
@@ -1576,6 +1600,20 @@ constraints = [
 ```
 
 同一の組み合わせで役割（`role`）だけ変えたい場合は、新規追加ではなく既存レコードの`role`を更新する運用とする。
+
+**★v1.11：`unique_deal_person`／`unique_activity_person`を部分ユニーク制約（C案）に緩める。** Personマージで統合先に同じ人がいる場合、Bの行を削除せず付け替えるため、同じ`(deal, person)`の組が2件並ぶことがある。そこで一意制約は「`previous_person`が空の行（＝画面から手で追加した行）」だけに効かせる。
+
+| 案 | 内容 | 採否 |
+|---|---|---|
+| A | 一意制約を全部外す | 不採用。手で同じ人を二重登録しても止められない |
+| B | `(deal, person, previous_person)`で一意にする | 不採用。NULLの扱いがDBで変わる。またA→B→Cの2回目のマージで、Bから来た2行がどちらも`previous_person=B`になり衝突する |
+| **C** | **`previous_person`が空の行だけ`(deal, person)`で一意** | **採用**。手動追加の二重登録は従来どおり防ぐ。マージで動いた行は制約の対象外で、何件でも並べられる。2回目のマージでも衝突しない |
+
+- **手で人を追加する時の重複チェック（★v1.12で修正）**：フォーム・サービス関数の重複チェックは、**`previous_person`を問わず、その案件（活動）の全部の行**を見る（`DealPerson.objects.filter(deal=deal, person=person).exists()`）。マージで同じ人が2件並んでいる場合も、同じ人の手動追加は拒否して「すでに登録されています」と画面に表示する。**DBの制約（上の部分ユニーク）は、チェックをすり抜けた同時操作の最後の砦**で、画面の重複チェックの代わりではない（`previous_person`が空の行しか守れないため）
+- マージで動いた行（`previous_person`あり）の`person`は、同じ`(deal, person)`で何件並んでもよい。復元で`previous_person`を空に戻す行は、**同じ`(deal, B)`で`previous_person`が空の行が1件だけになるよう調整する**（§8.3）。復元先のBが、復元後に手動追加行と衝突することはない（復元前のBはマージ済み＝`status`がactiveでないので選択肢に出ず、新規追加されない。§5.2）
+- **`unique_deal_primary_person`（`is_primary=True`は1案件に最大1件、§2.6.1）は変えない**。マージの付け替えは`is_primary`を変えないので、主担当は常に1件のまま保たれる
+- 通常の操作で`person`を別の人に変えることはない（行の変更は`role`・`memo`のみ。人を変える時は削除して追加する）ので、`role`・`memo`の編集では`previous_person`は変えない。**マージ以外の操作で`person`を書き換える処理を将来作る場合は、`previous_person`を空にする**（古い記録で誤って戻さないため。見積書DB仕様書§12.4と同じ）
+- マイグレーション（実装指示書向け）：①`previous_person`を両テーブルに追加（null可）、②既存の`unique_deal_person`／`unique_activity_person`を削除して条件付きで作り直す。既存データの移行は不要（過去に削除された行は復元できないが、実運用前なので許容。deals 0005／activities 0002の過去のクリーンアップmigrationには手を加えない）
 
 **★v1.7の注記：`DealPerson.is_primary`の一意性制約は§2.6.1に集約**。「同一Dealで`is_primary=True`は最大1件」という部分ユニーク制約（`unique_deal_primary_person`）は、相手方主担当の設計をまとめて説明する§2.6.1に記載する（本節の一般的な多重登録防止制約とは目的が異なるため、混同を避けて分離した）。
 
@@ -1622,6 +1660,8 @@ def clean(self):
 
 - `Deal.owner`（本体の単一FK）が「正」。`DealUser`には同一人物を二重登録しない（バリデーションで縛る、§5.1）
 - **★v1.7で変更**：相手方の主担当は`Deal.primary_person`のような本体の単一FKではなく、`DealPerson.is_primary`が「正」（詳細な制約・付け替え方法は§2.6.1）
+- **★v1.11**：Personマージで、同じ統合先の人が`DealPerson`／`ActivityPerson`に2件並ぶことがある（§8）。並んだ行は画面で1人にまとめて表示する
+- **★v1.11：案件・活動の関与者の選択肢（追加候補）は、`Person.status == 'active'`のものだけ**。mergedは統合先に置き換わり、archivedは新規の関与者にしない。保存時（フォーム・サービス関数）にも`active`でなければ弾く（エラーを画面に表示）。**すでに付いている行は、後からarchivedになっても表示・編集（`role`・`memo`）でき、削除もできる**
 - PersonとUserを1テーブルに混在させない（ライフサイクル・削除ルールが別物のため）
 - 独立したCRUD画面は持たない。Deal/Activity作成・詳細画面のサブフォームとして実装する
 
@@ -1702,74 +1742,26 @@ def company(self):
 
 **★v1.3で改訂：URLの配点を会社名・ドメインと同格（100点）に引き上げ**。v1.1〜v1.2ではURL一致を20点の弱い補助材料として扱っていたが、名刺に記載されたURLは公式サイトを指す確度が高く、「会社名一致だけで実は別会社だった」というリスクへの対抗材料として、ドメインと同格に扱うべきという判断に基づく。あわせてドメインの配点も100点に統一し、会社名・ドメイン・URLの3項目を対等な主軸とした（詳細な判定は§6.5.2）。
 
-| フィールド | スコア | 判定条件・正規化仕様 |
-|---|---|---|
-| ドメイン（`domain_match`） | 100（★v1.3で120から変更） | `org_domain_name`と`Company.domain`の完全一致。両者とも`is_generic_email_domain()`で汎用ドメインでないこと必須 |
-| 会社名（`name_match`） | 100 | **★v1.11で明確化**：`organization`の生の完全一致ではなく、既存の`normalize_organization()`（`contacts/services/normalization.py`、実装済み、前株・後株・法人格・全角半角・英大文字小文字を正規化する純関数）を通した後の完全一致とする。新規に正規化関数は作らない |
-| URL（`url_match`） | 100（★v1.3で20から変更） | `website`を`normalize_website()`（後述）で正規化した後の完全一致 |
-| 電話一致（`phone_match`） | 20 | `org_phone`と`Company.phone`を`normalize_phone_value()`（既存、全角数字・漢数字の半角化＋数字以外除去）で正規化した後の完全一致 |
-| 住所一致（`address_match`） | 20 | `address`と`Company.address`を`_check_address_match()`（既存、空白除去後に完全一致または一方が他方の前方一致・5文字以上必須）で判定 |
+| フィールド | スコア |
+|---|---|
+| ドメイン（`org_domain_name`と`Company.domain`の完全一致、両者とも`is_generic_email_domain()`で汎用ドメインでないこと必須） | 100（★v1.3で120から変更） |
+| 会社名（`organization`完全一致） | 100 |
+| URL（`website`の正規化後の完全一致、詳細は後述） | 100（★v1.3で20から変更） |
+| 電話一致（`org_phone`と`Company.phone`の完全一致） | 20 |
+| 住所一致（`address`と`Company.address`の完全一致） | 20 |
 
 満点340点。
 
 **フリーメール除外（★重要、v1.0から変更なし）**：ドメイン一致の加点条件に「両者とも汎用ドメインでないこと」を追加する。既存の`contacts/services/normalization.py`の`is_generic_email_domain()`（実装済み、OCR仕様書§11.9.6準拠）を呼ぶ。新規に除外リストを作らない。
-
-**★v1.11で新設：足切り・除外ルール（実データ運用で確認された2つの誤結合事象への対処）**
-
-実運用で、以下2つの深刻な誤結合が確認された。
-
-1. **地域CATV・プロバイダ共用ドメインによる誤結合**：`aitai.ne.jp`（ひまわりネットワーク等の地域CATV）を利用する無関係な中小企業同士が、ドメイン一致（100点）のみで`possible_high`（200点）として束ねられていた。除外リストへの追加で一時対応してきたが、未知の共用ドメインが現れるたびに設定追加を繰り返す「モグラ叩き運用」の限界がある
-2. **グループ企業・親族企業（共用独自ドメイン）の巻き込み**：子会社が親会社の独自メールドメインを社員メールとして共用しているケースで、社名・電話・住所・URLがすべて異なる無関係な別会社が、ドメイン一致（100点）だけで`possible_low`として重複候補に上がっていた
-
-この2点に対処するため、以下2つの足切りルールを新設する。
-
-- **① 単独一致の完全排除**：追加の客観的裏付け（電話・住所・URL・会社名のいずれか）が一切ない「ドメイン単独一致（100点）」「URL単独一致（100点）」「会社名単独一致（100点）」は、いずれも**候補外（`None`）とし、`CompanyDuplicateCandidate`をDBに保存しない**。会社名単独一致は従来（v1.0）から候補外だったが、v1.11でドメイン単独一致・URL単独一致も同列に足切りする。これにより、未知のCATVや親会社共用ドメインが混入しても、社名・電話・住所のいずれの裏付けもなければレビュー画面に一切浮上しなくなる
-- **② Webサイト（URL）の不一致足切り**：比較元の双方が`website`を保持しており、Webサイトの**ドメイン（netloc）自体**が明確に異なる場合は、メールドメインが同一であっても重複候補とせず**候補外（`None`）**とする。持株会社と事業会社のように同一メールドメインを共用しつつ公式サイトが別々に存在するケースを、ドメイン一致だけで誤って重複扱いしないための防衛策。**★v1.13で判定基準を是正**：v1.11〜v1.12は`normalize_website()`（ドメイン＋パスの第1セグメント）の食い違いを基準にしていたが、これだと同じ会社の名刺2枚のURLがトップページと下層ページで異なるだけで誤発動する問題があった（v1.12ではこれを`determine_company_rank()`側の`name_match`例外で回避したが、今度は「ドメインが全く異なる同名の別法人」が`name_match=True`を理由に足切りをすり抜けてしまう別の穴を生んだ）。v1.13では判定基準そのものを「正規化後URL全体」から「**ドメイン（netloc）自体**」に変更し、同一ドメイン内のパス違いは`url_match=False`（加点なし、足切りもなし）として扱うようにした。これにより、`determine_company_rank()`側に`name_match`例外という特例を持たせる必要がなくなり、v1.11の原案どおり無条件の足切りに戻せる（詳細は`calculate_company_match()`のdocstring・§6.5.2参照）
-
-具体的な判定への反映は§6.5.2（ランク判定）の`determine_company_rank()`改訂を参照。
 
 **★v1.3で新設：URLの正規化（`normalize_website()`）**。名刺に記載されるURLはトップページのみであり、`https://`／`www.`の有無、末尾スラッシュの有無といった表記ゆれがそのままでは一致しない。また、共有ホスティング（例：`https://example.com/companyA/`のように、1つのドメイン配下に複数の契約者のページが同居する形式）では、**ドメイン部分だけを比較すると無関係な会社同士が誤って一致してしまう**。名刺記載のURLは通常トップページのみでパスが深くならないため、「ドメイン＋パスの最初のセグメント」を正規化後の比較キーとすることで、独自ドメイン・共有ホスティングの両方に同じロジックで対応する。
 
 ```python
 from urllib.parse import urlparse
 
-# ★v1.12で追加：一般的なトップページ用ファイル名。パスの最初のセグメントが
-# これに該当する場合は「実質パスなし＝トップページ」とみなし、除外する。
-INDEX_FILENAMES = {'index.html', 'index.htm', 'index.php'}
-
-
-def _normalize_url_string(url):
-    """★v1.14で新設：URL文字列の前処理（前後空白除去・小文字化・スキーム
-    補完）のみを行う。_extract_netloc()・normalize_website()の両方が使う
-    共通の下ごしらえで、urlparse()に渡す直前の形に整える。
-
-    ★v1.15で追加：現在の呼び出し順序ではNone・空文字列がここに直接渡る
-    ことはないが（呼び出し元の_extract_netloc()・normalize_website()が
-    先にガードしているため）、将来の単体テストや別関数からの直接呼び出し
-    に備え、本関数自体にも防御を追加した（レビュー指摘）。
-    """
-    if not url:
-        return ''
-    normalized = url.strip().lower()
-    if '://' not in normalized:
-        normalized = f'//{normalized}'
-    return normalized
-
-
-def _extract_netloc(url):
-    """★v1.13で新設：URLからドメイン部分（netloc、www.除去済み）だけを
-    取り出す純関数。url_mismatch判定（ドメイン自体のみを見る、後述）で
-    使う。空文字列の場合は''を返す。
-    """
-    if not url:
-        return ''
-    parsed = urlparse(_normalize_url_string(url), scheme='https')
-    return parsed.netloc.removeprefix('www.')
-
 
 def normalize_website(url):
     """URLを比較用に正規化する。ドメイン＋パスの最初のセグメントを返す。
-    url_match（積極的な一致材料、+100点）の判定に使う。
 
     独自ドメイン（https://network-tokai.co.jp/）はパスが空なので
     ドメインのみに正規化される。共有ホスティング配下のページ
@@ -1777,44 +1769,24 @@ def normalize_website(url):
     含めることで、同じドメインを使う別契約者（example.com/companyB）
     と区別できる。名刺記載のURLは通常トップページのみのため、
     このロジックだけで十分機能する。
-
-    ★v1.12で修正：https://example.co.jp/ と https://example.co.jp/index.html
-    は同一会社の同一トップページを指すが、修正前はパスの最初のセグメントを
-    そのまま比較キーにしていたため、後者が example.co.jp/index.html となり
-    前者（example.co.jp）と食い違ってしまい、url_mismatch（§6.5.2）を
-    誤って発動させていた。index.html／index.htm／index.php等の一般的な
-    トップページファイル名はセグメント抽出から除外する。
-
-    ★v1.14で整理（レビュー指摘、実害のない軽微な重複コードの解消）：
-    netloc抽出部分を自前で再実装せず、_extract_netloc()をそのまま呼ぶ
-    形にした。v1.13時点では両関数が「前処理→urlparse→netloc取得」という
-    同一のコードを別々に持っており、保守性の観点で重複していた。
-    本関数自体の挙動（ドメイン＋パス第1セグメントを返す）は変更なし。
     """
-    netloc = _extract_netloc(url)
-    if not netloc:
+    if not url:
         return ''
-    parsed = urlparse(_normalize_url_string(url), scheme='https')
-    segments = [
-        p for p in parsed.path.split('/')
-        if p and p not in INDEX_FILENAMES
-    ]
+    normalized = url.strip().lower()
+    if '://' not in normalized:
+        normalized = f'//{normalized}'
+    parsed = urlparse(normalized, scheme='https')
+    netloc = parsed.netloc.removeprefix('www.')
+    segments = [p for p in parsed.path.split('/') if p]
     first_segment = segments[0] if segments else ''
     return f'{netloc}/{first_segment}' if first_segment else netloc
 ```
 
-`Company.website`・`Contact.website`はどちらも生のURL文字列のまま保存する（正規化前の値を表示に使うため）。比較の直前に`normalize_website()`（url_match用）または`_extract_netloc()`（url_mismatch用）を通す。両関数は`companies/services.py`に配置する（`_check_address_match()`と同じモジュール）。
+`Company.website`・`Contact.website`はどちらも生のURL文字列のまま保存する（正規化前の値を表示に使うため）。比較の直前に`normalize_website()`を通す。
 
 **★v1.3で改訂：`calculate_company_score()`を`calculate_company_match()`に置き換える（重要）**。レビューで、スコア（int）だけを返す関数と、真偽値4つ（`name_match`／`domain_match`／`url_match`、スコア）を引数に取る`determine_company_rank()`（§6.5.2）の間をつなぐコードが一度も示されていない、という指摘があった。`name_match`等の真偽値をどこでどう計算するかが未定義のままでは、コード君が`calculate_company_score()`の一致判定ロジックを重複実装するか、独自解釈で埋めるかのどちらかになってしまう。
 
 **対策として、スコアと各項目の一致フラグをまとめて返す`calculate_company_match()`を新設し、`calculate_company_score()`を置き換える。** 呼び出し元は返り値から`.score`を取り出して表示・保存用に使い、`.name_match`／`.domain_match`／`.url_match`をそのまま`determine_company_rank()`に渡せる。
-
-**★v1.13で明記：電話・住所の正規化は既存関数をそのまま呼ぶ。新規に作らない。**
-
-- `normalize_phone_value(raw)`：電話番号1件の正規化（既存、`contacts/services/normalization.py`）。全角数字・漢数字を半角化した上で数字以外を除去する
-- `_check_address_match(address_a, address_b)`：住所2件の一致判定（既存、`companies/services.py`）。空白除去後、完全一致または一方が他方の前方一致（`a.startswith(b) or b.startswith(a)`方式、前方一致は5文字以上必須）。「愛知県豊田市西町2-18-2」と「愛知県豊田市西町2-18-2 豊田ビル3F」は一致するが、「愛知県豊田市西町...」と「愛知県豊田市日之出町...」のような同一市区町村内の別住所は一致しない
-
-いずれも実装済みのため、`calculate_company_match()`内で新規に正規化コードを書き起こす必要はない。
 
 ```python
 from dataclasses import dataclass
@@ -1824,30 +1796,11 @@ from dataclasses import dataclass
 class CompanyMatchResult:
     """calculate_company_match() の返り値。スコアと各項目の一致フラグを
     まとめて持つ。determine_company_rank()（§6.5.2）はこの一致フラグを
-    そのまま受け取れる形にしている。
-
-    ★v1.11で`url_mismatch`・`phone_match`・`address_match`を追加。
-    `phone_match`・`address_match`は、possible_lowの「追加裏付け必須」
-    判定（§6.5.2）でdetermine_company_rank()が直接参照できるよう、
-    内部計算値をそのまま返り値に含めた（従来はスコア加算にのみ使い、
-    返り値には含めていなかった）。
-
-    `url_mismatch`は★v1.13で判定基準を変更：双方のwebsiteが保持する
-    ドメイン（netloc）自体が食い違う場合のフラグ（v1.11〜v1.12時点は
-    パスまで含めた正規化後URLの食い違いだったが、これだと同じ会社の
-    名刺2枚がトップページと下層ページで異なるだけで誤発動していた
-    ため、ドメインのみの比較に変更した。詳細はcalculate_company_match()
-    のdocstring参照）。単なる「一致しない」（url_match=Falseかつ片方が
-    空の場合を含む）とは区別し、双方にドメインがあってなお食い違う
-    「明確な不一致」の場合のみdetermine_company_rank()側で足切りに使う。
-    """
+    そのまま受け取れる形にしている。"""
     score: int
     name_match: bool
     domain_match: bool
     url_match: bool
-    url_mismatch: bool
-    phone_match: bool
-    address_match: bool
 
 
 def calculate_company_match(organization_a, domain_a, phone_a, address_a, website_a,
@@ -1860,81 +1813,15 @@ def calculate_company_match(organization_a, domain_a, phone_a, address_a, websit
     （§6.5.2）への受け渡しを1関数で完結させる。真偽値の導出ロジックを
     ここに一本化することで、呼び出し元がスコアリングと同じ判定を
     重複実装する必要がなくなる。
-
-    ★v1.11で2点改修。
-    ①会社名の一致判定を、生の`organization`同士の完全一致から、既存の
-    `normalize_organization()`（前株・後株・法人格・全角半角・英大文字小文字
-    を正規化する純関数、実装済み）を通した後の完全一致に変更した
-    （§6.5.1・実データで表記ゆれによる名寄せ漏れが確認されたため）。
-    ②双方がwebsiteを保持しているにもかかわらず正規化後のURLが食い違う
-    場合を`url_mismatch`として検出できるようにした（§6.5.1の足切り②）。
-
-    ★v1.12で改修を試みたが、レビューで実コード（`companies/services.py`）
-    との食い違いが判明し★v1.13で是正（詳細は下記参照）。
-
-    ★v1.13で2点是正。
-    ①電話・住所の比較を新規コードから既存関数呼び出しに変更した。v1.12は
-    「電話・住所の比較が生の文字列完全一致のままだった」という前提で
-    正規化コードを新規に書き起こしたが、実際のコードベースを確認した結果、
-    電話は既存の`normalize_phone_value()`（`contacts/services/normalization.py`、
-    全角数字・漢数字の半角化＋数字以外除去）、住所は既存の
-    `_check_address_match()`（`companies/services.py`、空白除去後に
-    完全一致または一方が他方の前方一致・5文字以上）が**既に実装済み**
-    であることが判明した。v1.12の新規インライン実装はいずれもこれらの
-    既存関数より機能が後退しており（電話：全角数字・漢数字の変換漏れ、
-    住所：後述の即死級バグ）、新規コードを削除し既存関数を呼ぶ形に
-    修正した。
-    ②`url_mismatch`の判定基準を「正規化後URL（ドメイン＋パス）の食い違い」
-    から「ドメイン（netloc）自体の食い違い」に変更した。詳細は
-    `_extract_netloc()`および`determine_company_rank()`（§6.5.2）参照。
     """
-    normalized_org_a = normalize_organization(organization_a)
-    normalized_org_b = normalize_organization(organization_b)
-    name_match = bool(normalized_org_a) and normalized_org_a == normalized_org_b
-
+    name_match = bool(organization_a) and organization_a == organization_b
     domain_match = bool(domain_a) and domain_a == domain_b and not is_generic_email_domain(domain_a)
-
-    # ★v1.13で是正：新規コードを書かず、既存の純関数をそのまま呼ぶ。
-    # normalize_phone_value()は全角数字・漢数字を半角化した上で数字以外を
-    # 除去する既存の共通正規化関数（contacts/services/normalization.py、
-    # 実装済み）。新規に正規化ロジックを作らない。
-    normalized_phone_a = normalize_phone_value(phone_a) if phone_a else ''
-    normalized_phone_b = normalize_phone_value(phone_b) if phone_b else ''
-    phone_match = bool(normalized_phone_a) and normalized_phone_a == normalized_phone_b
-
-    # ★v1.13で是正（★重要）：v1.12は空白除去後に normalized_address_a[:5]
-    # == normalized_address_b[:5]（先頭5文字が一致すればTrue）という
-    # 実装になっていたが、日本の住所は先頭5文字が「都道府県名＋市区町村名」
-    # に相当することが多く（例：「愛知県豊田」）、この実装だと同一市区町村内
-    # の無関係な別住所同士まで一致扱いになってしまう即死級のバグだった
-    # （レビューで指摘。ドメイン一致100点にこの誤った住所加点20点が乗ると
-    # possible_lowの120点に到達し、v1.11で足切りしたはずの誤結合が
-    # 住所経由で大量に復活する）。既存の`_check_address_match()`
-    # （companies/services.py、実装済み。a.startswith(b) or b.startswith(a)、
-    # 5文字以上必須の正しい前方一致）を呼ぶ形に修正した。新規に
-    # 正規化ロジックを作らない。
-    address_match = _check_address_match(address_a, address_b)
+    phone_match = bool(phone_a) and phone_a == phone_b
+    address_match = bool(address_a) and address_a == address_b
 
     normalized_website_a = normalize_website(website_a)
     normalized_website_b = normalize_website(website_b)
     url_match = bool(normalized_website_a) and normalized_website_a == normalized_website_b
-
-    # ★v1.13で是正：url_mismatchはパスまで含めた正規化ではなく、
-    # ドメイン（netloc）自体の食い違いのみで判定する。v1.12まではURL全体
-    # （ドメイン＋パス第1セグメント）で比較していたため、同じ会社の名刺
-    # 2枚のURLがトップページ（/）と下層ページ（/products/等）で異なる
-    # だけでもurl_mismatch=Trueになってしまい、v1.12ではこれを
-    # determine_company_rank()側の`not name_match`という特例で回避して
-    # いた。しかしこの特例には「同名の別法人が共用ドメインで一致した場合、
-    # ドメインが全く異なっていてもname_match=Trueであるため足切りが
-    # スキップされてしまう」という別の穴があった（レビューで指摘）。
-    # 判定基準をドメイン自体に変更することで、同一ドメイン内のパス違い
-    # （url_match=Falseになるだけで足切りにはしない）と、ドメイン自体が
-    # 異なる別法人（name_matchの真偽に関わらず足切りする）を、
-    # determine_company_rank()側に特例を持たせずに区別できる。
-    netloc_a = _extract_netloc(website_a)
-    netloc_b = _extract_netloc(website_b)
-    url_mismatch = bool(netloc_a) and bool(netloc_b) and netloc_a != netloc_b
 
     score = 0
     if name_match:
@@ -1951,8 +1838,6 @@ def calculate_company_match(organization_a, domain_a, phone_a, address_a, websit
     return CompanyMatchResult(
         score=score, name_match=name_match,
         domain_match=domain_match, url_match=url_match,
-        url_mismatch=url_mismatch,
-        phone_match=phone_match, address_match=address_match,
     )
 ```
 
@@ -1968,8 +1853,6 @@ match_result = calculate_company_match(
 rank = determine_company_rank(
     match_result.score, match_result.name_match,
     match_result.domain_match, match_result.url_match,
-    match_result.url_mismatch, match_result.phone_match,
-    match_result.address_match,
 )
 ```
 
@@ -1985,8 +1868,6 @@ match_result = calculate_company_match(
 rank = determine_company_rank(
     match_result.score, match_result.name_match,
     match_result.domain_match, match_result.url_match,
-    match_result.url_mismatch, match_result.phone_match,
-    match_result.address_match,
 )
 ```
 
@@ -1996,74 +1877,44 @@ rank = determine_company_rank(
 
 **★v1.3で改訂：判定条件を「会社名軸」から「会社名 AND (ドメイン OR URL)」に変更**。v1.1〜v1.2では`exact_match`／`possible_high`の必須条件が「会社名一致 かつ ドメイン一致」に固定されていたが、URLをドメインと同格の主軸に引き上げたことに伴い、ドメインとURLのどちらか一方が会社名と一致していれば同じランクに到達できる形に一般化した。判定は上から順に評価し、最初に条件を満たしたランクを採用する。
 
-**★v1.11で全面是正：単独一致の完全排除・possible_lowの裏付け必須化・URL不一致足切り**。実データ運用で、ドメイン単独一致・URL単独一致（各100点）が地域CATV等の共用ドメインを候補化してしまう事象と、`possible_low`（v1.3〜v1.10：会社名・ドメイン・URLのいずれか一致＋100点以上）がグループ企業間の共用独自ドメインを誤って候補化する事象が確認された（§6.5.1参照）。これを踏まえ、下表・コードのとおり是正する。
+**★v1.3改訂時の反省点（レビューで発覚、追記）**：当初案では`possible_mid`／`possible_low`の必須条件を「会社名 OR ドメイン」のみとし、URLを含めていなかった。これは「URLを会社名・ドメインと対等な主軸にする」という本節冒頭の方針と矛盾していた——ドメイン単独一致（100点）は`possible_low`としてレビューキューに乗るのに、URL単独一致（同じ100点）は候補外として一切記録が残らない、という非対称を生んでいた。下表・コードは、`possible_mid`／`possible_low`の必須条件にも`url_match`を加えた修正版である。
 
-**★v1.12で是正（★v1.13でさらに設計改善、下記参照）**：v1.11の`url_mismatch`足切りは`name_match`を一切見ずに最優先で発動する設計だったが、`normalize_website()`が「ドメイン＋パスの最初のセグメント」までしか見ないため、同じ会社の名刺2枚のURLがトップページ（`/`）と下層ページ（`/products/`等）で異なるだけで`url_mismatch=True`になり得る。この場合、会社名・ドメインが完全一致し220点を超えていても無条件に候補外（`None`、レビューキューにすら乗らない）にされてしまい、「自動リンクされるべき明白な重複が誰にも見えない形で永久に見逃される」という、この足切りが本来防ぐべき誤結合とは逆方向の見逃し事故を生んでいた（レビューで指摘）。v1.12ではこれに対し「`url_mismatch`による足切りは`name_match`が偽の場合のみ発動する」という条件を追加して対処した。
-
-**★v1.13で設計改善：`url_mismatch`の判定基準自体を「ドメイン（netloc）の食い違い」に変更し、v1.12の`name_match`例外を撤回**。v1.12の対症療法には別の穴があった：全国に多数存在する同名企業（例：「株式会社田中製作所」の東京と大阪の無関係な別法人）が、CATV等の共用メールドメイン（+100点）と会社名一致（+100点）で200点に達した場合、`name_match=True`であるため`url_mismatch`足切りが無条件にスキップされ、Webサイトのドメインが全く異なる別法人であっても`possible_high`（電話・住所の追加一致次第では`exact_match`）に誤昇格してしまう（レビューで指摘）。この問題の根本原因は、v1.11〜v1.12の`url_mismatch`が「パスまで含めた正規化後URL」の食い違いを見ていたことにあった。**是正**：`url_mismatch`の判定基準を「Webサイトのドメイン（netloc）自体の食い違い」に変更した（詳細は`calculate_company_match()`のdocstring・`_extract_netloc()`参照）。これにより、同一ドメイン内のパス違い（トップページと下層ページ）はそもそも`url_mismatch`ではなく単なる`url_match=False`（加点なし、足切りもなし）として扱われるようになり、v1.12で導入した`not name_match`という迂回路が不要になったため撤回し、`determine_company_rank()`は**v1.11の原案どおり無条件の`if url_mismatch: return None`に戻した**。「同一会社の下層ページ違いによる見逃し」と「同名他社のドメイン違いによる誤結合」の両方を、判定関数側に特例を持たせることなく解消している。
-
-| ランク | 必須条件 | スコア条件 | 実際に到達する組み合わせの例 |
+| ランク | 必須の一致条件 | スコア条件 | 実際に到達する組み合わせの例 |
 |---|---|---|---|
-| exact_match（自動リンク） | 会社名一致 AND (ドメイン一致 OR URL一致)、かつURLドメインが不一致でないこと | 220点以上 | 会社名+ドメイン+電話/住所いずれか1つ以上、または会社名+URL+電話/住所いずれか1つ以上（100+100+20=220） |
-| possible_high | 会社名一致 AND (ドメイン一致 OR URL一致)、かつURLドメインが不一致でないこと | 200点（追加裏付けなし） | 会社名+ドメインのみ、または会社名+URLのみ（100+100=200点ちょうど） |
-| possible_mid | (会社名一致 OR ドメイン一致 OR URL一致)、かつURLドメインが不一致でないこと | 140点以上 | 会社名+電話+住所（140点）、ドメイン+電話+住所（140点）、URL+電話+住所（140点） |
-| possible_low（**★v1.11で是正**） | (会社名一致 OR ドメイン一致) AND **(電話一致 OR 住所一致)のいずれか1項目以上が必須**、かつURLドメインが不一致でないこと | 120点以上 | 会社名+電話または住所（120点）、ドメイン+電話または住所（120点）※社名変更後も同一メールドメイン・同一拠点（電話/住所）のケースを救済 |
-| （候補外／`None`） | — | 120点未満、または単独一致（追加裏付けなし）、またはURLドメインが不一致 | 会社名のみ（100点）→`None`／**ドメインのみ（100点）→`None`（★v1.11新設）**／**URLのみ（100点）→`None`（★v1.11新設）**／電話のみ・住所のみ（各20点）→`None`／**双方のWebサイトのドメイン自体が明確に食い違う場合→`None`（★v1.11新設・★v1.13で判定基準をnetlocベースに是正、会社名一致でも例外なし）** |
+| exact_match（自動リンク） | 会社名一致 AND (ドメイン一致 OR URL一致) | 220点以上 | 会社名+ドメイン+電話/住所いずれか1つ以上、または会社名+URL+電話/住所いずれか1つ以上（100+100+20=220） |
+| possible_high | 会社名一致 AND (ドメイン一致 OR URL一致) | 200点（追加裏付けなし） | 会社名+ドメインのみ、または会社名+URLのみ（100+100=200点ちょうど） |
+| possible_mid | 会社名一致 OR ドメイン一致 OR URL一致（いずれか1つ） | 140点以上 | 会社名+電話+住所（140点）、ドメイン+電話+住所（140点）、URL+電話+住所（140点） |
+| possible_low | 会社名一致 OR ドメイン一致 OR URL一致（いずれか1つ） | 140点未満 | 会社名のみ（100点）、ドメインのみ（100点）、URLのみ（100点）、いずれか+電話または住所1つ（120点） |
+| （候補外） | — | — | 電話・住所単独一致のみ |
 
 ```python
-def determine_company_rank(score, name_match, domain_match, url_match, url_mismatch,
-                            phone_match, address_match):
-    """★v1.13で設計改善（★v1.11で新設・★v1.12で対症療法を施した
-    url_mismatch足切りの根本是正）。
-    ①URL不一致（url_mismatch=True）は最優先の足切りとする。v1.12までは
-    name_matchが真の場合にこの足切りをスキップする例外を設けていたが、
-    その例外には「ドメインが全く異なる同名の別法人が、共用メール
-    ドメインだけでname_match=Trueになった場合、足切りをすり抜けて
-    しまう」という穴があった（レビュー指摘）。v1.13でurl_mismatch自体の
-    定義を「Webサイトのドメイン（netloc）自体の食い違い」に変更した
-    （calculate_company_match()のdocstring参照）ことで、同一ドメイン内の
-    パス違い（トップページ／下層ページ）はurl_mismatchにならなくなり、
-    name_match例外を設けなくても「同一会社の下層ページ違いの誤足切り」を
-    回避できるようになった。よって本関数はv1.11の原案どおり、
-    name_matchを見ずに無条件でurl_mismatchを最優先の足切りとする。
-    ②exact_match/possible_high は引き続き会社名一致を必須条件から外さない
+def determine_company_rank(score, name_match, domain_match, url_match):
+    """★v1.3で全面改訂。
+    exact_match/possible_high は会社名一致を必須条件から外さない
     （ドメイン・URL・電話・住所が全部一致していても会社名が違えば
     自動リンクしない。OCR誤読の救済より、グループ会社間で連絡先を
     共有する別法人を誤って自動統合するリスクを避けることを優先した）。
-    ③possible_mid は会社名・ドメイン・URLのいずれか1つが一致していれば
-    候補になる（v1.3から変更なし）。
-    ④possible_low は★v1.11で是正：単独一致（会社名のみ・ドメインのみ・
-    URLのみ）は実データで無関係な別会社を誤って候補化する事象が確認された
-    ため、(会社名一致 OR ドメイン一致) に加えて、電話・住所の
-    いずれか1項目以上の追加裏付け一致を必須とし、閾値も120点以上に
-    是正した。
-    ⑤★v1.12で整理：has_backingはphone_match/address_matchのみを見る。
-    url_match=Trueかつ(name_match or domain_match)=Trueの場合、スコアは
-    必ず200点以上になりpossible_low到達前に上位ランクでreturnされるため、
-    ここでurl_matchを見る意味はない（レビュー指摘、実害のないデッド
-    コードだったため削除）。
+    possible_mid/possible_low は会社名・ドメイン・URLのいずれか1つが
+    一致していれば候補になる（★v1.3修正：当初案ではURLを除外していたが、
+    「対等な主軸」という方針と矛盾する非対称を生んでいたため、
+    ドメイン・会社名と同列に含めた）。
     """
-    if url_mismatch:
-        return None  # ★v1.13でv1.11の原案どおりに復帰：name_match例外は撤回
     if name_match and (domain_match or url_match) and score >= 220:
         return 'exact_match'
     if name_match and (domain_match or url_match) and score >= 200:
         return 'possible_high'
     if (name_match or domain_match or url_match) and score >= 140:
         return 'possible_mid'
-    has_backing = phone_match or address_match  # ★v1.12でurl_matchを除外（デッドコード整理）
-    if (name_match or domain_match) and has_backing and score >= 120:
+    if (name_match or domain_match or url_match) and score >= 100:
         return 'possible_low'
-    return None  # 候補外（単独一致・120点未満・URLドメイン不一致を含む）
+    return None  # 候補外
 ```
 
 **設計上のポイント**：
 
 - **会社名一致は`exact_match`／`possible_high`の必須条件から外さない**。ドメイン・URL・電話・住所が全て一致していても会社名が不一致なら`possible_mid`止まりとする。理由は、これらの項目が全て一致するケースには「OCR誤読による会社名の表記ゆれ」だけでなく、「持株会社と事業会社のように、同じ住所・電話・サイトを共有する別法人」というケースが実務上あり得るため。会社名を必須条件から外して自動リンクを広げると、後者のケースで無関係な別法人を誤って統合してしまう。前者（OCR誤読）は`possible_mid`でレビューキューに乗るため、人が見て正しく統合すればよく、実害は「自動化されないだけ」で済む
 - `exact_match`と`possible_high`は同じ必須条件（会社名＋(ドメインまたはURL)一致）だが、電話・住所の追加裏付けが1つでもあるかどうかでランクが分かれる。基本形（200点）は自動リンクせず`possible_high`に留め、より確からしい根拠が揃って初めて自動リンク対象になる、という一段保守的な設計を維持している
-- **★v1.11で是正：`possible_low`は単独一致では到達できない**。v1.3〜v1.10は「会社名・ドメイン・URLのいずれか一致していれば、あとはスコア合計だけで判定する」形だったため、ドメイン単独一致（100点）が実データで候補化され、地域CATV共用ドメインや親会社共用ドメインによる無関係な別会社の誤結合を招いた。v1.11では`(会社名一致 OR ドメイン一致)`に加え、`(電話一致 OR 住所一致)`のいずれか1項目以上の追加裏付けを必須とし、閾値も140点未満から**120点以上**に是正した（**★v1.12で表記是正**：`has_backing`が実際に参照するのは`phone_match`／`address_match`のみで`url_match`は含まない。§6.5.2テーブルの旧「電話一致 OR 住所一致 OR URL一致」という記述はコードと食い違っていたため訂正した）。これにより「社名変更があったが同一メールドメインかつ同一拠点」という実務上あり得るケースは救済しつつ、裏付けのないドメイン共用だけの別会社は排除する
-- **★v1.13で設計改善：`url_mismatch`はv1.11の原案どおり無条件の足切りに戻した**。詳細・具体例は本節冒頭を参照。判定基準を「ドメイン（netloc）自体の食い違い」に変更したことで、`name_match`の真偽に関わらず安全に無条件足切りできるようになった
-- **参考（レビューで確認済み・変更不要）**：ドメインとURLの両方が一致し会社名が不一致というケース（200点）は`possible_high`（会社名一致が必須）には到達せず、`possible_mid`止まりとなる。これはv1.10から変更のない既存の挙動であり、「会社名がないドメイン系の一致だけで強いランクに乗せない」という今回の是正の方針とも整合するため、意図した挙動として維持する
+- `possible_mid`／`possible_low`は「会社名一致だけの方が確からしい」という直感に基づき、v1.1〜v1.2のように一致した項目の種類（ドメインかどうか）でランクを分けるのをやめ、**「会社名・ドメイン・URLのいずれか一致していれば、あとはスコア合計だけで判定する」**形に統合した。**★v1.3修正**：この2ランクの必須条件からURLを外していた当初案は、`exact_match`／`possible_high`側の主軸としてURLを使っているからという理由だったが、これは「対等な主軸」という方針と矛盾する非対称（ドメイン単独一致はレビューキューに乗るのにURL単独一致は候補外になる）を生んでいたため撤回し、会社名・ドメインと同列にURLも含めた
 
 **自動リンクは`exact_match`のみ。** `possible_high`／`possible_mid`／`possible_low`は、スコアの大小に関わらず**すべて新規Company作成＋レビューキュー行き**とする（v1.0までと同じ方針）。
 
@@ -2136,8 +1987,6 @@ def register_company_candidate(company_a, company_b):
     rank = determine_company_rank(
         match_result.score, match_result.name_match,
         match_result.domain_match, match_result.url_match,
-        match_result.url_mismatch, match_result.phone_match,
-        match_result.address_match,
     )
     if rank is None:
         return None  # 候補外。CompanyDuplicateCandidateは作らない
@@ -2148,68 +1997,6 @@ def register_company_candidate(company_a, company_b):
 ```
 
 **★v0.9で明記：スコアは2回計算する**。§6.5.4のスコアリング（**★v1.3で3項目を100点に統一：ドメイン100点・会社名100点・URL100点、電話20点・住所20点**）は**Contact対Company**の比較値であり、本モデルの`score`は**Company対Company**の比較値である。両者は別物なので、§6.5.4で新規Companyを作って候補を積む際、**候補登録用に改めてCompany対Companyでスコアを計算し直す**必要がある。v0.8の記述はこの点が読み取りにくかった。上記の`register_company_candidate()`が、この「候補登録用の再計算」を実際に行う関数である。
-
-### 6.5.3.1 重複候補レビュー画面の表示仕様（★v1.11で新設、★v1.12でソート優先度・exact_matchの扱いを補足、★v1.13でグループオブジェクトの構造を補足）
-
-実データ運用で、全ランク一括のUnion-Findグルーピングが「野場電工同士の`possible_high`グループにノックス電子（`possible_low`相当）が巻き込まれ、1つの巨大カードとして誤表示される」という事故を招いたことを受け、Person重複マージ画面の設計思想（ランク別に分離して表示する）に合わせ、Company重複候補レビュー画面の表示仕様を以下の通り明文化する。
-
-**① ランク別独立グルーピング（`_build_duplicate_groups()`）**
-
-- `review_status='pending'`の`CompanyDuplicateCandidate`をグループ化してカード表示する`_build_duplicate_groups()`は、**全ランクを一括で連結するUnion-Findを禁止**する。
-- グルーピングは`exact_match`／`possible_high`をまとめた区分、`possible_mid`、`possible_low`の**3区分それぞれで独立してUnion-Findを実行**し、異なる区分のCompanyを同一グループカードに束ねてはならない。`exact_match`と`possible_high`を同一区分にまとめるのは、両者が同じ必須条件（会社名＋(ドメインまたはURL)一致）を共有し、電話・住所の追加裏付けの有無だけでランクが分かれる関係にあるため（§6.5.2参照）。**★v1.12で補足**：`exact_match`は自動リンクされる（§6.5.2）ため、通常の運用フローでは`review_status='pending'`のまま`exact_match`候補が残ることは想定していない。この区分に含めているのは、自動リンク処理の失敗時の残骸や、レビュー担当者による手動降格など、将来のエッジケースで`exact_match`のpending候補が生じた場合に備えた保険的な定義であり、通常はこの区分に`possible_high`のみが実際に現れる想定でよい。
-- 具体例：AとB（`possible_high`、200点）、AとC（`possible_low`、120点）という2件のペアが存在する場合、従来（全ランク一括Union-Find）ではA・B・Cが1つのグループにまとめられてしまうが、v1.11以降は「A・Bのグループ」（`exact_match`／`possible_high`区分）と「A・Cのグループ」（`possible_low`区分）に分離して、それぞれ別カードで表示する。
-- グループカードの表示順は、**ランク順（`exact_match`／`possible_high` → `possible_mid` → `possible_low`）を優先し、同ランク内はスコア降順**とする。**★v1.12で明記**：優先度の数値体系は下記コード例の`RANK_PRIORITY`のとおり、数値が大きいほど優先度が高い（`exact_match`／`possible_high`＝3が最優先、`possible_low`＝1が最後）。
-
-```python
-# ★v1.13で追記：group（_union_find_groups()の戻り値の1要素）が想定する構造。
-# 詳細な実装はコード君の判断に委ねるが、最低限以下の属性を持つ
-# オブジェクト（dataclass等）またはそれと同等の辞書アクセスができる形とする。
-#
-# class DuplicateGroup:
-#     candidates: list[CompanyDuplicateCandidate]  # このグループに属する候補ペア
-#     companies: list[Company]                     # 候補ペアから展開した対象Company一覧
-#     max_score: int                                # candidates内の最大score
-
-# ★v1.12で新設：優先度は数値が大きいほど高い（exact_match/possible_high=3が最優先）。
-# レビューで、_group_rank_priority()の戻り値の数値体系が未定義だったため、
-# 実装者が「優先度1＝最優先」と誤解し符号(-)を逆に付けてexact_matchが
-# 画面最下部に沈む表示順序バグを作り込むリスクが指摘された。
-RANK_PRIORITY = {
-    'exact_match': 3,
-    'possible_high': 3,
-    'possible_mid': 2,
-    'possible_low': 1,
-}
-
-
-def _group_rank_priority(group):
-    """グループ内候補のうち最も優先度が高いランクの数値（RANK_PRIORITY）を返す。"""
-    return max(RANK_PRIORITY.get(c.rank, 0) for c in group.candidates)
-
-
-def _build_duplicate_groups(candidates):
-    """★v1.11で全面是正。ランク区分ごとに独立してUnion-Findを実行し、
-    異なる区分のCompanyを同一グループに束ねない。
-    区分は (exact_match, possible_high) / possible_mid / possible_low の3つ。
-    """
-    RANK_GROUPS = (
-        {'exact_match', 'possible_high'},
-        {'possible_mid'},
-        {'possible_low'},
-    )
-    groups = []
-    for rank_set in RANK_GROUPS:
-        rank_candidates = [c for c in candidates if c.rank in rank_set]
-        groups.extend(_union_find_groups(rank_candidates))  # 既存のUnion-Find実装を区分内でのみ適用
-    # ランク優先度（RANK_PRIORITY、数値が大きいほど優先）→ スコア降順でソートして返す
-    return sorted(groups, key=lambda g: (-_group_rank_priority(g), -g.max_score))
-```
-
-**② 「HP（URL）」列の常設**
-
-- 重複候補レビュー画面のテーブルは、スコア判定に使う5要素（社名・ドメイン・代表電話・HP・住所）を**すべてテーブル上で比較できるようにする**。既存の社名・ドメイン・電話・住所列に加え、**「HP」列（`Company.website`の生値を表示）を常設**する。
-- グループ内の全社で正規化後URL（`normalize_website()`適用後）が一致している場合、ヘッダーに「URL一致」バッジを表示する。
-- 先頭行（存続候補社、最古のCompanyまたはユーザーが選択した代表）とURLが異なる行は、背景色`#fffbeb`で差分ハイライトを適用する（Person重複マージ画面の値違いハイライトと同じ視覚言語）。
 
 ### 6.5.4 判定フロー（`link_contact_to_company(contact)`）
 
@@ -2258,7 +2045,7 @@ def get_companies_confirmed_as_different(company):
 
 1. `contact.organization`が空文字またはNoneなら即座にreturn（Company照合をスキップ、`Contact.company`は`NULL`のまま）
 2. **既存Companyのうち`status=active`のもののみを比較対象にする**（Personの`find_duplicate_contacts`が`person__status=ACTIVE`で絞っているのと同じ理由。この絞り込みがないと、マージで消えたCompanyが候補に残り、死んだCompanyに新しいContactが繋がってしまう）
-3. 既存Companyとスコア計算。`calculate_company_match()`（§6.5.1、★v1.3で`calculate_company_score()`から改称）をContact対Companyの呼び出し方（§6.5.1の呼び出し例参照）で使い、返り値の`match_result.score`／`.name_match`／`.domain_match`／`.url_match`／`.url_mismatch`／`.phone_match`／`.address_match`（**★v1.11で3項目追加**）を`determine_company_rank()`（§6.5.2）に渡してランクを求める
+3. 既存Companyとスコア計算。`calculate_company_match()`（§6.5.1、★v1.3で`calculate_company_score()`から改称）をContact対Companyの呼び出し方（§6.5.1の呼び出し例参照）で使い、返り値の`match_result.score`／`.name_match`／`.domain_match`／`.url_match`を`determine_company_rank()`（§6.5.2）に渡してランクを求める
 4. **exact_match（会社名一致 AND (ドメイン一致 OR URL一致)、220点以上、★v1.3で条件を更新）の候補が存在する場合のみ**、その候補にリンク。exact_match候補が複数存在する場合（`organization`／`domain`ともユニーク制約がないため起こり得る）、`created_at`昇順で**最も古いもの**にリンクし、残りのexact_match候補とは`CompanyDuplicateCandidate`をレビューキューに積む。**★v0.11：ただし`get_companies_confirmed_as_different(代表Company)`に含まれる候補とはペアを作らない**（理由は上述）。「最も古いものを正とする」は§6.5.5の一括マージ（複数選択から代表を1つ選ぶ）とも思想が揃う。**★v0.6で具体化：ペアリングは総当たり（N×(N-1)/2）ではなく、「最古の代表Company（リンク先）と、各余剰候補Companyとの1対1ペア」を作成する**（例：exact_match候補がA・B・Cの3件でAが最古なら、`(A, B)`・`(A, C)`の2組を作成し、`(B, C)`は作らない）
 5. exact_matchの候補が存在しない場合（**★v1.1で更新**：possible_high／possible_mid／possible_low止まり、または候補なし）→ **新規Company作成**。possible_high／possible_mid／possible_lowだった候補があれば、それら全てとの`CompanyDuplicateCandidate`をレビューキューに積む
 
@@ -2326,11 +2113,7 @@ def archive_company_if_orphaned(company):
 
 **★v0.4で追加**：汎用ドメイン（`is_generic_email_domain()`が`True`を返すもの）も、空文字と同じ理由でプレフィルタのOR句から除外する。また比較対象は`status=active`のCompanyに限定する（§6.5.4参照）。
 
-**★v1.1で確認：プレフィルタは変更不要**（★v1.12時点では一部不正確、下記参照）。§6.5.2の4段階ランクはいずれも「会社名一致」または「ドメイン一致」のどちらかを必須条件としており、電話・住所・URLだけが一致するケースは単独では候補にならない（§6.5.2の「候補外」参照）。したがってプレフィルタのOR条件に`phone`／`address`／`website`を加える必要はなく、`organization`／`domain`の2条件のままでよい。
-
-**★v1.12で追記：既知の制約（性能対策としての意図的な割り切り）**。上記の確認はv1.1時点（URLがまだ弱い補助スコアだった頃）のものであり、v1.3でURLが会社名・ドメインと対等な主軸に格上げされた結果、実際には**`possible_mid`は`(会社名一致 OR ドメイン一致 OR URL一致)`のいずれか1つで到達できる**（§6.5.2）。このため、「社名不一致・ドメイン未設定（または汎用ドメイン）・URL一致＋電話・住所一致（計140点）」という`possible_mid`該当ケースは、本プレフィルタ（`organization`／`domain`の2条件のみ）では事前絞り込みの時点で0件になり、Pythonのスコア計算にすら到達せずサイレントに候補落ちする（レビューで指摘）。
-
-`website`はCompany件数増加時にフルスキャンを招くリスクがあるため索引を張りにくく、プレフィルタのOR句に`website`を追加することは性能面のトレードオフが大きい。**たんたんの判断により、この既知の制約は不具合として修正せず、意図的な性能対策上の割り切りとして維持する**。将来的にCompany件数が増え、この取りこぼしが運用上無視できなくなった場合は、`website`（正規化後の値）にも`db_index=True`を張った上でプレフィルタに追加することを次フェーズで検討する。
+**★v1.1で確認：プレフィルタは変更不要**。§6.5.2の4段階ランクはいずれも「会社名一致」または「ドメイン一致」のどちらかを必須条件としており、電話・住所・URLだけが一致するケースは単独では候補にならない（§6.5.2の「候補外」参照）。したがってプレフィルタのOR条件に`phone`／`address`／`website`を加える必要はなく、`organization`／`domain`の2条件のままでよい。
 
 ```python
 def build_company_prefilter_query(contact):
@@ -3065,37 +2848,64 @@ class DealPersonInline(admin.TabularInline):
 
 # 第8章 Personマージ・Companyマージとの整合性
 
+**★v1.11で全面改訂**：Personマージ時の`DealPerson`／`ActivityPerson`を「付け替えない（読み取り時にたどる）」から「付け替える（`previous_person`で復元）」に変更した。見積書DB仕様書（v0.6.24 §12.4）と同じ方式。
+
 ## 8.1 FK付け替えの方針一覧
 
 | モデル | マージ時の挙動 | 理由 |
 |---|---|---|
 | Contact.person | 実際に付け替え（`transfer_contacts_to()`、既存） | 生きているマスタデータ |
 | Contact.company | 実際に付け替え（`transfer_contacts_to_company()`、§6.5.5） | 同上 |
-| DealPerson.person（**★v1.7**：`is_primary=True`の相手方主担当を含む）／Activity（ActivityPerson経由） | **付け替えない**。読み取り時解決 | 進行中の商談だが、Personには**復元機能がある**ため、付け替えると復元時に戻す処理（`previous_person`追加）が必要になり複雑化する |
-| **Deal.company** | **実際に付け替える**（v0.2で方針変更） | Companyには**復元機能がない**（§6.5.5で決定済み）ため、Person側で付け替えを避けた根拠（復元との相性）が当てはまらない。またCompanyを新設した目的（§6.1、会社軸集計）は、付け替えないと`GROUP BY`で表現できず果たせないため、付け替える方が合理的 |
+| **DealPerson.person**（`is_primary=True`の相手方主担当を含む）／**ActivityPerson.person**（**★v1.11で変更**） | **実際に付け替える**。**削除せず**、統合先に同じ人がいても**2件並べる**。付け替えた行に**`previous_person`**（元のパーソン）を記録する。`is_primary`・`role`・`memo`は変えない | 読み取り時にたどる方式をやめ、データを統合先に集める（Contact・見積書と同じ）。復元は`previous_person`で戻す（§8.3）。役割が2つ並んでも矛盾しない。以前の「統合先に同じ人がいたらBの行を削除して役割を混ぜる」処理は、復元できず情報が失われるため廃止する |
+| **Deal.company** | **実際に付け替える**（v0.2で方針変更） | Companyには復元機能がない（§6.5.5）。会社用の`previous_*`は持たない |
+| 見積書・請求書（`quotations`） | 見積書DB仕様書v0.6.24 §12.4に従う（会社は付け替え、相手先担当者は付け替え＋`previous_person`） | 同じ方式にそろえた |
+| メール配信（TrackingLink・MailingListMember等）・タグ・ユーザー紐付け・AccessList | **今までどおり（本書では扱わない）** | 別の仕様書の管轄 |
 
-この非対称（Person経由は読み取り時解決、Company経由は実際に付け替え）は「復元機能の有無」という明確な基準で説明できる。
+**付け替えの更新方法（見積書DB仕様書§12.4と同じ）**：
+- 付け替えと復元は、案件・活動の**状態（アーカイブ済み・クローズ済みを含む）を問わず**、`QuerySet.update()`でまとめて更新する。`save()`・`clean()`・サービス関数の状態確認は通さない（マージは管理者の操作）。
+- 同じトランザクション内で行う（`Person.mark_as_merged()`の中、`transfer_relations_to()`）。
+- **案件・活動ごとの`ActionLog`は残さず**、マージ自身のログ（`PersonMergeLog`）で追う。`Deal`・`Activity`の更新日時・更新者は変えない。
+- **行は削除しない**。旧`transfer_relations_to()`の「重複を削除」「roleの優先順位でマージ」「memoの引き継ぎ」の処理は**すべて削除する**。
+- `previous_person`の書き込み：`update(person=統合先, previous_person=B)`。**すでに`previous_person`を持つ行（2回目以降のマージ）は、Contactと同じく直近1段階分だけ保持し、上書きする**（A→B→Cとマージすると、その行の`previous_person`はB。Aの記録は消えるが、A→Bのログは§8.3の通りlockedになるので問題ない）。
 
-## 8.2 読み取り時の解決方法（Person側のみ）
+## 8.2 画面での扱い（同じ人を1人にまとめて表示）
 
-**Person→そのユニット全体のDeal/Activityを見せる**（Person詳細画面用）：既存の`get_same_person_unit(person)`を使う。
+付け替えにより、`DealPerson`／`ActivityPerson`の`person`は常に**統合先（生きているPerson）**を指す。したがって、`get_surviving_person()`による読み取り時の解決（旧§8.2）は、案件・活動の関与者では**不要になった**。
 
-**Deal→現在生きているPersonを1件たどる**（Deal詳細・一覧画面用）：**既存の`Person.get_surviving_person()`（`persons/models.py`に実装済み、循環検知込み）を使う。新設しない。**
+統合先に同じ人が2件並ぶ場合（統合先A本人の行＋Bから付け替えた行）、**画面では1人にまとめて表示する**。
 
-```python
-# 使用イメージ（新設不要、既存メソッドをそのまま使う）
-# ★v1.7：Deal.primary_person廃止に伴い、主担当DealPerson経由でたどる
-primary_dp = deal.deal_persons.select_related('person__merged_into').get(is_primary=True)
-primary_dp.person.get_surviving_person()
-```
+| 画面要素 | まとめ方 |
+|---|---|
+| 人（氏名・会社など） | `person_id`ごとに1行にする |
+| 役割 | まとめる行の`role`の表示名を重複を除いて「、」でつなぐ（例：「決裁者、窓口」） |
+| メモ | 空でないものを改行で並べる |
+| 主担当 | `is_primary=True`の行があれば、その人を主担当として表示（印は1案件に1件のまま） |
+| 編集 | まとめた人の行から「役割・メモの編集」画面に入り、**その画面の中で行（`id`）ごとに**役割・メモを編集する |
+| 外すの関数（★v1.15） | 案件側は`delete_deal_person()`を各行に呼ぶ（主担当の行は拒否）。活動側は`delete_activity_person()`を各行に呼ぶ（案件側と同じ形で、`activities/services.py`に置く。主担当のガードはない。どちらも操作ログは残さない） |
+| 外す（★v1.13） | まとめた人の「外す」は、**その人（`person`が同じ）の行をすべて消す**。**どれか1行が主担当（`is_primary=True`）なら、`delete_deal_person()`の主担当のガードで止め、1行も消さない**（先に別の相手方を主担当にしてから外す）。実装は、同じトランザクションの中で、先に主担当の行がないか確認してから、各行を`delete_deal_person()`経由で消す（`DealDeletePersonView`が人単位で受け、`ValueError`はフォームエラーとして表示。`ActivityPerson`も同じ形で、主担当のガードはない） |
+| 行ごとの削除（★v1.13） | **役割・メモの編集画面の中だけに置く**（一覧・詳細のまとめ表示の行には置かない）。主担当の行は`delete_deal_person()`のガードで止まる（活動側も同じ画面構成で、主担当のガードのみない） |
+| 件数表示（「n名」） | まとめた後の人数 |
 
-一覧画面のN+1対策：`Deal.objects.prefetch_related(models.Prefetch('deal_persons', queryset=DealPerson.objects.filter(is_primary=True).select_related('person__merged_into')))`。
+- まとめる処理は、View／テンプレートの手前の小さな関数（例：`group_persons_for_display(rows)`）に集約する。`deals`・`activities`で共通化する場所は実装指示書で決める。
+- 一覧画面のN+1対策：`prefetch_related('deal_persons__person')`のまま使える。**多段マージの追加クエリ（旧§8.2）は発生しなくなったので、「既知の許容事項」の注記を廃止する**。
+- **Person→その人の案件・活動を見せる**（Person詳細画面）：付け替え後は統合先Aの`deal_persons`／`activity_persons`にBから来た行も含まれるので、Aで検索すれば足りる。復元でBに戻った行はB側に戻る。
+- **案件・活動の関与者の追加候補は`status='active'`のPersonだけ**（§5.2）。
 
-**★v0.8で明記、★v1.7でDealPerson経由に読み替え：多段マージ時の追加クエリ（既知の許容事項）**。`select_related('person__merged_into')`がカバーするのは1ホップ分のみであり、A→B→Cのような多段マージが存在する場合、`get_surviving_person()`の2ホップ目以降で追加クエリが発生する。§3.5.2のフォロー漏れ検出も同じ性質を持つ。実運用でPersonマージが3段以上連鎖するケースは稀であり、対策するには既存の共有メソッド`get_surviving_person()`の改修（あるいは生存Person IDの非正規化キャッシュ）が必要になるため、**本フェーズでは既知の許容事項として受容する**。
+## 8.3 復元時の扱い（★v1.11で新設）
 
-## 8.3 復元時の扱い
+既存のPersonマージ復元（`Execute_Merge_Undo`、1段階前まで）に、案件・活動の戻しを足す。**同じトランザクション内**で、Contactの戻しと一緒に行う。
 
-Deal/ActivityのFK（Person経由）はそもそも変更していないため、Person復元時に戻す処理は不要。ただし「マージされている間に、Company統合等の独立した変更が起きていた場合」、Person復元はその変更までは巻き戻さない（TagAssignmentと同型の、既知の許容リスクとして受容）。
+- **戻す行**：`DealPerson`・`ActivityPerson`のうち、**`previous_person`が復元するPerson（元のB）で、かつ`person`が今は統合先を指している行**だけ。`update(person=B, previous_person=None)`で戻す（`update()`で、状態を問わず）。
+- **★v1.12：復元で同じ`(deal, B)`の`previous_person`が空の行が2件以上になる場合**：Bに戻る行の中に、Bの元からの行（`previous_person`が空）と、別のマージ（例：XをBにマージ）でBに付いた行が混ざることがある（例：XをBにマージ後、BをAにマージすると、Aに行が付き替わる際、Bの行とXから来た行が両方`person=A`になる。Bを復元すると両方がBに戻りうる）。このままBに戻る全部の行の`previous_person`を空にすると、`unique_deal_person`（`previous_person`が空の行だけ一意）に違反する。**戻す時は、同じ`(deal, B)`について、すでにBの`previous_person`が空の行がある場合は何件目でも、新しく空にする行を作らず、`previous_person`はそのまま（元の値のまま、制約の対象外）にして`person`だけBに戻す。なければ、戻す行のうち1件目（`created_at`順）だけ`previous_person`を空にし、残りは空にしない**。`ActivityPerson`も同じ。
+  - 処理の流れ（各`(deal, B)`ごと）：①戻す対象の行を`created_at`順に取る ②Bの`previous_person`が空の行がすでにあるか確認する ③なければ1件目だけ`update(person=B, previous_person=None)`、残りは`update(person=B)`（`previous_person`は変えない） ④あれば全部`update(person=B)`のみ
+  - 空にしなかった行は、画面上は同じ人が2件並んだまま（§8.2の束ねで1人表示）。**この行は`person=B`、`previous_person=B`（自分自身を指す）になるが、意図どおりで問題ない**（制約の対象外にするための印で、再度Bがマージされる時に普通の行として付け替わる。復元の対象は`person`が統合先を指す行だけなので、自分自身を指す行が誤って動くこともない）。再度Bをマージすると、普通の行として付け替えの対象になる
+- **戻さない行**：統合先Aの元からの行、別のマージで動いた行（`previous_person`がB以外）、マージ後に手で追加された行。
+- **`is_primary`は変わらない**。B側の行が主担当だったなら、復元でその行がBに戻り、Bが主担当に戻る。
+- **復元は1段階前まで**。統合先がさらにマージされると、前のログは`PersonMergeLog.lock_past_logs()`でlockedになり復元できない（本編仕様書v1.6.3 §9）。多段マージで`previous_person`が上書きされても問題ない。**復元でロックが外れる場合は`previous_person`がすでに空なので、案件・活動の行は戻らない**（Contactと同じ動き。許容）。
+- **巻き戻さないもの**：マージされている間に行われた独立した変更（行の削除、`role`・`memo`の変更、Company統合等）は戻さない（TagAssignmentと同型の既知の許容リスク）。**マージ後に削除された行は、復元しても戻らない**。
+- `PersonMergeLog.get_undo_preview()`（確認画面）に、戻る案件・活動の行の件数を足す（`deal_persons_to_restore`・`activity_persons_to_restore`の件数。実装指示書で項目名を決める）。
+
+**既知の許容事項**：本改訂前にマージされ、削除されてしまった行は復元できない（実運用前なので影響なし）。
 
 ---
 
@@ -3103,15 +2913,13 @@ Deal/ActivityのFK（Person経由）はそもそも変更していないため�
 
 ## 9.1 確定事項
 
-**★v1.15で新たに確定した事項**：実装着手前レビュー（2名）で「v1.14は完全LGTM・完全FIX（凍結）」の判定を受けた。申し送り1点（`_normalize_url_string()`単体呼び出し時の防御）のみを反映し最終確定。業務ルール・スコア・ランク判定・画面仕様の変更はなし。§9.2の実装指示書向け申し送り事項（関数配置3点・ソート基準・プレフィルタの既知の仕様）が揃っていることをレビューで確認済み。詳細は§6.5.1を参照。
+**★v1.15で新たに確定した事項**：見積書DB仕様書の参照をv0.6.24にそろえた。活動側で人を外す関数は`delete_activity_person()`（案件側の`delete_deal_person()`と同じ形、ログなし）。関与者の操作ログ（追加・削除・変更）は見送り（KPI用で重要度が低いため）。
 
-**★v1.14で新たに確定した事項**：実装着手前レビュー（2名）で「v1.13はLGTM（合格）、仕様書はFIX（凍結）可」の判定を受けた。指摘は軽微な1点（`normalize_website()`と`_extract_netloc()`のnetloc抽出ロジックの重複）のみで、業務ルール・スコア・ランク判定・画面仕様の変更はなし。`normalize_website()`内部で`_extract_netloc()`を呼ぶ形に整理した。あわせて、実装指示書作成時に明記すべきモジュール配置（`_check_address_match`・`_extract_netloc`は`companies/services.py`、`normalize_phone_value`は`contacts/services/normalization.py`）をレビューでの申し送りとして記録した。詳細は§6.5.1を参照。
+**★v1.13で新たに確定した事項**：v1.12のレビューを反映。①実装の順番は案件管理v1.7〜v1.13が先、見積書DBのStep 2が後（§9.2）②まとめて表示した人の「外す」は、その人の行をすべて消し、どれか1行が主担当なら`delete_deal_person()`のガードで止める。行ごとの削除は役割・メモの編集画面の中だけ（§8.2）③会社の付け替えは`execute_company_merge()`から呼ぶ（§9.2）④復元で空にしなかった行は`person=B`・`previous_person=B`になるが意図どおり（§8.3）。見積書DB仕様書の参照をv0.6.22にそろえた。
 
-**★v1.13で新たに確定した事項**：実装着手前レビュー（2名）で判明した3点を是正。①【最重要・即死級バグ】`calculate_company_match()`の住所前方一致判定が「先頭5文字スライスの単純比較」になっており、同一市区町村内の無関係な別住所同士まで一致扱いにしてしまう欠陥を修正。既存の`_check_address_match()`（`a.startswith(b) or b.startswith(a)`方式、companies/services.py、実装済み）を呼ぶ形に是正。②電話・住所の正規化を、新規インライン実装から既存関数（`normalize_phone_value()`・`_check_address_match()`）の呼び出しに統一（v1.12は実コードとの食い違いにより新規実装が既存実装より機能後退していた）。③`url_mismatch`の判定基準を「正規化後URL（ドメイン＋パス）の食い違い」から「Webサイトのドメイン（netloc）自体の食い違い」に変更し、v1.12で導入した`determine_company_rank()`側の`not name_match`例外（同名他社が別ドメインを持つ場合に誤って足切りをすり抜ける穴があった）を撤回、v1.11の原案どおり無条件の足切りに復帰。あわせて§6.5.2の`possible_low`必須条件テーブルの表記ズレ（コードは`has_backing = phone_match or address_match`のみだが、テーブルに`URL一致`が残っていた）を修正し、`_build_duplicate_groups()`のグループオブジェクトの構造を補足。詳細は§6.5.1、§6.5.2、§6.5.3.1を参照。
+**★v1.12で新たに確定した事項**：v1.11のレビュー3点を反映。①復元で同じ`(deal, B)`の`previous_person`が空の行が2件以上になる場合は、1件目だけ空にし、残りは空にしない（§8.3）②手動追加のフォームの重複チェックは`previous_person`を問わず全部の行を見る。DBの制約だけを部分ユニークにする（§5.1）③人で行を探す処理は`previous_person`が空の行を優先し、なければ最初の1行。新しい主担当が今の主担当と同じ人なら何もしない（§2.6.1）。見積書DB仕様書の参照をv0.6.20に更新。
 
-**★v1.12で新たに確定した事項**：実装着手前レビュー（2名）で判明した5点を是正。①`determine_company_rank()`の`url_mismatch`足切りを、`name_match`が真の場合はスキップするよう修正（会社名完全一致の重複が無条件に見逃される事故を防止、最重要）。②`calculate_company_match()`の電話・住所比較を、スコア表が定める正規化（数字抽出・空白除去＋前方一致）に修正（生文字列比較のままだった欠陥）。③`normalize_website()`に`index.html`等のトップページファイル名の除外ガードを追加（過剰なURL不一致検出を防止）。④§6.5.4のプレフィルタが`possible_mid`のURL単独裏付けケースを拾えない点を、意図的な性能対策上の割り切りとして明記。⑤`_build_duplicate_groups()`のソート優先度（`RANK_PRIORITY`）を明記し、`determine_company_rank()`の`has_backing`から実害のないデッドコード（`url_match`）を除去。詳細は§6.5.1、§6.5.2、§6.5.3.1、§6.5.4を参照。
-
-**★v1.11で新たに確定した事項**：実データ運用で確認された2つの誤結合事象（地域CATV等の共用ドメイン、親会社・グループ企業間の共用独自ドメイン）を受け、Company重複判定を全面是正。①ドメイン単独一致・URL単独一致（各100点）を候補化廃止・足切り（`None`）に変更。②`possible_low`の閾値を140点未満から120点以上に変更し、`(会社名一致 OR ドメイン一致) AND (電話一致 OR 住所一致 OR URL一致)`を必須条件化。③双方の`website`が明確に食い違う場合の不一致足切り（`url_mismatch`）を新設し、`determine_company_rank()`の最優先チェックとした。④会社名の一致判定を`normalize_organization()`経由に明確化。⑤重複候補レビュー画面のランク別独立Union-Find（`_build_duplicate_groups()`）とHP（URL）列常設をUI仕様として明文化（§6.5.3.1、新設）。詳細は§6.5.1、§6.5.2、§6.5.3.1を参照。
+**★v1.11で新たに確定した事項**：Personマージ時に`DealPerson`／`ActivityPerson`を付け替える方式に変更（旧「付け替えない・読み取り時にたどる」を廃止。§8）。付け替えは削除せず`update()`で行い、統合先に同じ人がいても2件並べる（役割・メモは混ぜない）。両テーブルに`previous_person`（null可、`SET_NULL`、`related_name="+"`）を追加し、復元（`Execute_Merge_Undo`）で`previous_person`が元のBで`person`が統合先の行だけ戻す（1段階前まで、統合先が再マージされたログはlocked）。一意制約は`previous_person`が空の行だけに効く部分ユニーク制約に緩める（C案、§5.1）。`unique_deal_primary_person`と`is_primary`は付け替えで変えない。画面では同じ統合先の人を1人にまとめて表示（§8.2）。案件・活動の関与者の選択肢は`status=active`のPersonのみ（§5.2）。Contact・メール配信・タグ・ユーザー紐付け・AccessListは変更なし。見積書DB仕様書v0.6.18 §12.4と方式をそろえた。
 
 **★v1.10で新たに確定した事項**：`DealPersonInline.has_delete_permission()`が`InlineModelAdmin`のAPI誤用（`obj`は親Dealであり子DealPersonではない）でクラッシュする欠陥を修正。`DealPersonInline`は`can_delete = False`でインライン全体の削除を禁止し、削除は`DealPersonAdmin`（単体登録）または`DealDeletePersonView`に一本化する方針に変更（§7.6.1）。
 
@@ -3171,6 +2979,21 @@ Deal/ActivityのFK（Person経由）はそもそも変更していないため�
 - `Deal.owner`付け替え時に、新ownerが既にDealUserなら当該DealUserを削除して昇格させる（§5.2の二重登録禁止との整合）
 - **★v1.8で追加：`DealDeletePersonView`は`DealPerson.objects.get().delete()`のように直接削除せず、必ず`delete_deal_person()`（§2.6.1）を経由すること**。直接削除すると、主担当（`is_primary=True`）の`DealPerson`がガードなしで削除でき、Dealが相手方0名の状態に静かに陥る
 - 日報一覧のGETパラメータ（`date`／`user`）の不正値フォールバック（本日／自分）
+- **★v1.11で追加：実コードの現状と、Personマージ改訂の実装指示書向けの注意（重要）**
+  - **実コードは本書v1.7より前の状態**（確認：`IwataYoshifumi/freegroup2`のmain、2026-12-12時点）：`Deal.primary_person`（FK）がまだ残っており、`DealPerson.is_primary`はmigration 0003で削除されたまま、`DealPerson.clean()`は`deal.primary_person_id`を見ている。**本書のv1.7以降（`is_primary`一本化、§2.6.1）は未実装**。この改訂（`previous_person`・部分ユニーク制約）は**v1.7以降を実装する指示書と同じ流れで、またはその後に**実装すること。`transfer_relations_to()`の「`Deal.primary_person`の付け替え」処理は、v1.7実装後は不要になる（`DealPerson.is_primary`の行を付け替えるだけになる）
+  - **現状の`persons/models.py`の`transfer_relations_to()`は既に付け替えているが**、統合先に同じ人がいるとBの行を**削除**し、`ActivityPerson`では役割の優先順位で`role`・`memo`を混ぜている。**この削除・マージ処理をすべてやめ、`QuerySet.update(person=統合先, previous_person=B)`に置き換える**こと（§8.1）。`dp.save()`を使わない（`clean()`が走り、`deal.primary_person_id`との比較で落ちる・更新日時が変わる）
+  - **現状の`Execute_Merge_Undo`（`duplicates/services/merge_executor.py`）はContactしか戻していない**。`DealPerson`・`ActivityPerson`の戻し（§8.3）は新規実装になる。`PersonMergeLog.get_undo_preview()`も同様
+  - 既存のcleanup migration（`deals/0005_cleanup_merged_deal_persons`、`activities/0002_cleanup_merged_activity_persons`）は、旧方針（削除して重複を解消）の過去の1回限りのデータ移行なので**手を加えず**そのまま残す
+  - **活動側の人を外す関数（★v1.15）**：`delete_activity_person(activity_person)`を`activities/services.py`に、案件側の`delete_deal_person()`と同じ形で作る（Viewから直接`.delete()`せず、この関数を通す。主担当のガードはない。操作ログは残さない）。まとめて「外す」（§8.2）は、この関数をその人の行ごとに呼ぶ。実コードに同名の関数がなければ新設する
+  - **実装の順番（★v1.13、重要）**：**案件管理のv1.7〜v1.13の実装（`Deal.primary_person`の廃止と`DealPerson.is_primary`への一本化、`previous_person`、部分ユニーク制約、`transfer_relations_to()`の書き換え、`Execute_Merge_Undo`への戻しの追加）を先に終え、そのあとに見積書DBのStep 2（会社・パーソンのマージ・復元への帳票の付け替え）に入る**。順番を逆にすると、帳票の付け替えを足す入口（`transfer_relations_to()`と復元の処理）が、v1.7より前の形のままで二度手間になる
+  - **会社の付け替えの呼び出し元（★v1.13）**：会社のマージは`Person`のメソッドではないので、**帳票の会社の付け替えは、会社のマージ処理（`execute_company_merge()`、§6.5.5）から呼ぶ**（Personのマージの`transfer_relations_to()`ではない）。同じトランザクション内で、`Deal.company`の付け替えと並べて呼ぶ。会社のマージには復元がないので、戻す処理は不要
+  - **帳票（見積書・請求書）の付け替えも`transfer_relations_to()`から呼ぶ**（見積書DB仕様書v0.6.24 §12.4）。案件・活動・帳票の付け替えを、同じトランザクションの同じ入口（`Person.mark_as_merged()` → `transfer_relations_to()`）にまとめる。帳票用の付け替え関数は`quotations/services/`に置き、循環importを避けるため関数内でimportする。復元（`Execute_Merge_Undo`）も同様に、案件・活動・帳票の戻しを同じトランザクションで呼ぶ
+  - マイグレーション：①両テーブルに`previous_person`追加、②`unique_deal_person`／`unique_activity_person`を`condition=Q(previous_person__isnull=True)`付きに作り直す。`unique_deal_primary_person`は変えない。データ移行なし
+  - admin：`DealPersonAdmin`・`DealPersonInline`・`ActivityPersonAdmin`で`previous_person`を`readonly_fields`にする（画面から編集させない）
+  - 関与者フォームの追加候補は`Person.objects.filter(status=Person.Status.ACTIVE)`（deals/views.pyのメンバー管理には既に同様の絞り込みあり。activities側・案件作成フォームも確認すること）。保存時も`active`でなければ弾く
+  - 画面の「束ね」：案件詳細（`deal_persons`）、案件・活動のメンバー管理画面、活動詳細、`deal_members.html`などで`person_id`ごとにまとめる（§8.2）。編集・削除は行単位
+  - **見積書DB仕様書v0.6.24 §12.4との整合**（確認済み）：帳票も案件・活動も「付け替える」「`previous_person`で元を覚える」「付け替えと復元は状態を問わず`update()`」「帳票・行ごとのログは残さずマージ自身のログで追う」「更新日時・更新者は変えない」「選択肢は`status`が`active`のみ」「復元は1段階前まで、統合先が再マージされたらlocked」「復元でロックが外れる場合は戻らない（許容）」で一致している。**違いは意図的**：帳票には一意制約がなく、案件・活動の関与者には`(deal, person)`の一意制約があるため部分ユニーク制約にした。マージ・復元のサービス関数に案件・活動・帳票の3つの付け替えを足す時は、同じトランザクションで呼ぶこと
+  - **テスト観点（最低限、上記4本に加えて）**：①統合先に同じ人がいない場合、行が付け替わり`previous_person`にBが入る ②統合先に同じ人がいる場合、削除されず2件並ぶ（DealPerson・ActivityPerson両方） ③役割・メモが混ざらない ④主担当の印が保たれ、`is_primary=True`が1案件に1件のまま（B側が主担当の場合も） ⑤2回のマージ（A→B→C）で`previous_person`が1段階だけ更新される ⑥復元で`previous_person`が元のB・`person`が統合先の行だけがBに戻り、`previous_person`が空になる（統合先の元の行・別マージの行は戻らない） ⑦統合先が再マージされたログはlockedで復元できない ⑧手動で同じ人を二重追加すると、フォームの重複チェック（`previous_person`を問わず全部の行を見る）で拒否される。マージで同じ人が2件並んでいる案件・活動に、同じ人を手動で追加しても拒否される。DBの制約は`previous_person`が空の行だけで、チェックをすり抜けた2件目の手動追加が`IntegrityError`になる ⑨画面で同じ統合先の人が1人にまとまり、役割が「、」でつながる ⑩選択肢にarchived・mergedが出ず、保存時にも弾かれる。加えて、アーカイブ済み・クローズ済みの案件・活動の行も付け替わること、Deal・Activityの更新日時が変わらないこと。**★v1.12で追加**：⑪**復元で行が衝突しない**（例：案件に、Bの行とXの行がある。XをBにマージ → BをAにマージ → Bを復元。Bに戻る行が2件になっても、`unique_deal_person`に違反せず、Bの`previous_person`が空の行は1件だけ。`ActivityPerson`も同じ） ⑫**人で行を探す処理が2件並びでも落ちない**（同じ`(deal, A)`の行が2件ある案件で、`reassign_deal_primary_person()`が`MultipleObjectsReturned`にならず、`previous_person`が空の行を優先して主担当にする。新しい主担当が今の主担当と同じ人なら何もしない（ActionLogも増えない））
 - admin登録と`autocomplete_fields`、`CompanyAdmin.search_fields`。**Service関数を経由すべきフィールドの`readonly_fields`指定は§7.6.1を参照（実装段取りの範囲外、業務ルールの保護そのものであるため仕様書側に明記済み）**。**★v1.0で追記、★v1.7で対象を更新、★v1.8でDealPersonAdminのリスクを削除操作にも拡大、★v1.10で単体登録／インラインの実装方式の違いを明記：admin.py登録時のチェックリストとして、対象を問わず「Service関数を経由すべきフィールド・アクションを`readonly_fields`／`has_delete_permission`／`delete_queryset`で塞ぐ」ことを徹底する。該当：`Deal.owner`／`is_archived`（§7.6.1）、`is_primary`のトグルおよび削除（§7.6.1、★v1.7・v1.8・v1.10で追加）。**`DealPersonAdmin`（単体登録）は`readonly_fields`＋`has_delete_permission()`／`delete_model()`／`delete_queryset()`（obj=DealPersonインスタンス）で条件付き保護、`DealPersonInline`（`DealAdmin`組み込み）は`InlineModelAdmin.has_delete_permission()`のobjが親Dealになる仕様上、行単位の削除拒否ができないため`can_delete=False`でインライン全体の削除を禁止するという、実装方式が異なる点に注意**（一括削除の「選択した項目を削除」は`has_delete_permission(obj=...)`を1件ずつ経由しないため、単体登録側は`delete_queryset()`のオーバーライドが別途必須）、`Activity.is_archived`（§7.6.1）、`Company.status`／`merged_into`（§7.6.1）、**`AttachmentAdmin`の削除操作**（`post_delete`シグナルで実ファイルは消えるが、`ActionLog`記録は`delete_attachment()`経由でしか行われないため、`has_delete_permission()`を`False`にしてadmin経由の削除自体を禁止する。§4.4.2参照）。この5種類はいずれも同一パターン（Service関数を経由する重要操作を、admin登録時に個別に塞ぎ忘れる）であり、実装時にadmin.pyを書く段階でこのチェックリストを一度通しで確認すること
 - **★v1.8で追加：`DealForm`の`primary_person`はモデルフィールドではなくフォーム専用フィールドとして宣言し、`Meta.fields`には含めないこと**。`Deal`本体に`primary_person`は存在しないため（§2.1、§2.6.1）、誤って`ModelForm.Meta.fields`に含めると初期化・検証時に`FieldError: Unknown field(s) (primary_person) specified for Deal`でクラッシュする
 - **★v1.8で追加：`DealCreateView.form_valid()`では`form.save(commit=False)`の後に自前で`deal.save()`を呼ばないこと**。`create_deal_with_primary_person()`（§2.6.1）が内部で`deal.save()`を実行するため、呼び出し側で先に保存すると二重INSERTまたは無駄なクエリが発生する。未保存の`deal`インスタンスをそのまま`create_deal_with_primary_person()`に渡し、永続化はこの関数に一任すること（§2.1のコード例通り）
@@ -3234,11 +3057,11 @@ Deal/ActivityのFK（Person経由）はそもそも変更していないため�
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
-| v1.15 | 2026-09-15 | 実装着手前レビュー（2名）で「v1.14は完全LGTM・完全FIX（凍結）」の判定。申し送り1点（`_normalize_url_string()`が将来単体で呼び出された場合に備えた防御`if not url: return ''`の追加）のみを反映し最終確定。業務ルール・スコア・ランク判定・画面仕様の変更なし。§9.2の実装指示書向け申し送り（関数配置3点・ソート基準・プレフィルタの既知の仕様）が揃っていることをレビューで確認済み。影響箇所：§6.5.1 |
-| v1.14 | 2026-09-15 | 実装着手前レビュー（2名）で「v1.13はLGTM、FIX（凍結）可」の判定。指摘は軽微な1点（`normalize_website()`と`_extract_netloc()`のnetloc抽出ロジックの重複）のみで、業務ルール・スコア・ランク判定・画面仕様の変更なし。`normalize_website()`内部で`_extract_netloc()`を呼ぶ形に整理し、コードの重複を解消。実装指示書作成時に明記すべきモジュール配置（`_check_address_match`・`_extract_netloc`は`companies/services.py`、`normalize_phone_value`は`contacts/services/normalization.py`）をレビューでの申し送りとして記録。影響箇所：§6.5.1、§9.1 |
-| v1.13 | 2026-09-15 | 実装着手前レビュー（2名）で判明した3点を反映。**①【最重要・即死級バグ】**`calculate_company_match()`の住所前方一致判定が`normalized_address_a[:5] == normalized_address_b[:5]`（先頭5文字スライスの単純比較）になっており、日本の住所では先頭5文字が「都道府県名＋市区町村名」に相当するため、同一市区町村内の無関係な別住所同士（例：「愛知県豊田市西町」と「愛知県豊田市日之出町」）まで住所一致（+20点）を獲得してしまい、CATV等の共用ドメイン（100点）と組み合わさって`possible_low`（120点）に大量に誤到達する欠陥を修正。実コードベース（`companies/services.py`）を確認した結果、正しい前方一致（`a.startswith(b) or b.startswith(a)`、5文字以上）は既に`_check_address_match()`として実装済みであることが判明したため、新規コードを削除し既存関数を呼ぶ形に是正。あわせて電話の正規化も、v1.12の新規インライン実装（全角数字・漢数字の変換漏れ）から既存の`normalize_phone_value()`の呼び出しに統一。**②【設計改善】**`url_mismatch`の判定基準を「正規化後URL（ドメイン＋パス）の食い違い」から「Webサイトのドメイン（netloc）自体の食い違い」に変更。v1.12で導入した`determine_company_rank()`側の`not name_match`例外には、「ドメインが全く異なる同名の別法人が、共用メールドメインだけで`name_match=True`になった場合に足切りをすり抜けてしまう」という別の穴があったため、根本原因（`url_mismatch`がパスまで見ていたこと）を是正し、この例外を撤回してv1.11の原案どおり無条件の`if url_mismatch: return None`に復帰。**③**§6.5.2の`possible_low`必須条件テーブルに残っていた`URL一致`の表記（v1.12でコード側の`has_backing`からは既に除外済み）を削除し、テーブルとコードの食い違いを解消。あわせて`_build_duplicate_groups()`のグループオブジェクトの想定構造を補足。影響箇所：§6.5.1、§6.5.2、§6.5.3.1、§9.1 |
-| v1.12 | 2026-09-15 | 実装着手前レビュー（2名）で判明した5点を反映。**①【最重要】**`determine_company_rank()`の`url_mismatch`足切りが`name_match`を見ずに無条件・最優先で発動し、会社名・ドメイン完全一致の明白な重複（220点超）までURLパスの些末な違い（トップページと下層ページ等）だけで候補外に握りつぶしていた欠陥を修正。`url_mismatch`足切りは`name_match`が偽の場合のみ適用するよう是正（§6.5.2）。②`calculate_company_match()`の電話・住所比較が生の文字列完全一致のままで、スコア表（§6.5.1）が定めた正規化（電話：数字抽出、住所：空白除去＋前方一致）と食い違っていた欠陥を修正。ハイフン有無等の表記ゆれで`possible_low`の追加裏付けが不成立になる取りこぼしを解消。③`normalize_website()`が`index.html`／`index.htm`／`index.php`等のトップページファイル名の有無だけで別URL扱いしてしまう過剰検出を、セグメント抽出時の除外ガードで是正。④§6.5.4のプレフィルタ（`organization`／`domain`の2条件のみ）が`possible_mid`のURL単独裏付けケースを拾えない点について、v1.1確認の記述を訂正し、意図的な性能対策上の割り切りとして明記。⑤`_build_duplicate_groups()`のソート処理が参照する`_group_rank_priority()`の数値体系（`RANK_PRIORITY`）を明記し、表示順序の逆転バグを予防。`determine_company_rank()`の`has_backing`から到達不能だった`url_match`参照を除去し、`phone_match or address_match`に整理。影響箇所：§6.5.1、§6.5.2、§6.5.3.1、§6.5.4、§9.1 |
-| v1.11 | 2026-09-15 | 実データ（名刺インポート・会社リンク）運用で確認された2つの誤結合事象（①`aitai.ne.jp`等の地域CATV共用ドメインによる無関係企業の誤結合、②「ノックス電子」が親会社「野場電工」の共用独自ドメインを使っていたことによる巻き込み）を受け、Company重複判定を全面是正。§6.5.1：会社名一致判定を`normalize_organization()`経由に明確化。ドメイン単独一致・URL単独一致（各100点）の候補化を廃止し足切り（`None`）とする新ルール、双方の`website`が明確に食い違う場合の不一致足切り（`url_mismatch`）を新設。§6.5.2：`determine_company_rank()`にURL不一致の最優先足切りを追加。`possible_low`の必須条件を「(会社名一致 OR ドメイン一致) AND (電話一致 OR 住所一致 OR URL一致)」に是正し、閾値を140点未満から120点以上に変更。§6.5.3.1（新設）：重複候補レビュー画面の`_build_duplicate_groups()`をランク別（`exact_match`／`possible_high`、`possible_mid`、`possible_low`）独立Union-Findに是正し、全ランク一括連結を禁止。HP（URL）列の常設・URL一致バッジ・差分ハイライトを明文化。影響箇所：§6.5.1、§6.5.2、§6.5.3.1、§6.5.4、§9.1 |
+| v1.15 | 2026-12-12 | **軽微な整理**（たんたん承認）。①見積書DB仕様書の参照をv0.6.24にそろえた（冒頭・§8.1・§9.2。過去の記述と履歴はその時点の版の番号のまま）②活動側で人を外す関数`delete_activity_person()`を、案件側と同じ形（ログなし）で定めた（§8.2・§9.2）。案件側は従来どおり`delete_deal_person()`と主担当の削除ガードを維持。**操作ログは見送り（KPI用で重要度が低いため）**：関与者の追加・削除・変更の関数化と操作ログ、adminの全面禁止、マージ・復元のログへの件数の追加は入れない |
+| v1.16 | 2026-12-13 | **版番号のみの更新**（内容はv1.15と同じ）。リポジトリ内に、同じ「v1.15」の名前で内容が異なる古いファイル（付け替えない旧方式）が見つかったため、取り違えを防ぐ目的で版番号を上げた。仕様の変更はない（たんたん指示） |
+| v1.13 | 2026-12-12 | **v1.12のレビューを反映**（たんたん承認・推奨どおり）。①**実装の順番**を§9.2に追記：案件管理v1.7〜v1.13を先に実装し、そのあと見積書DBのStep 2に入る ②§8.2：まとめて表示した人の「外す」は、その人の行をすべて消し、どれか1行が主担当なら`delete_deal_person()`の主担当のガードで止める。行ごとの削除は役割・メモの編集画面の中だけに置く（活動側も同じ）③§9.2：会社の付け替えは`execute_company_merge()`から呼ぶ ④§8.3：復元で空にしなかった行が`person=B`・`previous_person=B`になるのは意図どおりと明記 ⑤見積書DB仕様書の参照をv0.6.22にそろえた |
+| v1.12 | 2026-12-12 | **v1.11のレビュー3点を反映**（たんたん承認・推奨どおり）。①**復元で同じ`(deal, B)`の`previous_person`が空の行が2件以上になる場合**は、1件目だけ空にし、残りは空にしない（`ActivityPerson`も同じ。§8.3）②**手動追加のフォームの重複チェック**は`previous_person`を問わず全部の行を見る。DBの制約だけを部分ユニークにする（§5.1）③**人で行を探す処理**（`reassign_deal_primary_person()`ほか）は`previous_person`が空の行を優先し、なければ最初の1行を使う（`get_deal_person_row()`を新設、`get_or_create`は使わない）。**新しい主担当が今の主担当と同じ人なら何もしない**（§2.6.1）。軽微：見積書DB仕様書の参照をv0.6.20に更新（冒頭・§8.1・§9.2）。§9.2に「帳票の付け替えも`transfer_relations_to()`から呼ぶ」と、テスト観点⑪⑫・⑧の書き直しを追記 |
+| v1.11 | 2026-12-12 | **Personマージ時の`DealPerson`／`ActivityPerson`の扱いを「付け替えない（読み取り時にたどる）」から「付け替える」に変更**（たんたんの決定、見積書DB仕様書v0.6.16〜v0.6.18と同じ方式）。①§8を全面改訂：付け替えは削除せず`update()`、統合先に同じ人がいても2件並べる、役割・メモは混ぜない（§8.1）。画面では同じ統合先の人を1人にまとめて表示（§8.2）。復元で`previous_person`が元のBで`person`が統合先の行だけ戻す（§8.3、新設）②`DealPerson`・`ActivityPerson`に`previous_person`を追加（§3.4・§5.1・§1.4の`related_name`表）③一意制約`unique_deal_person`・`unique_activity_person`を`previous_person`が空の行だけに効く部分ユニーク制約に緩める（C案。A案・B案の不採用理由を記載）。`unique_deal_primary_person`は変えない（§5.1）④主担当の印は付け替えでも外さない（§2.6.1）⑤案件・活動の関与者の選択肢は`status=active`のみ（§5.2）⑥§3.5.2のフォロー漏れ検出の前提を更新（クリック側は引き続き生存Person解決が必要）⑦§9.2に、実コードがv1.7より前の状態（`Deal.primary_person`が残っている）であること、`transfer_relations_to()`・`Execute_Merge_Undo`の修正点、マイグレーション、admin、テスト観点10項目を追記。Contact・メール配信・タグ・ユーザー紐付け・AccessListは変更なし |
 | v1.10 | 2026-09-09 | 2件のレビューで判明した、`DealPersonInline.has_delete_permission()`のDjango API誤用（`obj`は子DealPersonではなく親Dealが渡される仕様）を修正。行単位の削除拒否をインラインで実現するAPIは存在しないため、`DealPersonInline`は`can_delete = False`でインライン全体の削除を禁止し、削除は`DealPersonAdmin`（単体登録）または`DealDeletePersonView`（`delete_deal_person()`経由）に一本化する方針に変更。影響箇所：§7.6.1、§9.1、§9.2 |
 | v1.9 | 2026-09-09 | 2件のレビューで判明した、admin画面経由での主担当DealPerson保護漏れを解消。`DealPersonAdmin`（`DealAdmin`インライン含む）に`is_primary`のトグル防止（`readonly_fields`）と削除防止（`has_delete_permission()`＋一括削除対応の`delete_queryset()`）を追加（§7.6.1、§9.2）。実装時の落とし穴2点（`DealForm.Meta.fields`への`primary_person`混入によるFieldError、`DealCreateView.form_valid()`での`deal.save()`二重呼び出し）を§9.2の申し送りに追記。`Subquery`の`output_field`明示は既存の§9.2記載で対応済みのため変更なし。影響箇所：§7.6.1、§9.1、§9.2 |
 | v1.8 | 2026-09-09 | レビューで判明した4点を反映。①`DealCreateView.form_valid()`が`create_deal_with_primary_person()`を呼んでおらず主担当DealPersonが作られない欠陥を修正し、§9.2の「CreateView 2段構え」規約とDeal作成フォームの必須化指示の矛盾を解消（Dealのみ例外と明記）。②主担当DealPerson（`is_primary=True`）を通常削除できてしまう穴を塞ぐ`delete_deal_person()`を新設（§2.6.1）。③`Company.merged_into`の`on_delete`指定漏れを`SET_NULL`に修正（§6.2、`Person.merged_into`に統一）。④§2.4の「フォロー漏れ検出画面からDeal作成へ遷移する動線」という存在しない画面への言及を削除（たんたんの判断によりこの動線自体は次フェーズ送り）。影響箇所：§2.1、§2.4、§2.6.1、§6.2、§9.1、§9.2 |
