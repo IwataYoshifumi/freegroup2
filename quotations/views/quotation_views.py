@@ -901,6 +901,8 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             and quotation.order_channel == OrderChannel.WEB
             and quotation.closed_at is not None
             and get_canonical_order_receipt_attachment(quotation) is None,
+            "create_invoice": st == QuotationStatus.WON
+            and (user.has_perm("quotations.add_invoice") or is_document_admin(user)),
         }
 
         can_edit_deal_flag = bool(

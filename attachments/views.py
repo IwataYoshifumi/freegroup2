@@ -139,6 +139,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             invoice = get_object_or_404(Invoice, pk=invoice_id)
             if not can_edit_invoice(request.user, invoice):
                 raise PermissionDenied
+            redirect_url = reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
         elif quotation_item_id:
             from quotations.models import QuotationItem
             from quotations.permissions import can_edit_quotation
@@ -266,6 +267,8 @@ class AttachmentDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
             return reverse("activities:activity_detail", kwargs={"pk": self.attachment.activity_id})
         elif self.attachment.quotation_id:
             return reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_id})
+        elif self.attachment.invoice_id:
+            return reverse("quotations:invoice_detail", kwargs={"pk": self.attachment.invoice_id})
         elif self.attachment.quotation_item_id:
             return reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_item.quotation_id})
         return reverse("home")
@@ -320,6 +323,8 @@ class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View
             return redirect("activities:activity_detail", pk=attachment.activity_id)
         elif attachment.quotation_id:
             return redirect("quotations:quotation_detail", pk=attachment.quotation_id)
+        elif attachment.invoice_id:
+            return redirect("quotations:invoice_detail", pk=attachment.invoice_id)
         elif attachment.quotation_item_id:
             return redirect("quotations:quotation_detail", pk=attachment.quotation_item.quotation_id)
         return redirect("home")

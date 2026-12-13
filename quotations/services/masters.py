@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from actionlogs.models import ActionLog
+from quotations.models.bank_account import BankAccount
 from quotations.models.choices import TaxCategoryKind
 from quotations.models.company_profile import CompanyProfile
 from quotations.models.tax_category import TaxCategory
@@ -185,3 +186,115 @@ def save_item_category(category, user) -> object:
             data={"before": before, "after": after},
         )
     return category
+
+
+def _snapshot_bank_account(account: BankAccount) -> dict:
+    return {
+        "bank_name": account.bank_name,
+        "branch_name": account.branch_name,
+        "account_type": account.account_type,
+        "account_number": account.account_number,
+        "account_holder": account.account_holder,
+        "is_default": account.is_default,
+        "sort_order": account.sort_order,
+        "is_active": account.is_active,
+    }
+
+
+def save_bank_account(account: BankAccount, user) -> BankAccount:
+    """自社口座を検証・保存し、既定の排他制御（高々1件）と操作ログ記録を行う（§5.2 / §15.1）。"""
+    if not account.is_active and account.is_default:
+        raise ValidationError("無効な口座は既定にできません。先に有効化してください。")
+
+    with transaction.atomic():
+        before = None
+        if account.pk:
+            orig = BankAccount.objects.select_for_update().filter(pk=account.pk).first()
+            if orig is not None:
+                before = _snapshot_bank_account(orig)
+
+        if account.is_default and account.is_active:
+            qs = BankAccount.objects.select_for_update().filter(is_default=True)
+            if account.pk:
+                qs = qs.exclude(pk=account.pk)
+            for old in qs:
+                old.is_default = False
+                old.save(update_fields=["is_default"])
+
+        account.full_clean()
+        account.save()
+        after = _snapshot_bank_account(account)
+
+        ActionLog.record(
+            user=user,
+            action="bank_account_updated",
+            content_object=account,
+            object_repr=str(account),
+            data={"before": before, "after": after},
+        )
+    return account
+
+
+def switch_default_bank_account(account_or_id, user) -> BankAccount:
+    """既定の自社口座を切り替える（有効な口座のみ・常に高々1件、§5.2 / §15.1）。"""
+    acc_id = account_or_id.id if isinstance(account_or_id, BankAccount) else account_or_id
+
+    with transaction.atomic():
+        locked = BankAccount.objects.select_for_update().get(pk=acc_id)
+        if not locked.is_active:
+            raise ValidationError("無効な口座は既定にできません。")
+
+        old_defaults = list(
+            BankAccount.objects.select_for_update()
+            .filter(is_default=True)
+            .exclude(pk=locked.pk)
+        )
+        old_ids = [str(ba.id) for ba in old_defaults]
+        for old in old_defaults:
+            old.is_default = False
+            old.save(update_fields=["is_default"])
+
+        locked.is_default = True
+        locked.full_clean()
+        locked.save(update_fields=["is_default"])
+
+        ActionLog.record(
+            user=user,
+            action="bank_account_updated",
+            content_object=locked,
+            object_repr=str(locked),
+            data={
+                "operation": "switch_default",
+                "old_default_ids": old_ids,
+                "new_default_id": str(locked.id),
+            },
+        )
+    return locked
+
+
+def toggle_bank_account_active(account_or_id, user) -> BankAccount:
+    """自社口座の有効／無効を切り替える（無効化時は既定フラグも外す、§5.2 / §15.1）。"""
+    acc_id = account_or_id.id if isinstance(account_or_id, BankAccount) else account_or_id
+
+    with transaction.atomic():
+        locked = BankAccount.objects.select_for_update().get(pk=acc_id)
+        before = _snapshot_bank_account(locked)
+        locked.is_active = not locked.is_active
+        if not locked.is_active:
+            locked.is_default = False
+        locked.full_clean()
+        locked.save(update_fields=["is_active", "is_default"])
+        after = _snapshot_bank_account(locked)
+
+        ActionLog.record(
+            user=user,
+            action="bank_account_updated",
+            content_object=locked,
+            object_repr=str(locked),
+            data={
+                "operation": "toggle_active",
+                "before": before,
+                "after": after,
+            },
+        )
+    return locked

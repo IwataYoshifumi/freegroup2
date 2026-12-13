@@ -1,7 +1,7 @@
 {% extends "quotations/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}明細の編集: {{ quotation.display_number }} — FreeGroup2{% endblock %}
+{% block title %}明細の編集: {{ doc.display_number }} — FreeGroup2{% endblock %}
 
 {% block content %}
 <style>
@@ -108,37 +108,41 @@
 <div style="max-width: 1320px; margin-left: 0; margin-right: auto; width: 100%;">
   <div class="app-page-header" style="margin-bottom: 12px;">
     <div>
-      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">明細の編集（{{ quotation.display_number }}）</h1>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">明細の編集（{{ doc.display_number }}）</h1>
     </div>
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
       {% if can_edit_deal_header %}
-      {% url 'quotations:quotation_edit' pk=quotation.pk as edit_header_url %}
-      <a href="{% append_back_url edit_header_url back %}" class="app-btn app-btn--secondary">ヘッダ編集</a>
+      <a href="{% append_back_url doc_edit_url back %}" class="app-btn app-btn--secondary">ヘッダ編集</a>
       {% endif %}
-      {% url 'quotations:quotation_detail' pk=quotation.pk as detail_url %}
-      <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--secondary">見積詳細へ戻る</a>
+      <a href="{% append_back_url doc_detail_url back %}" class="app-btn app-btn--secondary">{{ doc_detail_label }}</a>
       {% back_all_link back %}
       {% back_link back %}
     </div>
   </div>
 
-  {# 上部見積ヘッダ情報サマリー #}
+  {# 上部帳票ヘッダ情報サマリー #}
   <section class="app-card" style="padding: 14px 18px; margin-bottom: 14px;">
     <div
       style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; font-size: 13px;">
-      <div><span style="color: var(--app-muted, #64748b);">件名:</span> <strong>{{ quotation.title }}</strong></div>
-      <div><span style="color: var(--app-muted, #64748b);">取引先:</span> {{ quotation.display_recipient|default:"-" }}
+      <div><span style="color: var(--app-muted, #64748b);">件名:</span> <strong>{{ doc.title }}</strong></div>
+      <div><span style="color: var(--app-muted, #64748b);">取引先:</span> {{ doc.display_recipient|default:"-" }}
       </div>
-      <div><span style="color: var(--app-muted, #64748b);">見積日:</span> {{ quotation.issued_on|date:"Y-m-d" }}</div>
-      <div><span style="color: var(--app-muted, #64748b);">有効期限:</span> {% if quotation.valid_until %}{{ quotation.valid_until|date:"Y-m-d" }}{% else %}-{% endif %}</div>
-      <div><span style="color: var(--app-muted, #64748b);">通貨:</span> {{ quotation.currency_display }}</div>
-      <div><span style="color: var(--app-muted, #64748b);">状態:</span> <span class="app-badge app-badge--neutral">{{ quotation.display_status }}</span></div>
+      {% if is_invoice %}
+        <div><span style="color: var(--app-muted, #64748b);">請求日:</span> {{ doc.issued_on|date:"Y-m-d" }}</div>
+        <div><span style="color: var(--app-muted, #64748b);">取引日:</span> {{ doc.transaction_on|date:"Y-m-d" }}</div>
+        <div><span style="color: var(--app-muted, #64748b);">支払期限:</span> {{ doc.due_on|date:"Y-m-d" }}</div>
+      {% else %}
+        <div><span style="color: var(--app-muted, #64748b);">見積日:</span> {{ doc.issued_on|date:"Y-m-d" }}</div>
+        <div><span style="color: var(--app-muted, #64748b);">有効期限:</span> {% if doc.valid_until %}{{ doc.valid_until|date:"Y-m-d" }}{% else %}-{% endif %}</div>
+      {% endif %}
+      <div><span style="color: var(--app-muted, #64748b);">通貨:</span> {{ doc.currency_display }}</div>
+      <div><span style="color: var(--app-muted, #64748b);">状態:</span> <span class="app-badge app-badge--neutral">{{ doc.display_status }}</span></div>
     </div>
   </section>
 
   {% if not can_edit_items %}
   <div class="app-alert app-alert--info" role="status" style="margin-bottom: 14px;">
-    この見積書は「{{ quotation.display_status }}」のため明細は表示のみです（編集できません）。
+    この{{ doc_type_label }}は「{{ doc.display_status }}」のため明細は表示のみです（編集できません）。
   </div>
   {% endif %}
 
@@ -154,7 +158,7 @@
   {% endif %}
 
   <section id="items-editor-card" class="app-card misoca-table-card" style="padding: 16px;"
-    data-add-url="{% url 'quotations:quotation_item_add' pk=quotation.pk %}" data-default-tax-id="{{ default_tax_id }}"
+    data-add-url="{{ item_add_url }}" data-default-tax-id="{{ default_tax_id }}"
     data-prev-margin-rate="{{ prev_margin_rate }}" data-decimal-step="{{ decimal_step }}"
     data-can-view-cost="{% if can_view_cost %}1{% else %}0{% endif %}"
     data-can-edit="{% if can_edit_items %}1{% else %}0{% endif %}">
@@ -168,22 +172,19 @@
       </div>
       <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
         {% if can_edit_items %}
-          {% url 'quotations:item_search' as item_search_url %}
-          {% with q_pk_str=quotation.pk|stringformat:"s" %}
-            {% with pick_search_url=item_search_url|add:"?quotation_id="|add:q_pk_str %}
-              <a href="{% append_back_url pick_search_url back %}" class="app-btn app-btn--secondary app-btn--sm">品目から選ぶ</a>
-            {% endwith %}
-          {% endwith %}
-          <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="overheadModal">諸経費計算</button>
-          <form method="post"
-                action="{% url 'quotations:quotation_item_bulk_margin' pk=quotation.pk %}"
-                id="bulkMarginForm"
-                style="display: inline-flex; align-items: center; gap: 6px; margin: 0;">
-            {% csrf_token %}
-            {% hidden_back_field back %}
-            <input type="number" step="0.01" min="0" max="99.99" name="margin_rate" class="app-input" style="width: 110px; padding: 4px 8px; font-size: 12px;" placeholder="粗利率(%)">
-            <button type="submit" class="app-btn app-btn--secondary app-btn--sm">粗利率を一括変更</button>
-          </form>
+          <a href="{% append_back_url pick_item_search_url back %}" class="app-btn app-btn--secondary app-btn--sm">品目から選ぶ</a>
+          {% if show_quotation_item_tools %}
+            <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="overheadModal">諸経費計算</button>
+            <form method="post"
+                  action="{% url 'quotations:quotation_item_bulk_margin' pk=quotation.pk %}"
+                  id="bulkMarginForm"
+                  style="display: inline-flex; align-items: center; gap: 6px; margin: 0;">
+              {% csrf_token %}
+              {% hidden_back_field back %}
+              <input type="number" step="0.01" min="0" max="99.99" name="margin_rate" class="app-input" style="width: 110px; padding: 4px 8px; font-size: 12px;" placeholder="粗利率(%)">
+              <button type="submit" class="app-btn app-btn--secondary app-btn--sm">粗利率を一括変更</button>
+            </form>
+          {% endif %}
         {% endif %}
         {% if can_view_cost %}
         <label
@@ -222,15 +223,15 @@
                 data-item-type="{{ row.item.item_type }}"
                 data-parent-id="{{ row.item.parent_id|default:'' }}"
                 data-is-overhead="{% if row.item.is_overhead %}1{% else %}0{% endif %}"
-                data-edit-url="{% url 'quotations:quotation_item_edit' pk=quotation.pk item_pk=row.item.pk %}"
-                data-change-type-url="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
-                data-move-url="{% url 'quotations:quotation_item_move' pk=quotation.pk item_pk=row.item.pk %}"
-                data-delete-url="{% url 'quotations:quotation_item_delete' pk=quotation.pk item_pk=row.item.pk %}"
+                data-edit-url="{{ row.edit_url }}"
+                data-change-type-url="{{ row.change_type_url }}"
+                data-move-url="{{ row.move_url }}"
+                data-delete-url="{{ row.delete_url }}"
                 {% if row.is_heading %}style="background: #f8fafc;"{% endif %}>
               {% if can_edit_items %}
                 <td style="vertical-align: top;">
                   <div style="display: flex; align-items: center; gap: 6px;">
-                    {% if row.is_detail %}
+                    {% if row.is_detail and show_quotation_item_tools %}
                       <input type="checkbox"
                              form="bulkMarginForm"
                              name="item_ids"
@@ -241,13 +242,13 @@
                     <details class="row-action-menu">
                       <summary class="app-btn app-btn--sm" title="行操作メニュー">⋮</summary>
                       <div class="row-action-popover">
-                      <form method="post" action="{% url 'quotations:quotation_item_move' pk=quotation.pk item_pk=row.item.pk %}" style="margin: 0;">
+                      <form method="post" action="{{ row.move_url }}" style="margin: 0;">
                         {% csrf_token %}
                         {% hidden_back_field back %}
                         <input type="hidden" name="direction" value="up">
                         <button type="submit" class="app-btn app-btn--sm" {% if not row.can_move_up %}disabled{% endif %}>上へ</button>
                       </form>
-                      <form method="post" action="{% url 'quotations:quotation_item_move' pk=quotation.pk item_pk=row.item.pk %}" style="margin: 0;">
+                      <form method="post" action="{{ row.move_url }}" style="margin: 0;">
                         {% csrf_token %}
                         {% hidden_back_field back %}
                         <input type="hidden" name="direction" value="down">
@@ -257,7 +258,7 @@
                       {% if row.can_add_child %}
                         <button type="button" class="app-btn app-btn--sm js-insert-child" data-row-id="{{ row.item.pk }}" data-indent-px="{{ row.indent_px }}">子として追加</button>
                       {% endif %}
-                      {% if row.is_heading and can_view_cost %}
+                      {% if row.is_heading and can_view_cost and show_quotation_item_tools %}
                         {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as row_att_url %}
                         <a href="{% append_back_url row_att_url back %}" class="app-btn app-btn--sm">添付（{{ row.attachment_count }}件）</a>
                       {% endif %}
@@ -277,7 +278,7 @@
                   {% for t_val, t_label in row.item.item_type.field.choices|default:"" %}{% endfor %}
                   {% if row.item.item_type != 'heading' %}
                   <form method="post"
-                    action="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
+                    action="{{ row.change_type_url }}"
                     style="margin: 0;">
                     {% csrf_token %}{% hidden_back_field back %}
                     <input type="hidden" name="item_type" value="heading">
@@ -288,14 +289,13 @@
                   </form>
                   {% endif %}
                   {% if row.item.item_type != 'detail' %}
-                  {% if row.attachment_count > 0 and row.item.item_type == 'heading' %}
-                  {% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk as ct_detail_url %}
-                  {% with full_ct=ct_detail_url|add:"?item_type=detail" %}
+                  {% if row.attachment_count > 0 and row.item.item_type == 'heading' and show_quotation_item_tools %}
+                  {% with full_ct=row.change_type_url|add:"?item_type=detail" %}
                   <a href="{% append_back_url full_ct back %}" class="app-btn app-btn--sm">明細にする</a>
                   {% endwith %}
                   {% else %}
                   <form method="post"
-                    action="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
+                    action="{{ row.change_type_url }}"
                     style="margin: 0;">
                     {% csrf_token %}{% hidden_back_field back %}
                     <input type="hidden" name="item_type" value="detail">
@@ -311,14 +311,13 @@
                   {% endif %}
                   {% endif %}
                   {% if row.item.item_type != 'discount' %}
-                  {% if row.attachment_count > 0 and row.item.item_type == 'heading' %}
-                  {% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk as ct_disc_url %}
-                  {% with full_ct=ct_disc_url|add:"?item_type=discount" %}
+                  {% if row.attachment_count > 0 and row.item.item_type == 'heading' and show_quotation_item_tools %}
+                  {% with full_ct=row.change_type_url|add:"?item_type=discount" %}
                   <a href="{% append_back_url full_ct back %}" class="app-btn app-btn--sm">値引きにする</a>
                   {% endwith %}
                   {% else %}
                   <form method="post"
-                    action="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
+                    action="{{ row.change_type_url }}"
                     style="margin: 0;">
                     {% csrf_token %}{% hidden_back_field back %}
                     <input type="hidden" name="item_type" value="discount">
@@ -333,14 +332,13 @@
                   {% endif %}
                   {% endif %}
                   {% if row.item.item_type != 'note' %}
-                  {% if row.attachment_count > 0 and row.item.item_type == 'heading' %}
-                  {% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk as ct_note_url %}
-                  {% with full_ct=ct_note_url|add:"?item_type=note" %}
+                  {% if row.attachment_count > 0 and row.item.item_type == 'heading' and show_quotation_item_tools %}
+                  {% with full_ct=row.change_type_url|add:"?item_type=note" %}
                   <a href="{% append_back_url full_ct back %}" class="app-btn app-btn--sm">メモにする</a>
                   {% endwith %}
                   {% else %}
                   <form method="post"
-                    action="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
+                    action="{{ row.change_type_url }}"
                     style="margin: 0;">
                     {% csrf_token %}{% hidden_back_field back %}
                     <input type="hidden" name="item_type" value="note">
@@ -354,13 +352,12 @@
                   {% endif %}
 
                   <div style="border-top: 1px solid #e2e8f0; margin: 4px 0;"></div>
-                  {% if row.subtree_attachment_count > 0 %}
-                  {% url 'quotations:quotation_item_delete' pk=quotation.pk item_pk=row.item.pk as del_confirm_url %}
-                  <a href="{% append_back_url del_confirm_url back %}"
+                  {% if row.subtree_attachment_count > 0 and show_quotation_item_tools %}
+                  <a href="{% append_back_url row.delete_url back %}"
                     class="app-btn app-btn--danger app-btn--sm">削除</a>
                   {% else %}
                   <form method="post"
-                    action="{% url 'quotations:quotation_item_delete' pk=quotation.pk item_pk=row.item.pk %}"
+                    action="{{ row.delete_url }}"
                     style="margin: 0;">
                     {% csrf_token %}
                     {% hidden_back_field back %}
@@ -394,7 +391,7 @@
                 {% elif row.item.note %}
                 <div style="font-size: 11px; color: var(--app-muted, #64748b);">{{ row.item.note }}</div>
                 {% endif %}
-                {% if row.is_heading and can_view_cost %}
+                {% if row.is_heading and can_view_cost and show_quotation_item_tools %}
                 <div style="margin-top: 2px;">
                   {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as head_att_url %}
                   <a href="{% append_back_url head_att_url back %}" style="font-size: 11px;">添付 ({{ row.attachment_count }}件)</a>
@@ -403,8 +400,7 @@
                 {% if row.has_price_changed %}
                 <div style="display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: #b45309;">
                   <span>品目の単価が変わっています。</span>
-                  {% url 'quotations:quotation_item_refresh_price' pk=quotation.pk item_pk=row.item.pk as refresh_price_url %}
-                  <a href="{% append_back_url refresh_price_url back %}" class="app-btn app-btn--sm" style="padding: 1px 6px; font-size: 11px;">最新価格に更新</a>
+                  <a href="{% append_back_url row.refresh_price_url back %}" class="app-btn app-btn--sm" style="padding: 1px 6px; font-size: 11px;">最新価格に更新</a>
                 </div>
                 {% endif %}
                 <div class="js-row-error" style="color: #dc2626; font-size: 12px; display: none; margin-top: 2px;">
@@ -568,6 +564,7 @@
 </div>
 
 {% if can_edit_items %}
+  {% if show_quotation_item_tools %}
   <div class="app-modal" id="overheadModal" hidden role="dialog" aria-modal="true" aria-labelledby="overheadModalTitle">
     <div class="app-modal__panel" style="width: min(520px, 95vw);">
       <form method="post" action="{% url 'quotations:quotation_item_overhead' pk=quotation.pk %}" style="margin: 0;">
@@ -602,6 +599,7 @@
       </form>
     </div>
   </div>
+  {% endif %}
 
 <template id="new-row-template">
   <tr data-is-new="1" data-item-type="detail">

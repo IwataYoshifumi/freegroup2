@@ -1,0 +1,123 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}請求書作成 (2/2) 内容と確認 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 880px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">請求書作成 (2/2) 内容と確認</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
+    <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">1. 作成元・宛先</span>
+    <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
+    <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">2. 内容と確認</span>
+  </div>
+
+  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+    <h2 style="font-size: 15px; margin: 0 0 10px;">選択内容の確認</h2>
+    <dl style="display: grid; grid-template-columns: 160px 1fr; gap: 6px 12px; margin: 0; font-size: 13px;">
+      <dt>作成元</dt>
+      <dd>
+        {% if mode == 'quotation' and quotation %}
+          見積書 {{ quotation.display_number }} {{ quotation.title }}（{{ copy_mode_label }}）
+        {% else %}
+          空の請求書
+        {% endif %}
+      </dd>
+      <dt>宛先会社</dt><dd>{% if company %}{{ company.organization }}{% else %}（未設定）{% endif %}</dd>
+      <dt>請求先担当者</dt><dd>{% if person %}{{ person.display_name }}{% else %}（未設定）{% endif %}</dd>
+      <dt>案件</dt>
+      <dd>
+        {% if deal %}
+          {{ deal.name }}（会社: {{ deal.company.organization|default:"未設定" }}）
+        {% else %}
+          案件なし
+        {% endif %}
+      </dd>
+    </dl>
+  </section>
+
+  {% if deal and deal_comparison %}
+    <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+      <h2 style="font-size: 14px; margin: 0 0 8px;">この案件の受注見積と請求書の合計比較（参考）</h2>
+      <div class="app-table-wrapper">
+        <table class="app-table" style="width: 100%; font-size: 13px;">
+          <thead>
+            <tr>
+              <th>通貨</th>
+              <th style="text-align: right;">受注見積の合計（税抜）</th>
+              <th style="text-align: right;">請求書合計（税抜・取消除く）</th>
+              <th style="text-align: right;">請求書合計（税込・取消除く）</th>
+              <th style="text-align: right;">有効請求書数</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in deal_comparison %}
+              <tr>
+                <td>{{ row.currency_display }}</td>
+                <td style="text-align: right;">{{ row.won_quotation_subtotal_display }}</td>
+                <td style="text-align: right;">{{ row.invoice_subtotal_display }}</td>
+                <td style="text-align: right;">{{ row.invoice_total_display }}</td>
+                <td style="text-align: right;">{{ row.invoice_count }} 通</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if company_mismatch_warning %}
+    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+      {{ company_mismatch_warning }}
+    </div>
+  {% endif %}
+
+  {% if not has_active_bank_accounts %}
+    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+      有効な振込先口座が登録されていません。下書きの作成はできますが、確定の前に自社設定で振込先口座を登録してください。
+      {% if perms.quotations.manage_company_profile %}
+        {% url 'quotations:bank_account_list' as bank_list_url %}
+        <a href="{% append_back_url bank_list_url back %}" style="margin-left: 8px; font-weight: 600;">自社口座を登録・管理する</a>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <section class="app-card" style="padding: 20px;">
+    <form method="post">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+        {% for field in form %}
+          <div class="app-field" {% if field.name == 'title' or field.name == 'note' or field.name == 'memo' %}style="grid-column: 1 / -1;"{% endif %}>
+            <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+              <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ field.errors }}</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 24px;">
+        <button type="submit" name="wizard_action" value="back" formnovalidate class="app-btn">戻る（1. 作成元・宛先へ）</button>
+        <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary">この内容で請求書を作成する</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

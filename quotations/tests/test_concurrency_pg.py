@@ -21,8 +21,12 @@ from django.utils import timezone
 from attachments.models import Attachment
 from companies.models import Company
 from quotations.models import (
+    BankAccount,
+    BankAccountType,
     DocumentItemType,
     DocumentType,
+    Invoice,
+    InvoiceStatus,
     OrderChannel,
     Quotation,
     QuotationStatus,
@@ -30,14 +34,20 @@ from quotations.models import (
     TaxCategoryKind,
 )
 from quotations.services import (
+    add_invoice_item,
     add_quotation_item,
+    cancel_invoice,
+    create_invoice,
     create_quotation,
+    finalize_invoice,
     finalize_quotation,
     issue_document_number,
     lose_quotation,
+    mark_invoice_paid,
     regenerate_order_receipt_pdf,
     register_internal_quotation_order,
     register_web_quotation_order,
+    reissue_invoice,
     revise_quotation,
 )
 
@@ -495,3 +505,248 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         self.assertEqual(sorted(status_codes), [200, 302])
         quotation.refresh_from_db()
         self.assertEqual(quotation.status, QuotationStatus.WON)
+
+    def test_concurrent_issue_invoice_number_has_no_duplicates(self):
+        """並行スレッドで請求番号を同時採番しても重複しないこと（§10.2 / §14-11）。"""
+        worker_count = 6
+        barrier = threading.Barrier(worker_count)
+        results: list[str] = []
+        errors: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _worker():
+            try:
+                barrier.wait(timeout=10)
+                num = issue_document_number(
+                    DocumentType.INVOICE, target_date=date(2026, 12, 13)
+                )
+                with lock:
+                    results.append(num)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    errors.append(exc)
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=_worker) for _ in range(worker_count)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=20)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), worker_count)
+        self.assertEqual(len(set(results)), worker_count)
+
+    def test_concurrent_finalize_invoice_allows_only_one_success(self):
+        """同一の下書き請求書を同時に確定しても 1 回だけ成功し、他方は状態エラーになること（§10.3 / §14-12）。"""
+        bank = BankAccount.objects.create(
+            bank_name="並行銀行",
+            branch_name="本店",
+            account_type=BankAccountType.ORDINARY,
+            account_number="9998888",
+            account_holder="カ）並行テスト",
+            is_default=True,
+            is_active=True,
+        )
+        inv = create_invoice(
+            self.user,
+            company=self.company,
+            title="請求同時確定テスト",
+            issued_on=date(2026, 12, 13),
+            due_on=date(2027, 1, 31),
+            bank_account=bank,
+        )
+        add_invoice_item(
+            inv,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="作業費",
+            quantity=Decimal("1"),
+            unit_price=Decimal("50000"),
+            tax_category=self.tax10,
+        )
+
+        barrier = threading.Barrier(2)
+        successes: list[str] = []
+        rejected: list[ValidationError] = []
+        unexpected: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _worker():
+            try:
+                barrier.wait(timeout=10)
+                res = finalize_invoice(inv.pk, self.user)
+                with lock:
+                    successes.append(res.status)
+            except ValidationError as exc:
+                with lock:
+                    rejected.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_worker)
+        t2 = threading.Thread(target=_worker)
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+
+        self.assertEqual(unexpected, [])
+        self.assertEqual(successes, [InvoiceStatus.FINALIZED])
+        self.assertEqual(len(rejected), 1)
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, InvoiceStatus.FINALIZED)
+
+    def test_concurrent_reissue_invoice_allows_only_one_success(self):
+        """同一の発行済請求書を同時に訂正再発行しても、再発行請求書は 1 件だけ作られること（§10.3 / §14-12）。"""
+        bank = BankAccount.objects.create(
+            bank_name="再発行銀行",
+            branch_name="本店",
+            account_type=BankAccountType.ORDINARY,
+            account_number="1112222",
+            account_holder="カ）並行テスト",
+            is_default=True,
+            is_active=True,
+        )
+        inv = create_invoice(
+            self.user,
+            company=self.company,
+            title="同時再発行テスト",
+            issued_on=date(2026, 12, 13),
+            due_on=date(2027, 1, 31),
+            bank_account=bank,
+        )
+        add_invoice_item(
+            inv,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("20000"),
+            tax_category=self.tax10,
+        )
+        inv = finalize_invoice(inv.pk, self.user)
+        Invoice.objects.filter(pk=inv.pk).update(
+            status=InvoiceStatus.ISSUED, issued_at=timezone.now()
+        )
+
+        barrier = threading.Barrier(2)
+        created_ids: list = []
+        rejected: list[ValidationError] = []
+        unexpected: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _worker():
+            try:
+                barrier.wait(timeout=10)
+                new_inv = reissue_invoice(inv.pk, self.user)
+                with lock:
+                    created_ids.append(new_inv.pk)
+            except ValidationError as exc:
+                with lock:
+                    rejected.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_worker)
+        t2 = threading.Thread(target=_worker)
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+
+        self.assertEqual(unexpected, [])
+        self.assertEqual(len(created_ids), 1)
+        self.assertEqual(len(rejected), 1)
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, InvoiceStatus.CANCELLED)
+        self.assertEqual(inv.corrections.count(), 1)
+
+    def test_concurrent_mark_paid_and_cancel_invoice_stays_consistent(self):
+        """発行済請求書への同時「入金済にする」と「取消」で片方のみ成功し矛盾しないこと（§10.3 / §14-12）。"""
+        bank = BankAccount.objects.create(
+            bank_name="入金競合銀行",
+            branch_name="本店",
+            account_type=BankAccountType.ORDINARY,
+            account_number="3334444",
+            account_holder="カ）並行テスト",
+            is_default=True,
+            is_active=True,
+        )
+        inv = create_invoice(
+            self.user,
+            company=self.company,
+            title="入金取消競合テスト",
+            issued_on=date(2026, 12, 13),
+            due_on=date(2027, 1, 31),
+            bank_account=bank,
+        )
+        add_invoice_item(
+            inv,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("25000"),
+            tax_category=self.tax10,
+        )
+        inv = finalize_invoice(inv.pk, self.user)
+        Invoice.objects.filter(pk=inv.pk).update(
+            status=InvoiceStatus.ISSUED, issued_at=timezone.now()
+        )
+
+        barrier = threading.Barrier(2)
+        successes: list[str] = []
+        rejected: list[ValidationError] = []
+        unexpected: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _pay():
+            try:
+                barrier.wait(timeout=10)
+                res = mark_invoice_paid(inv.pk, self.user, paid_on=date(2026, 12, 20))
+                with lock:
+                    successes.append(res.status)
+            except ValidationError as exc:
+                with lock:
+                    rejected.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        def _cancel():
+            try:
+                barrier.wait(timeout=10)
+                res = cancel_invoice(inv.pk, self.user, cancel_reason="競合取消")
+                with lock:
+                    successes.append(res.status)
+            except ValidationError as exc:
+                with lock:
+                    rejected.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_pay)
+        t2 = threading.Thread(target=_cancel)
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+
+        self.assertEqual(unexpected, [])
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(rejected), 1)
+        inv.refresh_from_db()
+        self.assertIn(inv.status, {InvoiceStatus.PAID, InvoiceStatus.CANCELLED})

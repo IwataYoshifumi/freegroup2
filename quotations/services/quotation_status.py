@@ -79,18 +79,18 @@ def _validate_selected_company_and_person(
                 raise ValidationError("有効（通常）なパーソンを選択してください。")
 
 
-def _snapshot_quotation_recipient(quotation: Quotation) -> tuple[str, str, str]:
+def snapshot_document_recipient(document) -> tuple[str, str, str]:
     """確定時の宛先名・宛先住所・宛名を組み立てる（§5.8 / §14-33）。
 
-    見積書（v0.6.25）:
+    見積書・請求書（Step 6a 指定）共通:
       - 会社があれば会社名のみ（recipient_name=会社名, recipient_title="御中"）。
       - 会社がなく担当者だけなら担当者氏名（recipient_name=氏名, recipient_title="様"）。
     """
-    if quotation.company_id is not None:
-        comp = quotation.company
+    if document.company_id is not None:
+        comp = document.company
         return (comp.organization, comp.address or "", "御中")
 
-    person = quotation.person
+    person = document.person
     contact = person.primary_contact or person.effective_contact
     address = ""
     if contact is not None:
@@ -103,6 +103,36 @@ def _snapshot_quotation_recipient(quotation: Quotation) -> tuple[str, str, str]:
         else:
             address = addr
     return (person.display_name, address, "様")
+
+
+_snapshot_quotation_recipient = snapshot_document_recipient
+
+
+def validate_document_items_for_finalize(items: list) -> None:
+    """確定時の明細行必須チェック・税区分有効性・税率一致を検証する（§5.6 / §14-27）。"""
+    if not any(row.item_type == DocumentItemType.DETAIL for row in items):
+        raise ValidationError("明細行が 1 行以上必要です。")
+
+    for row in items:
+        if row.item_type not in (DocumentItemType.DETAIL, DocumentItemType.DISCOUNT):
+            continue
+        tax_cat = row.tax_category
+        if tax_cat is None:
+            raise ValidationError("すべての明細行・値引き行に税区分を設定してください。")
+        if not tax_cat.is_active:
+            raise ValidationError(
+                f"無効な税区分「{tax_cat.name}」を使った行があるため確定できません。税区分を選び直してください。"
+            )
+        if tax_cat.kind == "taxable":
+            if row.tax_rate != tax_cat.rate:
+                raise ValidationError(
+                    f"明細行「{row.name}」の税率が税区分と一致しません。"
+                )
+        else:
+            if row.tax_rate is not None:
+                raise ValidationError(
+                    f"明細行「{row.name}」の税率が税区分と一致しません。"
+                )
 
 
 def _clone_quotation_items(
@@ -411,29 +441,7 @@ def finalize_quotation(quotation_or_id, user) -> Quotation:
             raise ValidationError("マージ済みの相手先担当者が付いているため確定できません。")
 
         items = list(quotation.items.select_related("tax_category").all())
-        if not any(row.item_type == DocumentItemType.DETAIL for row in items):
-            raise ValidationError("明細行が 1 行以上必要です。")
-
-        for row in items:
-            if row.item_type not in (DocumentItemType.DETAIL, DocumentItemType.DISCOUNT):
-                continue
-            tax_cat = row.tax_category
-            if tax_cat is None:
-                raise ValidationError("すべての明細行・値引き行に税区分を設定してください。")
-            if not tax_cat.is_active:
-                raise ValidationError(
-                    f"無効な税区分「{tax_cat.name}」を使った行があるため確定できません。税区分を選び直してください。"
-                )
-            if tax_cat.kind == "taxable":
-                if row.tax_rate != tax_cat.rate:
-                    raise ValidationError(
-                        f"明細行「{row.name}」の税率が税区分と一致しません。"
-                    )
-            else:
-                if row.tax_rate is not None:
-                    raise ValidationError(
-                        f"明細行「{row.name}」の税率が税区分と一致しません。"
-                    )
+        validate_document_items_for_finalize(items)
 
         totals = calculate_document_totals(quotation)
         for entry in totals.tax_breakdown:

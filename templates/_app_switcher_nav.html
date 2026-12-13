@@ -13,7 +13,7 @@
   <a href="{% url 'activities:activity_list' %}" class="{% if active_app == 'activities' or '/activities/' in request.path %}{% if '/quotations/' not in request.path and '/invoices/' not in request.path %}is-active active{% endif %}{% endif %}">活動管理</a>
 {% endif %}
 {% if perms.quotations.view_quotation or perms.quotations.view_invoice or perms.quotations.manage_item or perms.quotations.manage_company_profile %}
-  <a href="{% if perms.quotations.view_quotation %}{% url 'quotations:quotation_list' %}{% elif perms.quotations.view_invoice or perms.quotations.manage_item %}{% url 'quotations:item_list' %}{% else %}{% url 'quotations:company_profile' %}{% endif %}" class="{% if active_app == 'quotations' or '/quotations/' in request.path or '/invoices/' in request.path %}is-active active{% endif %}">見積・請求</a>
+  <a href="{% if perms.quotations.view_quotation %}{% url 'quotations:quotation_list' %}{% elif perms.quotations.view_invoice %}{% url 'quotations:invoice_list' %}{% elif perms.quotations.manage_item %}{% url 'quotations:item_list' %}{% else %}{% url 'quotations:company_profile' %}{% endif %}" class="{% if active_app == 'quotations' or '/quotations/' in request.path or '/invoices/' in request.path %}is-active active{% endif %}">見積・請求</a>
 {% endif %}
 {% if perms.mailings.view_campaign %}
   <a href="{% url 'mailings:campaign_list' %}" class="{% if active_app == 'mailings' or '/mailings/' in request.path %}is-active active{% endif %}">メール配信</a>

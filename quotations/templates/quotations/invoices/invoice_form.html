@@ -1,0 +1,100 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}請求書ヘッダ編集 — {{ invoice.number }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 880px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">
+        請求書ヘッダを編集（{{ invoice.number }}）
+      </h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <form method="post">
+      {% csrf_token %}
+      {{ form.company }}
+      {{ form.person }}
+
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <div style="display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px;">
+        <div>
+          <label class="app-field__label">{{ form.company.label }}</label>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px;">
+            <span>
+              {% if selected_company %}
+                <strong>{{ selected_company.organization }}</strong>
+              {% else %}
+                <span style="color: var(--app-muted, #64748b);">（会社なし / 個人のお客様）</span>
+              {% endif %}
+            </span>
+            <div style="display: flex; gap: 8px;">
+              <button type="submit" name="pick_target" value="company" formnovalidate class="app-btn app-btn--secondary app-btn--sm">会社を検索して選ぶ</button>
+              {% if selected_company %}
+                <button type="submit" name="clear_target" value="company" formnovalidate class="app-btn app-btn--sm">クリア</button>
+              {% endif %}
+            </div>
+          </div>
+          {% if form.company.errors %}
+            <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ form.company.errors }}</div>
+          {% endif %}
+        </div>
+
+        <div>
+          <label class="app-field__label">{{ form.person.label }}</label>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px;">
+            <span>
+              {% if selected_person %}
+                <strong>{{ selected_person.display_name }}</strong>
+              {% else %}
+                <span style="color: var(--app-muted, #64748b);">（担当者なし）</span>
+              {% endif %}
+            </span>
+            <div style="display: flex; gap: 8px;">
+              <button type="submit" name="pick_target" value="person" formnovalidate class="app-btn app-btn--secondary app-btn--sm">担当者を検索して選ぶ</button>
+              {% if selected_person %}
+                <button type="submit" name="clear_target" value="person" formnovalidate class="app-btn app-btn--sm">クリア</button>
+              {% endif %}
+            </div>
+          </div>
+          {% if form.person.errors %}
+            <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ form.person.errors }}</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+        {% for field in form %}
+          {% if field.name != 'company' and field.name != 'person' %}
+            <div class="app-field" {% if field.name == 'note' or field.name == 'memo' or field.name == 'title' %}style="grid-column: 1 / -1;"{% endif %}>
+              <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}
+                <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">
+                  {{ field.errors }}
+                </div>
+              {% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="submit" class="app-btn app-btn--primary">変更を保存する</button>
+        <a href="{% url 'quotations:invoice_detail' pk=invoice.pk %}" class="app-btn">詳細に戻る</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,101 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}自社口座一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 960px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">自社口座一覧</h1>
+      <p style="font-size: 13px; color: var(--app-muted, #64748b); margin: 4px 0 0;">
+        請求書の確定・PDF 印字で使用する振込先口座を管理します（使用中の請求書が参照するため削除は行わず、不要な口座は無効化します）。
+      </p>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      {% url 'quotations:bank_account_create' as create_url %}
+      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">口座を追加</a>
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% if not has_active_account %}
+    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+      有効な振込先口座が 1 件もありません。請求書を確定する前に口座を追加または有効化してください。
+    </div>
+  {% endif %}
+
+  <section class="app-card" style="padding: 16px;">
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%; font-size: 13px;">
+        <thead>
+          <tr>
+            <th>銀行名</th>
+            <th>支店名</th>
+            <th>種別</th>
+            <th>口座番号</th>
+            <th>口座名義</th>
+            <th>既定</th>
+            <th>状態</th>
+            <th style="text-align: right;">並び順</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for acc in accounts %}
+            <tr>
+              <td>{{ acc.bank_name }}</td>
+              <td>{{ acc.branch_name }}</td>
+              <td>{{ acc.get_account_type_display }}</td>
+              <td>{{ acc.account_number }}</td>
+              <td>{{ acc.account_holder }}</td>
+              <td>
+                {% if acc.is_default %}
+                  <span class="app-badge app-badge--info">既定</span>
+                {% else %}
+                  -
+                {% endif %}
+              </td>
+              <td>
+                {% if acc.is_active %}
+                  <span class="app-badge app-badge--neutral">有効</span>
+                {% else %}
+                  <span class="app-badge app-badge--danger">無効</span>
+                {% endif %}
+              </td>
+              <td style="text-align: right;">{{ acc.sort_order }}</td>
+              <td>
+                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                  {% url 'quotations:bank_account_edit' pk=acc.pk as edit_url %}
+                  <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--sm">編集</a>
+                  {% if acc.is_active and not acc.is_default %}
+                    <form method="post" action="{% url 'quotations:bank_account_set_default' pk=acc.pk %}" style="margin: 0;">
+                      {% csrf_token %}
+                      <button type="submit" class="app-btn app-btn--secondary app-btn--sm">既定にする</button>
+                    </form>
+                  {% endif %}
+                  <form method="post" action="{% url 'quotations:bank_account_toggle_active' pk=acc.pk %}" style="margin: 0;">
+                    {% csrf_token %}
+                    {% if acc.is_active %}
+                      <button type="submit" class="app-btn app-btn--danger app-btn--sm">無効化</button>
+                    {% else %}
+                      <button type="submit" class="app-btn app-btn--primary app-btn--sm">有効化</button>
+                    {% endif %}
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="9" style="text-align: center; color: var(--app-muted, #64748b);">
+                自社口座はまだ登録されていません。「口座を追加」から登録してください。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

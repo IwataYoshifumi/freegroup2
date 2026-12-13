@@ -6,7 +6,7 @@ from django.contrib.auth.mixins import (
     PermissionRequiredMixin,
     UserPassesTestMixin,
 )
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -15,23 +15,40 @@ from django.views.generic import DetailView, ListView
 
 from back_navigator.back_navigator import BackNavigator
 from quotations.currencies import CURRENCIES, format_currency_amount
-from quotations.forms import CompanyProfileForm, ItemCategoryForm, ItemForm
+from quotations.forms import (
+    BankAccountForm,
+    CompanyProfileForm,
+    ItemCategoryForm,
+    ItemForm,
+)
 from quotations.models import (
+    BankAccount,
     CompanyProfile,
     DocumentItemType,
+    Invoice,
+    InvoiceStatus,
     Item,
     ItemCategory,
     Quotation,
     QuotationStatus,
 )
 from quotations.permissions import (
+    can_edit_invoice,
     can_edit_quotation,
     can_manage_item,
+    can_view_invoice,
     can_view_item_cost,
     can_view_item_list,
     can_view_quotation,
 )
-from quotations.services import save_company_profile, save_item, save_item_category
+from quotations.services import (
+    save_bank_account,
+    save_company_profile,
+    save_item,
+    save_item_category,
+    switch_default_bank_account,
+    toggle_bank_account_active,
+)
 
 
 class CompanyProfileEditView(LoginRequiredMixin, PermissionRequiredMixin, View):
@@ -342,10 +359,16 @@ class ItemSearchView(ItemViewPermissionMixin, ListView):
 
     def dispatch(self, request, *args, **kwargs):
         self.target_quotation = None
+        self.target_invoice = None
         quotation_id = (request.GET.get("quotation_id") or "").strip()
+        invoice_id = (request.GET.get("invoice_id") or "").strip()
         if quotation_id:
             self.target_quotation = get_object_or_404(Quotation, pk=quotation_id)
             if not can_view_quotation(request.user, self.target_quotation):
+                raise PermissionDenied
+        elif invoice_id:
+            self.target_invoice = get_object_or_404(Invoice, pk=invoice_id)
+            if not can_view_invoice(request.user, self.target_invoice):
                 raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
@@ -355,6 +378,8 @@ class ItemSearchView(ItemViewPermissionMixin, ListView):
         )
         if self.target_quotation is not None:
             qs = qs.filter(currency=self.target_quotation.currency)
+        elif self.target_invoice is not None:
+            qs = qs.filter(currency=self.target_invoice.currency)
 
         q = (self.request.GET.get("q") or "").strip()
         if q:
@@ -376,7 +401,7 @@ class ItemSearchView(ItemViewPermissionMixin, ListView):
         back = BackNavigator(self.request)
         back.push_current(
             title="品目から選ぶ",
-            keys=["q", "category", "quotation_id", "parent_id", "page"],
+            keys=["q", "category", "quotation_id", "invoice_id", "parent_id", "page"],
         )
         can_view_cost_flag = can_view_item_cost(self.request.user)
         item_rows = [
@@ -396,28 +421,37 @@ class ItemSearchView(ItemViewPermissionMixin, ListView):
             }
             for it in context["items"]
         ]
-        can_pick = bool(
-            self.target_quotation is not None
-            and self.target_quotation.status == QuotationStatus.DRAFT
-            and can_edit_quotation(self.request.user, self.target_quotation)
-        )
-        heading_choices = (
-            list(
+        if self.target_quotation is not None:
+            can_pick = bool(
+                self.target_quotation.status == QuotationStatus.DRAFT
+                and can_edit_quotation(self.request.user, self.target_quotation)
+            )
+            heading_choices = list(
                 self.target_quotation.items.filter(
                     item_type=DocumentItemType.HEADING
                 ).order_by("sort_order", "id")
             )
-            if self.target_quotation is not None
-            else []
-        )
+            active_menu = "quotations:quotation_list"
+        elif self.target_invoice is not None:
+            can_pick = bool(
+                self.target_invoice.status == InvoiceStatus.DRAFT
+                and can_edit_invoice(self.request.user, self.target_invoice)
+            )
+            heading_choices = list(
+                self.target_invoice.items.filter(
+                    item_type=DocumentItemType.HEADING
+                ).order_by("sort_order", "id")
+            )
+            active_menu = "quotations:invoice_list"
+        else:
+            can_pick = False
+            heading_choices = []
+            active_menu = "quotations:item_list"
 
         context["back"] = back
-        context["active_menu"] = (
-            "quotations:quotation_list"
-            if self.target_quotation is not None
-            else "quotations:item_list"
-        )
+        context["active_menu"] = active_menu
         context["quotation"] = self.target_quotation
+        context["invoice"] = self.target_invoice
         context["can_pick"] = can_pick
         context["can_view_cost"] = can_view_cost_flag
         context["item_rows"] = item_rows
@@ -429,3 +463,139 @@ class ItemSearchView(ItemViewPermissionMixin, ListView):
         context["current_category"] = (self.request.GET.get("category") or "").strip()
         context["current_parent_id"] = (self.request.GET.get("parent_id") or "").strip()
         return context
+
+
+class BankAccountListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
+    """自社口座一覧画面（§5.2 / §16.1 #18）。"""
+
+    model = BankAccount
+    permission_required = "quotations.manage_company_profile"
+    template_name = "quotations/masters/bank_account_list.html"
+    context_object_name = "accounts"
+
+    def get_queryset(self):
+        return BankAccount.objects.all()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        back = BackNavigator(self.request)
+        back.push_current(title="自社口座一覧", keys=["page"])
+        context["back"] = back
+        context["active_menu"] = "quotations:bank_account_list"
+        context["has_active_account"] = BankAccount.objects.filter(is_active=True).exists()
+        return context
+
+
+class BankAccountCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """自社口座登録画面（§5.2 / §16.1 #18）。"""
+
+    permission_required = "quotations.manage_company_profile"
+    template_name = "quotations/masters/bank_account_form.html"
+
+    def get(self, request):
+        form = BankAccountForm()
+        return self._render(request, form, is_create=True)
+
+    def post(self, request):
+        form = BankAccountForm(request.POST)
+        if form.is_valid():
+            acc = form.save(commit=False)
+            acc.is_active = True
+            try:
+                save_bank_account(acc, request.user)
+                messages.success(request, f"自社口座「{acc}」を登録しました。")
+                return redirect("quotations:bank_account_list")
+            except ValidationError as exc:
+                for msg in exc.messages:
+                    form.add_error(None, msg)
+        return self._render(request, form, is_create=True)
+
+    def _render(self, request, form, *, is_create: bool, account=None):
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "is_create": is_create,
+                "account": account,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:bank_account_list",
+            },
+        )
+
+
+class BankAccountUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """自社口座編集画面（§5.2 / §16.1 #18）。"""
+
+    permission_required = "quotations.manage_company_profile"
+    template_name = "quotations/masters/bank_account_form.html"
+
+    def get(self, request, pk):
+        account = get_object_or_404(BankAccount, pk=pk)
+        form = BankAccountForm(instance=account)
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "is_create": False,
+                "account": account,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:bank_account_list",
+            },
+        )
+
+    def post(self, request, pk):
+        account = get_object_or_404(BankAccount, pk=pk)
+        form = BankAccountForm(request.POST, instance=account)
+        if form.is_valid():
+            updated = form.save(commit=False)
+            try:
+                save_bank_account(updated, request.user)
+                messages.success(request, f"自社口座「{updated}」を更新しました。")
+                return redirect("quotations:bank_account_list")
+            except ValidationError as exc:
+                for msg in exc.messages:
+                    form.add_error(None, msg)
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "is_create": False,
+                "account": account,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:bank_account_list",
+            },
+        )
+
+
+class BankAccountSetDefaultView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """既定の自社口座を切り替える POST 専用ビュー（§5.2）。"""
+
+    permission_required = "quotations.manage_company_profile"
+
+    def post(self, request, pk):
+        account = get_object_or_404(BankAccount, pk=pk)
+        try:
+            updated = switch_default_bank_account(account, request.user)
+            messages.success(request, f"「{updated}」を既定の振込先口座に設定しました。")
+        except ValidationError as exc:
+            for msg in exc.messages:
+                messages.error(request, msg)
+        return redirect("quotations:bank_account_list")
+
+
+class BankAccountToggleActiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """自社口座の有効／無効を切り替える POST 専用ビュー（削除禁止のため、§5.2）。"""
+
+    permission_required = "quotations.manage_company_profile"
+
+    def post(self, request, pk):
+        account = get_object_or_404(BankAccount, pk=pk)
+        updated = toggle_bank_account_active(account, request.user)
+        if updated.is_active:
+            messages.success(request, f"自社口座「{updated}」を有効化しました。")
+        else:
+            messages.success(request, f"自社口座「{updated}」を無効化しました。")
+        return redirect("quotations:bank_account_list")

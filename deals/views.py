@@ -263,6 +263,12 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             self.request.user.has_perm("quotations.add_quotation")
             or is_document_admin(self.request.user)
         )
+        context["can_create_invoice"] = can_view_deal(
+            self.request.user, deal
+        ) and (
+            self.request.user.has_perm("quotations.add_invoice")
+            or is_document_admin(self.request.user)
+        )
         context["can_edit_deal"] = can_edit_deal(self.request.user, deal)
         context["can_view_quotations"] = can_view_quotations
         context["can_view_deal_cost"] = can_view_cost_flag

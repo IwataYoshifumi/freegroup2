@@ -4,7 +4,7 @@ from django import forms
 from django.db.models import Q
 
 from quotations.currencies import get_enabled_currency_choices
-from quotations.models import CompanyProfile, Item, ItemCategory, TaxCategory
+from quotations.models import BankAccount, CompanyProfile, Item, ItemCategory, TaxCategory
 
 
 class CompanyProfileForm(forms.ModelForm):
@@ -136,3 +136,33 @@ class ItemForm(forms.ModelForm):
             tax_filter |= Q(pk=self.instance.default_tax_category_id)
         self.fields["default_tax_category"].queryset = TaxCategory.objects.filter(tax_filter)
         self.fields["default_tax_category"].required = False
+
+
+class BankAccountForm(forms.ModelForm):
+    """自社口座の登録・編集フォーム（無効化・削除は別操作/禁止、§5.2）。"""
+
+    class Meta:
+        model = BankAccount
+        fields = [
+            "bank_name",
+            "branch_name",
+            "account_type",
+            "account_number",
+            "account_holder",
+            "is_default",
+            "sort_order",
+        ]
+        widgets = {
+            "bank_name": forms.TextInput(attrs={"class": "app-input", "placeholder": "例: みずほ銀行"}),
+            "branch_name": forms.TextInput(attrs={"class": "app-input", "placeholder": "例: 東京営業部"}),
+            "account_type": forms.Select(attrs={"class": "app-select app-input"}),
+            "account_number": forms.TextInput(attrs={"class": "app-input", "placeholder": "例: 1234567"}),
+            "account_holder": forms.TextInput(attrs={"class": "app-input", "placeholder": "例: カ）フリーグループ"}),
+            "sort_order": forms.NumberInput(attrs={"class": "app-input"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk and not self.instance.is_active:
+            self.fields["is_default"].disabled = True
+            self.fields["is_default"].help_text = "無効な口座は既定に設定できません。"

@@ -12,11 +12,18 @@
         <div style="font-size: 13px; color: var(--app-muted, #64748b); margin-top: 4px;">
           見積書: {{ quotation.display_number }}（{{ quotation.title }} ／ 通貨: {{ quotation.currency_display }} の有効品目のみ表示）
         </div>
+      {% elif invoice %}
+        <div style="font-size: 13px; color: var(--app-muted, #64748b); margin-top: 4px;">
+          請求書: {{ invoice.number }}（{{ invoice.title }} ／ 通貨: {{ invoice.currency_display }} の有効品目のみ表示）
+        </div>
       {% endif %}
     </div>
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
       {% if quotation %}
         {% url 'quotations:quotation_items' pk=quotation.pk as items_back_url %}
+        <a href="{% append_back_url items_back_url back %}" class="app-btn app-btn--secondary">明細編集へ戻る</a>
+      {% elif invoice %}
+        {% url 'quotations:invoice_items' pk=invoice.pk as items_back_url %}
         <a href="{% append_back_url items_back_url back %}" class="app-btn app-btn--secondary">明細編集へ戻る</a>
       {% endif %}
       {% back_all_link back %}
@@ -28,6 +35,8 @@
     <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
       {% if quotation %}
         <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
+      {% elif invoice %}
+        <input type="hidden" name="invoice_id" value="{{ invoice.pk }}">
       {% endif %}
       {% if current_parent_id %}
         <input type="hidden" name="parent_id" value="{{ current_parent_id }}">
@@ -84,7 +93,11 @@
               {% endif %}
               {% if can_pick %}
                 <td>
+                  {% if invoice %}
+                  <form method="post" action="{% url 'quotations:invoice_item_pick' pk=invoice.pk %}" style="display: flex; gap: 6px; align-items: center; margin: 0;">
+                  {% else %}
                   <form method="post" action="{% url 'quotations:quotation_item_pick' pk=quotation.pk %}" style="display: flex; gap: 6px; align-items: center; margin: 0;">
+                  {% endif %}
                     {% csrf_token %}
                     {% hidden_back_field back %}
                     <input type="hidden" name="catalog_item_id" value="{{ row.item.pk }}">

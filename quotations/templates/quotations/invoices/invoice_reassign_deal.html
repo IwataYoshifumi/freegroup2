@@ -1,0 +1,56 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}案件の付け替え・解除 — {{ invoice.number }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">案件の付け替え・案件なしにする</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <p style="margin: 0 0 8px;">対象の請求書：<strong>{{ invoice.number }} {{ invoice.title }}</strong></p>
+    <p style="margin: 0 0 16px; font-size: 13px; color: var(--app-muted, #64748b);">
+      現在の案件：{{ invoice.deal.name }}（請求書の宛先会社・請求先担当者は変更されません）
+    </p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.new_deal }}
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">{{ form.non_field_errors }}</div>
+      {% endif %}
+      <div class="app-field">
+        <label class="app-field__label">{{ form.new_deal.label }}</label>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px;">
+          <span>
+            {% if selected_deal %}
+              <strong>{{ selected_deal.name }}</strong>（{{ selected_deal.company.organization|default:"会社未設定" }}）
+            {% else %}
+              <span style="color: var(--app-muted, #64748b);">案件なしにする</span>
+            {% endif %}
+          </span>
+          <div style="display: flex; gap: 8px;">
+            <a href="{{ search_deal_url }}" class="app-btn app-btn--secondary app-btn--sm">案件を検索して選ぶ</a>
+            {% if selected_deal %}
+              <a href="{% url 'quotations:invoice_reassign_deal' pk=invoice.pk %}" class="app-btn app-btn--sm">選択をクリア</a>
+            {% endif %}
+          </div>
+        </div>
+        {% if form.new_deal.errors %}
+          <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ form.new_deal.errors }}</div>
+        {% endif %}
+      </div>
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="submit" class="app-btn app-btn--primary">変更を適用する</button>
+        <a href="{% url 'quotations:invoice_detail' pk=invoice.pk %}" class="app-btn">詳細に戻る</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

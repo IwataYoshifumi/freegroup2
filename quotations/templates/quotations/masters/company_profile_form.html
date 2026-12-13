@@ -13,6 +13,8 @@
       </p>
     </div>
     <div style="display: flex; align-items: center; gap: 8px;">
+      {% url 'quotations:bank_account_list' as bank_list_url %}
+      <a href="{% append_back_url bank_list_url back %}" class="app-btn app-btn--secondary">自社口座を管理</a>
       {% back_all_link back %}
       {% back_link back %}
     </div>

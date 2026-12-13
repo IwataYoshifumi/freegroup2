@@ -1,0 +1,1626 @@
+"""請求書の画面ビュー（一覧・2ステップ作成ウィザード・詳細・ヘッダ編集・状態操作・案件操作、仕様書 §10 / §16.1）。"""
+
+from decimal import Decimal
+import logging
+from urllib.parse import urlencode
+
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from django.views import View
+from django.views.generic import ListView
+
+from back_navigator.back_navigator import BackNavigator
+from companies.models import Company
+from deals.models import Deal, Stage
+from deals.permissions import can_view_deal, visible_deals_for
+from persons.models import Person
+from quotations.currencies import format_currency_amount
+from quotations.forms import (
+    InvoiceCancelForm,
+    InvoiceHeaderForm,
+    InvoiceLinkDealForm,
+    InvoiceMarkPaidForm,
+    InvoiceReassignDealForm,
+    InvoiceReissueForm,
+    InvoiceWizardContentForm,
+)
+from quotations.forms.quotations import get_selectable_deals_queryset
+from quotations.models import (
+    BankAccount,
+    CompanyProfile,
+    DocumentItemType,
+    Invoice,
+    InvoiceStatus,
+    Quotation,
+    QuotationStatus,
+)
+from quotations.permissions import (
+    can_edit_invoice,
+    can_finalize_invoice,
+    can_view_invoice,
+    is_document_admin,
+    visible_invoices_for,
+    visible_quotations_for,
+)
+from quotations.services import (
+    INVOICE_COPY_MODE_ALL,
+    INVOICE_COPY_MODE_SUMMARIZE_HEADINGS,
+    build_deal_invoice_comparison,
+    build_invoice_item_tree_rows,
+    calculate_document_totals,
+    cancel_invoice,
+    cancel_invoice_payment,
+    create_invoice,
+    create_invoice_from_quotation,
+    finalize_invoice,
+    link_invoice_to_deal,
+    mark_invoice_paid,
+    reassign_invoice_deal,
+    reissue_invoice,
+    unfinalize_invoice,
+    update_invoice_header,
+)
+from quotations.views.quotation_views import _apply_validation_error_to_form
+
+logger = logging.getLogger(__name__)
+INVOICE_WIZARD_SESSION_KEY = "invoice_create_wizard"
+
+
+def _new_invoice_wizard_state() -> dict:
+    """請求書作成ウィザードの初期セッション辞書を返す。"""
+    return {
+        "mode": "quotation",
+        "quotation_id": "",
+        "copy_mode": INVOICE_COPY_MODE_ALL,
+        "company_id": "",
+        "person_id": "",
+        "deal_id": "",
+        "locked_from_deal": False,
+        "content_saved": False,
+        "title": "",
+        "issued_on": "",
+        "transaction_on": "",
+        "due_on": "",
+        "bank_account": "",
+        "currency": "",
+        "note": "",
+        "memo": "",
+    }
+
+
+def _reset_invoice_wizard_deal_selection(state: dict) -> None:
+    state["deal_id"] = ""
+    state["locked_from_deal"] = False
+
+
+def _resolve_invoice_wizard_entities(state: dict, user):
+    """ウィザード状態辞書から有効な見積書・会社・パーソン・案件を解決する。"""
+    mode = state.get("mode") or "quotation"
+    quotation = None
+    q_id = (state.get("quotation_id") or "").strip()
+    if q_id:
+        quotation = (
+            visible_quotations_for(user)
+            .filter(pk=q_id, status=QuotationStatus.WON)
+            .select_related("deal__company", "company", "person__primary_contact")
+            .first()
+        )
+
+    company = None
+    company_id = (state.get("company_id") or "").strip()
+    if company_id:
+        company = Company.objects.filter(
+            pk=company_id, status=Company.Status.ACTIVE
+        ).first()
+
+    person = None
+    person_id = (state.get("person_id") or "").strip()
+    if person_id:
+        person = (
+            Person.objects.filter(pk=person_id, status=Person.Status.ACTIVE)
+            .select_related("primary_contact__company")
+            .first()
+        )
+
+    deal = None
+    deal_id = (state.get("deal_id") or "").strip()
+    if deal_id:
+        deal = (
+            get_selectable_deals_queryset(user)
+            .filter(pk=deal_id)
+            .select_related("company")
+            .first()
+        )
+
+    return mode, quotation, company, person, deal
+
+
+class _InvoiceObjectMixin(LoginRequiredMixin):
+    """対象請求書を取得し、所定の権限関数でアクセス制御を行う共通基盤。"""
+
+    required_permission_func = staticmethod(can_view_invoice)
+
+    def get_invoice(self, pk) -> Invoice:
+        invoice = get_object_or_404(
+            Invoice.objects.select_related(
+                "deal",
+                "deal__owner",
+                "corrected_from",
+                "company",
+                "person__primary_contact",
+                "bank_account",
+                "created_by",
+                "updated_by",
+                "finalized_by",
+            ),
+            pk=pk,
+        )
+        if not self.required_permission_func(self.request.user, invoice):
+            raise PermissionDenied
+        return invoice
+
+
+class _InvoiceWizardPermissionMixin(LoginRequiredMixin, UserPassesTestMixin):
+    def test_func(self):
+        return self.request.user.has_perm("quotations.add_invoice") or is_document_admin(
+            self.request.user
+        )
+
+
+class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
+    """請求書一覧画面（§10 / §16.1 #13）。"""
+
+    model = Invoice
+    template_name = "quotations/invoices/invoice_list.html"
+    context_object_name = "invoices"
+    paginate_by = 30
+
+    def test_func(self):
+        return self.request.user.has_perm("quotations.view_invoice") or is_document_admin(
+            self.request.user
+        )
+
+    def get_queryset(self):
+        qs = visible_invoices_for(self.request.user).select_related(
+            "deal",
+            "deal__owner",
+            "company",
+            "person__primary_contact",
+            "created_by",
+        )
+
+        q = (self.request.GET.get("q") or "").strip()
+        if q:
+            qs = qs.filter(
+                Q(number__icontains=q)
+                | Q(title__icontains=q)
+                | Q(company__organization__icontains=q)
+                | Q(deal__name__icontains=q)
+                | Q(recipient_name__icontains=q)
+                | Q(person__primary_contact__last_name__icontains=q)
+                | Q(person__primary_contact__first_name__icontains=q)
+            ).distinct()
+
+        status_filter = (self.request.GET.get("status") or "").strip()
+        if status_filter == "overdue":
+            qs = qs.filter(
+                status__in=[InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED],
+                due_on__lt=timezone.localdate(),
+            )
+        elif status_filter in InvoiceStatus.values:
+            qs = qs.filter(status=status_filter)
+
+        deal_filter = (self.request.GET.get("deal_filter") or "").strip()
+        if deal_filter == "none":
+            qs = qs.filter(deal__isnull=True)
+        elif deal_filter == "assigned":
+            qs = qs.filter(deal__isnull=False)
+
+        date_from_raw = (self.request.GET.get("date_from") or "").strip()
+        if date_from_raw:
+            d_from = parse_date(date_from_raw)
+            if d_from is not None:
+                qs = qs.filter(issued_on__gte=d_from)
+
+        date_to_raw = (self.request.GET.get("date_to") or "").strip()
+        if date_to_raw:
+            d_to = parse_date(date_to_raw)
+            if d_to is not None:
+                qs = qs.filter(issued_on__lte=d_to)
+
+        sort_key = (self.request.GET.get("sort") or "-issued_on").strip()
+        sort_map = {
+            "-issued_on": ["-issued_on", "-created_at"],
+            "issued_on": ["issued_on", "created_at"],
+            "due_on": ["due_on", "-issued_on"],
+            "-due_on": ["-due_on", "-issued_on"],
+            "-total": ["-total", "-issued_on"],
+            "total": ["total", "-issued_on"],
+            "-updated_at": ["-updated_at"],
+            "-number": ["-number"],
+            "number": ["number"],
+        }
+        return qs.order_by(*sort_map.get(sort_key, ["-issued_on", "-created_at"]))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        back = BackNavigator(self.request)
+        back.push_current(
+            title="請求書一覧",
+            keys=["q", "status", "deal_filter", "date_from", "date_to", "sort", "page"],
+        )
+        context["back"] = back
+        context["active_menu"] = "quotations:invoice_list"
+        context["can_create"] = self.request.user.has_perm(
+            "quotations.add_invoice"
+        ) or is_document_admin(self.request.user)
+        context["status_choices"] = [
+            ("", "すべて"),
+            *InvoiceStatus.choices,
+            ("overdue", "支払期限超過（確定・発行済）"),
+        ]
+        context["current_q"] = self.request.GET.get("q", "")
+        context["current_status"] = self.request.GET.get("status", "")
+        context["current_deal_filter"] = self.request.GET.get("deal_filter", "")
+        context["current_date_from"] = self.request.GET.get("date_from", "")
+        context["current_date_to"] = self.request.GET.get("date_to", "")
+        context["current_sort"] = self.request.GET.get("sort", "-issued_on")
+        context["visible_deal_ids"] = set(
+            visible_deals_for(self.request.user).values_list("id", flat=True)
+        )
+        return context
+
+
+class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
+    """請求書作成ウィザード ステップ 1：作成元（受注見積 / 空）と宛先選択（§10.2 / §16.1 #13）。"""
+
+    template_name = "quotations/invoices/invoice_wizard_step1.html"
+
+    def _build_picker_urls(self, state: dict):
+        return_url = reverse("quotations:invoice_create") + "?keep=1"
+        q_params = {
+            "next": return_url,
+            "param": "quotation_id",
+            "status": QuotationStatus.WON,
+        }
+        if state.get("locked_from_deal") and state.get("deal_id"):
+            q_params["deal_id"] = state["deal_id"]
+        search_quotation_url = (
+            reverse("quotations:search_quotations") + "?" + urlencode(q_params)
+        )
+        search_company_url = (
+            reverse("quotations:search_companies")
+            + "?"
+            + urlencode({"next": return_url, "param": "company_id"})
+        )
+        search_person_url = (
+            reverse("quotations:search_persons")
+            + "?"
+            + urlencode({"next": return_url, "param": "person_id"})
+        )
+        search_deal_url = (
+            reverse("quotations:search_deals")
+            + "?"
+            + urlencode({"next": return_url, "param": "deal_id"})
+        )
+        return (
+            search_quotation_url,
+            search_company_url,
+            search_person_url,
+            search_deal_url,
+        )
+
+    def _get_candidate_quotations(self, user, *, deal=None, selected_quotation=None):
+        qs = (
+            visible_quotations_for(user)
+            .filter(status=QuotationStatus.WON)
+            .select_related("deal", "company", "person__primary_contact")
+            .order_by("-issued_on", "-created_at")
+        )
+        if deal is not None:
+            qs = qs.filter(deal=deal)
+        items = list(qs[:30])
+        if selected_quotation is not None and all(
+            q.pk != selected_quotation.pk for q in items
+        ):
+            items.insert(0, selected_quotation)
+        return items
+
+    def _get_related_deals(self, user, company, person):
+        base_qs = get_selectable_deals_queryset(user)
+        rel_q = Q()
+        if company is not None:
+            rel_q |= Q(company=company)
+        if person is not None:
+            rel_q |= Q(deal_persons__person=person) | Q(company__contacts__person=person)
+        if not rel_q:
+            return []
+        return list(
+            base_qs.filter(rel_q)
+            .select_related("company", "owner")
+            .distinct()[:30]
+        )
+
+    def _render_step1(self, request, state: dict, *, error_message: str = ""):
+        mode, quotation, company, person, deal = _resolve_invoice_wizard_entities(
+            state, request.user
+        )
+        (
+            search_quotation_url,
+            search_company_url,
+            search_person_url,
+            search_deal_url,
+        ) = self._build_picker_urls(state)
+
+        candidate_quotations = self._get_candidate_quotations(
+            request.user,
+            deal=deal if state.get("locked_from_deal") else None,
+            selected_quotation=quotation,
+        )
+        related_deals = self._get_related_deals(request.user, company, person)
+        comparison_deal = (
+            quotation.deal
+            if mode == "quotation" and quotation is not None and quotation.deal_id
+            else deal
+        )
+        deal_comparison = build_deal_invoice_comparison(comparison_deal)
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "mode": mode,
+                "quotation": quotation,
+                "copy_mode": state.get("copy_mode") or INVOICE_COPY_MODE_ALL,
+                "candidate_quotations": candidate_quotations,
+                "company": company,
+                "person": person,
+                "deal": deal,
+                "related_deals": related_deals,
+                "locked_from_deal": bool(state.get("locked_from_deal")),
+                "comparison_deal": comparison_deal,
+                "deal_comparison": deal_comparison,
+                "search_quotation_url": search_quotation_url,
+                "search_company_url": search_company_url,
+                "search_person_url": search_person_url,
+                "search_deal_url": search_deal_url,
+                "error_message": error_message,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+    def get(self, request):
+        keep = request.GET.get("keep") == "1"
+        quotation_param = (request.GET.get("quotation_id") or "").strip()
+        deal_param = (request.GET.get("deal_id") or request.GET.get("deal") or "").strip()
+        company_param = (request.GET.get("company_id") or "").strip()
+        person_param = (request.GET.get("person_id") or "").strip()
+
+        if not keep:
+            state = _new_invoice_wizard_state()
+            if quotation_param:
+                q_obj = (
+                    visible_quotations_for(request.user)
+                    .filter(pk=quotation_param, status=QuotationStatus.WON)
+                    .select_related("deal", "company", "person")
+                    .first()
+                )
+                if q_obj is not None:
+                    state["mode"] = "quotation"
+                    state["quotation_id"] = str(q_obj.pk)
+                    state["title"] = q_obj.title
+                    if q_obj.deal_id is not None:
+                        state["deal_id"] = str(q_obj.deal_id)
+                else:
+                    messages.error(
+                        request, "請求書を作成できる受注済みの見積書が見つかりません。"
+                    )
+            elif deal_param:
+                deal = (
+                    get_selectable_deals_queryset(request.user)
+                    .filter(pk=deal_param)
+                    .select_related("company")
+                    .prefetch_related(Deal.primary_partner_prefetch())
+                    .first()
+                )
+                if deal is not None:
+                    state["deal_id"] = str(deal.pk)
+                    state["locked_from_deal"] = True
+                    if deal.company_id is not None:
+                        surv_company = deal.company.get_surviving_company()
+                        if surv_company.status == Company.Status.ACTIVE:
+                            state["company_id"] = str(surv_company.pk)
+                    partner = deal.primary_partner
+                    if partner is not None:
+                        surv_person = partner.get_surviving_person()
+                        if surv_person.status == Person.Status.ACTIVE:
+                            state["person_id"] = str(surv_person.pk)
+                    deal_won = (
+                        visible_quotations_for(request.user)
+                        .filter(deal=deal, status=QuotationStatus.WON)
+                        .order_by("-issued_on", "-created_at")
+                        .first()
+                    )
+                    if deal_won is not None:
+                        state["mode"] = "quotation"
+                        state["quotation_id"] = str(deal_won.pk)
+                        state["title"] = deal_won.title
+                    else:
+                        state["mode"] = "empty"
+        else:
+            state = dict(
+                request.session.get(INVOICE_WIZARD_SESSION_KEY)
+                or _new_invoice_wizard_state()
+            )
+            if quotation_param:
+                q_obj = (
+                    visible_quotations_for(request.user)
+                    .filter(pk=quotation_param, status=QuotationStatus.WON)
+                    .first()
+                )
+                if q_obj is not None:
+                    if str(q_obj.pk) != (state.get("quotation_id") or "").strip():
+                        state["content_saved"] = False
+                        state["title"] = q_obj.title
+                    state["mode"] = "quotation"
+                    state["quotation_id"] = str(q_obj.pk)
+
+            prev_company_id = (state.get("company_id") or "").strip()
+            prev_person_id = (state.get("person_id") or "").strip()
+            if company_param:
+                comp = Company.objects.filter(
+                    pk=company_param, status=Company.Status.ACTIVE
+                ).first()
+                if comp is not None:
+                    new_company_id = str(comp.pk)
+                    if new_company_id != prev_company_id and not state.get("locked_from_deal"):
+                        _reset_invoice_wizard_deal_selection(state)
+                    state["mode"] = "empty"
+                    state["company_id"] = new_company_id
+
+            if person_param:
+                person_obj = (
+                    Person.objects.filter(pk=person_param, status=Person.Status.ACTIVE)
+                    .select_related("primary_contact__company")
+                    .first()
+                )
+                if person_obj is not None:
+                    new_person_id = str(person_obj.pk)
+                    if new_person_id != prev_person_id and not state.get("locked_from_deal"):
+                        _reset_invoice_wizard_deal_selection(state)
+                    state["mode"] = "empty"
+                    state["person_id"] = new_person_id
+                    pc = person_obj.primary_contact
+                    if pc is not None and pc.company_id is not None:
+                        surv_company = pc.company.get_surviving_company()
+                        if surv_company.status == Company.Status.ACTIVE:
+                            if (
+                                str(surv_company.pk) != prev_company_id
+                                and not state.get("locked_from_deal")
+                            ):
+                                _reset_invoice_wizard_deal_selection(state)
+                            state["company_id"] = str(surv_company.pk)
+
+            if deal_param:
+                deal_obj = (
+                    get_selectable_deals_queryset(request.user)
+                    .filter(pk=deal_param)
+                    .first()
+                )
+                if deal_obj is not None:
+                    state["mode"] = "empty"
+                    state["deal_id"] = str(deal_obj.pk)
+
+        request.session[INVOICE_WIZARD_SESSION_KEY] = state
+        return self._render_step1(request, state)
+
+    def post(self, request):
+        state = dict(
+            request.session.get(INVOICE_WIZARD_SESSION_KEY)
+            or _new_invoice_wizard_state()
+        )
+        action = request.POST.get("wizard_action", "next")
+
+        if "mode" in request.POST:
+            mode_val = (request.POST.get("mode") or "").strip()
+            if mode_val in ("quotation", "empty"):
+                state["mode"] = mode_val
+        if "quotation_choice" in request.POST:
+            q_choice = (request.POST.get("quotation_choice") or "").strip()
+            if q_choice != (state.get("quotation_id") or "").strip():
+                state["content_saved"] = False
+            state["quotation_id"] = q_choice
+        if "copy_mode" in request.POST:
+            cm_val = (request.POST.get("copy_mode") or "").strip()
+            if cm_val in (
+                INVOICE_COPY_MODE_ALL,
+                INVOICE_COPY_MODE_SUMMARIZE_HEADINGS,
+            ):
+                state["copy_mode"] = cm_val
+        if "deal_choice" in request.POST and not state.get("locked_from_deal"):
+            d_choice = (request.POST.get("deal_choice") or "").strip()
+            state["deal_id"] = "" if d_choice == "__none__" else d_choice
+
+        if action == "clear_quotation":
+            state["quotation_id"] = ""
+            state["content_saved"] = False
+            request.session[INVOICE_WIZARD_SESSION_KEY] = state
+            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+        if action == "clear_company":
+            state["mode"] = "empty"
+            state["company_id"] = ""
+            if not state.get("locked_from_deal"):
+                _reset_invoice_wizard_deal_selection(state)
+            request.session[INVOICE_WIZARD_SESSION_KEY] = state
+            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+        if action == "clear_person":
+            state["mode"] = "empty"
+            state["person_id"] = ""
+            if not state.get("locked_from_deal"):
+                _reset_invoice_wizard_deal_selection(state)
+            request.session[INVOICE_WIZARD_SESSION_KEY] = state
+            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+        if action == "clear_deal":
+            state["mode"] = "empty"
+            _reset_invoice_wizard_deal_selection(state)
+            request.session[INVOICE_WIZARD_SESSION_KEY] = state
+            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+
+        mode, quotation, company, person, _deal = _resolve_invoice_wizard_entities(
+            state, request.user
+        )
+        if mode == "quotation":
+            if quotation is None:
+                request.session[INVOICE_WIZARD_SESSION_KEY] = state
+                return self._render_step1(
+                    request,
+                    state,
+                    error_message="コピー元の受注済み見積書を選択してください（または「空の請求書を作成」を選んでください）。",
+                )
+            if not state.get("content_saved") and not state.get("title"):
+                state["title"] = quotation.title
+        else:
+            if company is None and person is None:
+                request.session[INVOICE_WIZARD_SESSION_KEY] = state
+                return self._render_step1(
+                    request,
+                    state,
+                    error_message="宛先会社または請求先担当者のどちらかを選択してください。",
+                )
+
+        request.session[INVOICE_WIZARD_SESSION_KEY] = state
+        return redirect(reverse("quotations:invoice_create_step2"))
+
+
+class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
+    """請求書作成ウィザード ステップ 2：内容入力・案件比較・作成実行（§10.2 / §16.1 #13）。"""
+
+    template_name = "quotations/invoices/invoice_wizard_step2.html"
+
+    def _build_initial_from_state(self, state: dict, quotation: Quotation | None) -> dict:
+        if not state.get("content_saved"):
+            if quotation is not None:
+                return {"title": quotation.title, "currency": quotation.currency}
+            return {}
+        return {
+            "title": state.get("title", ""),
+            "issued_on": parse_date(state.get("issued_on", "")) or state.get("issued_on", ""),
+            "transaction_on": (
+                parse_date(state.get("transaction_on", ""))
+                or state.get("transaction_on", "")
+            ),
+            "due_on": parse_date(state.get("due_on", "")) or state.get("due_on", ""),
+            "bank_account": state.get("bank_account") or None,
+            "currency": (
+                quotation.currency
+                if quotation is not None
+                else (state.get("currency") or CompanyProfile.load().default_currency)
+            ),
+            "note": state.get("note", ""),
+            "memo": state.get("memo", ""),
+        }
+
+    def _save_post_to_state(self, state: dict, post_data) -> dict:
+        state["content_saved"] = True
+        for key in (
+            "title",
+            "issued_on",
+            "transaction_on",
+            "due_on",
+            "bank_account",
+            "currency",
+            "note",
+            "memo",
+        ):
+            if key in post_data:
+                state[key] = post_data.get(key, "")
+        return state
+
+    def _get_company_mismatch_warning(self, company, deal) -> str:
+        if deal is None:
+            return ""
+        if company is not None and deal.company_id != company.id:
+            deal_comp_name = (
+                deal.company.organization if deal.company_id is not None else "未設定"
+            )
+            return (
+                f"宛先の会社（{company.organization}）と案件の会社（{deal_comp_name}）が異なります。"
+                "このまま作成する場合は内容をご確認ください。"
+            )
+        if company is None and deal.company_id is not None:
+            return (
+                f"宛先の会社は未設定ですが、選択中の案件には会社（{deal.company.organization}）が設定されています。"
+                "このまま作成する場合は内容をご確認ください。"
+            )
+        return ""
+
+    def _render_step2(self, request, state: dict, form: InvoiceWizardContentForm):
+        mode, quotation, company, person, deal = _resolve_invoice_wizard_entities(
+            state, request.user
+        )
+        if mode == "quotation" and quotation is not None:
+            target_company = quotation.company
+            target_person = quotation.person
+            target_deal = quotation.deal
+            mismatch_warning = ""
+        else:
+            target_company = company
+            target_person = person
+            target_deal = deal
+            mismatch_warning = self._get_company_mismatch_warning(company, deal)
+
+        deal_comparison = build_deal_invoice_comparison(target_deal)
+        copy_mode = state.get("copy_mode") or INVOICE_COPY_MODE_ALL
+        copy_mode_label = (
+            "見出し単位でまとめる"
+            if copy_mode == INVOICE_COPY_MODE_SUMMARIZE_HEADINGS
+            else "明細をすべて引き継ぐ"
+        )
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "mode": mode,
+                "quotation": quotation,
+                "copy_mode": copy_mode,
+                "copy_mode_label": copy_mode_label,
+                "company": target_company,
+                "person": target_person,
+                "deal": target_deal,
+                "deal_comparison": deal_comparison,
+                "company_mismatch_warning": mismatch_warning,
+                "can_view_deal": bool(
+                    target_deal is not None and can_view_deal(request.user, target_deal)
+                ),
+                "has_active_bank_accounts": BankAccount.objects.filter(
+                    is_active=True
+                ).exists(),
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+    def get(self, request):
+        state = dict(
+            request.session.get(INVOICE_WIZARD_SESSION_KEY)
+            or _new_invoice_wizard_state()
+        )
+        mode, quotation, company, person, _deal = _resolve_invoice_wizard_entities(
+            state, request.user
+        )
+        if mode == "quotation" and quotation is None:
+            messages.warning(
+                request, "先にステップ 1 で作成元（受注見積書または宛先）を選択してください。"
+            )
+            return redirect(reverse("quotations:invoice_create"))
+        if mode == "empty" and company is None and person is None:
+            messages.warning(
+                request, "先にステップ 1 で宛先（会社または担当者）を選択してください。"
+            )
+            return redirect(reverse("quotations:invoice_create"))
+
+        fixed_currency = (
+            quotation.currency if mode == "quotation" and quotation is not None else None
+        )
+        form = InvoiceWizardContentForm(
+            fixed_currency=fixed_currency,
+            initial=self._build_initial_from_state(state, quotation),
+        )
+        return self._render_step2(request, state, form)
+
+    def post(self, request):
+        state = dict(
+            request.session.get(INVOICE_WIZARD_SESSION_KEY)
+            or _new_invoice_wizard_state()
+        )
+        mode, quotation, company, person, deal = _resolve_invoice_wizard_entities(
+            state, request.user
+        )
+        if mode == "quotation" and quotation is None:
+            return redirect(reverse("quotations:invoice_create"))
+        if mode == "empty" and company is None and person is None:
+            return redirect(reverse("quotations:invoice_create"))
+
+        state = self._save_post_to_state(state, request.POST)
+        request.session[INVOICE_WIZARD_SESSION_KEY] = state
+
+        if request.POST.get("wizard_action") == "back":
+            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+
+        fixed_currency = (
+            quotation.currency if mode == "quotation" and quotation is not None else None
+        )
+        form = InvoiceWizardContentForm(request.POST, fixed_currency=fixed_currency)
+        if form.is_valid():
+            cd = form.cleaned_data
+            try:
+                if mode == "quotation":
+                    invoice = create_invoice_from_quotation(
+                        quotation,
+                        request.user,
+                        copy_mode=state.get("copy_mode") or INVOICE_COPY_MODE_ALL,
+                        title=cd["title"],
+                        issued_on=cd["issued_on"],
+                        transaction_on=cd["transaction_on"],
+                        due_on=cd["due_on"],
+                        bank_account=cd["bank_account"],
+                        note=cd["note"],
+                        memo=cd["memo"],
+                    )
+                else:
+                    invoice = create_invoice(
+                        request.user,
+                        title=cd["title"],
+                        company=company,
+                        person=person,
+                        deal=deal,
+                        issued_on=cd["issued_on"],
+                        transaction_on=cd["transaction_on"],
+                        due_on=cd["due_on"],
+                        bank_account=cd["bank_account"],
+                        currency=cd["currency"],
+                        note=cd["note"],
+                        memo=cd["memo"],
+                    )
+                request.session.pop(INVOICE_WIZARD_SESSION_KEY, None)
+                messages.success(
+                    request, f"請求書「{invoice.number}」を作成しました。"
+                )
+                return redirect(
+                    reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return self._render_step2(request, state, form)
+
+
+class InvoiceDetailView(_InvoiceObjectMixin, View):
+    """請求書詳細画面（§10 / §13.1 / §16.1 #13）。"""
+
+    template_name = "quotations/invoices/invoice_detail.html"
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        user = request.user
+
+        back = BackNavigator(request)
+        back.push_current(title=f"請求: {invoice.number}", keys=["page"])
+
+        can_edit = can_edit_invoice(user, invoice)
+        can_finalize = can_finalize_invoice(user, invoice)
+        can_view_deal_flag = bool(invoice.deal_id and can_view_deal(user, invoice.deal))
+        can_view_source = bool(
+            invoice.corrected_from_id and can_view_invoice(user, invoice.corrected_from)
+        )
+        correction_invoices = [
+            c
+            for c in invoice.corrections.order_by("-created_at")
+            if can_view_invoice(user, c)
+        ]
+
+        item_rows = []
+        totals = None
+        calc_error = None
+        try:
+            tree_rows = build_invoice_item_tree_rows(invoice)
+            totals = calculate_document_totals(invoice)
+            for row in tree_rows:
+                it = row.item
+                if it.item_type == DocumentItemType.HEADING:
+                    amount_disp = format_currency_amount(row.subtotal, invoice.currency)
+                elif it.item_type == DocumentItemType.NOTE:
+                    amount_disp = ""
+                elif it.item_type == DocumentItemType.DISCOUNT:
+                    amount_disp = format_currency_amount(it.amount, invoice.currency)
+                else:
+                    line_amt = totals.line_amounts.get(it.id, it.amount)
+                    amount_disp = format_currency_amount(line_amt, invoice.currency)
+
+                unit_price_disp = (
+                    format_currency_amount(it.unit_price, invoice.currency)
+                    if it.item_type == DocumentItemType.DETAIL and it.unit_price is not None
+                    else ""
+                )
+                item_rows.append(
+                    {
+                        "item": it,
+                        "depth": row.depth,
+                        "indent_px": (row.depth - 1) * 18,
+                        "unit_price_display": unit_price_disp,
+                        "amount_display": amount_disp,
+                    }
+                )
+        except ValidationError as exc:
+            calc_error = " / ".join(exc.messages)
+
+        if invoice.status != InvoiceStatus.DRAFT and invoice.total is not None:
+            subtotal_disp = format_currency_amount(invoice.subtotal, invoice.currency)
+            tax_disp = format_currency_amount(invoice.tax_amount, invoice.currency)
+            total_disp = format_currency_amount(invoice.total, invoice.currency)
+            tax_breakdown = [
+                {
+                    "label": entry.get("label", ""),
+                    "taxable_display": format_currency_amount(
+                        Decimal(entry["taxable_amount"]), invoice.currency
+                    ),
+                    "tax_display": format_currency_amount(
+                        Decimal(entry["tax_amount"]), invoice.currency
+                    ),
+                }
+                for entry in (invoice.tax_breakdown or [])
+            ]
+        elif totals is not None:
+            subtotal_disp = format_currency_amount(totals.subtotal, invoice.currency)
+            tax_disp = format_currency_amount(totals.tax_amount, invoice.currency)
+            total_disp = format_currency_amount(totals.total, invoice.currency)
+            tax_breakdown = [
+                {
+                    "label": entry.get("label", ""),
+                    "taxable_display": format_currency_amount(
+                        Decimal(entry["taxable_amount"]), invoice.currency
+                    ),
+                    "tax_display": format_currency_amount(
+                        Decimal(entry["tax_amount"]), invoice.currency
+                    ),
+                }
+                for entry in totals.tax_breakdown
+            ]
+        else:
+            subtotal_disp = tax_disp = total_disp = "—"
+            tax_breakdown = []
+
+        from attachments.permissions import can_delete_attachment
+
+        attachment_rows = [
+            {
+                "attachment": att,
+                "can_delete": can_delete_attachment(user, att),
+            }
+            for att in invoice.attachments.select_related("uploaded_by").all()
+        ]
+
+        st = invoice.status
+        actions = {
+            "edit_header": can_edit and st == InvoiceStatus.DRAFT,
+            "edit_items": can_edit and st == InvoiceStatus.DRAFT,
+            "finalize": can_finalize and st == InvoiceStatus.DRAFT,
+            "unfinalize": can_finalize and st == InvoiceStatus.FINALIZED,
+            "mark_paid": can_finalize and st == InvoiceStatus.ISSUED,
+            "cancel_payment": can_finalize and st == InvoiceStatus.PAID,
+            "cancel": can_finalize
+            and st in (InvoiceStatus.DRAFT, InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED),
+            "reissue": can_finalize and st == InvoiceStatus.ISSUED,
+            "reassign_deal": can_edit
+            and st == InvoiceStatus.DRAFT
+            and invoice.deal_id is not None,
+            "link_deal": can_finalize
+            and invoice.deal_id is None
+            and st != InvoiceStatus.CANCELLED,
+        }
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "back": back,
+                "active_menu": "quotations:invoice_list",
+                "can_edit": can_edit,
+                "can_finalize": can_finalize,
+                "can_view_deal": can_view_deal_flag,
+                "can_view_source": can_view_source,
+                "correction_invoices": correction_invoices,
+                "item_rows": item_rows,
+                "calc_error": calc_error,
+                "subtotal_display": subtotal_disp,
+                "tax_display": tax_disp,
+                "total_display": total_disp,
+                "tax_breakdown": tax_breakdown,
+                "attachment_rows": attachment_rows,
+                "actions": actions,
+            },
+        )
+
+
+class InvoiceUpdateView(_InvoiceObjectMixin, View):
+    """下書き請求書のヘッダ編集画面（§10.1 / §16.1 #13 / 検索画面選択対応）。"""
+
+    required_permission_func = staticmethod(can_edit_invoice)
+    template_name = "quotations/invoices/invoice_form.html"
+
+    def _draft_key(self, invoice: Invoice) -> str:
+        return f"invoice_edit_draft_{invoice.pk}"
+
+    def _resolve_display_objects(self, form: InvoiceHeaderForm):
+        comp_id = form["company"].value()
+        pers_id = form["person"].value()
+        selected_company = (
+            Company.objects.filter(pk=comp_id).first() if comp_id else None
+        )
+        selected_person = (
+            Person.objects.filter(pk=pers_id).select_related("primary_contact").first()
+            if pers_id
+            else None
+        )
+        return selected_company, selected_person
+
+    def _render_edit(self, request, invoice: Invoice, form: InvoiceHeaderForm):
+        selected_company, selected_person = self._resolve_display_objects(form)
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "invoice": invoice,
+                "selected_company": selected_company,
+                "selected_person": selected_person,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.status != InvoiceStatus.DRAFT:
+            messages.error(request, "確定済みの請求書ヘッダは編集できません。")
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+
+        draft_key = self._draft_key(invoice)
+        keep = request.GET.get("keep") == "1"
+        company_param = (request.GET.get("company_id") or "").strip()
+        person_param = (request.GET.get("person_id") or "").strip()
+
+        if keep and draft_key in request.session:
+            draft = dict(request.session[draft_key])
+            if company_param:
+                draft["company"] = company_param
+            if person_param:
+                draft["person"] = person_param
+            request.session[draft_key] = draft
+            form = InvoiceHeaderForm(invoice=invoice, initial=draft)
+        elif company_param or person_param:
+            request.session.pop(draft_key, None)
+            initial = {
+                "company": company_param or invoice.company_id,
+                "person": person_param or invoice.person_id,
+                "title": invoice.title,
+                "issued_on": invoice.issued_on,
+                "transaction_on": invoice.transaction_on,
+                "due_on": invoice.due_on,
+                "bank_account": invoice.bank_account_id,
+                "note": invoice.note,
+                "memo": invoice.memo,
+            }
+            form = InvoiceHeaderForm(invoice=invoice, initial=initial)
+        else:
+            request.session.pop(draft_key, None)
+            form = InvoiceHeaderForm(invoice=invoice)
+
+        return self._render_edit(request, invoice, form)
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        draft_key = self._draft_key(invoice)
+
+        pick_target = request.POST.get("pick_target")
+        clear_target = request.POST.get("clear_target")
+        if pick_target in ("company", "person") or clear_target in ("company", "person"):
+            draft = {
+                "company": request.POST.get("company", ""),
+                "person": request.POST.get("person", ""),
+                "title": request.POST.get("title", ""),
+                "issued_on": request.POST.get("issued_on", ""),
+                "transaction_on": request.POST.get("transaction_on", ""),
+                "due_on": request.POST.get("due_on", ""),
+                "bank_account": request.POST.get("bank_account", ""),
+                "note": request.POST.get("note", ""),
+                "memo": request.POST.get("memo", ""),
+            }
+            if clear_target == "company":
+                draft["company"] = ""
+            elif clear_target == "person":
+                draft["person"] = ""
+            request.session[draft_key] = draft
+
+            edit_keep_url = (
+                reverse("quotations:invoice_edit", kwargs={"pk": invoice.pk}) + "?keep=1"
+            )
+            if pick_target == "company":
+                return redirect(
+                    reverse("quotations:search_companies")
+                    + "?"
+                    + urlencode({"next": edit_keep_url, "param": "company_id"})
+                )
+            if pick_target == "person":
+                return redirect(
+                    reverse("quotations:search_persons")
+                    + "?"
+                    + urlencode({"next": edit_keep_url, "param": "person_id"})
+                )
+            return redirect(edit_keep_url)
+
+        form = InvoiceHeaderForm(request.POST, invoice=invoice)
+        if form.is_valid():
+            cd = form.cleaned_data
+            try:
+                updated = update_invoice_header(
+                    invoice,
+                    request.user,
+                    company=cd["company"],
+                    person=cd["person"],
+                    title=cd["title"],
+                    issued_on=cd["issued_on"],
+                    transaction_on=cd["transaction_on"],
+                    due_on=cd["due_on"],
+                    bank_account=cd["bank_account"],
+                    note=cd["note"],
+                    memo=cd["memo"],
+                )
+                request.session.pop(draft_key, None)
+                messages.success(
+                    request, f"請求書「{updated.number}」のヘッダを更新しました。"
+                )
+                return redirect(
+                    reverse("quotations:invoice_detail", kwargs={"pk": updated.pk})
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return self._render_edit(request, invoice, form)
+
+
+class _SimpleInvoiceConfirmView(_InvoiceObjectMixin, View):
+    """確認画面 + POST 実行のみの請求書状態遷移ビュー共通基底。"""
+
+    required_permission_func = staticmethod(can_finalize_invoice)
+    template_name = "quotations/invoices/invoice_confirm_action.html"
+    action_title = ""
+    action_description = ""
+    submit_label = "実行する"
+    submit_btn_class = "app-btn--primary"
+    allowed_statuses: tuple[str, ...] = ()
+
+    def get_warnings(self, invoice: Invoice) -> list[str]:
+        return []
+
+    def get_extra_context(self, request, invoice: Invoice) -> dict:
+        return {}
+
+    def perform_action(self, invoice: Invoice, request) -> tuple[Invoice, str]:
+        raise NotImplementedError
+
+    def _check_status_or_redirect(self, request, invoice: Invoice):
+        if self.allowed_statuses and invoice.status not in self.allowed_statuses:
+            messages.error(request, "現在の状態ではこの操作を実行できません。")
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+        return None
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        redir = self._check_status_or_redirect(request, invoice)
+        if redir is not None:
+            return redir
+        ctx = {
+            "invoice": invoice,
+            "action_title": self.action_title,
+            "action_description": self.action_description,
+            "submit_label": self.submit_label,
+            "submit_btn_class": self.submit_btn_class,
+            "warnings": self.get_warnings(invoice),
+            "back": BackNavigator(request),
+            "active_menu": "quotations:invoice_list",
+        }
+        ctx.update(self.get_extra_context(request, invoice))
+        return render(request, self.template_name, ctx)
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        try:
+            target_inv, success_msg = self.perform_action(invoice, request)
+            messages.success(request, success_msg)
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": target_inv.pk})
+            )
+        except ValidationError as exc:
+            ctx = {
+                "invoice": invoice,
+                "action_title": self.action_title,
+                "action_description": self.action_description,
+                "submit_label": self.submit_label,
+                "submit_btn_class": self.submit_btn_class,
+                "warnings": self.get_warnings(invoice),
+                "errors": exc.messages,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            }
+            ctx.update(self.get_extra_context(request, invoice))
+            return render(request, self.template_name, ctx)
+        except PermissionDenied as exc:
+            messages.error(request, str(exc) or "この操作を行う権限がありません。")
+        return redirect(
+            reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+        )
+
+
+class InvoiceFinalizeView(_SimpleInvoiceConfirmView):
+    """請求書確定（§10.3 / §16.1 #14）。"""
+
+    action_title = "請求書を確定する"
+    action_description = (
+        "明細・宛先・振込先口座・登録番号・合計金額を固定し、状態を「確定」へ変更します。"
+        "確定後はヘッダおよび明細を直接編集できなくなります。"
+    )
+    submit_label = "確定する"
+    allowed_statuses = (InvoiceStatus.DRAFT,)
+
+    def get_extra_context(self, request, invoice: Invoice) -> dict:
+        return {
+            "show_bank_account_link": (
+                not BankAccount.objects.filter(is_active=True).exists()
+                and request.user.has_perm("quotations.manage_company_profile")
+            )
+        }
+
+    def get_warnings(self, invoice: Invoice) -> list[str]:
+        warnings = []
+        profile = CompanyProfile.load()
+        if not (profile.registration_number or "").strip():
+            warnings.append(
+                "自社設定にインボイス登録番号が未設定です。登録番号が空のまま確定します。"
+            )
+        if not BankAccount.objects.filter(is_active=True).exists():
+            warnings.append(
+                "有効な振込先口座が登録されていません。自社設定で振込先口座を登録してください。"
+            )
+        elif invoice.bank_account_id is None:
+            warnings.append("振込先口座が未設定のため確定できません。ヘッダ編集から選択してください。")
+        has_zero_price = invoice.items.filter(
+            item_type=DocumentItemType.DETAIL,
+            unit_price=Decimal("0"),
+        ).exists()
+        if has_zero_price:
+            warnings.append("単価が 0 の明細行があります。このまま確定してもよろしいですか？")
+        return warnings
+
+    def perform_action(self, invoice: Invoice, request):
+        updated = finalize_invoice(invoice, request.user)
+        return updated, f"請求書「{updated.number}」を確定しました。"
+
+
+class InvoiceUnfinalizeView(_SimpleInvoiceConfirmView):
+    """請求書の確定取り消し（発行済前のみ、§10.3 / §16.1 #14）。"""
+
+    action_title = "確定を取り消す"
+    action_description = (
+        "確定を取り消して「下書き」へ戻します。"
+        "確定時に書き写した宛先・振込先口座・合計金額の固定は解除されます。"
+    )
+    submit_label = "確定を取り消す"
+    submit_btn_class = "app-btn--danger"
+    allowed_statuses = (InvoiceStatus.FINALIZED,)
+
+    def perform_action(self, invoice: Invoice, request):
+        updated = unfinalize_invoice(invoice, request.user)
+        return updated, f"請求書「{updated.number}」を下書きに戻しました。"
+
+
+class InvoiceMarkPaidView(_InvoiceObjectMixin, View):
+    """請求書の入金済登録画面（入金日必須、§10.3 / §16.1 #14）。"""
+
+    required_permission_func = staticmethod(can_finalize_invoice)
+    template_name = "quotations/invoices/invoice_mark_paid.html"
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.status != InvoiceStatus.ISSUED:
+            messages.error(request, "発行済の請求書のみ入金済にできます。")
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+        form = InvoiceMarkPaidForm()
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "form": form,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        form = InvoiceMarkPaidForm(request.POST)
+        if form.is_valid():
+            try:
+                updated = mark_invoice_paid(
+                    invoice,
+                    request.user,
+                    paid_on=form.cleaned_data["paid_on"],
+                )
+                messages.success(
+                    request, f"請求書「{updated.number}」を入金済にしました。"
+                )
+                return redirect(
+                    reverse("quotations:invoice_detail", kwargs={"pk": updated.pk})
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "form": form,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+
+class InvoiceCancelPaymentView(_SimpleInvoiceConfirmView):
+    """請求書の入金の取り消し（入金済 → 発行済、§10.3 / §16.1 #14）。"""
+
+    action_title = "入金を取り消す"
+    action_description = (
+        "誤操作の訂正用に入金済を取り消し、状態を「発行済」へ戻します（入金日は消去されます）。"
+    )
+    submit_label = "入金を取り消す"
+    submit_btn_class = "app-btn--danger"
+    allowed_statuses = (InvoiceStatus.PAID,)
+
+    def perform_action(self, invoice: Invoice, request):
+        updated = cancel_invoice_payment(invoice, request.user)
+        return updated, f"請求書「{updated.number}」の入金を取り消し、「発行済」に戻しました。"
+
+
+class InvoiceCancelView(_InvoiceObjectMixin, View):
+    """請求書の取消画面（発行済からは取消理由必須、入金済は不可、§10.3 / §16.1 #14）。"""
+
+    required_permission_func = staticmethod(can_finalize_invoice)
+    template_name = "quotations/invoices/invoice_cancel.html"
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.status == InvoiceStatus.PAID:
+            messages.error(request, "入金済の請求書は取り消せません。先に入金を取り消してください。")
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+        if invoice.status not in (
+            InvoiceStatus.DRAFT,
+            InvoiceStatus.FINALIZED,
+            InvoiceStatus.ISSUED,
+        ):
+            messages.error(request, "現在の状態では取り消せません。")
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+        form = InvoiceCancelForm(invoice=invoice)
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "form": form,
+                "require_reason": invoice.status == InvoiceStatus.ISSUED,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        form = InvoiceCancelForm(request.POST, invoice=invoice)
+        if form.is_valid():
+            try:
+                updated = cancel_invoice(
+                    invoice,
+                    request.user,
+                    cancel_reason=form.cleaned_data["cancel_reason"],
+                )
+                messages.success(
+                    request, f"請求書「{updated.number}」を取り消しました。"
+                )
+                return redirect(
+                    reverse("quotations:invoice_detail", kwargs={"pk": updated.pk})
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "form": form,
+                "require_reason": invoice.status == InvoiceStatus.ISSUED,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+
+class InvoiceReissueView(_InvoiceObjectMixin, View):
+    """発行済請求書の訂正して再発行画面（§10.3 / §16.1 #14）。"""
+
+    required_permission_func = staticmethod(can_finalize_invoice)
+    template_name = "quotations/invoices/invoice_reissue.html"
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.status != InvoiceStatus.ISSUED:
+            messages.error(request, "発行済の請求書のみ訂正して再発行できます。")
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+        form = InvoiceReissueForm()
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "form": form,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        form = InvoiceReissueForm(request.POST)
+        if form.is_valid():
+            try:
+                new_invoice = reissue_invoice(
+                    invoice,
+                    request.user,
+                    cancel_reason=form.cleaned_data["cancel_reason"],
+                )
+                messages.success(
+                    request,
+                    f"元の請求書「{invoice.number}」を取り消し、訂正用の下書き「{new_invoice.number}」を作成しました。",
+                )
+                return redirect(
+                    reverse("quotations:invoice_detail", kwargs={"pk": new_invoice.pk})
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "form": form,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+
+class InvoiceReassignDealView(_InvoiceObjectMixin, View):
+    """下書き請求書の案件付け替え・案件なしにする画面（§10.5 / §16.1 #14）。"""
+
+    required_permission_func = staticmethod(can_edit_invoice)
+    template_name = "quotations/invoices/invoice_reassign_deal.html"
+
+    def _render_reassign(
+        self, request, invoice: Invoice, form: InvoiceReassignDealForm
+    ):
+        deal_id = form["new_deal"].value()
+        selected_deal = (
+            Deal.objects.select_related("company").filter(pk=deal_id).first()
+            if deal_id
+            else None
+        )
+        search_deal_url = (
+            reverse("quotations:search_deals")
+            + "?"
+            + urlencode(
+                {
+                    "next": reverse(
+                        "quotations:invoice_reassign_deal", kwargs={"pk": invoice.pk}
+                    ),
+                    "param": "deal_id",
+                    "require_edit": "1",
+                    "exclude": str(invoice.deal_id or ""),
+                }
+            )
+        )
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "form": form,
+                "selected_deal": selected_deal,
+                "search_deal_url": search_deal_url,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.status != InvoiceStatus.DRAFT or invoice.deal_id is None:
+            messages.error(
+                request,
+                "案件の付け替え・解除ができるのは、案件が設定されている下書き請求書だけです。",
+            )
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+        initial = {}
+        if request.GET.get("deal_id"):
+            initial["new_deal"] = request.GET["deal_id"]
+        form = InvoiceReassignDealForm(
+            user=request.user, invoice=invoice, initial=initial
+        )
+        return self._render_reassign(request, invoice, form)
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        form = InvoiceReassignDealForm(
+            request.POST, user=request.user, invoice=invoice
+        )
+        if form.is_valid():
+            new_deal = form.cleaned_data["new_deal"]
+            try:
+                updated = reassign_invoice_deal(
+                    invoice, request.user, new_deal=new_deal
+                )
+                if new_deal is None:
+                    messages.success(
+                        request,
+                        f"請求書「{updated.number}」を案件なしにしました。",
+                    )
+                else:
+                    messages.success(
+                        request,
+                        f"請求書「{updated.number}」の案件を「{new_deal.name}」へ付け替えました。",
+                    )
+                return redirect(
+                    reverse("quotations:invoice_detail", kwargs={"pk": updated.pk})
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return self._render_reassign(request, invoice, form)
+
+
+class InvoiceLinkDealView(_InvoiceObjectMixin, View):
+    """案件なし請求書への案件紐づけ画面（§10.5 / §16.1 #14）。"""
+
+    required_permission_func = staticmethod(can_finalize_invoice)
+    template_name = "quotations/invoices/invoice_link_deal.html"
+
+    def _render_link(self, request, invoice: Invoice, form: InvoiceLinkDealForm):
+        deal_id = form["deal"].value()
+        selected_deal = (
+            Deal.objects.select_related("company").filter(pk=deal_id).first()
+            if deal_id
+            else None
+        )
+        search_deal_url = (
+            reverse("quotations:search_deals")
+            + "?"
+            + urlencode(
+                {
+                    "next": reverse(
+                        "quotations:invoice_link_deal", kwargs={"pk": invoice.pk}
+                    ),
+                    "param": "deal_id",
+                    "require_edit": "1",
+                }
+            )
+        )
+        return render(
+            request,
+            self.template_name,
+            {
+                "invoice": invoice,
+                "form": form,
+                "selected_deal": selected_deal,
+                "is_selected_closed": bool(
+                    selected_deal and selected_deal.stage in (Stage.WON, Stage.LOST)
+                ),
+                "search_deal_url": search_deal_url,
+                "back": BackNavigator(request),
+                "active_menu": "quotations:invoice_list",
+            },
+        )
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.deal_id is not None or invoice.status == InvoiceStatus.CANCELLED:
+            messages.error(
+                request,
+                "案件を紐づけられるのは、取消状態以外の案件なしの請求書だけです。",
+            )
+            return redirect(
+                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+            )
+        initial = {}
+        if request.GET.get("deal_id"):
+            initial["deal"] = request.GET["deal_id"]
+        form = InvoiceLinkDealForm(
+            user=request.user, invoice=invoice, initial=initial
+        )
+        return self._render_link(request, invoice, form)
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        form = InvoiceLinkDealForm(request.POST, user=request.user, invoice=invoice)
+        if form.is_valid():
+            cd = form.cleaned_data
+            try:
+                result = link_invoice_to_deal(invoice, request.user, deal=cd["deal"])
+                messages.success(
+                    request,
+                    f"請求書「{result.invoice.number}」に案件「{result.invoice.deal.name}」を紐づけました。",
+                )
+                if result.deal_closed_warning:
+                    messages.warning(
+                        request,
+                        "受注・失注済みの案件に紐づけました（案件のステージは自動では変更されません）。",
+                    )
+                return redirect(
+                    reverse(
+                        "quotations:invoice_detail",
+                        kwargs={"pk": result.invoice.pk},
+                    )
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return self._render_link(request, invoice, form)

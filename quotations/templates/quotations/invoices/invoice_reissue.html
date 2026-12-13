@@ -1,0 +1,48 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}訂正して再発行 — {{ invoice.number }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">訂正して再発行する</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <p style="margin: 0 0 12px;">元の請求書：<strong>{{ invoice.number }} {{ invoice.title }}</strong></p>
+    <p style="margin: 0 0 16px; font-size: 13px; color: var(--app-muted, #64748b);">
+      元の請求書を「取消」にし、内容を複製した新しい下書き請求書（新しい請求番号）を作成します。請求日は本日になり、取引日・支払期限・端数処理・明細は引き継がれます。
+    </p>
+
+    <form method="post">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        {% for field in form %}
+          <div class="app-field">
+            <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+              <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ field.errors }}</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="submit" class="app-btn app-btn--primary">元の請求書を取り消して再発行下書きを作成</button>
+        <a href="{% url 'quotations:invoice_detail' pk=invoice.pk %}" class="app-btn">詳細に戻る</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

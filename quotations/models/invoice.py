@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from quotations.currencies import CURRENCIES
+from quotations.currencies import CURRENCIES, format_currency_amount
 from quotations.models.choices import InvoiceStatus, RoundingMethod
 
 
@@ -150,6 +150,40 @@ class Invoice(models.Model):
         permissions = [
             ("finalize_invoice", "請求書を確定できる"),
         ]
+
+    @property
+    def display_number(self) -> str:
+        """表示用の請求番号（見積との共通UI参照用）。"""
+        return self.number
+
+    @property
+    def currency_display(self) -> str:
+        """フォームと同じ通貨表示名（例: '日本円 (JPY)'）を返す。"""
+        spec = CURRENCIES.get(self.currency)
+        return spec.name if spec is not None else self.currency
+
+    @property
+    def display_status(self) -> str:
+        """表示用ステータス名を返す。"""
+        return self.get_status_display()
+
+    @property
+    def display_recipient(self) -> str:
+        """一覧・検索用の宛先表示名を返す（確定後はスナップショット優先）。"""
+        if self.status != InvoiceStatus.DRAFT and self.recipient_name:
+            return self.recipient_name
+        if self.company_id is not None:
+            return self.company.organization
+        if self.person_id is not None:
+            return str(self.person)
+        return ""
+
+    @property
+    def formatted_total(self) -> str:
+        """下書きは '—'、確定以降は通貨整形済みの税込合計を返す。"""
+        if self.status == InvoiceStatus.DRAFT or self.total is None:
+            return "—"
+        return format_currency_amount(self.total, self.currency)
 
     def calculate_totals(self):
         """共通の金額計算関数（§5.6）で合計・税率別内訳を計算して返す。"""

@@ -87,7 +87,7 @@ class _BasePickerSearchView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         context["param_name"] = param_name
         context["extra_hidden_params"] = [
             (k, self.request.GET.get(k, ""))
-            for k in ("require_edit", "exclude", "deal_id", "deal_none")
+            for k in ("require_edit", "exclude", "deal_id", "deal_none", "status")
             if self.request.GET.get(k)
         ]
         context["active_menu"] = "quotations:quotation_list"
@@ -110,6 +110,9 @@ class CompanyPickerView(_BasePickerSearchView):
             or u.has_perm("quotations.view_quotation")
             or u.has_perm("quotations.add_quotation")
             or u.has_perm("quotations.change_quotation")
+            or u.has_perm("quotations.view_invoice")
+            or u.has_perm("quotations.add_invoice")
+            or u.has_perm("quotations.change_invoice")
         )
 
     def get_queryset(self):
@@ -146,6 +149,9 @@ class PersonPickerView(_BasePickerSearchView):
             or u.has_perm("quotations.view_quotation")
             or u.has_perm("quotations.add_quotation")
             or u.has_perm("quotations.change_quotation")
+            or u.has_perm("quotations.view_invoice")
+            or u.has_perm("quotations.add_invoice")
+            or u.has_perm("quotations.change_invoice")
         )
 
     def get_queryset(self):
@@ -200,6 +206,10 @@ class DealPickerView(_BasePickerSearchView):
             or u.has_perm("quotations.view_quotation")
             or u.has_perm("quotations.add_quotation")
             or u.has_perm("quotations.change_quotation")
+            or u.has_perm("quotations.view_invoice")
+            or u.has_perm("quotations.add_invoice")
+            or u.has_perm("quotations.change_invoice")
+            or u.has_perm("quotations.finalize_invoice")
         )
 
     def get_queryset(self):
@@ -236,13 +246,14 @@ class QuotationPickerView(_BasePickerSearchView):
     search_placeholder = "見積番号・件名・会社名・案件名で検索"
     default_param_name = "quotation_id"
     table_headers = ("見積番号", "状態", "件名", "宛先", "案件")
-    back_keys = ["q", "next", "param", "deal_id", "deal_none", "page"]
+    back_keys = ["q", "next", "param", "deal_id", "deal_none", "status", "page"]
 
     def test_func(self):
         u = self.request.user
         return (
             is_document_admin(u)
             or u.has_perm("quotations.view_quotation")
+            or u.has_perm("quotations.add_invoice")
             or u.has_perm("activities.add_activity")
             or u.has_perm("activities.change_activity")
         )
@@ -251,6 +262,9 @@ class QuotationPickerView(_BasePickerSearchView):
         qs = visible_quotations_for(self.request.user).select_related(
             "deal", "company", "person__primary_contact"
         )
+        status_filter = (self.request.GET.get("status") or "").strip()
+        if status_filter:
+            qs = qs.filter(status=status_filter)
         deal_id = (self.request.GET.get("deal_id") or "").strip()
         if deal_id:
             qs = qs.filter(deal_id=deal_id)

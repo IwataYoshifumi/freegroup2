@@ -9,7 +9,7 @@
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">品目の単価更新確認</h1>
       <div style="font-size: 13px; color: var(--app-muted, #64748b); margin-top: 4px;">
-        見積書: {{ quotation.display_number }} ／ 対象行: {{ item.name }}
+        {% if is_invoice %}請求書{% else %}見積書{% endif %}: {{ quotation.display_number }} ／ 対象行: {{ item.name }}
       </div>
     </div>
     <div style="display: flex; align-items: center; gap: 8px;">

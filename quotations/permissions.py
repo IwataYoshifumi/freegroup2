@@ -110,6 +110,17 @@ def can_edit_invoice(user, invoice: Invoice) -> bool:
     return invoice.created_by_id == user.id
 
 
+def can_finalize_invoice(user, invoice: Invoice) -> bool:
+    """請求書の確定権限判定（請求書の確定権限 かつ 帳票を編集できる、§10.3 / §13.1）。"""
+    if not user or not user.is_authenticated:
+        return False
+    if is_document_admin(user):
+        return True
+    return user.has_perm("quotations.finalize_invoice") and can_edit_invoice(
+        user, invoice
+    )
+
+
 def can_view_cost(user, quotation: Quotation) -> bool:
     """原価は、その見積書を閲覧できる人に見える（閲覧のみの人も含む）。
 

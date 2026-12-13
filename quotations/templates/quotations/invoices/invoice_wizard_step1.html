@@ -1,0 +1,209 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}請求書作成 (1/2) 作成元・宛先 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 900px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">請求書作成 (1/2) 作成元・宛先</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
+    <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">1. 作成元・宛先</span>
+    <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
+    <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">2. 内容と確認</span>
+  </div>
+
+  {% if deal and locked_from_deal %}
+    <div class="app-alert app-alert--info" style="margin-bottom: 16px;">
+      案件「<strong>{{ deal.name }}</strong>」から請求書を作成します（この案件の受注見積から作るか、空の請求書を作れます）。
+    </div>
+  {% endif %}
+
+  {% if comparison_deal and deal_comparison %}
+    <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+      <h2 style="font-size: 14px; margin: 0 0 8px;">案件「{{ comparison_deal.name }}」の見積・請求比較（参考）</h2>
+      <div class="app-table-wrapper">
+        <table class="app-table" style="width: 100%; font-size: 13px;">
+          <thead>
+            <tr>
+              <th>通貨</th>
+              <th style="text-align: right;">受注見積の合計（税抜）</th>
+              <th style="text-align: right;">請求書合計（税抜・取消除く）</th>
+              <th style="text-align: right;">請求書合計（税込・取消除く）</th>
+              <th style="text-align: right;">有効請求書数</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in deal_comparison %}
+              <tr>
+                <td>{{ row.currency_display }}</td>
+                <td style="text-align: right;">{{ row.won_quotation_subtotal_display }}</td>
+                <td style="text-align: right;">{{ row.invoice_subtotal_display }}</td>
+                <td style="text-align: right;">{{ row.invoice_total_display }}</td>
+                <td style="text-align: right;">{{ row.invoice_count }} 通</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if error_message %}
+    <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+      {{ error_message }}
+    </div>
+  {% endif %}
+
+  <form method="post">
+    {% csrf_token %}
+
+    {# 方法A: 受注した見積書から作成 #}
+    <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
+      <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; margin-bottom: 12px;">
+        <input type="radio" name="mode" value="quotation" {% if mode == 'quotation' %}checked{% endif %}>
+        <strong style="font-size: 16px;">受注した見積書から作成する</strong>
+      </label>
+
+      <div style="padding-left: 24px; display: flex; flex-direction: column; gap: 14px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+          <span style="font-size: 13px; color: var(--app-muted, #64748b);">
+            会社・請求先担当者・案件・明細を受注見積から引き継ぎます（同じ見積から2通目以降も作成できます）。
+          </span>
+          <a href="{{ search_quotation_url }}" class="app-btn app-btn--secondary app-btn--sm">受注見積を検索して選ぶ</a>
+        </div>
+
+        {% if quotation %}
+          <div style="padding: 10px 12px; background: #eff6ff; border: 1px solid var(--app-color-primary, #2563eb); border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+            <div style="font-size: 13px;">
+              選択中の見積書: <strong>{{ quotation.display_number }} {{ quotation.title }}</strong>
+              <span style="color: var(--app-muted, #64748b); margin-left: 8px;">
+                宛先: {{ quotation.display_recipient|default:"-" }} ／ 税込: {{ quotation.formatted_total }}
+                {% if quotation.deal_id %}／ 案件: {{ quotation.deal.name }}{% else %}／ 案件なし{% endif %}
+              </span>
+            </div>
+            <button type="submit" name="wizard_action" value="clear_quotation" class="app-btn app-btn--sm">選択解除</button>
+          </div>
+        {% endif %}
+
+        {% if candidate_quotations %}
+          <div style="display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto;">
+            {% for cq in candidate_quotations %}
+              <label style="display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 6px; cursor: pointer;">
+                <input type="radio" name="quotation_choice" value="{{ cq.pk }}" {% if quotation and quotation.pk == cq.pk %}checked{% endif %}>
+                <div style="font-size: 13px;">
+                  <strong>{{ cq.display_number }} {{ cq.title }}</strong>
+                  <span style="color: var(--app-muted, #64748b); margin-left: 8px;">
+                    {{ cq.display_recipient|default:"-" }} ／ {{ cq.formatted_total }}
+                    {% if cq.deal_id %}（案件: {{ cq.deal.name }}）{% else %}（案件なし）{% endif %}
+                  </span>
+                </div>
+              </label>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p style="font-size: 13px; color: var(--app-muted, #64748b); margin: 0;">
+            {% if locked_from_deal %}この案件には{% endif %}受注済みの見積書が見つかりません。「空の請求書を作成する」をご利用ください。
+          </p>
+        {% endif %}
+
+        <div>
+          <label class="app-field__label" style="margin-bottom: 6px;">明細のコピー方法</label>
+          <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px;">
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="radio" name="copy_mode" value="all" {% if copy_mode == 'all' %}checked{% endif %}>
+              <span>明細をすべて引き継ぐ（階層ごとコピー）</span>
+            </label>
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="radio" name="copy_mode" value="summarize_headings" {% if copy_mode == 'summarize_headings' %}checked{% endif %}>
+              <span>見出し単位でまとめる（最上位見出しごとに1行／税率混在時は税率ごと）</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {# 方法B: 空の請求書を作成 #}
+    <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
+      <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; margin-bottom: 12px;">
+        <input type="radio" name="mode" value="empty" {% if mode == 'empty' %}checked{% endif %}>
+        <strong style="font-size: 16px;">空の請求書を作成する（明細を手で入力）</strong>
+      </label>
+
+      <div style="padding-left: 24px; display: flex; flex-direction: column; gap: 14px;">
+        <div>
+          <label class="app-field__label">宛先会社</label>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px;">
+            <div>
+              {% if company %}
+                <strong>{{ company.organization }}</strong>
+              {% else %}
+                <span style="color: var(--app-muted, #64748b);">（未設定 / 個人のお客様）</span>
+              {% endif %}
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <a href="{{ search_company_url }}" class="app-btn app-btn--secondary app-btn--sm">会社を検索して選ぶ</a>
+              {% if company %}
+                <button type="submit" name="wizard_action" value="clear_company" class="app-btn app-btn--sm">クリア</button>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="app-field__label">請求先担当者</label>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px;">
+            <div>
+              {% if person %}
+                <strong>{{ person.display_name }}</strong>
+              {% else %}
+                <span style="color: var(--app-muted, #64748b);">（担当者未設定）</span>
+              {% endif %}
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <a href="{{ search_person_url }}" class="app-btn app-btn--secondary app-btn--sm">担当者を検索して選ぶ</a>
+              {% if person %}
+                <button type="submit" name="wizard_action" value="clear_person" class="app-btn app-btn--sm">クリア</button>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="app-field__label">案件（任意）</label>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px;">
+            <div>
+              {% if deal %}
+                <strong>{{ deal.name }}</strong>（{{ deal.company.organization|default:"会社未設定" }}）
+              {% else %}
+                <span style="color: var(--app-muted, #64748b);">案件なし</span>
+              {% endif %}
+            </div>
+            <div style="display: flex; gap: 8px;">
+              {% if not locked_from_deal %}
+                <a href="{{ search_deal_url }}" class="app-btn app-btn--secondary app-btn--sm">案件を検索して選ぶ</a>
+                {% if deal %}
+                  <button type="submit" name="wizard_action" value="clear_deal" class="app-btn app-btn--sm">案件なしにする</button>
+                {% endif %}
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div style="display: flex; gap: 10px;">
+      <button type="submit" name="wizard_action" value="next" class="app-btn app-btn--primary">次へ（2. 内容と確認）</button>
+      <a href="{% url 'quotations:invoice_list' %}" class="app-btn">キャンセル</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

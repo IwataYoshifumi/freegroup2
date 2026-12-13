@@ -1,0 +1,52 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}請求書を取り消す — {{ invoice.number }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">請求書を取り消す</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <p style="margin: 0 0 12px;">対象の請求書：<strong>{{ invoice.number }} {{ invoice.title }}</strong></p>
+    <p style="margin: 0 0 16px; font-size: 13px; color: var(--app-muted, #64748b);">
+      {% if require_reason %}
+        発行済みの請求書を取り消します（再発行は行いません）。取消理由の入力が必須です。お客様へのご連絡は担当者より行ってください。
+      {% else %}
+        この請求書を取り消します。請求番号は欠番として残り、取り消し後は状態を変更できません。
+      {% endif %}
+    </p>
+
+    <form method="post">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        {% for field in form %}
+          <div class="app-field">
+            <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+              <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ field.errors }}</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="submit" class="app-btn app-btn--danger">取り消す</button>
+        <a href="{% url 'quotations:invoice_detail' pk=invoice.pk %}" class="app-btn">詳細に戻る</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

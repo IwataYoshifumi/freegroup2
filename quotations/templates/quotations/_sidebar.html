@@ -1,8 +1,13 @@
 {# 見積・請求サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
 <nav class="app-sidebar" aria-label="見積・請求メニュー">
-  {% if perms.quotations.view_quotation %}
+  {% if perms.quotations.view_quotation or perms.quotations.view_invoice %}
     <div class="app-sidebar__section-title">帳票</div>
-    <a href="{% url 'quotations:quotation_list' %}" {% if active_menu == 'quotations:quotation_list' %}class="is-active"{% endif %}>見積書</a>
+    {% if perms.quotations.view_quotation %}
+      <a href="{% url 'quotations:quotation_list' %}" {% if active_menu == 'quotations:quotation_list' %}class="is-active"{% endif %}>見積書</a>
+    {% endif %}
+    {% if perms.quotations.view_invoice %}
+      <a href="{% url 'quotations:invoice_list' %}" {% if active_menu == 'quotations:invoice_list' %}class="is-active"{% endif %}>請求書</a>
+    {% endif %}
   {% endif %}
   <div class="app-sidebar__section-title">マスタ・設定</div>
   {% if perms.quotations.view_quotation or perms.quotations.view_invoice or perms.quotations.manage_item %}
@@ -13,5 +18,6 @@
   {% endif %}
   {% if perms.quotations.manage_company_profile %}
     <a href="{% url 'quotations:company_profile' %}" {% if active_menu == 'quotations:company_profile' %}class="is-active"{% endif %}>自社設定</a>
+    <a href="{% url 'quotations:bank_account_list' %}" {% if active_menu == 'quotations:bank_account_list' %}class="is-active"{% endif %}>自社口座</a>
   {% endif %}
 </nav>

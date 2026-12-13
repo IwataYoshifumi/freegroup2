@@ -48,6 +48,14 @@
         {% url 'quotations:quotation_register_order' pk=quotation.pk as register_order_url %}
         <a href="{% append_back_url register_order_url back %}" class="app-btn app-btn--primary">受注登録</a>
       {% endif %}
+      {% if actions.create_invoice %}
+        {% url 'quotations:invoice_create' as inv_create_url %}
+        {% with q_id_str=quotation.pk|stringformat:"s" %}
+          {% with inv_from_q_url=inv_create_url|add:"?quotation_id="|add:q_id_str %}
+            <a href="{% append_back_url inv_from_q_url back %}" class="app-btn app-btn--primary">請求書を作成</a>
+          {% endwith %}
+        {% endwith %}
+      {% endif %}
       {% if actions.regenerate_order_receipt %}
         {% url 'quotations:quotation_regenerate_order_receipt' pk=quotation.pk as regen_receipt_url %}
         <a href="{% append_back_url regen_receipt_url back %}" class="app-btn">発注受付記録 PDF を作り直す</a>

@@ -1,0 +1,296 @@
+"""請求書（ウィザード・ヘッダ編集・状態遷移・案件操作）のフォーム（仕様書 §10 / Step 6a）。"""
+
+from django import forms
+from django.core.exceptions import ValidationError
+from django.db.models import Q
+from django.utils import timezone
+
+from companies.models import Company
+from deals.models import Deal
+from persons.models import Person
+from quotations.currencies import get_currency_spec, get_enabled_currency_choices
+from quotations.forms.quotations import (
+    _DealWithStageLabelField,
+    get_selectable_deals_queryset,
+)
+from quotations.models import BankAccount, CompanyProfile, Invoice, InvoiceStatus
+
+
+class InvoiceWizardContentForm(forms.Form):
+    """請求書作成ウィザード ステップ 2「内容と確認」フォーム（§10.2 / §20-4）。"""
+
+    title = forms.CharField(
+        label="件名",
+        max_length=255,
+        widget=forms.TextInput(attrs={"class": "app-input", "placeholder": "請求書の件名を入力"}),
+    )
+    issued_on = forms.DateField(
+        label="請求日",
+        widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
+    )
+    transaction_on = forms.DateField(
+        label="取引日",
+        widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
+    )
+    due_on = forms.DateField(
+        label="支払期限",
+        required=True,
+        error_messages={"required": "支払期限を入力してください。"},
+        widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
+    )
+    bank_account = forms.ModelChoiceField(
+        label="振込先口座",
+        queryset=BankAccount.objects.none(),
+        required=False,
+        empty_label="（未設定 / あとで選択）",
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+    currency = forms.ChoiceField(
+        label="通貨",
+        choices=(),
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+    note = forms.CharField(
+        label="備考（社外向け）",
+        required=False,
+        widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
+    )
+    memo = forms.CharField(
+        label="社内メモ",
+        required=False,
+        widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
+    )
+
+    def __init__(self, *args, fixed_currency: str | None = None, **kwargs):
+        self.fixed_currency = fixed_currency
+        super().__init__(*args, **kwargs)
+
+        active_accounts = BankAccount.objects.filter(is_active=True).order_by(
+            "sort_order", "id"
+        )
+        self.fields["bank_account"].queryset = active_accounts
+
+        if fixed_currency:
+            spec = get_currency_spec(fixed_currency)
+            self.fields["currency"].choices = [(fixed_currency, spec.name)]
+            self.fields["currency"].required = False
+            self.initial["currency"] = fixed_currency
+        else:
+            self.fields["currency"].choices = get_enabled_currency_choices()
+
+        if not self.is_bound:
+            profile = CompanyProfile.load()
+            today = timezone.localdate()
+            self.initial.setdefault("issued_on", today)
+            self.initial.setdefault("transaction_on", today)
+            default_bank = active_accounts.filter(is_default=True).first()
+            if default_bank is not None:
+                self.initial.setdefault("bank_account", default_bank.pk)
+            if not fixed_currency:
+                self.initial.setdefault("currency", profile.default_currency)
+            self.initial.setdefault("note", profile.invoice_default_note)
+
+    def clean_currency(self):
+        if self.fixed_currency:
+            return self.fixed_currency
+        return self.cleaned_data.get("currency")
+
+
+class InvoiceHeaderForm(forms.Form):
+    """下書き請求書のヘッダ編集フォーム（§10.1 / 検索画面選択対応）。"""
+
+    company = forms.ModelChoiceField(
+        label="宛先会社",
+        queryset=Company.objects.none(),
+        required=False,
+        widget=forms.HiddenInput,
+    )
+    person = forms.ModelChoiceField(
+        label="請求先担当者",
+        queryset=Person.objects.none(),
+        required=False,
+        widget=forms.HiddenInput,
+    )
+    title = forms.CharField(
+        label="件名",
+        max_length=255,
+        widget=forms.TextInput(attrs={"class": "app-input"}),
+    )
+    issued_on = forms.DateField(
+        label="請求日",
+        widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
+    )
+    transaction_on = forms.DateField(
+        label="取引日",
+        widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
+    )
+    due_on = forms.DateField(
+        label="支払期限",
+        widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
+    )
+    bank_account = forms.ModelChoiceField(
+        label="振込先口座",
+        queryset=BankAccount.objects.none(),
+        required=False,
+        empty_label="（未設定）",
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+    note = forms.CharField(
+        label="備考（社外向け）",
+        required=False,
+        widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
+    )
+    memo = forms.CharField(
+        label="社内メモ",
+        required=False,
+        widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
+    )
+
+    def __init__(self, *args, invoice: Invoice, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.invoice = invoice
+
+        company_q = Q(status=Company.Status.ACTIVE)
+        if invoice.company_id and invoice.company.status != Company.Status.MERGED:
+            company_q |= Q(pk=invoice.company_id)
+        self.fields["company"].queryset = Company.objects.filter(company_q).order_by(
+            "organization"
+        )
+
+        person_q = Q(status=Person.Status.ACTIVE)
+        if invoice.person_id and invoice.person.status != Person.Status.MERGED:
+            person_q |= Q(pk=invoice.person_id)
+        self.fields["person"].queryset = Person.objects.filter(person_q).select_related(
+            "primary_contact"
+        )
+
+        bank_q = Q(is_active=True)
+        if invoice.bank_account_id:
+            bank_q |= Q(pk=invoice.bank_account_id)
+        self.fields["bank_account"].queryset = BankAccount.objects.filter(bank_q).order_by(
+            "sort_order", "id"
+        )
+
+        if not self.is_bound:
+            defaults = {
+                "company": invoice.company_id,
+                "person": invoice.person_id,
+                "title": invoice.title,
+                "issued_on": invoice.issued_on,
+                "transaction_on": invoice.transaction_on,
+                "due_on": invoice.due_on,
+                "bank_account": invoice.bank_account_id,
+                "note": invoice.note,
+                "memo": invoice.memo,
+            }
+            for key, val in defaults.items():
+                self.initial.setdefault(key, val)
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("company") is None and cleaned.get("person") is None:
+            raise ValidationError("会社または請求先担当者のどちらかを指定してください。")
+        return cleaned
+
+
+class InvoiceMarkPaidForm(forms.Form):
+    """請求書の入金済登録フォーム（§10.3）。"""
+
+    paid_on = forms.DateField(
+        label="入金日",
+        required=True,
+        error_messages={"required": "入金日を入力してください。"},
+        widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.is_bound:
+            self.initial.setdefault("paid_on", timezone.localdate())
+
+
+class InvoiceCancelForm(forms.Form):
+    """請求書の取消フォーム（発行済は取消理由必須、§10.3）。"""
+
+    cancel_reason = forms.CharField(
+        label="取消理由",
+        max_length=255,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"class": "app-input", "placeholder": "例: 案件中止のため"}
+        ),
+    )
+
+    def __init__(self, *args, invoice: Invoice, **kwargs):
+        self.require_reason = invoice.status == InvoiceStatus.ISSUED
+        super().__init__(*args, **kwargs)
+        if self.require_reason:
+            self.fields["cancel_reason"].required = True
+            self.fields["cancel_reason"].error_messages["required"] = (
+                "発行済の請求書を取り消す場合は取消理由が必須です。"
+            )
+
+    def clean_cancel_reason(self):
+        reason = (self.cleaned_data.get("cancel_reason") or "").strip()
+        if self.require_reason and not reason:
+            raise ValidationError("発行済の請求書を取り消す場合は取消理由が必須です。")
+        return reason
+
+
+class InvoiceReissueForm(forms.Form):
+    """発行済請求書の訂正再発行フォーム（取消理由の初期値「訂正のため」、§10.3）。"""
+
+    cancel_reason = forms.CharField(
+        label="元の請求書の取消理由",
+        max_length=255,
+        required=True,
+        initial="訂正のため",
+        error_messages={"required": "取消理由を入力してください。"},
+        widget=forms.TextInput(attrs={"class": "app-input"}),
+    )
+
+    def clean_cancel_reason(self):
+        reason = (self.cleaned_data.get("cancel_reason") or "").strip()
+        if not reason:
+            raise ValidationError("取消理由は必須です。")
+        return reason
+
+
+class InvoiceReassignDealForm(forms.Form):
+    """下書き請求書の案件を付け替え・案件なしにするフォーム（§10.5）。"""
+
+    new_deal = forms.ModelChoiceField(
+        label="新しい案件（未選択で「案件なしにする」）",
+        queryset=Deal.objects.none(),
+        required=False,
+        widget=forms.HiddenInput,
+    )
+
+    def __init__(self, *args, user, invoice: Invoice, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["new_deal"].queryset = get_selectable_deals_queryset(
+            user,
+            require_edit=True,
+            exclude_deal_id=invoice.deal_id,
+        )
+
+
+class InvoiceLinkDealForm(forms.Form):
+    """案件なしの請求書に後から案件を紐づけるフォーム（§10.5）。"""
+
+    deal = _DealWithStageLabelField(
+        label="紐づけ先の案件",
+        queryset=Deal.objects.none(),
+        required=True,
+        error_messages={"required": "紐づける案件を検索画面から選択してください。"},
+        widget=forms.HiddenInput,
+    )
+
+    def __init__(self, *args, user, invoice: Invoice, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.invoice = invoice
+        self.fields["deal"].queryset = get_selectable_deals_queryset(
+            user,
+            require_edit=True,
+        )

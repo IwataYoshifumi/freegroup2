@@ -3,6 +3,11 @@
 from django.urls import path
 
 from quotations.views import (
+    BankAccountCreateView,
+    BankAccountListView,
+    BankAccountSetDefaultView,
+    BankAccountToggleActiveView,
+    BankAccountUpdateView,
     CompanyProfileEditView,
     ItemCategoryCreateView,
     ItemCategoryListView,
@@ -19,6 +24,31 @@ urlpatterns = [
         "quotations/company-profile/",
         CompanyProfileEditView.as_view(),
         name="company_profile",
+    ),
+    path(
+        "quotations/bank-accounts/",
+        BankAccountListView.as_view(),
+        name="bank_account_list",
+    ),
+    path(
+        "quotations/bank-accounts/create/",
+        BankAccountCreateView.as_view(),
+        name="bank_account_create",
+    ),
+    path(
+        "quotations/bank-accounts/<uuid:pk>/edit/",
+        BankAccountUpdateView.as_view(),
+        name="bank_account_edit",
+    ),
+    path(
+        "quotations/bank-accounts/<uuid:pk>/set-default/",
+        BankAccountSetDefaultView.as_view(),
+        name="bank_account_set_default",
+    ),
+    path(
+        "quotations/bank-accounts/<uuid:pk>/toggle-active/",
+        BankAccountToggleActiveView.as_view(),
+        name="bank_account_toggle_active",
     ),
     path(
         "quotations/items/",

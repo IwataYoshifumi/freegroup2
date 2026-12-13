@@ -423,6 +423,26 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
                 "descendant_count": desc_cnt,
                 "has_children": desc_cnt > 0,
                 "has_price_changed": can_edit_items and has_item_price_changed(it),
+                "edit_url": reverse(
+                    "quotations:quotation_item_edit",
+                    kwargs={"pk": quotation.pk, "item_pk": it.pk},
+                ),
+                "change_type_url": reverse(
+                    "quotations:quotation_item_change_type",
+                    kwargs={"pk": quotation.pk, "item_pk": it.pk},
+                ),
+                "move_url": reverse(
+                    "quotations:quotation_item_move",
+                    kwargs={"pk": quotation.pk, "item_pk": it.pk},
+                ),
+                "delete_url": reverse(
+                    "quotations:quotation_item_delete",
+                    kwargs={"pk": quotation.pk, "item_pk": it.pk},
+                ),
+                "refresh_price_url": reverse(
+                    "quotations:quotation_item_refresh_price",
+                    kwargs={"pk": quotation.pk, "item_pk": it.pk},
+                ),
             }
         )
 
@@ -462,8 +482,21 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
             "is_gross_profit_negative": summary.gross_profit < Decimal("0"),
         }
 
+    pick_item_search_url = (
+        reverse("quotations:item_search") + "?" + urlencode({"quotation_id": str(quotation.pk)})
+    )
+
     return {
+        "doc": quotation,
         "quotation": quotation,
+        "is_invoice": False,
+        "doc_type_label": "見積書",
+        "doc_edit_url": reverse("quotations:quotation_edit", kwargs={"pk": quotation.pk}),
+        "doc_detail_url": reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk}),
+        "doc_detail_label": "見積詳細へ戻る",
+        "item_add_url": reverse("quotations:quotation_item_add", kwargs={"pk": quotation.pk}),
+        "pick_item_search_url": pick_item_search_url,
+        "show_quotation_item_tools": True,
         "rows": rows,
         "can_edit_items": can_edit_items,
         "can_view_cost": can_view_cost_flag,

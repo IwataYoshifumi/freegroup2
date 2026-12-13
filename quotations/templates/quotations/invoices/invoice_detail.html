@@ -1,0 +1,320 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ invoice.number }} {{ invoice.title }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 1080px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <h1 style="font-size: 20px; font-weight: 700; margin: 0;">
+          {{ invoice.number }} {{ invoice.title }}
+        </h1>
+        <span class="app-badge app-badge--neutral">{{ invoice.display_status }}</span>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      {% if actions.edit_header %}
+        {% url 'quotations:invoice_edit' pk=invoice.pk as edit_url %}
+        <a href="{% append_back_url edit_url back %}" class="app-btn">ヘッダ編集</a>
+      {% endif %}
+      {% if actions.finalize %}
+        {% url 'quotations:invoice_finalize' pk=invoice.pk as finalize_url %}
+        <a href="{% append_back_url finalize_url back %}" class="app-btn app-btn--primary">確定</a>
+      {% endif %}
+      {% if actions.unfinalize %}
+        {% url 'quotations:invoice_unfinalize' pk=invoice.pk as unfinalize_url %}
+        <a href="{% append_back_url unfinalize_url back %}" class="app-btn">確定の取り消し</a>
+      {% endif %}
+      {% if actions.mark_paid %}
+        {% url 'quotations:invoice_mark_paid' pk=invoice.pk as mark_paid_url %}
+        <a href="{% append_back_url mark_paid_url back %}" class="app-btn app-btn--primary">入金済にする</a>
+      {% endif %}
+      {% if actions.cancel_payment %}
+        {% url 'quotations:invoice_cancel_payment' pk=invoice.pk as cancel_payment_url %}
+        <a href="{% append_back_url cancel_payment_url back %}" class="app-btn app-btn--danger">入金の取り消し</a>
+      {% endif %}
+      {% if actions.reissue %}
+        {% url 'quotations:invoice_reissue' pk=invoice.pk as reissue_url %}
+        <a href="{% append_back_url reissue_url back %}" class="app-btn">訂正して再発行</a>
+      {% endif %}
+      {% if actions.cancel %}
+        {% url 'quotations:invoice_cancel' pk=invoice.pk as cancel_url %}
+        <a href="{% append_back_url cancel_url back %}" class="app-btn app-btn--danger">取消</a>
+      {% endif %}
+      {% if actions.reassign_deal %}
+        {% url 'quotations:invoice_reassign_deal' pk=invoice.pk as reassign_url %}
+        <a href="{% append_back_url reassign_url back %}" class="app-btn">案件変更</a>
+      {% endif %}
+      {% if actions.link_deal %}
+        {% url 'quotations:invoice_link_deal' pk=invoice.pk as link_deal_url %}
+        <a href="{% append_back_url link_deal_url back %}" class="app-btn">案件紐づけ</a>
+      {% endif %}
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {# 基本情報カード #}
+  <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
+    <h2 style="font-size: 16px; margin: 0 0 12px;">基本情報</h2>
+    <dl style="display: grid; grid-template-columns: 180px 1fr; gap: 8px 16px; margin: 0;">
+      <dt>請求番号</dt><dd>{{ invoice.number }}</dd>
+      <dt>状態</dt><dd>{{ invoice.display_status }}</dd>
+      <dt>案件</dt>
+      <dd>
+        {% if invoice.deal_id %}
+          {% if can_view_deal %}
+            {% url 'deals:deal_detail' pk=invoice.deal_id as deal_url %}
+            <a href="{% append_back_url deal_url back %}">{{ invoice.deal.name }}</a>
+          {% else %}
+            {{ invoice.deal.name }}
+          {% endif %}
+        {% else %}
+          案件なし
+        {% endif %}
+      </dd>
+      {% if invoice.corrected_from_id %}
+        <dt>訂正元</dt>
+        <dd>
+          {% if can_view_source %}
+            {% url 'quotations:invoice_detail' pk=invoice.corrected_from_id as src_url %}
+            <a href="{% append_back_url src_url back %}">{{ invoice.corrected_from.number }}</a>
+          {% else %}
+            {{ invoice.corrected_from.number }}
+          {% endif %}
+        </dd>
+      {% endif %}
+      {% if correction_invoices %}
+        <dt>訂正後の請求書</dt>
+        <dd>
+          {% for ci in correction_invoices %}
+            {% url 'quotations:invoice_detail' pk=ci.pk as ci_url %}
+            <a href="{% append_back_url ci_url back %}">{{ ci.number }}（{{ ci.display_status }}）</a>{% if not forloop.last %}、{% endif %}
+          {% endfor %}
+        </dd>
+      {% endif %}
+      {% if invoice.status != 'draft' and invoice.recipient_name %}
+        <dt>宛先（確定時）</dt>
+        <dd>
+          {{ invoice.recipient_name }} {{ invoice.recipient_title }}
+          {% if invoice.recipient_address %}
+            <div style="font-size: 12px; color: var(--app-muted, #64748b);">{{ invoice.recipient_address }}</div>
+          {% endif %}
+        </dd>
+      {% endif %}
+      <dt>宛先会社</dt><dd>{{ invoice.company.organization|default:"-" }}</dd>
+      <dt>請求先担当者</dt><dd>{{ invoice.person|default:"-" }}</dd>
+      <dt>請求日</dt><dd>{{ invoice.issued_on|date:"Y-m-d" }}</dd>
+      <dt>取引日</dt><dd>{{ invoice.transaction_on|date:"Y-m-d" }}</dd>
+      <dt>支払期限</dt><dd>{{ invoice.due_on|date:"Y-m-d" }}</dd>
+      <dt>振込先口座</dt>
+      <dd>
+        {% if invoice.status != 'draft' and invoice.bank_account_text %}
+          {{ invoice.bank_account_text }}
+        {% elif invoice.bank_account %}
+          {{ invoice.bank_account.format_transfer_text }}
+        {% else %}
+          -
+        {% endif %}
+      </dd>
+      {% if invoice.status != 'draft' %}
+        <dt>登録番号（確定時）</dt><dd>{{ invoice.registration_number|default:"-" }}</dd>
+      {% endif %}
+      <dt>通貨</dt><dd>{{ invoice.currency_display }}</dd>
+      <dt>端数処理</dt><dd>金額: {{ invoice.get_amount_rounding_display }} / 消費税: {{ invoice.get_tax_rounding_display }}</dd>
+      {% if invoice.issued_at %}
+        <dt>発行日時</dt><dd>{{ invoice.issued_at|date:"Y-m-d H:i" }}</dd>
+      {% endif %}
+      {% if invoice.paid_on %}
+        <dt>入金日</dt><dd>{{ invoice.paid_on|date:"Y-m-d" }}</dd>
+      {% endif %}
+      {% if invoice.cancel_reason %}
+        <dt>取消理由</dt><dd>{{ invoice.cancel_reason }}</dd>
+      {% endif %}
+      <dt>備考（社外向け）</dt><dd style="white-space: pre-wrap;">{{ invoice.note|default:"-" }}</dd>
+      <dt>社内メモ</dt><dd style="white-space: pre-wrap;">{{ invoice.memo|default:"-" }}</dd>
+      <dt>作成者・日時</dt><dd>{{ invoice.created_by|default:"-" }}（{{ invoice.created_at|date:"Y-m-d H:i" }}）</dd>
+      <dt>更新者・日時</dt><dd>{{ invoice.updated_by|default:"-" }}（{{ invoice.updated_at|date:"Y-m-d H:i" }}）</dd>
+    </dl>
+  </section>
+
+  {# 明細（階層表示・原価項目なし・下書き＆編集権限ありなら編集リンク付き） #}
+  <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px;">
+      <h2 style="font-size: 16px; margin: 0;">明細</h2>
+      {% if actions.edit_items %}
+        {% url 'quotations:invoice_items' pk=invoice.pk as items_edit_url %}
+        <a href="{% append_back_url items_edit_url back %}" class="app-btn app-btn--primary app-btn--sm">明細を編集</a>
+      {% endif %}
+    </div>
+
+    {% if calc_error %}
+      <div class="app-alert app-alert--danger" style="margin-bottom: 12px;">{{ calc_error }}</div>
+    {% endif %}
+
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%;">
+        <thead>
+          <tr>
+            <th>種別</th>
+            <th>品名・項目</th>
+            <th style="text-align: right;">数量</th>
+            <th>単位</th>
+            <th style="text-align: right;">単価</th>
+            <th style="text-align: right;">金額</th>
+            <th>税区分</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in item_rows %}
+            <tr>
+              <td style="white-space: nowrap;">
+                <span class="app-badge app-badge--neutral">{{ row.item.get_item_type_display }}</span>
+              </td>
+              <td>
+                <div style="padding-left: {{ row.indent_px }}px; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                  {{ row.item.name }}
+                </div>
+                {% if row.item.note %}
+                  <div style="padding-left: {{ row.indent_px }}px; font-size: 12px; color: var(--app-muted, #64748b);">{{ row.item.note }}</div>
+                {% endif %}
+              </td>
+              <td style="text-align: right;">
+                {% if row.item.item_type == 'detail' %}{{ row.item.quantity }}{% else %}-{% endif %}
+              </td>
+              <td>
+                {% if row.item.item_type == 'detail' %}{{ row.item.unit|default:"-" }}{% else %}-{% endif %}
+              </td>
+              <td style="text-align: right;">{{ row.unit_price_display|default:"-" }}</td>
+              <td style="text-align: right; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                {{ row.amount_display|default:"-" }}
+              </td>
+              <td>{{ row.item.tax_category.name|default:"-" }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="7" style="text-align: center; color: var(--app-muted, #64748b);">
+                明細行はまだ登録されていません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div style="margin-top: 16px; max-width: 360px;">
+      <div style="padding: 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 8px;">
+        <h3 style="font-size: 14px; margin: 0 0 8px;">合計・税率別内訳</h3>
+        {% if invoice.status == 'draft' %}
+          <p style="font-size: 12px; color: var(--app-muted, #64748b); margin: 0 0 8px;">※ 下書きのため参考集計です。</p>
+        {% endif %}
+        <dl style="display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0;">
+          <dt>税抜合計</dt><dd style="text-align: right; margin: 0;">{{ subtotal_display }}</dd>
+          <dt>消費税額</dt><dd style="text-align: right; margin: 0;">{{ tax_display }}</dd>
+          <dt style="font-weight: 700;">税込合計</dt><dd style="text-align: right; font-weight: 700; margin: 0;">{{ total_display }}</dd>
+        </dl>
+        {% if tax_breakdown %}
+          <div style="margin-top: 10px; border-top: 1px solid var(--app-border, #e2e8f0); padding-top: 8px; font-size: 12px;">
+            {% for tb in tax_breakdown %}
+              <div style="display: flex; justify-content: space-between;">
+                <span>{{ tb.label }}（対象: {{ tb.taxable_display }}）</span>
+                <span>税: {{ tb.tax_display }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+
+  {# 添付ファイルセクション（§12.2） #}
+  <section class="app-card" style="padding: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <h2 style="font-size: 16px; margin: 0;">添付ファイル</h2>
+      {% if can_edit and perms.attachments.add_attachment %}
+        <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="attachmentUploadModal">ファイルをアップロード</button>
+      {% endif %}
+    </div>
+
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%; font-size: 13px;">
+        <thead>
+          <tr>
+            <th>ファイル名</th>
+            <th>種別・メモ</th>
+            <th>アップロード者</th>
+            <th>日時</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in attachment_rows %}
+            <tr>
+              <td>
+                <a href="{% url 'attachments:attachment_download' pk=row.attachment.id %}" target="_blank">
+                  {{ row.attachment.original_filename }}
+                </a>
+              </td>
+              <td>
+                {% if row.attachment.auto_generated_kind %}
+                  <span class="app-badge app-badge--neutral">{{ row.attachment.get_auto_generated_kind_display }}</span>
+                {% endif %}
+                {{ row.attachment.memo|default:"-" }}
+              </td>
+              <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
+              <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
+              <td>
+                {% if row.can_delete %}
+                  <form method="post" action="{% url 'attachments:attachment_delete' pk=row.attachment.id %}" style="margin: 0;">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="app-btn app-btn--sm app-btn--danger" onclick="return confirm('この添付ファイルを削除しますか？');">削除</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="5" style="text-align: center; color: var(--app-muted, #64748b);">
+                添付ファイルはありません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+{% if can_edit and perms.attachments.add_attachment %}
+  <div class="app-modal" id="attachmentUploadModal" hidden role="dialog" aria-modal="true" aria-labelledby="attachmentUploadModalTitle">
+    <div class="app-modal__panel" style="width: min(560px, 95vw);">
+      <form method="post" action="{% url 'attachments:attachment_upload' %}" enctype="multipart/form-data" style="margin: 0;">
+        {% csrf_token %}
+        <input type="hidden" name="invoice_id" value="{{ invoice.id }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <div class="app-modal__header">
+          <h2 id="attachmentUploadModalTitle" style="font-size: 16px; font-weight: 600; margin: 0;">ファイルを添付</h2>
+          <button type="button" class="app-btn app-btn--icon" data-action="close-modal" aria-label="閉じる">&times;</button>
+        </div>
+        <div class="app-modal__body" style="padding: 20px; display: flex; flex-direction: column; gap: 14px;">
+          <div>
+            <label class="app-field__label" for="id_invoice_files">ファイル（15MB以下・複数選択可）</label>
+            <input type="file" id="id_invoice_files" name="files" multiple required class="app-input">
+          </div>
+          <div>
+            <label class="app-field__label" for="id_invoice_att_memo">メモ・備考（任意）</label>
+            <input type="text" id="id_invoice_att_memo" name="memo" class="app-input" placeholder="メモ・備考">
+          </div>
+        </div>
+        <div class="app-modal__footer" style="padding: 12px 20px; display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="app-btn" data-action="close-modal">キャンセル</button>
+          <button type="submit" class="app-btn app-btn--primary">アップロード</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}
