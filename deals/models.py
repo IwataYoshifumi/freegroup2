@@ -220,6 +220,39 @@ class Deal(models.Model):
         """現在の stage に応じたバッジ用インラインスタイル文字列を返す。"""
         return self.STAGE_BADGE_STYLES.get(self.stage, self.DEFAULT_STAGE_BADGE_STYLE)
 
+    @staticmethod
+    def primary_partner_prefetch():
+        """Deal 一覧・詳細で主担当パーソンを N+1 なく解決するための Prefetch を返す。"""
+        return models.Prefetch(
+            "deal_persons",
+            queryset=DealPerson.objects.filter(is_primary=True).select_related(
+                "person__primary_contact",
+                "person__merged_into",
+            ),
+            to_attr="_prefetched_primary_deal_persons",
+        )
+
+    @property
+    def primary_partner(self):
+        """相手方の主担当パーソン（DealPerson.is_primary=True）を返す。"""
+        if hasattr(self, "_prefetched_primary_deal_persons"):
+            dps = self._prefetched_primary_deal_persons
+            return dps[0].person if dps else None
+        if (
+            hasattr(self, "_prefetched_objects_cache")
+            and "deal_persons" in self._prefetched_objects_cache
+        ):
+            for dp in self.deal_persons.all():
+                if dp.is_primary:
+                    return dp.person
+            return None
+        dp = (
+            self.deal_persons.filter(is_primary=True)
+            .select_related("person__primary_contact", "person__merged_into")
+            .first()
+        )
+        return dp.person if dp else None
+
     @property
     def expected_value(self):
         """予想売上（金額 × 確度%）。未入力時は None。"""

@@ -185,9 +185,9 @@
 
       {# カード内下部: メタ情報 #}
       <div style="display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:16px; margin-top:4px; padding-top:8px; border-top:1px solid var(--app-border, #f1f5f9); font-size:11px; color:var(--app-muted, #94a3b8);">
-        {% if deal.primary_person %}
-          {% url 'persons:person_detail' pk=deal.primary_person.effective_person.id as primary_person_url %}
-          <div>相手方主担当: <a href="{% append_back_url primary_person_url back %}" style="color:var(--app-muted, #64748b);">{{ deal.primary_person.display_name }}</a></div>
+        {% if deal.primary_partner %}
+          {% url 'persons:person_detail' pk=deal.primary_partner.effective_person.id as primary_partner_url %}
+          <div>相手方主担当: <a href="{% append_back_url primary_partner_url back %}" style="color:var(--app-muted, #64748b);">{{ deal.primary_partner.display_name }}</a></div>
         {% endif %}
         <div>作成者: {{ deal.created_by.display_name|default:"-" }}</div>
         <div>更新日時: {{ deal.updated_at|date:"Y-m-d H:i" }}</div>

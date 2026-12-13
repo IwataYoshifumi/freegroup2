@@ -5,11 +5,28 @@ from .models import Deal, DealPerson, DealUser
 
 @admin.register(Deal)
 class DealAdmin(admin.ModelAdmin):
-    list_display = ("name", "primary_person", "company", "owner", "stage", "amount", "is_archived")
+    list_display = ("name", "company", "owner", "stage", "amount", "is_archived")
     list_filter = ("stage", "is_archived", "deal_type", "lead_source")
     search_fields = ("name",)
+    fields = (
+        "name",
+        "company",
+        "owner",
+        "created_by",
+        "updated_by",
+        "stage",
+        "probability",
+        "deal_type",
+        "amount",
+        "expected_close_date",
+        "closed_at",
+        "lead_source",
+        "source_campaign",
+        "lost_reason",
+        "memo",
+        "is_archived",
+    )
     autocomplete_fields = (
-        "primary_person",
         "company",
         "owner",
         "created_by",
@@ -19,7 +36,7 @@ class DealAdmin(admin.ModelAdmin):
     def get_readonly_fields(self, request, obj=None):
         if obj is None:
             return []
-        return ["owner", "primary_person", "is_archived"]
+        return ["owner", "is_archived"]
 
 
 @admin.register(DealPerson)

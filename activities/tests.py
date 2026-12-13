@@ -33,8 +33,13 @@ class ActivityModelValidationTests(TestCase):
         self.person2 = Person.objects.create()
         self.deal = Deal.objects.create(
             name="Activity Test Deal",
-            primary_person=self.person,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
 
     def test_occurred_at_future_datetime_raises_validation_error(self):
@@ -163,8 +168,13 @@ class ActivityAdminTests(TestCase):
         self.person = Person.objects.create()
         self.deal = Deal.objects.create(
             name="Admin Test Deal",
-            primary_person=self.person,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         self.activity = Activity.objects.create(
             deal=self.deal,
@@ -282,7 +292,13 @@ class ActivityPermissionTests(TestCase):
         self.privileged_user.user_permissions.add(change_act_perm, view_all_perm, edit_all_perm)
 
         self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="紐付き案件", primary_person=self.person, owner=self.user)
+        self.deal = Deal.objects.create(name="紐付き案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
         self.activity = Activity.objects.create(
             deal=self.deal,
             activity_type=Activity.ActivityType.VISIT,
@@ -365,7 +381,13 @@ class ActivityViewTests(TestCase):
         self.attendee.user_permissions.add(add_perm, change_perm)
 
         self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="提案中案件", primary_person=self.person, owner=self.user)
+        self.deal = Deal.objects.create(name="提案中案件", owner=self.user)
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
         self.activity = Activity.objects.create(
             deal=self.deal,
             activity_type=ActivityType.VISIT,
@@ -551,9 +573,14 @@ class ActivityViewTests(TestCase):
         deal_company = Company.objects.create(organization="株式会社テスト商事")
         deal_with_company = Deal.objects.create(
             name="商事案件",
-            primary_person=self.person,
             company=deal_company,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=deal_with_company,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         act_deal_company = Activity.objects.create(
             deal=deal_with_company,
@@ -1202,8 +1229,13 @@ class ActivityCreateInitialParamTests(TestCase):
         self.deal1 = Deal.objects.create(
             name="商事向け案件",
             company=self.company1,
-            primary_person=self.person1,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal1,
+            person=self.person1,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         self.deal2 = Deal.objects.create(
             name="別会社向け案件",
@@ -1361,7 +1393,7 @@ class ActivityWizardTests(TestCase):
         self.assertEqual(res_detail.status_code, 200)
 
     def test_activity_create_auto_copies_deal_members(self):
-        """案件から活動を作成した際、案件の primary_person、deal_persons、owner、deal_users が自動的に初期コピーされること。"""
+        """案件から活動を作成した際、案件の主担当を含む deal_persons、owner、deal_users が自動的に初期コピーされること。"""
         deal_owner = User.objects.create_user(username="deal_owner_user", password="password")
         deal_member = User.objects.create_user(username="deal_member_user", password="password")
 
@@ -1378,8 +1410,13 @@ class ActivityWizardTests(TestCase):
             name="メンバー引き継ぎ元案件",
             company=self.company,
             owner=deal_owner,
-            primary_person=person1,
             created_by=self.user,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=person1,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         DealPerson.objects.create(
             deal=deal,
@@ -2073,7 +2110,6 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
         deal = Deal.objects.create(
             name="2行並存元案件",
             company=self.company,
-            primary_person=self.p_active1,
             owner=self.user,
         )
         DealPerson.objects.create(

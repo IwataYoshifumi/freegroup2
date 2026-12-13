@@ -41,6 +41,7 @@ from deals.services import (
     add_deal_person,
     archive_deal,
     close_deal,
+    create_deal_with_primary_person,
     get_deal_person_row,
     reassign_deal_owner,
     reassign_deal_primary_person,
@@ -126,11 +127,18 @@ class DealListView(LoginRequiredMixin, ListView):
             qs = qs.filter(
                 Q(name__icontains=q)
                 | Q(company__organization__icontains=q)
-                | Q(primary_person__primary_contact__last_name__icontains=q)
-                | Q(primary_person__primary_contact__first_name__icontains=q)
-            )
+                | (
+                    Q(deal_persons__is_primary=True)
+                    & (
+                        Q(deal_persons__person__primary_contact__last_name__icontains=q)
+                        | Q(deal_persons__person__primary_contact__first_name__icontains=q)
+                    )
+                )
+            ).distinct()
 
-        return qs.select_related("company", "owner", "primary_person__primary_contact")
+        return qs.select_related("company", "owner").prefetch_related(
+            Deal.primary_partner_prefetch()
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -193,11 +201,10 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         return Deal.objects.select_related(
             "company",
             "owner",
-            "primary_person__primary_contact",
             "source_campaign",
             "created_by",
             "updated_by",
-        )
+        ).prefetch_related(Deal.primary_partner_prefetch())
 
     def get_object(self, queryset=None):
         obj = super().get_object(queryset=queryset)
@@ -266,7 +273,6 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
             try:
                 person = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
                 if person:
-                    initial["primary_person"] = person.pk
                     if not company_id and person.primary_contact and person.primary_contact.company_id:
                         company_id = str(person.primary_contact.company_id)
             except Exception:
@@ -308,26 +314,19 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
                 pass
 
         if person_obj:
-            if not deal.primary_person_id:
-                deal.primary_person = person_obj
             if not deal.company_id and person_obj.primary_contact and person_obj.primary_contact.company_id:
                 deal.company = person_obj.primary_contact.company
 
-        deal.save()
+        if person_obj and person_obj.status == Person.Status.ACTIVE:
+            deal = create_deal_with_primary_person(
+                deal,
+                person_obj,
+                self.request.user,
+                role=PersonRole.CONTACT_WINDOW,
+            )
+        else:
+            deal.save()
         self.object = deal
-
-        # 関連 Person (DealPerson) の自動紐付け
-        if person_obj:
-            if (
-                person_obj.status == Person.Status.ACTIVE
-                and get_deal_person_row(deal, person_obj) is None
-            ):
-                DealPerson.objects.create(
-                    deal=deal,
-                    person=person_obj,
-                    role=PersonRole.CONTACT_WINDOW,
-                    is_primary=True,
-                )
 
         ActionLog.record(
             user=self.request.user,
@@ -570,8 +569,9 @@ class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
 
     def get_initial(self):
         initial = super().get_initial()
-        if self.deal.primary_person:
-            initial["new_person"] = self.deal.primary_person
+        primary_partner = self.deal.primary_partner
+        if primary_partner:
+            initial["new_person"] = primary_partner
         return initial
 
     def form_valid(self, form):
@@ -718,7 +718,7 @@ class DealPersonManageView(LoginRequiredMixin, View):
 
     def get(self, request, pk):
         deal = get_object_or_404(
-            Deal.objects.select_related("company", "owner", "primary_person__primary_contact"),
+            Deal.objects.select_related("company", "owner"),
             pk=pk,
         )
         if not can_edit_deal(request.user, deal):
@@ -729,8 +729,6 @@ class DealPersonManageView(LoginRequiredMixin, View):
         ).all()
 
         existing_person_ids = set(deal_persons.values_list("person_id", flat=True))
-        if deal.primary_person_id:
-            existing_person_ids.add(deal.primary_person_id)
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
@@ -963,8 +961,6 @@ class DealMembersView(LoginRequiredMixin, View):
         ).all()
 
         existing_person_ids = set(deal_persons.values_list("person_id", flat=True))
-        if deal.primary_person_id:
-            existing_person_ids.add(deal.primary_person_id)
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)

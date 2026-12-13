@@ -110,7 +110,6 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
         model = Deal
         fields = [
             "name",
-            "primary_person",
             "company",
             "owner",
             "stage",
@@ -124,7 +123,6 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
         ]
         labels = {
             "name": "案件名",
-            "primary_person": "相手方主担当（パーソン）",
             "company": "会社名",
             "owner": "社内担当者",
             "stage": "ステージ",
@@ -138,7 +136,6 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
         }
         widgets = {
             "name": forms.TextInput(attrs={"class": "app-input", "placeholder": "案件名を入力"}),
-            "primary_person": forms.Select(attrs={"class": "app-select app-input"}),
             "company": forms.Select(attrs={"class": "app-select app-input"}),
             "owner": forms.Select(attrs={"class": "app-select app-input"}),
             "stage": forms.Select(attrs={"class": "app-select app-input"}),
@@ -153,16 +150,8 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
-        primary_person = cleaned_data.get("primary_person")
-        company = cleaned_data.get("company")
         source_campaign = cleaned_data.get("source_campaign")
         lead_source = cleaned_data.get("lead_source")
-
-        # primary_person選択時、companyが空なら主コンタクトの会社を自動補完
-        if primary_person and not company:
-            primary_contact = getattr(primary_person, "primary_contact", None)
-            if primary_contact and primary_contact.company:
-                cleaned_data["company"] = primary_contact.company
 
         # source_campaign指定時、lead_sourceが空ならCAMPAIGNを自動補完
         if source_campaign and not lead_source:
@@ -235,7 +224,7 @@ class DealCreateForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelFo
 
 class DealUpdateForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
     """案件通常編集用フォーム（仕様書 v1.5 §2.6, §0.15）。
-    ※ owner, primary_person, is_archived は除外。
+    ※ owner, is_archived は除外。
     """
 
     amount = CommaDecimalField(

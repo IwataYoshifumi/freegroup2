@@ -295,7 +295,14 @@ class CompanyServiceTests(TestCase):
 
         person = Person.objects.create()
         contact = Contact.objects.create(person=person, full_name="担当者", company=target1)
-        deal = Deal.objects.create(name="案件1", company=target2, primary_person=person, owner=self.user)
+        deal = Deal.objects.create(name="案件1", company=target2, owner=self.user)
+        from deals.models import DealPerson, PersonRole
+        DealPerson.objects.create(
+            deal=deal,
+            person=person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
 
         execute_company_merge(surviving, [target1, target2], user=self.user)
 
@@ -398,6 +405,53 @@ class CompanyViewTests(TestCase):
         self.assertContains(resp, "03-1111-2222")
         self.assertContains(resp, "company-detail-container")
         self.assertContains(resp, "max-width: 1040px")
+
+    def test_company_detail_displays_deal_primary_partner_from_is_primary(self):
+        """会社詳細画面の関連案件テーブルで is_primary=True の相手方主担当が表示されること。"""
+        from deals.models import Deal, DealPerson, PersonRole
+
+        p_primary = Person.objects.create()
+        c_primary = Contact.objects.create(
+            person=p_primary,
+            company=self.company,
+            last_name="会社案件",
+            first_name="主担当",
+            status=Contact.Status.PRIMARY,
+        )
+        p_primary.primary_contact = c_primary
+        p_primary.save(update_fields=["primary_contact"])
+
+        p_other = Person.objects.create()
+        c_other = Contact.objects.create(
+            person=p_other,
+            company=self.company,
+            last_name="会社案件",
+            first_name="非主担当",
+            status=Contact.Status.PRIMARY,
+        )
+        p_other.primary_contact = c_other
+        p_other.save(update_fields=["primary_contact"])
+
+        deal = Deal.objects.create(name="会社詳細主担当表示案件", company=self.company, owner=self.user)
+        DealPerson.objects.create(
+            deal=deal,
+            person=p_other,
+            role=PersonRole.ATTENDEE,
+            is_primary=False,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=p_primary,
+            role=PersonRole.DECISION_MAKER,
+            is_primary=True,
+        )
+
+        self.client.login(username="comp_user", password="password")
+        resp = self.client.get(reverse("companies:company_detail", kwargs={"pk": self.company.pk}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "会社詳細主担当表示案件")
+        self.assertContains(resp, "会社案件 主担当")
+        self.assertNotContains(resp, "会社案件 非主担当")
 
     def test_company_detail_hig_layout_and_actions(self):
         """会社詳細画面のHIG準拠レイアウト（無駄な状態表示の撤去、アイコン化、上部アクション、電話成型）を検証。"""

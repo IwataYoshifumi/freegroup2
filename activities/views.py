@@ -451,15 +451,10 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         # 案件に紐づく場合の初期自動引き継ぎ
         if activity.deal:
             deal = activity.deal
-            # 相手方パーソン
-            if deal.primary_person and deal.primary_person.status == Person.Status.ACTIVE:
-                if get_activity_person_row(activity, deal.primary_person) is None:
-                    ActivityPerson.objects.create(
-                        activity=activity,
-                        person=deal.primary_person,
-                        role=PersonRole.CONTACT_WINDOW,
-                    )
-            for dp in deal.deal_persons.filter(person__status=Person.Status.ACTIVE):
+            # 相手方パーソン（主担当 DealPerson を含めてコピー）
+            for dp in deal.deal_persons.filter(person__status=Person.Status.ACTIVE).order_by(
+                "-is_primary", "created_at"
+            ):
                 if get_activity_person_row(activity, dp.person) is None:
                     ActivityPerson.objects.create(
                         activity=activity,

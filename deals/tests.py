@@ -35,7 +35,6 @@ class DealModelValidationTests(TestCase):
         tomorrow = timezone.localdate() + timedelta(days=1)
         deal = Deal(
             name="Future Closed Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
             closed_at=tomorrow,
         )
@@ -47,7 +46,6 @@ class DealModelValidationTests(TestCase):
         today = timezone.localdate()
         deal = Deal(
             name="Today Closed Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
             closed_at=today,
         )
@@ -58,10 +56,9 @@ class DealModelValidationTests(TestCase):
         deal.full_clean()  # should not raise
 
     def test_deal_person_allows_same_person_as_deal_primary_person(self):
-        """DealPerson.clean() は Deal.primary_person_id に依存せず、同一 Person の登録を許容する（フェーズ1a）。"""
+        """DealPerson.clean() が同一 Person の主担当登録を許容すること。"""
         deal = Deal.objects.create(
             name="Test Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
         )
         deal_person = DealPerson(
@@ -76,8 +73,13 @@ class DealModelValidationTests(TestCase):
     def test_deal_person_other_person_succeeds(self):
         deal = Deal.objects.create(
             name="Test Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
+        )
+        DealPerson.objects.create(
+            deal=deal,
+            person=self.primary_person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         deal_person = DealPerson(
             deal=deal,
@@ -90,7 +92,6 @@ class DealModelValidationTests(TestCase):
     def test_deal_person_unique_constraint(self):
         deal = Deal.objects.create(
             name="Test Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
         )
         DealPerson.objects.create(deal=deal, person=self.person2, role=PersonRole.ATTENDEE)
@@ -101,7 +102,6 @@ class DealModelValidationTests(TestCase):
         """案件オーナー自身も DealUser として登録できることを検証（独自制限撤去）。"""
         deal = Deal.objects.create(
             name="Test Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
         )
         deal_user = DealUser(
@@ -114,7 +114,6 @@ class DealModelValidationTests(TestCase):
     def test_deal_user_other_user_succeeds(self):
         deal = Deal.objects.create(
             name="Test Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
         )
         deal_user = DealUser(
@@ -128,7 +127,6 @@ class DealModelValidationTests(TestCase):
     def test_deal_user_unique_constraint(self):
         deal = Deal.objects.create(
             name="Test Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
         )
         DealUser.objects.create(deal=deal, user=self.user2, role=UserRole.SUPPORT)
@@ -138,7 +136,6 @@ class DealModelValidationTests(TestCase):
     def test_deal_person_roles(self):
         deal = Deal.objects.create(
             name="Test Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
         )
         dp = DealPerson.objects.create(
@@ -152,7 +149,6 @@ class DealModelValidationTests(TestCase):
     def test_deal_user_can_edit_and_roles(self):
         deal = Deal.objects.create(
             name="Test Deal",
-            primary_person=self.primary_person,
             owner=self.owner,
         )
         du = DealUser.objects.create(
@@ -179,8 +175,13 @@ class DealAdminTests(TestCase):
         self.person = Person.objects.create()
         self.deal = Deal.objects.create(
             name="Admin Test Deal",
-            primary_person=self.person,
             owner=self.user,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
 
     def test_deal_admin_readonly_fields_new_object(self):
@@ -190,8 +191,15 @@ class DealAdminTests(TestCase):
     def test_deal_admin_readonly_fields_existing_object(self):
         readonly = self.deal_admin.get_readonly_fields(request=None, obj=self.deal)
         self.assertIn("owner", readonly)
-        self.assertIn("primary_person", readonly)
+        self.assertNotIn("primary_person", readonly)
         self.assertIn("is_archived", readonly)
+
+    def test_deal_admin_excludes_primary_person_from_display_autocomplete_and_fields(self):
+        self.assertNotIn("primary_person", self.deal_admin.list_display)
+        self.assertNotIn("primary_person", self.deal_admin.autocomplete_fields)
+        self.assertNotIn("primary_person", self.deal_admin.fields)
+        form = self.deal_admin.get_form(request=None)
+        self.assertNotIn("primary_person", form.base_fields)
 
     def test_deal_person_admin_autocomplete_fields(self):
         self.assertIn("deal", self.deal_person_admin.autocomplete_fields)
@@ -214,7 +222,6 @@ class DealServiceTests(TestCase):
         self.deal = Deal.objects.create(
             name="大型システム更改案件",
             stage=Deal.Stage.QUOTATION,
-            primary_person=self.primary_person,
             owner=self.owner,
         )
 
@@ -283,7 +290,8 @@ class DealServiceTests(TestCase):
         )
 
         reassigned = reassign_deal_primary_person(self.deal, self.new_person, user=self.user)
-        # 移行期間同期：Deal.primary_person と DealPerson.is_primary が両方一致すること
+        # primary_partner（DealPerson.is_primary=True）および移行期間同期の両方が一致すること
+        self.assertEqual(reassigned.primary_partner, self.new_person)
         self.assertEqual(reassigned.primary_person, self.new_person)
         self.assertEqual(reassigned.updated_by, self.user)
 
@@ -330,8 +338,13 @@ class DealPermissionTests(TestCase):
         self.person = Person.objects.create()
         self.deal = Deal.objects.create(
             name="認可テスト案件",
-            primary_person=self.person,
             owner=self.owner,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         DealUser.objects.create(deal=self.deal, user=self.member, role=UserRole.SUPPORT)
 
@@ -409,7 +422,13 @@ class DealPermissionTests(TestCase):
     def test_visible_deals_for(self):
         from deals.permissions import visible_deals_for
 
-        deal2 = Deal.objects.create(name="部外者案件", primary_person=self.person, owner=self.outsider)
+        deal2 = Deal.objects.create(name="部外者案件", owner=self.outsider)
+        DealPerson.objects.create(
+            deal=deal2,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
 
         # privileged_user は全件（2件）
         self.assertEqual(visible_deals_for(self.privileged_user).count(), 2)
@@ -453,12 +472,17 @@ class DealViewTests(TestCase):
 
         self.deal = Deal.objects.create(
             name="基幹システム導入",
-            primary_person=self.person,
             company=self.company,
             owner=self.owner,
             stage=Stage.QUOTATION,
             amount=5000000,
             probability=80,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         DealUser.objects.create(deal=self.deal, user=self.editor, role=UserRole.SUPPORT)
 
@@ -520,7 +544,7 @@ class DealViewTests(TestCase):
         self.assertEqual(new_deal.owner, self.owner)
         self.assertEqual(new_deal.created_by, self.owner)
         self.assertEqual(new_deal.company, self.company)
-        self.assertIsNone(new_deal.primary_person)
+        self.assertIsNone(new_deal.primary_partner)
 
     def test_deal_create_view_with_source_campaign_and_back_navigator(self):
         from mailings.models import Campaign, EmailTemplate, MailingList
@@ -915,9 +939,14 @@ class DealViewTests(TestCase):
         # 会社未設定の案件での検証
         deal_no_company = Deal.objects.create(
             name="会社未設定案件",
-            primary_person=self.person,
             company=None,
             owner=self.owner,
+        )
+        DealPerson.objects.create(
+            deal=deal_no_company,
+            person=self.person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
         )
         response_no_comp = self.client.get(reverse("deals:deal_persons_manage", kwargs={"pk": deal_no_company.pk}) + "?q=姓")
         self.assertEqual(response_no_comp.status_code, 200)
@@ -1373,6 +1402,7 @@ class DealViewTests(TestCase):
         self.client.login(username="deal_owner", password="password")
 
         # 1. 関係者・担当者が空の状態
+        DealPerson.objects.filter(deal=self.deal).delete()
         DealUser.objects.filter(deal=self.deal).delete()
         res_empty = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
         self.assertEqual(res_empty.status_code, 200)
@@ -1814,7 +1844,7 @@ class DealCreateInitialParamTests(TestCase):
         self.assertEqual(str(form.initial.get("company")), str(self.company.id))
         self.assertEqual(response.context["selected_person"], self.person)
         self.assertEqual(response.context["selected_company"], self.company)
-        self.assertEqual(form.initial.get("primary_person"), self.person.id)
+        self.assertNotIn("primary_person", form.fields)
 
     def test_post_deal_create_with_person_param_creates_deal_and_deal_person(self):
         url = f"{reverse('deals:deal_create')}?person={self.person.id}"
@@ -1831,8 +1861,10 @@ class DealCreateInitialParamTests(TestCase):
 
         deal = Deal.objects.get(name="パーソン起点案件")
         self.assertEqual(deal.company, self.company)
-        self.assertEqual(deal.primary_person, self.person)
-        self.assertTrue(DealPerson.objects.filter(deal=deal, person=self.person).exists())
+        self.assertEqual(deal.primary_partner, self.person)
+        self.assertTrue(
+            DealPerson.objects.filter(deal=deal, person=self.person, is_primary=True).exists()
+        )
 
 
 class DealWizardTests(TestCase):
@@ -2053,19 +2085,25 @@ class DealPersonMergeTests(TestCase):
         self.target_person.save(update_fields=["primary_contact"])
 
     def test_deal_person_merge_transfer_and_deduplication(self):
-        """マージ時に Deal.primary_person および DealPerson がマージ先へ移行し、重複が解消されること。"""
-        # deal1: primary_person が source で、target の DealPerson が既に存在
+        """マージ時に主担当フラグを含む DealPerson がマージ先へ移行し、2行並存で詳細画面が正常表示されること。"""
+        # deal1: source が主担当（is_primary=True）で、target の非主担当 DealPerson が既に存在
         deal1 = Deal.objects.create(
             name="マージ案件1",
             company=self.company,
-            primary_person=self.source_person,
             owner=self.user,
             created_by=self.user,
         )
         DealPerson.objects.create(
             deal=deal1,
+            person=self.source_person,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
+        DealPerson.objects.create(
+            deal=deal1,
             person=self.target_person,
             role=PersonRole.ATTENDEE,
+            is_primary=False,
         )
 
         # deal2: source と target 両方の DealPerson が存在（重複ケース）
@@ -2106,10 +2144,10 @@ class DealPersonMergeTests(TestCase):
         )
         self.source_person.mark_as_merged(self.target_person)
 
-        # 検証1: deal1 の primary_person が target になり、既存の target DealPerson は削除されずに残ること（フェーズ3）
+        # 検証1: deal1 の主担当（primary_partner）が target になり、既存の target DealPerson は削除されず 2 行並ぶこと（フェーズ3・4a）
         deal1.refresh_from_db()
-        self.assertEqual(deal1.primary_person, self.target_person)
-        self.assertEqual(deal1.deal_persons.filter(person=self.target_person).count(), 1)
+        self.assertEqual(deal1.primary_partner, self.target_person)
+        self.assertEqual(deal1.deal_persons.filter(person=self.target_person).count(), 2)
 
         # 検証2: deal2 で source と target の両方が削除されず 2 行並び、previous_person に source が記録されること
         self.assertFalse(deal2.deal_persons.filter(person=self.source_person).exists())
@@ -3096,7 +3134,6 @@ class DealPhase2ServicesAndFormsTests(TestCase):
 
         deal = Deal.objects.create(
             name="付け替え同期案件",
-            primary_person=self.p_active1,
             owner=self.user,
         )
         dp_old_primary = DealPerson.objects.create(
@@ -3245,6 +3282,112 @@ class DealPhase2ServicesAndFormsTests(TestCase):
             data={"person": str(self.p_active1.id), "role": PersonRole.ATTENDEE, "memo": ""},
         )
         self.assertEqual(deal.deal_persons.filter(person=self.p_active1).count(), 1)
+
+
+class DealPhase4aIsPrimaryViewTests(TestCase):
+    """フェーズ4a：DealPerson.is_primary に基づく一覧・詳細・主担当付け替え・検索・重複防止の検証。"""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="p4a_owner", password="password")
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="add_deal"),
+            Permission.objects.get(codename="change_deal"),
+            Permission.objects.get(codename="view_deal"),
+        )
+        self.company = Company.objects.create(organization="フェーズ4a商事")
+
+        self.p_primary = Person.objects.create(status=Person.Status.ACTIVE)
+        c_primary = Contact.objects.create(
+            person=self.p_primary,
+            company=self.company,
+            last_name="主担当検索姓",
+            first_name="太郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_primary.primary_contact = c_primary
+        self.p_primary.save(update_fields=["primary_contact"])
+
+        self.p_sub = Person.objects.create(status=Person.Status.ACTIVE)
+        c_sub = Contact.objects.create(
+            person=self.p_sub,
+            company=self.company,
+            last_name="非主担当検索姓",
+            first_name="花子",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_sub.primary_contact = c_sub
+        self.p_sub.save(update_fields=["primary_contact"])
+
+        self.p_old = Person.objects.create(status=Person.Status.MERGED, merged_into=self.p_primary)
+
+        self.deal = Deal.objects.create(
+            name="フェーズ4a対象案件",
+            company=self.company,
+            owner=self.owner,
+            stage=Stage.QUOTATION,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.p_primary,
+            role=PersonRole.CONTACT_WINDOW,
+            is_primary=True,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.p_primary,
+            previous_person=self.p_old,
+            role=PersonRole.DECISION_MAKER,
+            is_primary=False,
+        )
+        DealPerson.objects.create(
+            deal=self.deal,
+            person=self.p_sub,
+            role=PersonRole.ATTENDEE,
+            is_primary=False,
+        )
+        self.client.login(username="p4a_owner", password="password")
+
+    def test_deal_list_displays_and_searches_by_is_primary_without_duplicates(self):
+        list_url = reverse("deals:deal_list")
+        resp = self.client.get(list_url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "主担当検索姓 太郎")
+        self.assertEqual(list(resp.context["deals"]).count(self.deal), 1)
+
+        # is_primary=True の相手方氏名（姓・名）で検索できること
+        resp_q_last = self.client.get(f"{list_url}?q=主担当検索姓")
+        self.assertEqual(list(resp_q_last.context["deals"]), [self.deal])
+
+        resp_q_first = self.client.get(f"{list_url}?q=太郎")
+        self.assertEqual(list(resp_q_first.context["deals"]), [self.deal])
+
+        # is_primary=False の相手方氏名では主担当検索にヒットしないこと
+        resp_q_sub = self.client.get(f"{list_url}?q=非主担当検索姓")
+        self.assertEqual(list(resp_q_sub.context["deals"]), [])
+
+    def test_deal_detail_and_reassign_primary_person_view_use_is_primary(self):
+        detail_url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
+        resp_detail = self.client.get(detail_url)
+        self.assertEqual(resp_detail.status_code, 200)
+        self.assertContains(resp_detail, "相手方主担当:")
+        self.assertContains(resp_detail, "主担当検索姓 太郎")
+
+        reassign_url = reverse("deals:deal_reassign_primary_person", kwargs={"pk": self.deal.pk})
+        resp_get = self.client.get(reassign_url)
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertEqual(resp_get.context["form"].initial.get("new_person"), self.p_primary)
+        self.assertContains(resp_get, "主担当検索姓 太郎")
+
+        resp_post = self.client.post(reassign_url, data={"new_person": str(self.p_sub.id)})
+        self.assertEqual(resp_post.status_code, 302)
+
+        self.deal.refresh_from_db()
+        self.assertEqual(self.deal.primary_partner, self.p_sub)
+
+        resp_detail_after = self.client.get(detail_url)
+        self.assertContains(resp_detail_after, "非主担当検索姓 花子")
+        resp_list_after = self.client.get(reverse("deals:deal_list"))
+        self.assertContains(resp_list_after, "非主担当検索姓 花子")
 
 
 

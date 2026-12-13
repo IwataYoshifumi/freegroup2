@@ -52,7 +52,7 @@ def can_reassign_deal_owner(user, deal: Deal) -> bool:
 
 
 def can_reassign_deal_primary_person(user, deal: Deal) -> bool:
-    """主担当パーソン（primary_person）付け替えの判定（仕様書 §2.6.1）。"""
+    """相手方主担当（DealPerson.is_primary）付け替えの判定（仕様書 §2.6.1）。"""
     if user.has_perm("deals.edit_all_deals"):
         return True
     if not user.has_perm("deals.change_deal"):
