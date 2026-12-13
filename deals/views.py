@@ -290,7 +290,9 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         else:
             context["has_non_jpy_won_quotations"] = False
         if can_view_invoices:
-            context["invoice_summary"] = build_deal_invoice_summary(deal)
+            context["invoice_summary"] = build_deal_invoice_summary(
+                deal, include_won_comparison=can_view_quotations
+            )
         from attachments.forms import AttachmentUploadForm
 
         context["attachment_form"] = AttachmentUploadForm()

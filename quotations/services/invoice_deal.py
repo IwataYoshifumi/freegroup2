@@ -220,7 +220,9 @@ class DealInvoiceSummary:
     currency_totals: list[DealInvoiceCurrencyTotal]
 
 
-def build_deal_invoice_summary(deal: Deal | None) -> DealInvoiceSummary:
+def build_deal_invoice_summary(
+    deal: Deal | None, *, include_won_comparison: bool = True
+) -> DealInvoiceSummary:
     """案件に紐づく請求一覧と、下書き・取消を除いた通貨別請求・入金済・受注比較を返す（§11.4）。"""
     if deal is None:
         return DealInvoiceSummary(invoices=[], currency_totals=[])
@@ -231,10 +233,10 @@ def build_deal_invoice_summary(deal: Deal | None) -> DealInvoiceSummary:
         .order_by("-issued_on", "-created_at")
     )
 
-    q_summary = build_deal_quotation_summary(deal, include_cost=False)
-    won_by_currency: dict[str, DealCurrencyTotal] = {
-        wt.currency: wt for wt in q_summary.won_totals
-    }
+    won_by_currency: dict[str, DealCurrencyTotal] = {}
+    if include_won_comparison:
+        q_summary = build_deal_quotation_summary(deal, include_cost=False)
+        won_by_currency = {wt.currency: wt for wt in q_summary.won_totals}
 
     active_statuses = {
         InvoiceStatus.FINALIZED,

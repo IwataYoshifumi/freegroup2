@@ -9,15 +9,17 @@
       <a href="{% url 'quotations:invoice_list' %}" {% if active_menu == 'quotations:invoice_list' %}class="is-active"{% endif %}>請求書</a>
     {% endif %}
   {% endif %}
-  <div class="app-sidebar__section-title">マスタ・設定</div>
-  {% if perms.quotations.view_quotation or perms.quotations.view_invoice or perms.quotations.manage_item %}
-    <a href="{% url 'quotations:item_list' %}" {% if active_menu == 'quotations:item_list' %}class="is-active"{% endif %}>品目一覧</a>
-  {% endif %}
-  {% if perms.quotations.manage_item %}
-    <a href="{% url 'quotations:item_category_list' %}" {% if active_menu == 'quotations:item_category_list' %}class="is-active"{% endif %}>品目カテゴリー</a>
-  {% endif %}
-  {% if perms.quotations.manage_company_profile %}
-    <a href="{% url 'quotations:company_profile' %}" {% if active_menu == 'quotations:company_profile' %}class="is-active"{% endif %}>自社設定</a>
-    <a href="{% url 'quotations:bank_account_list' %}" {% if active_menu == 'quotations:bank_account_list' %}class="is-active"{% endif %}>自社口座</a>
+  {% if perms.quotations.view_quotation or perms.quotations.view_invoice or perms.quotations.manage_item or perms.quotations.manage_company_profile %}
+    <div class="app-sidebar__section-title">マスタ・設定</div>
+    {% if perms.quotations.view_quotation or perms.quotations.view_invoice or perms.quotations.manage_item %}
+      <a href="{% url 'quotations:item_list' %}" {% if active_menu == 'quotations:item_list' %}class="is-active"{% endif %}>品目一覧</a>
+    {% endif %}
+    {% if perms.quotations.manage_item %}
+      <a href="{% url 'quotations:item_category_list' %}" {% if active_menu == 'quotations:item_category_list' %}class="is-active"{% endif %}>品目カテゴリー</a>
+    {% endif %}
+    {% if perms.quotations.manage_company_profile %}
+      <a href="{% url 'quotations:company_profile' %}" {% if active_menu == 'quotations:company_profile' %}class="is-active"{% endif %}>自社設定</a>
+      <a href="{% url 'quotations:bank_account_list' %}" {% if active_menu == 'quotations:bank_account_list' %}class="is-active"{% endif %}>自社口座</a>
+    {% endif %}
   {% endif %}
 </nav>
