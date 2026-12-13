@@ -539,7 +539,9 @@ class PersonMergeLog(models.Model):
         化など）はマージ実行サービス層（B ブロック以降）の責務。本メソッドでは DB を一切
         変更しない。
         """
+        from activities.models import ActivityPerson  # 循環 import を避けるため遅延 import
         from contacts.models import Contact  # 循環 import を避けるため遅延 import
+        from deals.models import DealPerson  # 循環 import を避けるため遅延 import
 
         contacts_to_restore = Contact.objects.filter(
             person=self.surviving_person,
@@ -550,10 +552,22 @@ class PersonMergeLog(models.Model):
         ).exclude(
             previous_person=self.merged_person,
         )
+        deal_persons_to_restore = DealPerson.objects.filter(
+            person=self.surviving_person,
+            previous_person=self.merged_person,
+        ).select_related("deal")
+        activity_persons_to_restore = ActivityPerson.objects.filter(
+            person=self.surviving_person,
+            previous_person=self.merged_person,
+        ).select_related("activity")
         return {
             "merged_person": self.merged_person,
             "contacts_to_restore": contacts_to_restore,
             "contacts_remaining_in_surviving": contacts_remaining_in_surviving,
+            "deal_persons_to_restore": deal_persons_to_restore,
+            "activity_persons_to_restore": activity_persons_to_restore,
+            "deal_persons_to_restore_count": deal_persons_to_restore.count(),
+            "activity_persons_to_restore_count": activity_persons_to_restore.count(),
         }
 
     def record_merge_action(self, user):

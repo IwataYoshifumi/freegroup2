@@ -19,6 +19,8 @@
     {{ merged_person.primary_contact.full_name|default:"(氏名なし)" }} を有効状態に戻し、
     {{ undo_preview.contacts_to_restore|length }} 件の連絡先が
     {{ merged_person.primary_contact.full_name|default:"(氏名なし)" }} 配下に戻されます。
+    あわせて、{{ undo_preview.deal_persons_to_restore_count }} 件の案件の相手方、
+    {{ undo_preview.activity_persons_to_restore_count }} 件の活動の参加者も戻されます。
   </div>
 
   <section class="app-card" style="max-width:1100px;">
@@ -69,6 +71,38 @@
               <div class="app-detail-item">
                 <dt class="app-detail-label">{{ c.full_name|default:"(氏名なし)" }}</dt>
                 <dd class="app-detail-value">{{ c.organization|default:"-" }}</dd>
+              </div>
+            {% endfor %}
+          </dl>
+        {% else %}
+          <p class="app-muted">対象なし</p>
+        {% endif %}
+      </div>
+    </div>
+    <div class="app-form-grid" style="margin-top:16px;">
+      <div class="app-form__group">
+        <h3>案件の相手方（{{ undo_preview.deal_persons_to_restore_count }}件）</h3>
+        {% if undo_preview.deal_persons_to_restore %}
+          <dl class="app-detail-list">
+            {% for dp in undo_preview.deal_persons_to_restore %}
+              <div class="app-detail-item">
+                <dt class="app-detail-label">{{ dp.deal.name }}</dt>
+                <dd class="app-detail-value">{{ dp.get_role_display }}</dd>
+              </div>
+            {% endfor %}
+          </dl>
+        {% else %}
+          <p class="app-muted">対象なし</p>
+        {% endif %}
+      </div>
+      <div class="app-form__group">
+        <h3>活動の参加者（{{ undo_preview.activity_persons_to_restore_count }}件）</h3>
+        {% if undo_preview.activity_persons_to_restore %}
+          <dl class="app-detail-list">
+            {% for ap in undo_preview.activity_persons_to_restore %}
+              <div class="app-detail-item">
+                <dt class="app-detail-label">{{ ap.activity }}</dt>
+                <dd class="app-detail-value">{{ ap.get_role_display }}</dd>
               </div>
             {% endfor %}
           </dl>

@@ -1596,7 +1596,7 @@ class ActivityPersonMergeTests(TestCase):
         self.target_person.save(update_fields=["primary_contact"])
 
     def test_activity_person_merge_transfer_and_role_merge(self):
-        """マージ時に ActivityPerson がマージ先へ移行し、重複解消・role/memoマージされること。"""
+        """マージ時に ActivityPerson が削除・role/memo混合されず target へ 2 行並び、previous_person が記録されること（フェーズ3）。"""
         # act1: source (DECISION_MAKER, "重要決裁者") と target (ATTENDEE, "") が存在
         act1 = Activity.objects.create(
             activity_type=ActivityType.VISIT,
@@ -1605,13 +1605,13 @@ class ActivityPersonMergeTests(TestCase):
             user=self.user,
             memo="活動1",
         )
-        ActivityPerson.objects.create(
+        ap_source1 = ActivityPerson.objects.create(
             activity=act1,
             person=self.source_person,
             role=PersonRole.DECISION_MAKER,
             memo="重要決裁者",
         )
-        ActivityPerson.objects.create(
+        ap_target1 = ActivityPerson.objects.create(
             activity=act1,
             person=self.target_person,
             role=PersonRole.ATTENDEE,
@@ -1640,23 +1640,30 @@ class ActivityPersonMergeTests(TestCase):
         )
         self.source_person.mark_as_merged(self.target_person)
 
-        # 検証1: act1 で source が削除され、target のみ 1 件存在すること
+        # 検証1: act1 で削除されず、target に 2 件並んでいること
         self.assertFalse(act1.activity_persons.filter(person=self.source_person).exists())
-        self.assertEqual(act1.activity_persons.filter(person=self.target_person).count(), 1)
+        self.assertEqual(act1.activity_persons.filter(person=self.target_person).count(), 2)
 
-        # 検証2: act1 の target の ActivityPerson に、より優先度の高い role と memo が引き継がれていること
-        target_ap1 = act1.activity_persons.filter(person=self.target_person).first()
-        self.assertEqual(target_ap1.role, PersonRole.DECISION_MAKER)
-        self.assertEqual(target_ap1.memo, "重要決裁者")
+        # 検証2: act1 の target 行と source 由来行それぞれの role / memo が混ざらず保持され、previous_person が記録されること
+        ap_target1.refresh_from_db()
+        ap_source1.refresh_from_db()
+        self.assertEqual(ap_target1.role, PersonRole.ATTENDEE)
+        self.assertEqual(ap_target1.memo, "")
+        self.assertIsNone(ap_target1.previous_person)
+        self.assertEqual(ap_source1.person, self.target_person)
+        self.assertEqual(ap_source1.previous_person, self.source_person)
+        self.assertEqual(ap_source1.role, PersonRole.DECISION_MAKER)
+        self.assertEqual(ap_source1.memo, "重要決裁者")
 
-        # 検証3: act2 の ActivityPerson が target に移行されていること
+        # 検証3: act2 の ActivityPerson が target に移行され previous_person に source が入ること
         self.assertFalse(act2.activity_persons.filter(person=self.source_person).exists())
         self.assertEqual(act2.activity_persons.filter(person=self.target_person).count(), 1)
         target_ap2 = act2.activity_persons.filter(person=self.target_person).first()
+        self.assertEqual(target_ap2.previous_person, self.source_person)
         self.assertEqual(target_ap2.role, PersonRole.CONTACT_WINDOW)
         self.assertEqual(target_ap2.memo, "窓口担当")
 
-        # 検証4: 活動詳細画面で「Person <UUID>」が生露出せず、「マージ済み」文字列も存在せず、相手方関係者が正常に1件表示されること
+        # 検証4: 活動詳細画面で「Person <UUID>」が生露出せず、「マージ済み」文字列も存在しないこと
         resp1 = self.client.get(reverse("activities:activity_detail", kwargs={"pk": act1.pk}))
         self.assertEqual(resp1.status_code, 200)
         content1 = resp1.content.decode("utf-8")
@@ -1664,7 +1671,7 @@ class ActivityPersonMergeTests(TestCase):
         self.assertNotIn(f"Person {self.target_person.id}", content1)
         self.assertIn("佐藤 次郎（本）", content1)
         self.assertNotContains(resp1, "マージ済み")
-        self.assertEqual(len(resp1.context["activity_persons"]), 1)
+        self.assertEqual(len(resp1.context["activity_persons"]), 2)
 
         resp2 = self.client.get(reverse("activities:activity_detail", kwargs={"pk": act2.pk}))
         self.assertEqual(resp2.status_code, 200)

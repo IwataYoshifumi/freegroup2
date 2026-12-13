@@ -136,68 +136,31 @@ class Person(models.Model):
     # ------------------------------------------------------------------
 
     def transfer_relations_to(self, surviving_person):
-        """自身（merged_person）に紐づく Deal / Activity 関連を surviving_person に付け替える。
+        """自身（merged_person）に紐づく Deal / Activity 関連を surviving_person に付け替える（仕様書 v1.16 §8.1）。
 
-        1. Deal.primary_person:
-           案件の主担当パーソンが self の場合は surviving_person に更新。
-        2. DealPerson:
-           self に紐づく DealPerson を surviving_person へ移行。
-           移行先の案件に既に surviving_person の DealPerson が存在する場合は重複を削除。
-        3. ActivityPerson:
-           self に紐づく ActivityPerson を surviving_person へ移行。
-           移行先のアクティビティに既に surviving_person の ActivityPerson が存在する場合は、
-           重複を防止するため一方を削除（必要に応じて role をマージ）。
+        - 状態を問わず QuerySet.update() で付け替え、行は削除しない。
+        - DealPerson / ActivityPerson は previous_person に self を記録し、
+          統合先に同じ人がいても 2 行並べる（role・memo の混合や is_primary の変更はしない）。
+        - 移行期間のため Deal.primary_person の付け替えは残す（フェーズ 1b で削除）。
         """
-        from deals.models import Deal, DealPerson, PersonRole
         from activities.models import ActivityPerson
+        from deals.models import Deal, DealPerson
 
-        # 1. Deal.primary_person の付け替え
-        deals_as_primary = Deal.objects.filter(primary_person=self)
-        for deal in deals_as_primary:
-            deal.primary_person = surviving_person
-            deal.save(update_fields=["primary_person", "updated_at"])
-            # primary_person と同じ Person の DealPerson が存在する場合は削除（制約違反回避）
-            DealPerson.objects.filter(deal=deal, person=surviving_person).delete()
+        # TODO(phase-1b): Deal.primary_person 削除時に除去する
+        # 1. Deal.primary_person の付け替え（重複 DealPerson は削除しない）
+        Deal.objects.filter(primary_person=self).update(primary_person=surviving_person)
 
-        # 2. DealPerson の付け替え・重複削除
-        for dp in list(self.deal_persons.select_related("deal").all()):
-            deal = dp.deal
-            if deal.primary_person_id == surviving_person.id:
-                dp.delete()
-                continue
-            if DealPerson.objects.filter(deal=deal, person=surviving_person).exists():
-                dp.delete()
-            else:
-                dp.person = surviving_person
-                dp.save(update_fields=["person"])
+        # 2. DealPerson の付け替え（previous_person に self を記録、is_primary・role・memo 不変）
+        DealPerson.objects.filter(person=self).update(
+            person=surviving_person,
+            previous_person=self,
+        )
 
-        # 3. ActivityPerson の付け替え・重複削除・roleマージ
-        role_priority = {
-            PersonRole.DECISION_MAKER: 50,
-            PersonRole.CONTACT_WINDOW: 40,
-            PersonRole.TECHNICAL: 30,
-            PersonRole.ATTENDEE: 20,
-            PersonRole.OTHER: 10,
-        }
-        for ap in list(self.activity_persons.select_related("activity").all()):
-            act = ap.activity
-            target_ap = ActivityPerson.objects.filter(activity=act, person=surviving_person).first()
-            if target_ap is not None:
-                source_score = role_priority.get(ap.role, 0)
-                target_score = role_priority.get(target_ap.role, 0)
-                updates = []
-                if source_score > target_score:
-                    target_ap.role = ap.role
-                    updates.append("role")
-                if not target_ap.memo and ap.memo:
-                    target_ap.memo = ap.memo
-                    updates.append("memo")
-                if updates:
-                    target_ap.save(update_fields=updates)
-                ap.delete()
-            else:
-                ap.person = surviving_person
-                ap.save(update_fields=["person"])
+        # 3. ActivityPerson の付け替え（previous_person に self を記録、role・memo 混合なし）
+        ActivityPerson.objects.filter(person=self).update(
+            person=surviving_person,
+            previous_person=self,
+        )
 
     def mark_as_merged(self, surviving_person):
         """自身の状態遷移：merged 化（仕様書 §10.4.1）。

@@ -24,6 +24,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -356,6 +358,49 @@ def Execute_Merge_Only(candidate, surviving_person, merged_person, form, user):
         merge_log.record_merge_action(user)
 
 
+def _restore_person_relations(model_cls, parent_field_name, surviving_person, merged_person):
+    """DealPerson / ActivityPerson の 1 段階復元共通ヘルパー（仕様書 v1.16 §8.3）。
+
+    person=surviving_person かつ previous_person=merged_person の行だけを created_at 順に取得し、
+    親（deal / activity）ごとに：
+      - すでに merged_person の previous_person が空の行がある場合は previous_person を空にせず person のみ戻す
+      - ない場合は先頭 1 件のみ previous_person=None とし、残りは previous_person を維持して person のみ戻す
+    """
+    targets = list(
+        model_cls.objects.filter(
+            person=surviving_person,
+            previous_person=merged_person,
+        ).order_by("created_at")
+    )
+    grouped = defaultdict(list)
+    for row in targets:
+        grouped[getattr(row, parent_field_name)].append(row)
+
+    for parent_id, rows in grouped.items():
+        has_empty_row = model_cls.objects.filter(
+            **{
+                parent_field_name: parent_id,
+                "person": merged_person,
+                "previous_person__isnull": True,
+            }
+        ).exists()
+        if not has_empty_row:
+            model_cls.objects.filter(pk=rows[0].pk).update(
+                person=merged_person,
+                previous_person=None,
+            )
+            if len(rows) > 1:
+                model_cls.objects.filter(pk__in=[r.pk for r in rows[1:]]).update(
+                    person=merged_person,
+                )
+        else:
+            model_cls.objects.filter(pk__in=[r.pk for r in rows]).update(
+                person=merged_person,
+            )
+
+    return grouped
+
+
 def Execute_Merge_Undo(merge_log, form, user):
     """マージ復元の本体（仕様書 §9.5 / §13.4.5 / §11.4.6、D-4f-2 で note 連携）。
 
@@ -393,7 +438,9 @@ def Execute_Merge_Undo(merge_log, form, user):
       同一トランザクション内なので実用上問題なく、コードの読みやすさを優先する判断
       （レビュー回答「補足」）。
     """
+    from activities.models import ActivityPerson  # 循環 import を避けるため遅延 import
     from contacts.models import Contact  # 循環 import を避けるため遅延 import
+    from deals.models import Deal, DealPerson  # 循環 import を避けるため遅延 import
 
     # ---- v1.5.0: 復元権限チェック（atomic 外、仕様書 §13.3） ----
     # superuser / 実行者本人 / persons.undo_merge Permission 持ちのいずれかで通過。
@@ -431,6 +478,19 @@ def Execute_Merge_Undo(merge_log, form, user):
                     "updated_at",
                 ]
             )
+
+        # 手順 4b (v1.16 §8.3): DealPerson・ActivityPerson の 1 段階ロールバック
+        restored_dps = _restore_person_relations(
+            DealPerson, "deal_id", surviving_person, merged_person
+        )
+        # TODO(phase-1b): Deal.primary_person 削除時に同期復元を除去する
+        for deal_id, rows in restored_dps.items():
+            if any(row.is_primary for row in rows):
+                Deal.objects.filter(pk=deal_id).update(primary_person=merged_person)
+
+        _restore_person_relations(
+            ActivityPerson, "activity_id", surviving_person, merged_person
+        )
 
         # 手順 5: merged_person を active 化
         merged_person.mark_as_active()

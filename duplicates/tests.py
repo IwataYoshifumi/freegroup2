@@ -3181,3 +3181,297 @@ class Phase7DuplicatesViewAuthTests(_PersonMergeLogViewTestBase):
         url = reverse("duplicates:merge_log_detail", kwargs={"pk": log.pk})
         self.assertEqual(self.noperm_client.get(url).status_code, 403)
         self.assertEqual(self.client.get(url).status_code, 200)
+
+
+class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
+    """フェーズ3：パーソンマージ時の DealPerson / ActivityPerson 付け替え・1段階 Undo・プレビューの検証。"""
+
+    def _run_execute_merge_only(self, surviving, merged):
+        from duplicates.services.merge_executor import Execute_Merge_Only
+
+        candidate = self._make_candidate(surviving, merged, group_id=uuid.uuid4())
+        choice = (
+            "person_a" if candidate.person_a_id == surviving.id else "person_b"
+        )
+        form = MergeForm(
+            candidate=candidate,
+            surviving_person=surviving,
+            merged_person=merged,
+            data={
+                "review_decision": "merged",
+                "review_result": ["same_card"],
+                "surviving_person_choice": choice,
+                "note": "フェーズ3テストマージ",
+            },
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        Execute_Merge_Only(candidate, surviving, merged, form, self.user)
+        return PersonMergeLog.objects.filter(
+            surviving_person=surviving,
+            merged_person=merged,
+        ).latest("executed_at")
+
+    def _run_execute_merge_undo(self, merge_log):
+        from duplicates.services.merge_executor import Execute_Merge_Undo
+
+        form = MergeUndoForm(data={"confirmed": "on", "note": "フェーズ3テスト復元"})
+        self.assertTrue(form.is_valid(), form.errors)
+        Execute_Merge_Undo(merge_log, form, self.user)
+
+    def test_execute_merge_only_transfers_without_deleting_or_mixing_preserves_is_primary_and_skips_updated_at(self):
+        """Execute_Merge_Only で統合先に同じ人がいても 2 行並び、役割/メモ・is_primary・archived/closed・updated_at が保たれること。"""
+        from activities.models import Activity, ActivityPerson, ActivityType
+        from deals.models import Deal, DealPerson, PersonRole, Stage
+
+        surviving, _ = self._make_person_with_primary("統合先A", created_by=self.user)
+        merged, _ = self._make_person_with_primary("統合元B", created_by=self.user)
+
+        # 案件1: 統合元Bのみ（主担当・アーカイブ済み）
+        deal_b_only = Deal.objects.create(
+            name="Bのみアーカイブ案件",
+            primary_person=merged,
+            owner=self.user,
+            is_archived=True,
+            stage=Stage.WON,
+            closed_at=timezone.localdate(),
+        )
+        dp_b_only = DealPerson.objects.create(
+            deal=deal_b_only,
+            person=merged,
+            role=PersonRole.DECISION_MAKER,
+            memo="B主担当メモ",
+            is_primary=True,
+        )
+
+        # 案件2: A（主担当）と B（非主担当）が両方存在
+        deal_both = Deal.objects.create(
+            name="A・B共存案件",
+            primary_person=surviving,
+            owner=self.user,
+        )
+        dp_a = DealPerson.objects.create(
+            deal=deal_both,
+            person=surviving,
+            role=PersonRole.CONTACT_WINDOW,
+            memo="A側メモ",
+            is_primary=True,
+        )
+        dp_b = DealPerson.objects.create(
+            deal=deal_both,
+            person=merged,
+            role=PersonRole.TECHNICAL,
+            memo="B側メモ",
+            is_primary=False,
+        )
+
+        # 活動1: A（ATTENDEE, ""）と B（DECISION_MAKER, "重要決裁"）が両方存在（アーカイブ済み）
+        act_both = Activity.objects.create(
+            occurred_at=timezone.now(),
+            activity_type=ActivityType.VISIT,
+            user=self.user,
+            is_archived=True,
+            memo="両方参加アーカイブ活動",
+        )
+        ap_a = ActivityPerson.objects.create(
+            activity=act_both,
+            person=surviving,
+            role=PersonRole.ATTENDEE,
+            memo="",
+        )
+        ap_b = ActivityPerson.objects.create(
+            activity=act_both,
+            person=merged,
+            role=PersonRole.DECISION_MAKER,
+            memo="重要決裁",
+        )
+
+        old_deal_updated = deal_both.updated_at
+        old_act_updated = act_both.updated_at
+
+        merge_log = self._run_execute_merge_only(surviving, merged)
+        self.assertEqual(merge_log.status, PersonMergeLog.Status.UNDOABLE)
+
+        deal_b_only.refresh_from_db()
+        deal_both.refresh_from_db()
+        act_both.refresh_from_db()
+        dp_b_only.refresh_from_db()
+        dp_a.refresh_from_db()
+        dp_b.refresh_from_db()
+        ap_a.refresh_from_db()
+        ap_b.refresh_from_db()
+
+        # updated_at が変わっていないこと
+        self.assertEqual(deal_both.updated_at, old_deal_updated)
+        self.assertEqual(act_both.updated_at, old_act_updated)
+
+        # 案件1: Bの主担当行が surviving へ付け替わり、is_primary=True と role/memo 維持・previous_person=merged
+        self.assertEqual(dp_b_only.person, surviving)
+        self.assertEqual(dp_b_only.previous_person, merged)
+        self.assertTrue(dp_b_only.is_primary)
+        self.assertEqual(dp_b_only.role, PersonRole.DECISION_MAKER)
+        self.assertEqual(dp_b_only.memo, "B主担当メモ")
+        self.assertEqual(deal_b_only.primary_person, surviving)
+
+        # 案件2: 削除されず 2 行並び、それぞれの is_primary・role・memo が混ざらない
+        self.assertEqual(deal_both.deal_persons.filter(person=surviving).count(), 2)
+        self.assertIsNone(dp_a.previous_person)
+        self.assertTrue(dp_a.is_primary)
+        self.assertEqual(dp_b.person, surviving)
+        self.assertEqual(dp_b.previous_person, merged)
+        self.assertFalse(dp_b.is_primary)
+        self.assertEqual(dp_b.role, PersonRole.TECHNICAL)
+        self.assertEqual(dp_b.memo, "B側メモ")
+
+        # 活動1: 削除されず 2 行並び、役割・メモが混ざらない
+        self.assertEqual(act_both.activity_persons.filter(person=surviving).count(), 2)
+        self.assertIsNone(ap_a.previous_person)
+        self.assertEqual(ap_a.role, PersonRole.ATTENDEE)
+        self.assertEqual(ap_a.memo, "")
+        self.assertEqual(ap_b.person, surviving)
+        self.assertEqual(ap_b.previous_person, merged)
+        self.assertEqual(ap_b.role, PersonRole.DECISION_MAKER)
+        self.assertEqual(ap_b.memo, "重要決裁")
+
+        # preview と確認画面に件数が出ること
+        preview = merge_log.get_undo_preview()
+        self.assertEqual(preview["deal_persons_to_restore_count"], 2)
+        self.assertEqual(preview["activity_persons_to_restore_count"], 1)
+
+        confirm_url = reverse(
+            "duplicates:merge_log_confirm_undo", kwargs={"pk": merge_log.pk}
+        )
+        resp = self.client.get(confirm_url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "2 件の案件の相手方")
+        self.assertContains(resp, "1 件の活動の参加者")
+
+        # 復元で元の person に戻り、previous_person が空・Deal.primary_person も戻ること
+        self._run_execute_merge_undo(merge_log)
+
+        deal_b_only.refresh_from_db()
+        deal_both.refresh_from_db()
+        dp_b_only.refresh_from_db()
+        dp_a.refresh_from_db()
+        dp_b.refresh_from_db()
+        ap_a.refresh_from_db()
+        ap_b.refresh_from_db()
+
+        self.assertEqual(dp_b_only.person, merged)
+        self.assertIsNone(dp_b_only.previous_person)
+        self.assertTrue(dp_b_only.is_primary)
+        self.assertEqual(deal_b_only.primary_person, merged)
+
+        self.assertEqual(dp_a.person, surviving)
+        self.assertEqual(dp_b.person, merged)
+        self.assertIsNone(dp_b.previous_person)
+
+        self.assertEqual(ap_a.person, surviving)
+        self.assertEqual(ap_b.person, merged)
+        self.assertIsNone(ap_b.previous_person)
+
+    def test_undo_two_branches_when_returning_two_rows_for_same_person_and_locked_multistep(self):
+        """X→B→A の多段マージおよび復元 2 分岐（1 件目のみ previous_person=None、2 件目は維持 / locked 前ログ復元不可）を検証。"""
+        from django.core.exceptions import ValidationError
+
+        from activities.models import Activity, ActivityPerson, ActivityType
+        from deals.models import Deal, DealPerson, PersonRole
+        from duplicates.services.merge_executor import Execute_Merge_Undo
+
+        a, _ = self._make_person_with_primary("統合先A", created_by=self.user)
+        b, _ = self._make_person_with_primary("中間B", created_by=self.user)
+        c, _ = self._make_person_with_primary("最終C", created_by=self.user)
+        x, _ = self._make_person_with_primary("初期X", created_by=self.user)
+
+        # 案件・活動ともに B の行と X の行がある状態
+        deal = Deal.objects.create(name="2分岐検証案件", owner=self.user)
+        dp_b = DealPerson.objects.create(
+            deal=deal, person=b, role=PersonRole.CONTACT_WINDOW
+        )
+        dp_x = DealPerson.objects.create(
+            deal=deal, person=x, role=PersonRole.ATTENDEE
+        )
+
+        act = Activity.objects.create(
+            occurred_at=timezone.now(),
+            activity_type=ActivityType.PHONE,
+            user=self.user,
+        )
+        ap_b = ActivityPerson.objects.create(
+            activity=act, person=b, role=PersonRole.CONTACT_WINDOW
+        )
+        ap_x = ActivityPerson.objects.create(
+            activity=act, person=x, role=PersonRole.ATTENDEE
+        )
+
+        # 1) X → B マージ（dp_x / ap_x の previous_person=X）
+        log_xb = self._run_execute_merge_only(b, x)
+
+        # 2) B → A マージ（B側の 2 行とも person=A, previous_person=B に更新され、log_xb は LOCKED）
+        log_ba = self._run_execute_merge_only(a, b)
+        log_xb.refresh_from_db()
+        self.assertEqual(log_xb.status, PersonMergeLog.Status.LOCKED)
+
+        # ロックされた前ログ log_xb は復元できない
+        with self.assertRaises(ValidationError):
+            self._run_execute_merge_undo(log_xb)
+
+        # 3) B → A を復元：B に戻る 2 行のうち先頭 1 件のみ previous_person=None、2 件目は previous_person=B 維持
+        self._run_execute_merge_undo(log_ba)
+        b.refresh_from_db()
+        dp_b.refresh_from_db()
+        dp_x.refresh_from_db()
+        ap_b.refresh_from_db()
+        ap_x.refresh_from_db()
+
+        self.assertEqual(dp_b.person, b)
+        self.assertEqual(dp_x.person, b)
+        self.assertIsNone(dp_b.previous_person)
+        self.assertEqual(dp_x.previous_person, b)
+
+        self.assertEqual(ap_b.person, b)
+        self.assertEqual(ap_x.person, b)
+        self.assertIsNone(ap_b.previous_person)
+        self.assertEqual(ap_x.previous_person, b)
+
+        # 4) さらに B → C マージすると previous_person は 1 段階（B）で上書き、A→C 用に別ケースとして A→C も確認
+        log_bc = self._run_execute_merge_only(c, b)
+        dp_b.refresh_from_db()
+        dp_x.refresh_from_db()
+        self.assertEqual(dp_b.person, c)
+        self.assertEqual(dp_b.previous_person, b)
+        self.assertEqual(dp_x.person, c)
+        self.assertEqual(dp_x.previous_person, b)
+
+        # C に既存の空行がある場合は両方とも previous_person=C を残したまま戻るケース（分岐④）を確認
+        # C に dp_b のほかに B の空行を追加してシミュレーションするため復元先を切り替えて確認
+        self._run_execute_merge_undo(log_bc)
+        # B に空行 dp_b がある状態を作った上で、別行を A から戻す分岐④
+        d_extra = DealPerson.objects.create(
+            deal=deal, person=a, previous_person=b, role=PersonRole.TECHNICAL
+        )
+        a_extra = ActivityPerson.objects.create(
+            activity=act, person=a, previous_person=b, role=PersonRole.TECHNICAL
+        )
+        # 一旦 b を merged にして log_ba2 を作って復元
+        b.status = Person.Status.MERGED
+        b.merged_into = a
+        b.save(update_fields=["status", "merged_into", "updated_at"])
+        log_ba2 = PersonMergeLog.create(a, b, self.user)
+        Execute_Merge_Undo(
+            log_ba2,
+            self._valid_undo_form(),
+            self.user,
+        )
+        d_extra.refresh_from_db()
+        a_extra.refresh_from_db()
+        # すでに B の previous_person=None 行（dp_b / ap_b）があるため、d_extra / a_extra は previous_person が空にならない
+        self.assertEqual(d_extra.person, b)
+        self.assertEqual(d_extra.previous_person, b)
+        self.assertEqual(a_extra.person, b)
+        self.assertEqual(a_extra.previous_person, b)
+
+    def _valid_undo_form(self):
+        form = MergeUndoForm(data={"confirmed": "on", "note": "分岐4確認"})
+        self.assertTrue(form.is_valid(), form.errors)
+        return form
+

@@ -2106,18 +2106,27 @@ class DealPersonMergeTests(TestCase):
         )
         self.source_person.mark_as_merged(self.target_person)
 
-        # 検証1: deal1 の primary_person が target になり、target の DealPerson は削除されること
+        # 検証1: deal1 の primary_person が target になり、既存の target DealPerson は削除されずに残ること（フェーズ3）
         deal1.refresh_from_db()
         self.assertEqual(deal1.primary_person, self.target_person)
-        self.assertFalse(deal1.deal_persons.filter(person=self.target_person).exists())
+        self.assertEqual(deal1.deal_persons.filter(person=self.target_person).count(), 1)
 
-        # 検証2: deal2 の重複 DealPerson が解消され、target のみ 1件存在すること
+        # 検証2: deal2 で source と target の両方が削除されず 2 行並び、previous_person に source が記録されること
         self.assertFalse(deal2.deal_persons.filter(person=self.source_person).exists())
-        self.assertEqual(deal2.deal_persons.filter(person=self.target_person).count(), 1)
+        self.assertEqual(deal2.deal_persons.filter(person=self.target_person).count(), 2)
+        self.assertEqual(
+            deal2.deal_persons.filter(person=self.target_person, previous_person=self.source_person).count(),
+            1,
+        )
+        self.assertEqual(
+            deal2.deal_persons.filter(person=self.target_person, previous_person__isnull=True).count(),
+            1,
+        )
 
-        # 検証3: deal3 の DealPerson が target に移行されていること
+        # 検証3: deal3 の DealPerson が target に移行され previous_person に source が記録されていること
         self.assertFalse(deal3.deal_persons.filter(person=self.source_person).exists())
-        self.assertEqual(deal3.deal_persons.filter(person=self.target_person).count(), 1)
+        transferred3 = deal3.deal_persons.get(person=self.target_person)
+        self.assertEqual(transferred3.previous_person, self.source_person)
 
         # 検証4: 案件詳細画面で「Person <UUID>」が生露出せず、「マージ済み」文字列も存在せず、関係者が正常に1件表示されること
         resp1 = self.client.get(reverse("deals:deal_detail", kwargs={"pk": deal1.pk}))
