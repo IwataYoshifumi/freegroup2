@@ -1,8 +1,9 @@
 {% comment %}
 Contact プレビューの body 部分（14 番、仕様書 §11.3 / §11.4.4）。
 
-AJAX で返す HTML フラグメント。モーダル外枠（背景・閉じるボタン・JS フック）は
-ステップ3b で実装予定のため、本テンプレートは中身（タイトル + フィールド一覧）のみ。
+AJAX で返す HTML フラグメント。モーダル外枠（contact_create_duplicates.html の
+#previewModal：背景・閉じるボタン・JS フック、ステップ3b で実装済み）と組み合わせて
+使用する中身（タイトル + フィールド一覧）のみ。
 
 引数（context から）：
   contact: Contact

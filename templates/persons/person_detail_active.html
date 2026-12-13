@@ -480,9 +480,12 @@
             <li>
               {{ dc.person_a_id }} ↔ {{ dc.person_b_id }}
               <span class="app-muted">（rank={{ dc.rank }}, score={{ dc.score }}）</span>
-              <a href="#" class="is-disabled" aria-disabled="true" title="準備中">
-                詳細（準備中）
-              </a>
+              {% if dc.group_id %}
+                {% url 'duplicates:duplicate_group_detail' group_id=dc.group_id as dc_detail_url %}
+              {% else %}
+                {% url 'duplicates:duplicate_group_list' as dc_detail_url %}
+              {% endif %}
+              <a href="{% append_back_url dc_detail_url back %}">詳細</a>
             </li>
           {% endfor %}
         </ul>

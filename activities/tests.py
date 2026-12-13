@@ -445,7 +445,7 @@ class ActivityViewTests(TestCase):
         self.client.login(username="act_owner", password="password")
         url = reverse("activities:activity_list")
 
-        base_time = timezone.now()
+        base_time = timezone.localtime()
         act_past = Activity.objects.create(
             deal=self.deal,
             activity_type=ActivityType.PHONE,
@@ -793,7 +793,7 @@ class ActivityViewTests(TestCase):
         self.client.login(username="act_owner", password="password")
         url = reverse("activities:activity_list")
 
-        base_time = timezone.now()
+        base_time = timezone.localtime()
         act_email_old = Activity.objects.create(
             deal=self.deal,
             activity_type=ActivityType.EMAIL,

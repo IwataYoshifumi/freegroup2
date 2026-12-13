@@ -1180,6 +1180,52 @@ class ContactDetailViewTests(TestCase):
         self.assertNotIn("マージ画面へ", resp.content.decode())
         self.assertIn("マージ候補", resp.content.decode())
 
+    def test_n8_detail_sections_link_without_disabled_placeholder(self):
+        """N8b: contact_detail の重複候補・マージログ欄に「詳細（準備中）」が出ず正しい画面へリンクする。"""
+        import uuid
+        from django.utils import timezone
+        from duplicates.models import PersonMergeLog
+
+        other_grouped = Person.objects.create()
+        other_ungrouped = Person.objects.create()
+        gid = uuid.uuid4()
+        for other, grp in ((other_grouped, gid), (other_ungrouped, None)):
+            pa, pb = (
+                (self.person_a, other)
+                if self.person_a.id < other.id
+                else (other, self.person_a)
+            )
+            DuplicateCandidate.objects.create(
+                person_a=pa,
+                person_b=pb,
+                group_id=grp,
+                score=120,
+                rank=DuplicateCandidate.Rank.POSSIBLE_MID,
+                review_status=DuplicateCandidate.ReviewStatus.PENDING,
+                review_result=[],
+            )
+        merged_p = Person.objects.create(
+            status=Person.Status.MERGED, merged_into=self.person_a
+        )
+        log = PersonMergeLog.objects.create(
+            surviving_person=self.person_a,
+            merged_person=merged_p,
+            executed_at=timezone.now(),
+        )
+
+        resp = self.client.get(self._url())
+        self.assertEqual(resp.status_code, 200)
+        body = resp.content.decode()
+        self.assertNotIn("詳細（準備中）", body)
+        self.assertIn(
+            reverse("duplicates:duplicate_group_detail", kwargs={"group_id": gid}),
+            body,
+        )
+        self.assertIn(reverse("duplicates:duplicate_group_list"), body)
+        self.assertIn(
+            reverse("duplicates:merge_log_detail", kwargs={"pk": log.pk}), body
+        )
+
     def test_n9_previous_person(self):
         """N9: previous_person がある → context に含まれる。"""
         prev_person = Person.objects.create()
