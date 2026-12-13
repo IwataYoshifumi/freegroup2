@@ -1,0 +1,99 @@
+"""見積書画面の URL 定義（仕様書 §16.1 #1〜#4, #6, #7の一部, #8, #10, #12）。"""
+
+from django.urls import path
+
+from quotations.views import (
+    QuotationCancelView,
+    QuotationCopyView,
+    QuotationCreateWizardStep1View,
+    QuotationCreateWizardStep2View,
+    QuotationCreateWizardStep3View,
+    QuotationDetailView,
+    QuotationFinalizeView,
+    QuotationLinkDealView,
+    QuotationListView,
+    QuotationLoseView,
+    QuotationMarkSubmittedView,
+    QuotationReassignDealView,
+    QuotationReviseView,
+    QuotationUnfinalizeView,
+    QuotationUpdateView,
+)
+
+urlpatterns = [
+    path(
+        "quotations/",
+        QuotationListView.as_view(),
+        name="quotation_list",
+    ),
+    path(
+        "quotations/create/",
+        QuotationCreateWizardStep1View.as_view(),
+        name="quotation_create",
+    ),
+    path(
+        "quotations/create/step2/",
+        QuotationCreateWizardStep2View.as_view(),
+        name="quotation_create_step2",
+    ),
+    path(
+        "quotations/create/step3/",
+        QuotationCreateWizardStep3View.as_view(),
+        name="quotation_create_step3",
+    ),
+    path(
+        "quotations/<uuid:pk>/",
+        QuotationDetailView.as_view(),
+        name="quotation_detail",
+    ),
+    path(
+        "quotations/<uuid:pk>/edit/",
+        QuotationUpdateView.as_view(),
+        name="quotation_edit",
+    ),
+    path(
+        "quotations/<uuid:pk>/finalize/",
+        QuotationFinalizeView.as_view(),
+        name="quotation_finalize",
+    ),
+    path(
+        "quotations/<uuid:pk>/unfinalize/",
+        QuotationUnfinalizeView.as_view(),
+        name="quotation_unfinalize",
+    ),
+    path(
+        "quotations/<uuid:pk>/mark-submitted/",
+        QuotationMarkSubmittedView.as_view(),
+        name="quotation_mark_submitted",
+    ),
+    path(
+        "quotations/<uuid:pk>/lose/",
+        QuotationLoseView.as_view(),
+        name="quotation_lose",
+    ),
+    path(
+        "quotations/<uuid:pk>/cancel/",
+        QuotationCancelView.as_view(),
+        name="quotation_cancel",
+    ),
+    path(
+        "quotations/<uuid:pk>/revise/",
+        QuotationReviseView.as_view(),
+        name="quotation_revise",
+    ),
+    path(
+        "quotations/<uuid:pk>/copy/",
+        QuotationCopyView.as_view(),
+        name="quotation_copy",
+    ),
+    path(
+        "quotations/<uuid:pk>/reassign-deal/",
+        QuotationReassignDealView.as_view(),
+        name="quotation_reassign_deal",
+    ),
+    path(
+        "quotations/<uuid:pk>/link-deal/",
+        QuotationLinkDealView.as_view(),
+        name="quotation_link_deal",
+    ),
+]

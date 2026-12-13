@@ -141,7 +141,12 @@
           <label class="app-form__label" for="{{ form.quotation.id_for_label }}">
             {{ form.quotation.label }}{% if form.quotation.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
           </label>
-          {{ form.quotation }}
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <div style="flex: 1; min-width: 240px;">{{ form.quotation }}</div>
+            {% if search_quotation_url %}
+              <a href="{{ search_quotation_url }}" id="btn-search-quotation" class="app-btn app-btn--secondary app-btn--sm">見積書を検索して選ぶ</a>
+            {% endif %}
+          </div>
           {% if form.quotation.errors %}<div class="app-form__error">{{ form.quotation.errors }}</div>{% endif %}
         </div>
 
@@ -194,6 +199,23 @@
           var d = new Date();
           d.setDate(d.getDate() - 1);
           setActivityDate(d);
+        });
+      }
+      var dealSelect = document.getElementById('{{ form.deal.id_for_label }}');
+      var searchQuoteBtn = document.getElementById('btn-search-quotation');
+      if (dealSelect && searchQuoteBtn) {
+        searchQuoteBtn.addEventListener('click', function() {
+          try {
+            var u = new URL(searchQuoteBtn.href, window.location.origin);
+            if (dealSelect.value) {
+              u.searchParams.set('deal_id', dealSelect.value);
+              u.searchParams.delete('deal_none');
+            } else {
+              u.searchParams.delete('deal_id');
+              u.searchParams.set('deal_none', '1');
+            }
+            searchQuoteBtn.href = u.pathname + u.search;
+          } catch (e) {}
         });
       }
     })();

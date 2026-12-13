@@ -1,0 +1,89 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}見積作成 (2/3) 案件 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 840px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書作成 (2/3) 案件</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
+    <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">1. 宛先</span>
+    <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
+    <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">2. 案件</span>
+    <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
+    <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">3. 内容と確認</span>
+  </div>
+
+  <div class="app-alert app-alert--info" style="margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 16px;">
+    <div><strong>宛先会社:</strong> {% if company %}{{ company.organization }}{% else %}（未設定）{% endif %}</div>
+    <div><strong>相手先担当者:</strong> {% if person %}{{ person.display_name }}{% else %}（未設定）{% endif %}</div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+      <h2 style="font-size: 16px; margin: 0;">紐づく案件・別の案件を選択</h2>
+      <a href="{{ search_deal_url }}" class="app-btn app-btn--secondary app-btn--sm">別の案件を案件名で検索</a>
+    </div>
+
+    <form method="post">
+      {% csrf_token %}
+
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        {% if selected_deal_extra %}
+          <label style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--app-color-primary, #2563eb); background: #eff6ff; border-radius: 6px; cursor: pointer;">
+            <input type="radio" name="deal_choice" value="{{ selected_deal_extra.pk }}" checked>
+            <div>
+              <strong>{{ selected_deal_extra.name }}</strong>
+              <span class="app-badge app-badge--neutral" style="margin-left: 6px;">{{ selected_deal_extra.get_stage_display }}</span>
+              <div style="font-size: 12px; color: var(--app-muted, #64748b);">
+                会社: {{ selected_deal_extra.company.organization|default:"未設定" }} / 担当: {{ selected_deal_extra.owner|default:"-" }}
+              </div>
+            </div>
+          </label>
+        {% endif %}
+
+        {% for d in related_deals %}
+          <label style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 6px; cursor: pointer;">
+            <input type="radio" name="deal_choice" value="{{ d.pk }}" {% if selected_deal and selected_deal.pk == d.pk %}checked{% endif %}>
+            <div>
+              <strong>{{ d.name }}</strong>
+              <span class="app-badge app-badge--neutral" style="margin-left: 6px;">{{ d.get_stage_display }}</span>
+              <div style="font-size: 12px; color: var(--app-muted, #64748b);">
+                会社: {{ d.company.organization|default:"未設定" }} / 担当: {{ d.owner|default:"-" }}
+              </div>
+            </div>
+          </label>
+        {% endfor %}
+
+        {% if not related_deals and not selected_deal_extra %}
+          <p style="font-size: 13px; color: var(--app-muted, #64748b); margin: 4px 0;">
+            選択した宛先に紐づく案件は見つかりませんでした。「別の案件を案件名で検索」または「案件なしで作る」をお選びください。
+          </p>
+        {% endif %}
+
+        <label style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 6px; cursor: pointer; background: #f8fafc;">
+          <input type="radio" name="deal_choice" value="__none__" {% if not selected_deal %}checked{% endif %}>
+          <div>
+            <strong>案件なしで作る</strong>
+            <div style="font-size: 12px; color: var(--app-muted, #64748b);">案件を紐づけずに作成します（あとから紐づけることもできます）</div>
+          </div>
+        </label>
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 24px;">
+        <button type="submit" name="wizard_action" value="back" class="app-btn">戻る（1. 宛先へ）</button>
+        <button type="submit" name="wizard_action" value="next" class="app-btn app-btn--primary">次へ（3. 内容と確認）</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

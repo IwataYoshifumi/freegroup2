@@ -246,6 +246,14 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["can_reassign_primary_person"] = can_reassign_deal_primary_person(
             self.request.user, deal
         )
+        from quotations.permissions import is_document_admin
+
+        context["can_create_quotation"] = can_view_deal(
+            self.request.user, deal
+        ) and (
+            self.request.user.has_perm("quotations.add_quotation")
+            or is_document_admin(self.request.user)
+        )
         from attachments.forms import AttachmentUploadForm
 
         context["attachment_form"] = AttachmentUploadForm()

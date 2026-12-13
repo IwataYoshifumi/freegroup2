@@ -70,3 +70,16 @@ def validate_decimal_precision_for_currency(value: Decimal | None, currency_code
     spec = get_currency_spec(currency_code)
     quantized = value.quantize(spec.quantum)
     return value == quantized
+
+
+def format_currency_amount(amount: Decimal | None, currency_code: str) -> str:
+    """金額を通貨記号・桁区切り・小数桁付きで整形して返す（None は '—'）。"""
+    if amount is None:
+        return "—"
+    spec = CURRENCIES.get((currency_code or "").strip().upper())
+    if spec is None:
+        return f"{amount:,}"
+    quantized = Decimal(amount).quantize(spec.quantum)
+    if spec.decimal_places <= 0:
+        return f"{spec.symbol}{quantized:,.0f}"
+    return f"{spec.symbol}{quantized:,.{spec.decimal_places}f}"

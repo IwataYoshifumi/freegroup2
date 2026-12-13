@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
-from quotations.currencies import CURRENCIES
+from quotations.currencies import CURRENCIES, format_currency_amount
 from quotations.models.choices import OrderChannel, QuotationStatus, RoundingMethod
 
 
@@ -202,6 +202,38 @@ class Quotation(models.Model):
     def can_be_revised(self) -> bool:
         """状態が確定・提出済（失効含む）なら True。"""
         return self.status in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED)
+
+    @property
+    def currency_display(self) -> str:
+        """フォームと同じ通貨表示名（例: '日本円 (JPY)'）を返す。"""
+        spec = CURRENCIES.get(self.currency)
+        return spec.name if spec is not None else self.currency
+
+    @property
+    def display_status(self) -> str:
+        """失効状態を含めた表示用ステータス名を返す（§6.2）。"""
+        label = self.get_status_display()
+        if self.is_expired:
+            return f"{label}（失効）"
+        return label
+
+    @property
+    def display_recipient(self) -> str:
+        """一覧・検索用の宛先表示名を返す（確定後はスナップショット優先）。"""
+        if self.status != QuotationStatus.DRAFT and self.recipient_name:
+            return self.recipient_name
+        if self.company_id is not None:
+            return self.company.organization
+        if self.person_id is not None:
+            return str(self.person)
+        return ""
+
+    @property
+    def formatted_total(self) -> str:
+        """下書きは '—'、確定以降は通貨整形済みの税込合計を返す（§6.7）。"""
+        if self.status == QuotationStatus.DRAFT or self.total is None:
+            return "—"
+        return format_currency_amount(self.total, self.currency)
 
     def calculate_totals(self):
         """共通の金額計算関数（§5.6）で合計・税率別内訳を計算して返す。"""

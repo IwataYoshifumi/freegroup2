@@ -1,0 +1,130 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}見積一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 1120px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書一覧</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% if can_create %}
+        {% url 'quotations:quotation_create' as create_url %}
+        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規作成</a>
+      {% endif %}
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+    <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+      <div>
+        <label style="display: block; font-size: 12px;">検索（番号・件名・会社・案件）</label>
+        <input type="text" name="q" value="{{ current_q }}" class="app-input" placeholder="キーワード">
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">状態</label>
+        <select name="status" class="app-select app-input">
+          {% for val, label in status_choices %}
+            <option value="{{ val }}" {% if current_status == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">案件</label>
+        <select name="deal_filter" class="app-select app-input">
+          <option value="">すべて</option>
+          <option value="assigned" {% if current_deal_filter == 'assigned' %}selected{% endif %}>案件あり</option>
+          <option value="none" {% if current_deal_filter == 'none' %}selected{% endif %}>案件なし</option>
+        </select>
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">見積日（開始）</label>
+        <input type="date" name="date_from" value="{{ current_date_from }}" class="app-input app-input--date">
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">見積日（終了）</label>
+        <input type="date" name="date_to" value="{{ current_date_to }}" class="app-input app-input--date">
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">並び替え</label>
+        <select name="sort" class="app-select app-input">
+          <option value="-issued_on" {% if current_sort == '-issued_on' %}selected{% endif %}>見積日が新しい順</option>
+          <option value="issued_on" {% if current_sort == 'issued_on' %}selected{% endif %}>見積日が古い順</option>
+          <option value="-total" {% if current_sort == '-total' %}selected{% endif %}>金額が高い順</option>
+          <option value="total" {% if current_sort == 'total' %}selected{% endif %}>金額が低い順</option>
+          <option value="-updated_at" {% if current_sort == '-updated_at' %}selected{% endif %}>更新が新しい順</option>
+          <option value="-number" {% if current_sort == '-number' %}selected{% endif %}>見積番号の降順</option>
+          <option value="number" {% if current_sort == 'number' %}selected{% endif %}>見積番号の昇順</option>
+        </select>
+      </div>
+      <button type="submit" class="app-btn app-btn--primary">絞り込む</button>
+    </form>
+  </section>
+
+  <section class="app-card" style="padding: 16px;">
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%;">
+        <thead>
+          <tr>
+            <th>見積番号</th>
+            <th>状態</th>
+            <th>件名</th>
+            <th>宛先</th>
+            <th>案件</th>
+            <th>見積日</th>
+            <th>有効期限</th>
+            <th style="text-align: right;">税込合計</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for q in quotations %}
+            <tr>
+              <td style="white-space: nowrap;">
+                {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
+                <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ q.display_number }}</a>
+              </td>
+              <td style="white-space: nowrap;">
+                <span class="app-badge app-badge--neutral">{{ q.display_status }}</span>
+              </td>
+              <td>
+                {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
+                <a href="{% append_back_url detail_url back %}">{{ q.title }}</a>
+              </td>
+              <td>{{ q.display_recipient|default:"-" }}</td>
+              <td>
+                {% if q.deal_id %}
+                  {% if q.deal_id in visible_deal_ids %}
+                    {% url 'deals:deal_detail' pk=q.deal_id as deal_url %}
+                    <a href="{% append_back_url deal_url back %}">{{ q.deal.name }}</a>
+                  {% else %}
+                    {{ q.deal.name }}
+                  {% endif %}
+                {% else %}
+                  <span style="color: var(--app-muted, #64748b);">案件なし</span>
+                {% endif %}
+              </td>
+              <td style="white-space: nowrap;">{{ q.issued_on|date:"Y-m-d" }}</td>
+              <td style="white-space: nowrap;">{{ q.valid_until|date:"Y-m-d"|default:"-" }}</td>
+              <td style="text-align: right; white-space: nowrap;">{{ q.formatted_total }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="8" style="text-align: center; color: var(--app-muted, #64748b);">
+                該当する見積書はありません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if is_paginated %}
+      {% include "persons/_pagination.html" %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

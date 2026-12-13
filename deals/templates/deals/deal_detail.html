@@ -34,6 +34,14 @@
           {% endwith %}
           {% endwith %}
         {% endif %}
+        {% if can_create_quotation %}
+          {% url 'quotations:quotation_create' as q_create_url %}
+          {% with deal_id_str=deal.id|stringformat:"s" %}
+          {% with q_url=q_create_url|add:"?deal_id="|add:deal_id_str %}
+          <a href="{% append_back_url q_url back %}" class="app-btn app-btn--primary">新規見積作成</a>
+          {% endwith %}
+          {% endwith %}
+        {% endif %}
       </div>
       <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
         {% back_all_link back %}

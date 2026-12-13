@@ -68,15 +68,11 @@ class ActivityForm(forms.ModelForm):
                 else:
                     q_qs = q_qs.filter(deal__isnull=True)
             else:
-                target_deal_id = (
-                    self.instance.deal_id
-                    if self.instance.pk
-                    else self.initial.get("deal")
-                )
+                target_deal_id = self.initial.get("deal")
+                if not target_deal_id and not self.instance._state.adding:
+                    target_deal_id = self.instance.deal_id
                 if target_deal_id:
                     q_qs = q_qs.filter(deal_id=target_deal_id)
-                elif self.instance.pk:
-                    q_qs = q_qs.filter(deal__isnull=True)
                 else:
                     q_qs = q_qs.filter(deal__isnull=True)
             self.fields["quotation"].queryset = q_qs

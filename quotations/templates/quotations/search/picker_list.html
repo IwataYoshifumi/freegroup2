@@ -1,0 +1,70 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ page_title }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 1000px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">{{ page_title }}</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <a href="{{ next_url }}" class="app-btn">元の画面に戻る</a>
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+    <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <input type="hidden" name="param" value="{{ param_name }}">
+      {% for key, val in extra_hidden_params %}
+        <input type="hidden" name="{{ key }}" value="{{ val }}">
+      {% endfor %}
+      <div style="flex: 1; min-width: 240px;">
+        <label class="app-field__label" for="id_picker_q">検索キーワード</label>
+        <input type="text" id="id_picker_q" name="q" value="{{ current_q }}" class="app-input" placeholder="{{ search_placeholder }}">
+      </div>
+      <button type="submit" class="app-btn app-btn--primary">検索</button>
+    </form>
+  </section>
+
+  <section class="app-card" style="padding: 16px;">
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%;">
+        <thead>
+          <tr>
+            <th style="width: 90px;">操作</th>
+            {% for header in table_headers %}
+              <th>{{ header }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>
+                <a href="{{ row.select_url }}" class="app-btn app-btn--primary app-btn--sm">選択</a>
+              </td>
+              {% for cell in row.cells %}
+                <td>{{ cell }}</td>
+              {% endfor %}
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="{{ table_headers|length|add:1 }}" style="text-align: center; color: var(--app-muted, #64748b);">
+                該当する候補はありません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if is_paginated %}
+      {% include "persons/_pagination.html" %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

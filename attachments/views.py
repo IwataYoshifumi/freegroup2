@@ -131,6 +131,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             quotation = get_object_or_404(Quotation, pk=quotation_id)
             if not can_edit_quotation(request.user, quotation):
                 raise PermissionDenied
+            redirect_url = reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
         elif invoice_id:
             from quotations.models import Invoice
             from quotations.permissions import can_edit_invoice
@@ -149,6 +150,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 messages.error(request, "見積項目に添付できるのは見出し行だけです。")
                 return redirect(request.POST.get("next") or request.GET.get("next") or redirect_url)
             quotation_item = probe
+            redirect_url = reverse("quotations:quotation_detail", kwargs={"pk": quotation_item.quotation_id})
 
         next_url = request.POST.get("next") or request.GET.get("next")
         if next_url:
@@ -262,6 +264,10 @@ class AttachmentDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
             return reverse("deals:deal_detail", kwargs={"pk": self.attachment.deal_id})
         elif self.attachment.activity_id:
             return reverse("activities:activity_detail", kwargs={"pk": self.attachment.activity_id})
+        elif self.attachment.quotation_id:
+            return reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_id})
+        elif self.attachment.quotation_item_id:
+            return reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_item.quotation_id})
         return reverse("home")
 
     def get(self, request, *args, **kwargs):
@@ -312,5 +318,9 @@ class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View
             return redirect("deals:deal_detail", pk=attachment.deal_id)
         elif attachment.activity_id:
             return redirect("activities:activity_detail", pk=attachment.activity_id)
+        elif attachment.quotation_id:
+            return redirect("quotations:quotation_detail", pk=attachment.quotation_id)
+        elif attachment.quotation_item_id:
+            return redirect("quotations:quotation_detail", pk=attachment.quotation_item.quotation_id)
         return redirect("home")
 

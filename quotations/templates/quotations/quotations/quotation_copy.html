@@ -1,0 +1,56 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}別の案件へコピー — {{ quotation.display_number }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書をコピーする</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <p style="margin: 0 0 12px;">コピー元：<strong>{{ quotation.display_number }} {{ quotation.title }}</strong></p>
+    <p style="font-size: 13px; color: var(--app-muted, #64748b); margin: 0 0 16px;">
+      新しい見積番号で下書きとしてコピーします。明細の品目参照や原価・粗利率も引き継がれます。
+    </p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.target_deal }}
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">{{ form.non_field_errors }}</div>
+      {% endif %}
+      <div class="app-field">
+        <label class="app-field__label">{{ form.target_deal.label }}</label>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px;">
+          <span>
+            {% if selected_deal %}
+              <strong>{{ selected_deal.name }}</strong>（{{ selected_deal.company.organization|default:"会社未設定" }}）
+            {% else %}
+              <span style="color: var(--app-muted, #64748b);">案件なし</span>
+            {% endif %}
+          </span>
+          <div style="display: flex; gap: 8px;">
+            <a href="{{ search_deal_url }}" class="app-btn app-btn--secondary app-btn--sm">案件を検索して選ぶ</a>
+            {% if selected_deal %}
+              <a href="{% url 'quotations:quotation_copy' pk=quotation.pk %}?clear=1" class="app-btn app-btn--sm">案件なしにする</a>
+            {% endif %}
+          </div>
+        </div>
+        {% if form.target_deal.errors %}
+          <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ form.target_deal.errors }}</div>
+        {% endif %}
+      </div>
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="submit" class="app-btn app-btn--primary">コピーを作成する</button>
+        <a href="{% url 'quotations:quotation_detail' pk=quotation.pk %}" class="app-btn">詳細に戻る</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

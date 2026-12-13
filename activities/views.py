@@ -424,6 +424,19 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         deal_id = self.request.GET.get("deal_id") or self.request.GET.get("deal")
         if deal_id:
             initial["deal"] = deal_id
+        quotation_id = self.request.GET.get("quotation_id") or self.request.GET.get("quotation")
+        if quotation_id:
+            try:
+                from quotations.models import Quotation
+                from quotations.permissions import can_view_quotation
+
+                q_obj = Quotation.objects.filter(pk=quotation_id).first()
+                if q_obj is not None and can_view_quotation(self.request.user, q_obj):
+                    initial["quotation"] = str(q_obj.id)
+                    if q_obj.deal_id and not deal_id:
+                        initial["deal"] = str(q_obj.deal_id)
+            except Exception:
+                pass
         campaign_id = self.request.GET.get("campaign") or self.request.GET.get("campaign_id")
         if campaign_id:
             initial["campaign"] = campaign_id
@@ -535,6 +548,18 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
 
         context["back"] = BackNavigator(self.request)
         context["active_menu"] = "activities:activity_list"
+        from urllib.parse import urlencode
+
+        deal_id = self.request.GET.get("deal_id") or self.request.GET.get("deal") or ""
+        search_params = {
+            "next": self.request.get_full_path(),
+            "param": "quotation_id",
+        }
+        if deal_id:
+            search_params["deal_id"] = deal_id
+        context["search_quotation_url"] = (
+            reverse("quotations:search_quotations") + "?" + urlencode(search_params)
+        )
         return context
 
 
@@ -545,6 +570,23 @@ class ActivityUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView
     form_class = ActivityForm
     template_name = "activities/activity_form.html"
     permission_required = "activities.change_activity"
+
+    def get_initial(self):
+        initial = super().get_initial()
+        quotation_id = self.request.GET.get("quotation_id") or self.request.GET.get("quotation")
+        if quotation_id:
+            try:
+                from quotations.models import Quotation
+                from quotations.permissions import can_view_quotation
+
+                q_obj = Quotation.objects.filter(pk=quotation_id).first()
+                if q_obj is not None and can_view_quotation(self.request.user, q_obj):
+                    initial["quotation"] = str(q_obj.id)
+                    if q_obj.deal_id and not self.object.deal_id:
+                        initial["deal"] = str(q_obj.deal_id)
+            except Exception:
+                pass
+        return initial
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -586,6 +628,17 @@ class ActivityUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView
         context["is_wizard"] = (self.request.GET.get("wizard") == "1" or self.request.POST.get("wizard") == "1")
         context["back"] = BackNavigator(self.request)
         context["active_menu"] = "activities:activity_list"
+        from urllib.parse import urlencode
+
+        search_params = {
+            "next": self.request.get_full_path(),
+            "param": "quotation_id",
+        }
+        if self.object and self.object.deal_id:
+            search_params["deal_id"] = str(self.object.deal_id)
+        context["search_quotation_url"] = (
+            reverse("quotations:search_quotations") + "?" + urlencode(search_params)
+        )
         return context
 
 

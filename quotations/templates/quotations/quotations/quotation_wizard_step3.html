@@ -1,0 +1,70 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}見積作成 (3/3) 内容と確認 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 840px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書作成 (3/3) 内容と確認</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
+    <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">1. 宛先</span>
+    <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
+    <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">2. 案件</span>
+    <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
+    <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">3. 内容と確認</span>
+  </div>
+
+  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+    <h2 style="font-size: 15px; margin: 0 0 10px;">選択内容の確認</h2>
+    <dl style="display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; margin: 0; font-size: 13px;">
+      <dt>宛先会社</dt><dd>{% if company %}{{ company.organization }}{% else %}（未設定）{% endif %}</dd>
+      <dt>相手先担当者</dt><dd>{% if person %}{{ person.display_name }}{% else %}（未設定）{% endif %}</dd>
+      <dt>案件</dt><dd>{% if deal %}{{ deal.name }}（会社: {{ deal.company.organization|default:"未設定" }}）{% else %}案件なし{% endif %}</dd>
+    </dl>
+  </section>
+
+  {% if company_mismatch_warning %}
+    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+      {{ company_mismatch_warning }}
+    </div>
+  {% endif %}
+
+  <section class="app-card" style="padding: 20px;">
+    <form method="post">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+        {% for field in form %}
+          <div class="app-field" {% if field.name == 'title' or field.name == 'note' or field.name == 'memo' %}style="grid-column: 1 / -1;"{% endif %}>
+            <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+              <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ field.errors }}</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 24px;">
+        <button type="submit" name="wizard_action" value="back" formnovalidate class="app-btn">戻る（2. 案件へ）</button>
+        <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary">この内容で見積書を作成する</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

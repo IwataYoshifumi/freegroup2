@@ -1,5 +1,9 @@
 {# 見積・請求サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
 <nav class="app-sidebar" aria-label="見積・請求メニュー">
+  {% if perms.quotations.view_quotation %}
+    <div class="app-sidebar__section-title">帳票</div>
+    <a href="{% url 'quotations:quotation_list' %}" {% if active_menu == 'quotations:quotation_list' %}class="is-active"{% endif %}>見積書</a>
+  {% endif %}
   <div class="app-sidebar__section-title">マスタ・設定</div>
   {% if perms.quotations.view_quotation or perms.quotations.view_invoice or perms.quotations.manage_item %}
     <a href="{% url 'quotations:item_list' %}" {% if active_menu == 'quotations:item_list' %}class="is-active"{% endif %}>品目一覧</a>
