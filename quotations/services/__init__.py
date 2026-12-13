@@ -20,8 +20,10 @@ from .merge_transfer import (
 )
 from .numbering import format_document_number, issue_document_number
 from .pdf import (
+    build_order_form_pdf_filename,
     build_order_receipt_pdf_filename,
     build_quotation_pdf_filename,
+    generate_order_form_pdf_bytes,
     generate_order_receipt_pdf_bytes,
     generate_quotation_pdf_bytes,
     get_canonical_order_receipt_attachment,
@@ -88,6 +90,7 @@ __all__ = [
     "add_quotation_item_from_catalog",
     "apply_rounding",
     "build_deal_quotation_summary",
+    "build_order_form_pdf_filename",
     "build_order_receipt_pdf_filename",
     "build_quotation_email_defaults",
     "build_quotation_item_tree_rows",
@@ -105,6 +108,7 @@ __all__ = [
     "delete_quotation_item",
     "finalize_quotation",
     "format_document_number",
+    "generate_order_form_pdf_bytes",
     "generate_order_receipt_pdf_bytes",
     "generate_quotation_pdf_bytes",
     "get_canonical_order_receipt_attachment",

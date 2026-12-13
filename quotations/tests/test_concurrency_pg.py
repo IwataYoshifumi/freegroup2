@@ -14,8 +14,8 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.transaction import TransactionManagementError
-from django.test import TransactionTestCase
-
+from django.test import Client, TransactionTestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from attachments.models import Attachment
@@ -435,3 +435,63 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
             ).count(),
             1,
         )
+
+    def test_concurrent_public_web_confirm_posts_only_one_orders(self):
+        """公開確認ページへの二重 POST が並行実行されても、受注は 1 回だけであること（§8.1 / §8.2）。"""
+        quotation = create_quotation(
+            self.user,
+            company=self.company,
+            title="公開同時送信テスト",
+            issued_on=date(2026, 12, 13),
+        )
+        add_quotation_item(
+            quotation,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("40000"),
+            tax_category=self.tax10,
+        )
+        quotation = finalize_quotation(quotation.pk, self.user)
+        confirm_url = reverse(
+            "quotations:public_quotation_order_confirm",
+            kwargs={"token": quotation.order_token},
+        )
+
+        barrier = threading.Barrier(2)
+        status_codes: list[int] = []
+        errors: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _post_worker(idx: int):
+            try:
+                cli = Client()
+                barrier.wait(timeout=10)
+                resp = cli.post(
+                    confirm_url,
+                    {
+                        "orderer_name": f"顧客{idx}",
+                        "orderer_email": f"cust{idx}@example.jp",
+                        "confirm_checked": "on",
+                    },
+                )
+                with lock:
+                    status_codes.append(resp.status_code)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    errors.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_post_worker, args=(1,))
+        t2 = threading.Thread(target=_post_worker, args=(2,))
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(status_codes), [200, 302])
+        quotation.refresh_from_db()
+        self.assertEqual(quotation.status, QuotationStatus.WON)

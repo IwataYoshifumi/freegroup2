@@ -449,3 +449,90 @@ class QuotationCancelOrderForm(forms.Form):
         if not val:
             raise ValidationError("取り消し理由は必須です。")
         return val
+
+
+class PublicWebOrderForm(forms.Form):
+    """公開発注確認ページからの Web 発注入力フォーム（§8.2）。"""
+
+    orderer_name = forms.CharField(
+        label="発注者氏名",
+        max_length=255,
+        required=True,
+        error_messages={"required": "発注者氏名を入力してください。"},
+        widget=forms.TextInput(attrs={"class": "app-input", "placeholder": "例: 山田 太郎"}),
+    )
+    orderer_organization = forms.CharField(
+        label="会社名・部署",
+        max_length=255,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "app-input", "placeholder": "例: 株式会社〇〇 開発部"}),
+    )
+    orderer_email = forms.EmailField(
+        label="メールアドレス",
+        max_length=255,
+        required=True,
+        error_messages={
+            "required": "メールアドレスを入力してください。",
+            "invalid": "正しいメールアドレス形式で入力してください。",
+        },
+        widget=forms.EmailInput(
+            attrs={"class": "app-input", "placeholder": "例: order@example.co.jp"}
+        ),
+    )
+    orderer_phone = forms.CharField(
+        label="電話番号",
+        max_length=50,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "app-input", "placeholder": "例: 03-1234-5678"}),
+    )
+    customer_order_number = forms.CharField(
+        label="先方注文番号",
+        max_length=100,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "app-input", "placeholder": "例: PO-2026-001"}),
+    )
+    orderer_comment = forms.CharField(
+        label="コメント",
+        required=False,
+        widget=forms.Textarea(
+            attrs={"class": "app-textarea app-input", "rows": 3, "placeholder": "連絡事項があればご入力ください"}
+        ),
+    )
+    confirm_checked = forms.BooleanField(
+        label="見積内容で発注します",
+        required=True,
+        error_messages={"required": "「見積内容で発注します」にチェックを入れてください。"},
+        widget=forms.CheckboxInput(attrs={"class": "qpub-checkbox__input"}),
+    )
+
+    def __init__(self, *args, quotation: Quotation | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.is_bound and quotation is not None:
+            if quotation.company_id is not None:
+                default_org = (
+                    quotation.recipient_name or quotation.company.organization or ""
+                ).strip()
+            else:
+                default_org = ""
+            self.initial.setdefault("orderer_organization", default_org)
+
+    def clean_orderer_name(self):
+        val = (self.cleaned_data.get("orderer_name") or "").strip()
+        if not val:
+            raise ValidationError("発注者氏名を入力してください。")
+        return val
+
+    def clean_orderer_organization(self):
+        return (self.cleaned_data.get("orderer_organization") or "").strip()
+
+    def clean_orderer_email(self):
+        return (self.cleaned_data.get("orderer_email") or "").strip()
+
+    def clean_orderer_phone(self):
+        return (self.cleaned_data.get("orderer_phone") or "").strip()
+
+    def clean_customer_order_number(self):
+        return (self.cleaned_data.get("customer_order_number") or "").strip()
+
+    def clean_orderer_comment(self):
+        return (self.cleaned_data.get("orderer_comment") or "").strip()

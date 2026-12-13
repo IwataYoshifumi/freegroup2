@@ -1,0 +1,16 @@
+{% extends "quotations/public/public_base.html" %}
+
+{% block title %}ページの有効期限が切れました{% endblock %}
+{% block container_class %}qpub-container qpub-container--narrow{% endblock %}
+
+{% block content %}
+  <section class="app-card qpub-card">
+    <h1 class="qpub-title">ページの有効期限が切れました</h1>
+    <p>ページの有効期限が切れました。お手数ですが、見積のページから開き直してください。</p>
+    {% if detail_url %}
+      <div class="qpub-form-actions">
+        <a href="{{ detail_url }}" class="app-btn app-btn--primary">見積のページへ戻る</a>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

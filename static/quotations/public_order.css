@@ -1,0 +1,225 @@
+/* 公開発注確認ページ専用スタイル（インライン style 禁止 / CSP style-src 'self' 対応） */
+
+.qpub-body {
+  background-color: #f8fafc;
+  color: #0f172a;
+  margin: 0;
+  padding: 24px 16px 48px;
+}
+
+.qpub-container {
+  max-width: 960px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.qpub-container--narrow {
+  max-width: 680px;
+}
+
+.qpub-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.qpub-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.qpub-brand__logo {
+  max-height: 44px;
+  max-width: 180px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.qpub-brand__name {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.qpub-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.qpub-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qpub-card {
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.qpub-section-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0 0 12px;
+}
+
+.qpub-sub-title {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0 0 8px;
+}
+
+.qpub-alert {
+  margin-bottom: 16px;
+}
+
+.qpub-dl {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.qpub-dl--compact {
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+}
+
+.qpub-dd-right {
+  text-align: right;
+  margin: 0;
+}
+
+.qpub-dd-total {
+  font-weight: 700;
+}
+
+.qpub-pre-wrap {
+  white-space: pre-wrap;
+}
+
+.qpub-muted {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.qpub-table {
+  width: 100%;
+}
+
+.qpub-th-right,
+.qpub-td-right {
+  text-align: right;
+}
+
+.qpub-td-nowrap {
+  white-space: nowrap;
+}
+
+.qpub-td-center {
+  text-align: center;
+}
+
+.qpub-row-heading .qpub-item-name,
+.qpub-row-heading .qpub-td-right {
+  font-weight: 700;
+}
+
+.qpub-item-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qpub-item-note {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.qpub-indent-0 {
+  padding-left: 0;
+}
+
+.qpub-indent-1 {
+  padding-left: 20px;
+}
+
+.qpub-indent-2 {
+  padding-left: 40px;
+}
+
+.qpub-indent-3 {
+  padding-left: 60px;
+}
+
+.qpub-indent-4 {
+  padding-left: 80px;
+}
+
+.qpub-totals-box {
+  max-width: 360px;
+  margin-left: auto;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.qpub-breakdown {
+  margin-top: 10px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 8px;
+  font-size: 12px;
+}
+
+.qpub-breakdown__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.qpub-form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.qpub-form-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+
+.qpub-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.qpub-checkbox__input {
+  width: 18px;
+  height: 18px;
+}
+
+.qpub-field-error {
+  color: #dc2626;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.qpub-required-mark {
+  color: #dc2626;
+  margin-left: 4px;
+}

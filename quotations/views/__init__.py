@@ -9,6 +9,15 @@ from .master_views import (
     ItemSearchView,
     ItemUpdateView,
 )
+from .public_views import (
+    PublicQuotationLogoView,
+    PublicQuotationOrderConfirmView,
+    PublicQuotationOrderDetailView,
+    PublicQuotationOrderDoneView,
+    PublicQuotationOrderFormPdfView,
+    PublicQuotationOrderInputView,
+    PublicQuotationPdfView,
+)
 from .quotation_item_views import (
     QuotationItemAddView,
     QuotationItemAttachmentsView,
@@ -64,6 +73,13 @@ __all__ = [
     "ItemSearchView",
     "ItemUpdateView",
     "PersonPickerView",
+    "PublicQuotationLogoView",
+    "PublicQuotationOrderConfirmView",
+    "PublicQuotationOrderDetailView",
+    "PublicQuotationOrderDoneView",
+    "PublicQuotationOrderFormPdfView",
+    "PublicQuotationOrderInputView",
+    "PublicQuotationPdfView",
     "QuotationCancelOrderView",
     "QuotationCancelView",
     "QuotationCopyView",

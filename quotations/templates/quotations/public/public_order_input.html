@@ -1,0 +1,75 @@
+{% extends "quotations/public/public_base.html" %}
+
+{% block title %}Web 発注入力 — {{ quote.display_number }}{% endblock %}
+{% block container_class %}qpub-container qpub-container--narrow{% endblock %}
+
+{% block content %}
+  <header class="qpub-header">
+    <div>
+      <div class="qpub-brand">
+        {% if company_profile.has_logo %}
+          <img src="{% url 'quotations:public_quotation_logo' token=token %}"
+               alt="{{ company_profile.name }}"
+               class="qpub-brand__logo">
+        {% endif %}
+        <span class="qpub-brand__name">{{ company_profile.name }}</span>
+      </div>
+      <h1 class="qpub-title">Web 発注（入力）</h1>
+    </div>
+    <div class="qpub-actions">
+      <a href="{% url 'quotations:public_quotation_detail' token=token %}" class="app-btn">見積内容に戻る</a>
+    </div>
+  </header>
+
+  <section class="app-card qpub-card">
+    <p>
+      対象見積：<strong>{{ quote.display_number }} {{ quote.title }}</strong>（税込合計：<strong>{{ quote.total_display }}</strong>）
+    </p>
+
+    {% if order_error %}
+      <div class="app-alert app-alert--danger qpub-alert" role="alert">
+        {{ order_error }}
+      </div>
+    {% endif %}
+
+    <form method="post" action="{% url 'quotations:public_quotation_order' token=token %}">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger qpub-alert" role="alert">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <div class="qpub-form-fields">
+        {% for field in form %}
+          {% if field.name == 'confirm_checked' %}
+            <div class="app-field">
+              <label class="qpub-checkbox" for="{{ field.id_for_label }}">
+                {{ field }}
+                <span>{{ field.label }}<span class="qpub-required-mark">*</span></span>
+              </label>
+              {% if field.errors %}
+                <div class="qpub-field-error">{{ field.errors }}</div>
+              {% endif %}
+            </div>
+          {% else %}
+            <div class="app-field">
+              <label class="app-field__label" for="{{ field.id_for_label }}">
+                {{ field.label }}{% if field.field.required %}<span class="qpub-required-mark">*</span>{% endif %}
+              </label>
+              {{ field }}
+              {% if field.errors %}
+                <div class="qpub-field-error">{{ field.errors }}</div>
+              {% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+
+      <div class="qpub-form-actions">
+        <button type="submit" class="app-btn app-btn--primary">入力内容を確認する</button>
+        <a href="{% url 'quotations:public_quotation_detail' token=token %}" class="app-btn">キャンセル</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

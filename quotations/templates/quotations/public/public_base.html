@@ -1,0 +1,20 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="same-origin">
+  <title>{% block title %}発注確認ページ{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'quotations/public_order.css' %}">
+  <link rel="icon" href="{% static 'images/app_favicon_16x16.png' %}" sizes="16x16" type="image/png">
+  <link rel="icon" href="{% static 'images/app_favicon_32x32.png' %}" sizes="32x32" type="image/png">
+  <script src="{% static 'js/app.js' %}" defer></script>
+</head>
+<body class="qpub-body">
+  <main class="{% block container_class %}qpub-container{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

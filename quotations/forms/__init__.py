@@ -1,6 +1,7 @@
 from .masters import CompanyProfileForm, ItemCategoryForm, ItemForm
 from .quotation_items import QuotationItemForm
 from .quotations import (
+    PublicWebOrderForm,
     QuotationCancelOrderForm,
     QuotationCopyForm,
     QuotationHeaderForm,
@@ -16,6 +17,7 @@ __all__ = [
     "CompanyProfileForm",
     "ItemCategoryForm",
     "ItemForm",
+    "PublicWebOrderForm",
     "QuotationCancelOrderForm",
     "QuotationCopyForm",
     "QuotationHeaderForm",

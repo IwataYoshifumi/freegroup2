@@ -1,0 +1,59 @@
+{% extends "quotations/public/public_base.html" %}
+
+{% block title %}Web 発注確認 — {{ quote.display_number }}{% endblock %}
+{% block container_class %}qpub-container qpub-container--narrow{% endblock %}
+
+{% block content %}
+  <header class="qpub-header">
+    <div>
+      <div class="qpub-brand">
+        {% if company_profile.has_logo %}
+          <img src="{% url 'quotations:public_quotation_logo' token=token %}"
+               alt="{{ company_profile.name }}"
+               class="qpub-brand__logo">
+        {% endif %}
+        <span class="qpub-brand__name">{{ company_profile.name }}</span>
+      </div>
+      <h1 class="qpub-title">Web 発注（内容確認）</h1>
+    </div>
+  </header>
+
+  <section class="app-card qpub-card">
+    <p>以下の内容で発注いたします。内容をご確認のうえ、「この内容で発注を確定する」を押してください。</p>
+
+    <dl class="qpub-dl">
+      <dt>見積番号</dt><dd>{{ quote.display_number }}</dd>
+      <dt>件名</dt><dd>{{ quote.title }}</dd>
+      <dt>税抜合計</dt><dd>{{ quote.subtotal_display }}</dd>
+      <dt>消費税額</dt><dd>{{ quote.tax_display }}</dd>
+      <dt class="qpub-dd-total">税込合計</dt><dd class="qpub-dd-total">{{ quote.total_display }}</dd>
+      <dt>発注者氏名</dt><dd>{{ confirmed.orderer_name }}</dd>
+      <dt>会社名・部署</dt><dd>{{ confirmed.orderer_organization|default:"-" }}</dd>
+      <dt>メールアドレス</dt><dd>{{ confirmed.orderer_email }}</dd>
+      <dt>電話番号</dt><dd>{{ confirmed.orderer_phone|default:"-" }}</dd>
+      <dt>先方注文番号</dt><dd>{{ confirmed.customer_order_number|default:"-" }}</dd>
+      <dt>コメント</dt><dd class="qpub-pre-wrap">{{ confirmed.orderer_comment|default:"-" }}</dd>
+      <dt>発注確認</dt><dd>見積内容で発注します（確認済み）</dd>
+    </dl>
+
+    <form method="post" action="{% url 'quotations:public_quotation_order_confirm' token=token %}">
+      {% csrf_token %}
+      <input type="hidden" name="orderer_name" value="{{ confirmed.orderer_name }}">
+      <input type="hidden" name="orderer_organization" value="{{ confirmed.orderer_organization }}">
+      <input type="hidden" name="orderer_email" value="{{ confirmed.orderer_email }}">
+      <input type="hidden" name="orderer_phone" value="{{ confirmed.orderer_phone }}">
+      <input type="hidden" name="customer_order_number" value="{{ confirmed.customer_order_number }}">
+      <input type="hidden" name="orderer_comment" value="{{ confirmed.orderer_comment }}">
+      <input type="hidden" name="confirm_checked" value="{% if confirmed.confirm_checked %}on{% endif %}">
+
+      <div class="qpub-form-actions">
+        <button type="submit" class="app-btn app-btn--primary">この内容で発注を確定する</button>
+        <button type="submit"
+                formaction="{% url 'quotations:public_quotation_order' token=token %}"
+                name="submit_step"
+                value="back"
+                class="app-btn">入力画面へ戻る</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}

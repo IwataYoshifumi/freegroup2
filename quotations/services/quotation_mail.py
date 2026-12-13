@@ -3,14 +3,18 @@
 from dataclasses import dataclass
 from datetime import timedelta
 import logging
+import os
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from activities.models import Activity
 from common.mail import send_mail_safely
+from config.constants import MAILING_SITE_URL
 from quotations.models import CompanyProfile, Quotation, QuotationStatus
 from quotations.permissions import can_finalize_quotation
 from quotations.services.pdf import (
@@ -34,13 +38,26 @@ class QuotationSendResult:
     is_resend: bool
 
 
-def build_quotation_public_order_url_text(quotation: Quotation) -> str:
-    """発注確認ページの案内文（URL）を組み立てる接続点（Step 4 で有効化、§6.5）。
+def build_quotation_public_order_url_text(quotation: Quotation | None) -> str:
+    """発注確認ページの案内文（URL）を組み立てる（§6.5 / §8.2）。
 
-    Step 3d 時点では発注確認ページが未実装のため空文字を返す。
-    Step 4 実装後、quotation.order_token から公開 URL を組み立てて返すように差し替える。
+    トークンがあり、確定または提出済みの見積書のみ URL を返す。
     """
-    return ""
+    if quotation is None:
+        return ""
+    token = (quotation.order_token or "").strip()
+    if not token or quotation.status not in (
+        QuotationStatus.FINALIZED,
+        QuotationStatus.SUBMITTED,
+    ):
+        return ""
+    base_url = (
+        getattr(settings, "SITE_URL", "")
+        or os.getenv("SITE_URL", "")
+        or MAILING_SITE_URL
+    ).rstrip("/")
+    path = reverse("quotations:public_quotation_detail", kwargs={"token": token})
+    return f"発注確認ページ（Web 発注・PDF ダウンロード）：\n{base_url}{path}"
 
 
 def resolve_quotation_recipient_email(quotation: Quotation) -> str:

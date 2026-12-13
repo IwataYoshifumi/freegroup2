@@ -1,0 +1,46 @@
+{% extends "quotations/public/public_base.html" %}
+
+{% block title %}ご発注を受け付けました — {{ quote.display_number }}{% endblock %}
+{% block container_class %}qpub-container qpub-container--narrow{% endblock %}
+
+{% block content %}
+  <header class="qpub-header">
+    <div>
+      <div class="qpub-brand">
+        {% if company_profile.has_logo %}
+          <img src="{% url 'quotations:public_quotation_logo' token=token %}"
+               alt="{{ company_profile.name }}"
+               class="qpub-brand__logo">
+        {% endif %}
+        <span class="qpub-brand__name">{{ company_profile.name }}</span>
+      </div>
+      <h1 class="qpub-title">ご発注を受け付けました</h1>
+    </div>
+  </header>
+
+  <section class="app-card qpub-card">
+    <div class="app-alert app-alert--success qpub-alert" role="status">
+      ご発注を受け付けました（受付日時：{{ closed_at_display }}）。確認メールをお送りしましたのでご確認ください。
+    </div>
+
+    <dl class="qpub-dl">
+      <dt>見積番号</dt><dd>{{ quote.display_number }}</dd>
+      <dt>件名</dt><dd>{{ quote.title }}</dd>
+      <dt>税込合計</dt><dd>{{ quote.total_display }}</dd>
+      <dt>発注者氏名</dt><dd>{{ orderer_name }}</dd>
+      {% if customer_order_number %}
+        <dt>先方注文番号</dt><dd>{{ customer_order_number }}</dd>
+      {% endif %}
+    </dl>
+
+    <div class="qpub-form-actions">
+      <a href="{% url 'quotations:public_quotation_detail' token=token %}" class="app-btn app-btn--primary">発注確認ページを見る</a>
+      {% if has_canonical_pdf %}
+        <a href="{% url 'quotations:public_quotation_pdf' token=token %}"
+           target="_blank"
+           rel="noopener noreferrer"
+           class="app-btn">見積書 PDF を開く</a>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}

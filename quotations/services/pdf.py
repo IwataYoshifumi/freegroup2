@@ -93,6 +93,11 @@ def build_order_receipt_pdf_filename(quotation: Quotation) -> str:
     return f"発注受付記録_{quotation.display_number}.pdf"
 
 
+def build_order_form_pdf_filename(quotation: Quotation) -> str:
+    """印刷用発注書 PDF のファイル名を返す（§5.8 / §8.2 / 付録A.10）。"""
+    return f"発注書（印刷用）_{quotation.display_number}.pdf"
+
+
 def get_canonical_quotation_pdf_attachment(quotation: Quotation) -> Attachment | None:
     """確定済み見積書において「正」とする添付 PDF を返す（§6.4 / §12.2）。
 
@@ -1109,6 +1114,280 @@ def generate_order_receipt_pdf_bytes(
         story,
         canvasmaker=lambda *a, **kw: _OrderReceiptCanvas(
             *a, footer_left_text=footer_left, **kw
+        ),
+    )
+    return buf.getvalue()
+
+
+def generate_order_form_pdf_bytes(quotation: Quotation) -> bytes:
+    """印刷用発注書 PDF のバイト列を生成する（§8.2 / 付録A.10）。
+
+    - 宛先は自社。見積番号・件名・合計（税抜・消費税・税込）・有効期限を印字する。
+    - 本文は「御見積書（<番号>）の内容にて発注いたします。」とし、明細は載せない。
+    - 発注日・会社名・部署・氏名・押印欄・先方注文番号は手書き用の空欄とする。
+    - 返送先として自社の FAX 番号・メールアドレスを印字する。
+    - 見積書の原価・社内メモは絶対に含めない。
+    """
+    ensure_quotation_pdf_fonts_registered()
+    profile = CompanyProfile.load()
+
+    if quotation.status != QuotationStatus.DRAFT and quotation.total is not None:
+        subtotal = quotation.subtotal or Decimal("0")
+        tax_amount = quotation.tax_amount or Decimal("0")
+        grand_total = quotation.total or Decimal("0")
+    else:
+        totals = calculate_document_totals(quotation)
+        subtotal = totals.subtotal
+        tax_amount = totals.tax_amount
+        grand_total = totals.total
+
+    page_w, _ = A4
+    margin_x = 15 * mm
+    margin_top = 15 * mm
+    margin_bottom = 16 * mm
+    content_w = page_w - 2 * margin_x
+
+    s_title = ParagraphStyle(
+        "of_title",
+        fontName=FONT_BOLD_NAME,
+        fontSize=18.0,
+        leading=24.0,
+        textColor=BLACK,
+        alignment=TA_CENTER,
+    )
+    s_to = ParagraphStyle(
+        "of_to",
+        fontName=FONT_BOLD_NAME,
+        fontSize=12.0,
+        leading=17.0,
+        textColor=BLACK,
+        wordWrap="CJK",
+    )
+    s_body = ParagraphStyle(
+        "of_body",
+        fontName=FONT_REGULAR_NAME,
+        fontSize=10.0,
+        leading=15.0,
+        textColor=BLACK,
+        wordWrap="CJK",
+    )
+    s_lbl = ParagraphStyle(
+        "of_lbl",
+        fontName=FONT_BOLD_NAME,
+        fontSize=9.5,
+        leading=13.5,
+        textColor=BLACK,
+    )
+    s_val = ParagraphStyle(
+        "of_val",
+        fontName=FONT_REGULAR_NAME,
+        fontSize=9.5,
+        leading=14.0,
+        textColor=BLACK,
+        wordWrap="CJK",
+    )
+    s_val_right_b = ParagraphStyle(
+        "of_val_rb",
+        fontName=FONT_BOLD_NAME,
+        fontSize=10.5,
+        leading=14.0,
+        textColor=BLACK,
+        alignment=TA_RIGHT,
+    )
+    s_val_right = ParagraphStyle(
+        "of_val_r",
+        fontName=FONT_REGULAR_NAME,
+        fontSize=10.0,
+        leading=14.0,
+        textColor=BLACK,
+        alignment=TA_RIGHT,
+    )
+    s_seal = ParagraphStyle(
+        "of_seal",
+        fontName=FONT_REGULAR_NAME,
+        fontSize=8.5,
+        leading=11.0,
+        textColor=WATERMARK_COLOR,
+        alignment=TA_CENTER,
+    )
+
+    own_company = (profile.company_name or "").strip() or "FreeGroup2"
+    story: list = [
+        Paragraph("発　注　書", s_title),
+        Spacer(1, 6 * mm),
+        Paragraph(f"{_esc_html(own_company)}　御中", s_to),
+        Spacer(1, 5 * mm),
+        Paragraph(
+            f"御見積書（{_esc_html(quotation.display_number)}）の内容にて発注いたします。",
+            s_body,
+        ),
+        Spacer(1, 5 * mm),
+    ]
+
+    # お客様手書き用の空欄ブロック（発注日・会社名・部署・氏名・押印欄・先方注文番号）
+    write_in_tbl = Table(
+        [
+            [
+                Paragraph("発注日", s_lbl),
+                Paragraph("　　　　年　　月　　日", s_val),
+                Paragraph("押印欄", s_lbl),
+            ],
+            [
+                Paragraph("貴社名（会社名）", s_lbl),
+                Paragraph("", s_val),
+                Paragraph("（印）", s_seal),
+            ],
+            [
+                Paragraph("部署名", s_lbl),
+                Paragraph("", s_val),
+                "",
+            ],
+            [
+                Paragraph("ご発注者氏名", s_lbl),
+                Paragraph("", s_val),
+                "",
+            ],
+            [
+                Paragraph("先方注文番号", s_lbl),
+                Paragraph("", s_val),
+                "",
+            ],
+        ],
+        colWidths=[38 * mm, content_w - 66 * mm, 28 * mm],
+        rowHeights=[10 * mm, 11 * mm, 10 * mm, 11 * mm, 10 * mm],
+    )
+    write_in_tbl.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 1.0, BLACK),
+                ("INNERGRID", (0, 0), (1, -1), 0.5, GRID_COLOR),
+                ("LINEBEFORE", (2, 0), (2, -1), 0.8, BLACK),
+                ("LINEBELOW", (2, 0), (2, 0), 0.5, GRID_COLOR),
+                ("SPAN", (2, 1), (2, 4)),
+                ("BACKGROUND", (0, 0), (0, -1), SECTION_BG_1),
+                ("BACKGROUND", (2, 0), (2, 0), SECTION_BG_1),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
+    story.append(write_in_tbl)
+    story.append(Spacer(1, 6 * mm))
+
+    # 見積書の参照情報（明細は載せない）
+    quote_tbl = Table(
+        [
+            [
+                Paragraph("見積番号", s_lbl),
+                Paragraph(_esc_html(quotation.display_number), s_val),
+            ],
+            [
+                Paragraph("件名", s_lbl),
+                Paragraph(_esc_html(quotation.title), s_val),
+            ],
+            [
+                Paragraph("有効期限", s_lbl),
+                Paragraph(_esc_html(_format_jp_date(quotation.valid_until)), s_val),
+            ],
+            [
+                Paragraph("税抜合計", s_lbl),
+                Paragraph(
+                    _esc_html(format_currency_amount(subtotal, quotation.currency)),
+                    s_val_right,
+                ),
+            ],
+            [
+                Paragraph("消費税額", s_lbl),
+                Paragraph(
+                    _esc_html(format_currency_amount(tax_amount, quotation.currency)),
+                    s_val_right,
+                ),
+            ],
+            [
+                Paragraph("合計（税込）", s_lbl),
+                Paragraph(
+                    _esc_html(format_currency_amount(grand_total, quotation.currency)),
+                    s_val_right_b,
+                ),
+            ],
+        ],
+        colWidths=[42 * mm, content_w - 42 * mm],
+    )
+    quote_tbl.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 1.0, BLACK),
+                ("INNERGRID", (0, 0), (-1, -1), 0.5, GRID_COLOR),
+                ("BACKGROUND", (0, 0), (0, -1), SECTION_BG_1),
+                ("BACKGROUND", (0, 5), (-1, 5), HEADER_BG),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+            ]
+        )
+    )
+    story.append(quote_tbl)
+    story.append(Spacer(1, 7 * mm))
+
+    # 返送先（自社の FAX 番号・メールアドレス）
+    fax_str = (profile.fax or "").strip() or "-"
+    email_str = (profile.email or "").strip() or "-"
+    phone_str = (profile.phone or "").strip()
+    return_lines = [f"宛先：{own_company}"]
+    if profile.postal_code or profile.address:
+        addr_part = " ".join(
+            p for p in ((profile.postal_code or "").strip(), (profile.address or "").strip()) if p
+        )
+        if addr_part:
+            return_lines.append(f"住所：{addr_part}")
+    return_lines.append(f"FAX：{fax_str}")
+    return_lines.append(f"メール：{email_str}")
+    if phone_str:
+        return_lines.append(f"TEL：{phone_str}")
+
+    return_tbl = Table(
+        [
+            [
+                Paragraph("ご返送先", s_lbl),
+                Paragraph("<br/>".join(_esc_html(line) for line in return_lines), s_val),
+            ]
+        ],
+        colWidths=[42 * mm, content_w - 42 * mm],
+    )
+    return_tbl.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 0.9, BLACK),
+                ("INNERGRID", (0, 0), (-1, -1), 0.5, GRID_COLOR),
+                ("BACKGROUND", (0, 0), (0, -1), SECTION_BG_1),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+            ]
+        )
+    )
+    story.append(return_tbl)
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=margin_x,
+        rightMargin=margin_x,
+        topMargin=margin_top,
+        bottomMargin=margin_bottom,
+        title=f"発注書（印刷用） {quotation.display_number}",
+        author=own_company,
+    )
+    doc.build(
+        story,
+        canvasmaker=lambda *a, **kw: _OrderReceiptCanvas(
+            *a, footer_left_text="", **kw
         ),
     )
     return buf.getvalue()
