@@ -218,6 +218,7 @@ class QuotationLoseForm(forms.Form):
         label="失注理由",
         max_length=255,
         required=True,
+        error_messages={"required": "失注理由は必須です。"},
         widget=forms.TextInput(attrs={"class": "app-input", "placeholder": "例: 他社採用、予算見送り"}),
     )
     closed_at = forms.DateTimeField(
@@ -229,6 +230,12 @@ class QuotationLoseForm(forms.Form):
             format="%Y-%m-%dT%H:%M",
         ),
     )
+
+    def clean_lost_reason(self):
+        reason = (self.cleaned_data.get("lost_reason") or "").strip()
+        if not reason:
+            raise ValidationError("失注理由は必須です。")
+        return reason
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

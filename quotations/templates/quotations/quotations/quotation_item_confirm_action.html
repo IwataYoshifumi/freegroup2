@@ -1,0 +1,160 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}
+  {% if action_mode == 'delete' %}明細行の削除確認{% else %}行種別の変更{% endif %} — {{ quotation.display_number }} — FreeGroup2
+{% endblock %}
+
+{% block content %}
+<div style="max-width: 720px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">
+        {% if action_mode == 'delete' %}明細行の削除確認{% else %}行種別の変更{% endif %}
+      </h1>
+      <div style="font-size: 13px; color: var(--app-muted, #64748b); margin-top: 4px;">
+        見積書: {{ quotation.display_number }}（{{ quotation.title }}）
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <dl style="display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; margin: 0 0 16px; font-size: 13px;">
+      <dt>対象の行</dt><dd>{{ item.name }}</dd>
+      <dt>現在の行種別</dt><dd>{{ item.get_item_type_display }}</dd>
+    </dl>
+
+    {% if attachment_count > 0 %}
+      <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+        {% if action_mode == 'delete' %}
+          この行（または配下の行）を削除すると、<strong>添付 {{ attachment_count }} 件も削除されます</strong>。
+        {% else %}
+          見出し以外の行種別へ変更すると、<strong>添付 {{ attachment_count }} 件も削除されます</strong>。
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {% if action_mode == 'delete' %}
+      {% if descendant_count > 0 %}
+        <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+          配下の子孫行 {{ descendant_count }} 件も同時に削除されます。
+        </div>
+      {% endif %}
+
+      <p style="margin-bottom: 16px;">この明細行を削除してよろしいですか？</p>
+      <form method="post">
+        {% csrf_token %}
+        {% hidden_back_field back %}
+        <div style="display: flex; gap: 10px;">
+          <button type="submit" class="app-btn app-btn--danger">削除を実行する</button>
+          <a href="{{ cancel_url }}" class="app-btn">キャンセル</a>
+        </div>
+      </form>
+    {% else %}
+      <form method="post" id="changeTypeForm" novalidate>
+        {% csrf_token %}
+        {% hidden_back_field back %}
+
+        {% if form.non_field_errors %}
+          <div class="app-alert app-alert--danger" style="margin-bottom: 12px;">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+          <div class="app-field" data-field-name="item_type">
+            <label class="app-field__label" for="{{ form.item_type.id_for_label }}">{{ form.item_type.label }}</label>
+            {{ form.item_type }}
+            {% if form.item_type.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.item_type.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="parent">
+            <label class="app-field__label" for="{{ form.parent.id_for_label }}">{{ form.parent.label }}</label>
+            {{ form.parent }}
+            {% if form.parent.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.parent.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="name" style="grid-column: 1 / -1;">
+            <label class="app-field__label" for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+            {{ form.name }}
+            {% if form.name.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.name.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="quantity">
+            <label class="app-field__label" for="{{ form.quantity.id_for_label }}">{{ form.quantity.label }}</label>
+            {{ form.quantity }}
+            {% if form.quantity.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.quantity.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="unit">
+            <label class="app-field__label" for="{{ form.unit.id_for_label }}">{{ form.unit.label }}</label>
+            {{ form.unit }}
+            {% if form.unit.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.unit.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="unit_price">
+            <label class="app-field__label" for="{{ form.unit_price.id_for_label }}">{{ form.unit_price.label }}</label>
+            {{ form.unit_price }}
+            {% if form.unit_price.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.unit_price.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="amount">
+            <label class="app-field__label" for="{{ form.amount.id_for_label }}">{{ form.amount.label }}</label>
+            {{ form.amount }}
+            {% if form.amount.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.amount.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="tax_category">
+            <label class="app-field__label" for="{{ form.tax_category.id_for_label }}">{{ form.tax_category.label }}</label>
+            {{ form.tax_category }}
+            {% if form.tax_category.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.tax_category.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="cost_unit_price">
+            <label class="app-field__label" for="{{ form.cost_unit_price.id_for_label }}">{{ form.cost_unit_price.label }}</label>
+            {{ form.cost_unit_price }}
+            {% if form.cost_unit_price.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.cost_unit_price.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="margin_rate">
+            <label class="app-field__label" for="{{ form.margin_rate.id_for_label }}">{{ form.margin_rate.label }}</label>
+            {{ form.margin_rate }}
+            {% if form.margin_rate.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.margin_rate.errors }}</div>{% endif %}
+          </div>
+          <div class="app-field" data-field-name="note" style="grid-column: 1 / -1;">
+            <label class="app-field__label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
+            {{ form.note }}
+            {% if form.note.errors %}<div style="color: #dc2626; font-size: 12px;">{{ form.note.errors }}</div>{% endif %}
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-top: 20px;">
+          <button type="submit" class="app-btn app-btn--primary">行種別を変更する</button>
+          <a href="{{ cancel_url }}" class="app-btn">キャンセル</a>
+        </div>
+      </form>
+      <script>
+        (function() {
+          var f = document.getElementById('changeTypeForm');
+          if (!f) return;
+          var typeSelect = f.querySelector('[data-role="item-type"]');
+          var costInput = f.querySelector('[data-role="cost-unit-price"]');
+          function toggle(name, vis) {
+            var el = f.querySelector('[data-field-name="' + name + '"]');
+            if (el) el.style.display = vis ? '' : 'none';
+          }
+          function sync() {
+            var t = typeSelect ? typeSelect.value : 'detail';
+            var isDetail = (t === 'detail');
+            var isDiscount = (t === 'discount');
+            var hasCost = Boolean(costInput && costInput.value.trim() !== '');
+            toggle('quantity', isDetail);
+            toggle('unit', isDetail);
+            toggle('unit_price', isDetail);
+            toggle('cost_unit_price', isDetail);
+            toggle('amount', isDiscount);
+            toggle('tax_category', isDetail || isDiscount);
+            toggle('margin_rate', isDetail && hasCost);
+          }
+          if (typeSelect) typeSelect.addEventListener('change', sync);
+          if (costInput) costInput.addEventListener('input', sync);
+          sync();
+        })();
+      </script>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

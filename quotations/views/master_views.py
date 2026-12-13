@@ -6,6 +6,7 @@ from django.contrib.auth.mixins import (
     PermissionRequiredMixin,
     UserPassesTestMixin,
 )
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -13,12 +14,22 @@ from django.views import View
 from django.views.generic import DetailView, ListView
 
 from back_navigator.back_navigator import BackNavigator
+from quotations.currencies import CURRENCIES, format_currency_amount
 from quotations.forms import CompanyProfileForm, ItemCategoryForm, ItemForm
-from quotations.models import CompanyProfile, Item, ItemCategory
+from quotations.models import (
+    CompanyProfile,
+    DocumentItemType,
+    Item,
+    ItemCategory,
+    Quotation,
+    QuotationStatus,
+)
 from quotations.permissions import (
+    can_edit_quotation,
     can_manage_item,
     can_view_item_cost,
     can_view_item_list,
+    can_view_quotation,
 )
 from quotations.services import save_company_profile, save_item, save_item_category
 
@@ -319,3 +330,102 @@ class ItemUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "active_menu": "quotations:item_list",
             },
         )
+
+
+class ItemSearchView(ItemViewPermissionMixin, ListView):
+    """明細「品目から選ぶ」用の品目検索画面（有効＋同通貨限定、§7.6 / §16.1 #19-4）。"""
+
+    model = Item
+    template_name = "quotations/masters/item_search.html"
+    context_object_name = "items"
+    paginate_by = 30
+
+    def dispatch(self, request, *args, **kwargs):
+        self.target_quotation = None
+        quotation_id = (request.GET.get("quotation_id") or "").strip()
+        if quotation_id:
+            self.target_quotation = get_object_or_404(Quotation, pk=quotation_id)
+            if not can_view_quotation(request.user, self.target_quotation):
+                raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_queryset(self):
+        qs = Item.objects.filter(is_active=True).select_related(
+            "category", "default_tax_category"
+        )
+        if self.target_quotation is not None:
+            qs = qs.filter(currency=self.target_quotation.currency)
+
+        q = (self.request.GET.get("q") or "").strip()
+        if q:
+            qs = qs.filter(
+                Q(name__icontains=q)
+                | Q(maker_name__icontains=q)
+                | Q(model_number__icontains=q)
+                | Q(category__name__icontains=q)
+            )
+
+        category_id = (self.request.GET.get("category") or "").strip()
+        if category_id:
+            qs = qs.filter(category_id=category_id)
+
+        return qs.order_by("sort_order", "id")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        back = BackNavigator(self.request)
+        back.push_current(
+            title="品目から選ぶ",
+            keys=["q", "category", "quotation_id", "parent_id", "page"],
+        )
+        can_view_cost_flag = can_view_item_cost(self.request.user)
+        item_rows = [
+            {
+                "item": it,
+                "currency_display": (
+                    CURRENCIES[it.currency].name if it.currency in CURRENCIES else it.currency
+                ),
+                "unit_price_display": format_currency_amount(
+                    it.standard_unit_price, it.currency
+                ),
+                "cost_unit_price_display": (
+                    format_currency_amount(it.standard_cost_unit_price, it.currency)
+                    if can_view_cost_flag and it.standard_cost_unit_price is not None
+                    else "-"
+                ),
+            }
+            for it in context["items"]
+        ]
+        can_pick = bool(
+            self.target_quotation is not None
+            and self.target_quotation.status == QuotationStatus.DRAFT
+            and can_edit_quotation(self.request.user, self.target_quotation)
+        )
+        heading_choices = (
+            list(
+                self.target_quotation.items.filter(
+                    item_type=DocumentItemType.HEADING
+                ).order_by("sort_order", "id")
+            )
+            if self.target_quotation is not None
+            else []
+        )
+
+        context["back"] = back
+        context["active_menu"] = (
+            "quotations:quotation_list"
+            if self.target_quotation is not None
+            else "quotations:item_list"
+        )
+        context["quotation"] = self.target_quotation
+        context["can_pick"] = can_pick
+        context["can_view_cost"] = can_view_cost_flag
+        context["item_rows"] = item_rows
+        context["categories"] = ItemCategory.objects.filter(is_active=True).order_by(
+            "sort_order", "id"
+        )
+        context["heading_choices"] = heading_choices
+        context["current_q"] = (self.request.GET.get("q") or "").strip()
+        context["current_category"] = (self.request.GET.get("category") or "").strip()
+        context["current_parent_id"] = (self.request.GET.get("parent_id") or "").strip()
+        return context

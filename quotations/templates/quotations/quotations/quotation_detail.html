@@ -117,14 +117,26 @@
     </dl>
   </section>
 
-  {# 明細（読み取り専用階層表示）＋合計・原価 #}
+  {# 明細（階層表示・下書き＆編集権限ありなら編集リンク付き）＋合計・原価 #}
   <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-      <h2 style="font-size: 16px; margin: 0;">明細（読み取り専用）</h2>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px;">
+      <h2 style="font-size: 16px; margin: 0;">明細</h2>
+      {% if actions.edit_items %}
+        {% url 'quotations:quotation_items' pk=quotation.pk as items_edit_url %}
+        <a href="{% append_back_url items_edit_url back %}" class="app-btn app-btn--primary app-btn--sm">明細を編集</a>
+      {% endif %}
     </div>
 
     {% if calc_error %}
       <div class="app-alert app-alert--danger" style="margin-bottom: 12px;">{{ calc_error }}</div>
+    {% endif %}
+
+    {% if can_view_cost and cost_info %}
+      {% if cost_info.has_negative_margin or cost_info.is_gross_profit_negative %}
+        <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 12px;">
+          警告: 逆ざや（粗利率がマイナス）になっている明細または見積粗利があります。単価・仕入れ単価をご確認ください。
+        </div>
+      {% endif %}
     {% endif %}
 
     <div class="app-table-wrapper">
@@ -140,6 +152,7 @@
             <th>税区分</th>
             {% if can_view_cost %}
               <th style="text-align: right;">仕入れ単価</th>
+              <th style="text-align: right;">仕入れ金額</th>
               <th style="text-align: right;">粗利率</th>
             {% endif %}
           </tr>
@@ -151,9 +164,19 @@
                 <span class="app-badge app-badge--neutral">{{ row.item.get_item_type_display }}</span>
               </td>
               <td>
-                <div style="padding-left: {{ row.indent_px }}px; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
-                  {{ row.item.name }}
+                <div style="padding-left: {{ row.indent_px }}px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                  <span>{{ row.item.name }}</span>
+                  {% if row.item.is_overhead %}
+                    <span class="app-badge app-badge--info" style="font-weight: 500;">諸経費</span>
+                  {% endif %}
+                  {% if can_view_cost and row.item.item_type == 'heading' %}
+                    {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as heading_att_url %}
+                    <a href="{% append_back_url heading_att_url back %}" class="app-btn app-btn--sm" style="font-weight: 500;">添付 ({{ row.attachment_count }}件)</a>
+                  {% endif %}
                 </div>
+                {% if row.item.note %}
+                  <div style="padding-left: {{ row.indent_px }}px; font-size: 12px; color: var(--app-muted, #64748b);">{{ row.item.note }}</div>
+                {% endif %}
               </td>
               <td style="text-align: right;">
                 {% if row.item.item_type == 'detail' %}{{ row.item.quantity }}{% else %}-{% endif %}
@@ -162,18 +185,24 @@
                 {% if row.item.item_type == 'detail' %}{{ row.item.unit|default:"-" }}{% else %}-{% endif %}
               </td>
               <td style="text-align: right;">{{ row.unit_price_display|default:"-" }}</td>
-              <td style="text-align: right;">{{ row.amount_display|default:"-" }}</td>
+              <td style="text-align: right; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                {{ row.amount_display|default:"-" }}
+              </td>
               <td>{{ row.item.tax_category.name|default:"-" }}</td>
               {% if can_view_cost %}
                 <td style="text-align: right;">{{ row.cost_unit_price_display|default:"-" }}</td>
-                <td style="text-align: right;">
-                  {% if row.item.margin_rate is not None %}{{ row.item.margin_rate }}%{% else %}-{% endif %}
+                <td style="text-align: right;">{{ row.cost_amount_display|default:"-" }}</td>
+                <td style="text-align: right; {% if row.is_negative_margin %}color: #dc2626; font-weight: 700;{% endif %}">
+                  {% if row.item.margin_rate is not None %}
+                    {{ row.item.margin_rate }}%
+                    {% if row.is_negative_margin %}（逆ざや）{% endif %}
+                  {% else %}-{% endif %}
                 </td>
               {% endif %}
             </tr>
           {% empty %}
             <tr>
-              <td colspan="{% if can_view_cost %}9{% else %}7{% endif %}" style="text-align: center; color: var(--app-muted, #64748b);">
+              <td colspan="{% if can_view_cost %}10{% else %}7{% endif %}" style="text-align: center; color: var(--app-muted, #64748b);">
                 明細行はまだ登録されていません。
               </td>
             </tr>
@@ -209,13 +238,16 @@
         <div style="padding: 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 8px;">
           <h3 style="font-size: 14px; margin: 0 0 8px;">原価・見積粗利</h3>
           <dl style="display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0;">
-            <dt>仕入れ金額合計</dt><dd style="text-align: right; margin: 0;">{{ cost_info.total_cost_display }}</dd>
-            <dt>見積粗利額</dt><dd style="text-align: right; margin: 0;">{{ cost_info.gross_profit_display }}</dd>
+            <dt>原価合計</dt><dd style="text-align: right; margin: 0;">{{ cost_info.total_cost_display }}</dd>
+            <dt>見積粗利額</dt>
+            <dd style="text-align: right; margin: 0; {% if cost_info.is_gross_profit_negative %}color: #dc2626; font-weight: 700;{% endif %}">
+              {{ cost_info.gross_profit_display }}
+            </dd>
             <dt>粗利率</dt>
-            <dd style="text-align: right; margin: 0;">
+            <dd style="text-align: right; margin: 0; {% if cost_info.is_gross_profit_negative %}color: #dc2626; font-weight: 700;{% endif %}">
               {% if cost_info.gross_margin_rate is not None %}{{ cost_info.gross_margin_rate }}%{% else %}-{% endif %}
             </dd>
-            <dt>仕入れ単価未入力行</dt><dd style="text-align: right; margin: 0;">{{ cost_info.missing_cost_count }} 件</dd>
+            <dt>原価未入力の明細（諸経費行除く）</dt><dd style="text-align: right; margin: 0;">{{ cost_info.missing_cost_count }} 行</dd>
           </dl>
         </div>
       {% endif %}

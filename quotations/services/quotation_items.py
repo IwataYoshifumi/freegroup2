@@ -2,11 +2,13 @@
 
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
+import logging
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Max
 
+from attachments.models import Attachment
 from quotations.models import (
     DocumentItemType,
     Item,
@@ -25,6 +27,34 @@ from quotations.services.calculation import (
 _UNSET = object()
 MIN_MARGIN_RATE = Decimal("-99999.99")
 MAX_MARGIN_RATE = Decimal("99999.99")
+logger = logging.getLogger(__name__)
+
+
+def _delete_attachments_for_items(item_ids: list) -> int:
+    """削除・種別変更対象の行（子孫含む）に紐づく添付ファイルを収集し、行削除＋on_commit で実体を削除する（§7.8）。"""
+    if not item_ids:
+        return 0
+    attachments = list(Attachment.objects.filter(quotation_item_id__in=item_ids))
+    if not attachments:
+        return 0
+
+    targets = [
+        (att.file.storage, att.file.name)
+        for att in attachments
+        if att.file
+    ]
+    Attachment.objects.filter(pk__in=[att.pk for att in attachments]).delete()
+
+    def _unlink_files():
+        for file_storage, file_name in targets:
+            try:
+                if file_name and file_storage.exists(file_name):
+                    file_storage.delete(file_name)
+            except Exception:
+                logger.exception("見積項目添付ファイルの実体削除に失敗しました: %s", file_name)
+
+    transaction.on_commit(_unlink_files)
+    return len(attachments)
 
 
 @dataclass(frozen=True)
@@ -268,6 +298,7 @@ def update_quotation_item(
             pk=row_id, quotation=quotation
         )
 
+        old_item_type = row.item_type
         old_tax_cat_id = row.tax_category_id
         for attr, val in (
             ("parent", parent),
@@ -283,6 +314,19 @@ def update_quotation_item(
         ):
             if val is not _UNSET:
                 setattr(row, attr, val)
+
+        if (
+            old_item_type == DocumentItemType.HEADING
+            and row.item_type != DocumentItemType.HEADING
+            and QuotationItem.objects.filter(quotation=quotation, parent=row).exists()
+        ):
+            raise ValidationError(
+                "子項目を持つ見出し行の行種別は変更できません。先に子項目を移動または削除してください。"
+            )
+
+        if row.item_type != DocumentItemType.DETAIL:
+            row.item = None
+            row.item_unit_price = None
 
         if tax_category is not _UNSET:
             new_cat_id = tax_category.id if tax_category is not None else None
@@ -304,6 +348,11 @@ def update_quotation_item(
             recalculate_from_margin=recalc_from_margin,
         )
         row.full_clean()
+        if (
+            old_item_type == DocumentItemType.HEADING
+            and row.item_type != DocumentItemType.HEADING
+        ):
+            _delete_attachments_for_items([row.id])
         row.save()
 
         # 親項目を変更した場合、配下の子孫行を含めて階層上限を再検証する（§5.5 / §14-18）
@@ -345,6 +394,7 @@ def delete_quotation_item(row_or_id, user) -> int:
             stack.extend(children_map.get(cur, []))
 
         count = len(to_delete)
+        _delete_attachments_for_items(to_delete)
         row.delete()
         _touch_quotation(quotation, user)
         return count

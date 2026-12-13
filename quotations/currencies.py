@@ -73,13 +73,15 @@ def validate_decimal_precision_for_currency(value: Decimal | None, currency_code
 
 
 def format_currency_amount(amount: Decimal | None, currency_code: str) -> str:
-    """金額を通貨記号・桁区切り・小数桁付きで整形して返す（None は '—'）。"""
+    """金額を通貨記号・桁区切り・小数桁付きで整形して返す（None は '—'、負数は '-¥1,000' 形式）。"""
     if amount is None:
         return "—"
     spec = CURRENCIES.get((currency_code or "").strip().upper())
     if spec is None:
         return f"{amount:,}"
     quantized = Decimal(amount).quantize(spec.quantum)
+    sign = "-" if quantized < Decimal("0") else ""
+    abs_val = abs(quantized)
     if spec.decimal_places <= 0:
-        return f"{spec.symbol}{quantized:,.0f}"
-    return f"{spec.symbol}{quantized:,.{spec.decimal_places}f}"
+        return f"{sign}{spec.symbol}{abs_val:,.0f}"
+    return f"{sign}{spec.symbol}{abs_val:,.{spec.decimal_places}f}"

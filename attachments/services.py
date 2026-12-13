@@ -36,6 +36,14 @@ def delete_attachment(attachment: Attachment, user):
     target_type, target_id, target_name = _get_attachment_target_meta(attachment)
 
     with transaction.atomic():
+        if attachment.quotation_item_id:
+            from quotations.models import Quotation
+
+            Quotation.objects.select_for_update(of=("self",)).get(
+                pk=attachment.quotation_item.quotation_id
+            )
+            if not Attachment.objects.filter(pk=attachment.pk).exists():
+                raise ValidationError("対象の添付ファイルはすでに削除されています。")
         ActionLog.record(
             user=user,
             action="attachment_deleted",

@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -15,6 +15,7 @@ from django.views import View
 from django.views.generic import ListView
 
 from activities.permissions import visible_activities_for
+from attachments.models import Attachment
 from attachments.permissions import can_delete_attachment
 from back_navigator.back_navigator import BackNavigator
 from companies.models import Company
@@ -47,6 +48,7 @@ from quotations.permissions import (
 )
 from quotations.services import (
     build_quotation_item_tree_rows,
+    calc_cost_amount,
     calculate_document_totals,
     cancel_quotation,
     copy_quotation,
@@ -672,6 +674,16 @@ class QuotationDetailView(_QuotationObjectMixin, View):
         item_rows = []
         totals = None
         calc_error = None
+        heading_attach_counts = (
+            {
+                r["quotation_item_id"]: r["cnt"]
+                for r in Attachment.objects.filter(quotation_item__quotation=quotation)
+                .values("quotation_item_id")
+                .annotate(cnt=Count("id"))
+            }
+            if can_view_cost_flag
+            else {}
+        )
         try:
             tree_rows = build_quotation_item_tree_rows(quotation)
             totals = calculate_document_totals(quotation)
@@ -699,6 +711,22 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                     and it.cost_unit_price is not None
                     else ""
                 )
+                cost_amount_disp = (
+                    format_currency_amount(
+                        calc_cost_amount(it, quotation.amount_rounding, quotation.currency),
+                        quotation.currency,
+                    )
+                    if can_view_cost_flag
+                    and it.item_type == DocumentItemType.DETAIL
+                    and it.cost_unit_price is not None
+                    else ""
+                )
+                is_neg_margin = bool(
+                    can_view_cost_flag
+                    and it.item_type == DocumentItemType.DETAIL
+                    and it.margin_rate is not None
+                    and it.margin_rate < Decimal("0")
+                )
                 item_rows.append(
                     {
                         "item": it,
@@ -707,6 +735,13 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                         "unit_price_display": unit_price_disp,
                         "amount_display": amount_disp,
                         "cost_unit_price_display": cost_price_disp,
+                        "cost_amount_display": cost_amount_disp,
+                        "is_negative_margin": is_neg_margin,
+                        "attachment_count": (
+                            heading_attach_counts.get(it.id, 0)
+                            if it.item_type == DocumentItemType.HEADING
+                            else 0
+                        ),
                     }
                 )
         except ValidationError as exc:
@@ -749,8 +784,9 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             tax_breakdown = []
 
         cost_info = None
-        if can_view_cost_flag:
+        if can_view_cost_flag and calc_error is None:
             summary = quotation.cost_summary()
+            has_negative_margin = any(r["is_negative_margin"] for r in item_rows)
             cost_info = {
                 "total_cost_display": format_currency_amount(
                     summary.cost_total, quotation.currency
@@ -762,6 +798,8 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 ),
                 "gross_margin_rate": summary.gross_margin_rate,
                 "missing_cost_count": summary.missing_cost_count,
+                "has_negative_margin": has_negative_margin,
+                "is_gross_profit_negative": summary.gross_profit < Decimal("0"),
             }
 
         # 関連活動（活動の閲覧判定を通ったもののみ、実施日時の新しい順、§12.1 / §13.1）
@@ -791,6 +829,7 @@ class QuotationDetailView(_QuotationObjectMixin, View):
         st = quotation.status
         actions = {
             "edit_header": can_edit and st == QuotationStatus.DRAFT,
+            "edit_items": can_edit and st == QuotationStatus.DRAFT,
             "finalize": can_finalize and st == QuotationStatus.DRAFT,
             "unfinalize": can_finalize and st == QuotationStatus.FINALIZED,
             "mark_submitted": can_finalize and st == QuotationStatus.FINALIZED,

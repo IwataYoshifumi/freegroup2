@@ -1,0 +1,98 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}見出し行の添付: {{ item.name }} — {{ quotation.display_number }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 920px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見出し行の添付ファイル</h1>
+      <div style="font-size: 13px; color: var(--app-muted, #64748b); margin-top: 4px;">
+        見積書: {{ quotation.display_number }} ／ 見出し行: {{ item.name }}
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      {% if can_edit %}
+        {% url 'quotations:quotation_items' pk=quotation.pk as items_url %}
+        <a href="{% append_back_url items_url back %}" class="app-btn app-btn--secondary">明細編集へ戻る</a>
+      {% endif %}
+      {% url 'quotations:quotation_detail' pk=quotation.pk as detail_url %}
+      <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--secondary">見積詳細へ</a>
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% if can_upload %}
+    <section class="app-card" style="padding: 18px; margin-bottom: 16px;">
+      <h2 style="font-size: 16px; margin: 0 0 12px;">ファイルを添付（見出し行のみ）</h2>
+      <form method="post" action="{% url 'attachments:attachment_upload' %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="quotation_item_id" value="{{ item.pk }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: end;">
+          <div>
+            <label class="app-field__label" for="id_heading_files">ファイル（15MB以下・複数選択可）</label>
+            <input type="file" id="id_heading_files" name="files" multiple required class="app-input">
+          </div>
+          <div style="flex: 1; min-width: 200px;">
+            <label class="app-field__label" for="id_heading_memo">メモ（任意）</label>
+            <input type="text" id="id_heading_memo" name="memo" class="app-input" placeholder="下請け見積書など">
+          </div>
+          <button type="submit" class="app-btn app-btn--primary">アップロード</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
+  <section class="app-card" style="padding: 18px;">
+    <h2 style="font-size: 16px; margin: 0 0 12px;">添付一覧</h2>
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%; font-size: 13px;">
+        <thead>
+          <tr>
+            <th>ファイル名</th>
+            <th>メモ</th>
+            <th>アップロード者</th>
+            <th>日時</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in attachment_rows %}
+            <tr>
+              <td>
+                <a href="{% url 'attachments:attachment_download' pk=row.attachment.pk %}" target="_blank">
+                  {{ row.attachment.original_filename }}
+                </a>
+              </td>
+              <td>{{ row.attachment.memo|default:"-" }}</td>
+              <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
+              <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
+              <td>
+                {% if row.can_delete %}
+                  {% url 'attachments:attachment_delete' pk=row.attachment.pk as del_url %}
+                  <form method="post" action="{{ del_url }}" style="display: inline; margin: 0;">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="app-btn app-btn--danger app-btn--sm">削除</button>
+                  </form>
+                {% else %}
+                  -
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="5" style="text-align: center; color: var(--app-muted, #64748b);">
+                この見出し行に添付されたファイルはありません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}品目の単価更新確認 — {{ quotation.display_number }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">品目の単価更新確認</h1>
+      <div style="font-size: 13px; color: var(--app-muted, #64748b); margin-top: 4px;">
+        見積書: {{ quotation.display_number }} ／ 対象行: {{ item.name }}
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+      手で直した単価が品目の値で上書きされます。内容を確認のうえ実行してください。
+    </div>
+
+    <dl style="display: grid; grid-template-columns: 180px 1fr; gap: 8px 16px; margin: 0 0 20px; font-size: 13px;">
+      <dt>元の品目</dt><dd>{{ catalog.name }}{% if catalog.model_number %}（{{ catalog.model_number }}）{% endif %}</dd>
+      <dt>現在の単価</dt><dd>{{ current_unit_price_display }}</dd>
+      <dt>更新後の単価</dt><dd><strong>{{ new_unit_price_display }}</strong></dd>
+      {% if can_view_cost %}
+        <dt>現在の仕入れ単価</dt><dd>{{ current_cost_price_display }}</dd>
+        <dt>更新後の仕入れ単価</dt><dd><strong>{{ new_cost_price_display }}</strong></dd>
+      {% endif %}
+    </dl>
+
+    <form method="post">
+      {% csrf_token %}
+      {% hidden_back_field back %}
+      <div style="display: flex; gap: 10px;">
+        <button type="submit" class="app-btn app-btn--primary">品目の最新単価で更新する</button>
+        <a href="{{ cancel_url }}" class="app-btn">キャンセル</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

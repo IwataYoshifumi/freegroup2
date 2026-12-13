@@ -10,6 +10,7 @@ from quotations.views import (
     ItemCreateView,
     ItemDetailView,
     ItemListView,
+    ItemSearchView,
     ItemUpdateView,
 )
 
@@ -28,6 +29,11 @@ urlpatterns = [
         "quotations/items/create/",
         ItemCreateView.as_view(),
         name="item_create",
+    ),
+    path(
+        "quotations/items/search/",
+        ItemSearchView.as_view(),
+        name="item_search",
     ),
     path(
         "quotations/items/<uuid:pk>/",

@@ -1,0 +1,1103 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}明細の編集: {{ quotation.display_number }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<style>
+  .misoca-table-card.hide-cost .js-cost-col {
+    display: none;
+  }
+
+  .misoca-cell-input {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 4px;
+    padding: 5px 6px;
+    font-size: 13px;
+    transition: border-color 0.15s, background-color 0.15s;
+  }
+
+  .misoca-cell-input:hover {
+    border-color: #cbd5e1;
+    background: #fff;
+  }
+
+  .misoca-cell-input:focus {
+    outline: none;
+    border-color: var(--app-color-primary, #2563eb);
+    background: #fff;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+  }
+
+  .misoca-note-input {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+    color: var(--app-muted, #64748b);
+  }
+
+  .misoca-note-input:hover,
+  .misoca-note-input:focus {
+    outline: none;
+    border-color: #cbd5e1;
+    background: #fff;
+    color: var(--app-text, #0f172a);
+  }
+
+  .misoca-num {
+    text-align: right;
+  }
+
+  .row-action-menu {
+    position: relative;
+    display: inline-block;
+  }
+
+  .row-action-menu>summary {
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .row-action-menu>summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .row-action-popover {
+    position: absolute;
+    left: 0;
+    top: 100%;
+    z-index: 30;
+    min-width: 190px;
+    background: #fff;
+    border: 1px solid var(--app-border, #cbd5e1);
+    border-radius: 8px;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .row-action-popover .app-btn {
+    width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .misoca-bottom-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    background: #fff;
+    border: 1px solid var(--app-border, #cbd5e1);
+    border-top: 2px solid var(--app-color-primary, #2563eb);
+    border-radius: 8px;
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+    padding: 12px 18px;
+    margin-top: 16px;
+  }
+</style>
+
+<div style="max-width: 1320px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 12px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">明細の編集（{{ quotation.display_number }}）</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      {% if can_edit_deal_header %}
+      {% url 'quotations:quotation_edit' pk=quotation.pk as edit_header_url %}
+      <a href="{% append_back_url edit_header_url back %}" class="app-btn app-btn--secondary">ヘッダ編集</a>
+      {% endif %}
+      {% url 'quotations:quotation_detail' pk=quotation.pk as detail_url %}
+      <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--secondary">見積詳細へ戻る</a>
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {# 上部見積ヘッダ情報サマリー #}
+  <section class="app-card" style="padding: 14px 18px; margin-bottom: 14px;">
+    <div
+      style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; font-size: 13px;">
+      <div><span style="color: var(--app-muted, #64748b);">件名:</span> <strong>{{ quotation.title }}</strong></div>
+      <div><span style="color: var(--app-muted, #64748b);">取引先:</span> {{ quotation.display_recipient|default:"-" }}
+      </div>
+      <div><span style="color: var(--app-muted, #64748b);">見積日:</span> {{ quotation.issued_on|date:"Y-m-d" }}</div>
+      <div><span style="color: var(--app-muted, #64748b);">有効期限:</span> {% if quotation.valid_until %}{{ quotation.valid_until|date:"Y-m-d" }}{% else %}-{% endif %}</div>
+      <div><span style="color: var(--app-muted, #64748b);">通貨:</span> {{ quotation.currency_display }}</div>
+      <div><span style="color: var(--app-muted, #64748b);">状態:</span> <span class="app-badge app-badge--neutral">{{ quotation.display_status }}</span></div>
+    </div>
+  </section>
+
+  {% if not can_edit_items %}
+  <div class="app-alert app-alert--info" role="status" style="margin-bottom: 14px;">
+    この見積書は「{{ quotation.display_status }}」のため明細は表示のみです（編集できません）。
+  </div>
+  {% endif %}
+
+  {% if calc_error %}
+  <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 14px;">{{ calc_error }}</div>
+  {% endif %}
+
+  {% if can_view_cost %}
+  <div id="negative-margin-alert" class="app-alert app-alert--danger" role="alert"
+    style="margin-bottom: 14px; {% if not cost_info or not cost_info.has_negative_margin and not cost_info.is_gross_profit_negative %}display: none;{% endif %}">
+    警告: 逆ざや（粗利率がマイナス）になっている明細または見積粗利があります。単価・仕入れ単価をご確認ください。
+  </div>
+  {% endif %}
+
+  <section id="items-editor-card" class="app-card misoca-table-card" style="padding: 16px;"
+    data-add-url="{% url 'quotations:quotation_item_add' pk=quotation.pk %}" data-default-tax-id="{{ default_tax_id }}"
+    data-prev-margin-rate="{{ prev_margin_rate }}" data-decimal-step="{{ decimal_step }}"
+    data-can-view-cost="{% if can_view_cost %}1{% else %}0{% endif %}"
+    data-can-edit="{% if can_edit_items %}1{% else %}0{% endif %}">
+    {% csrf_token %}
+
+    <div
+      style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <h2 style="font-size: 16px; margin: 0;">明細一覧</h2>
+        <span id="autosave-status" style="font-size: 12px; color: var(--app-muted, #64748b);"></span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        {% if can_edit_items %}
+          {% url 'quotations:item_search' as item_search_url %}
+          {% with q_pk_str=quotation.pk|stringformat:"s" %}
+            {% with pick_search_url=item_search_url|add:"?quotation_id="|add:q_pk_str %}
+              <a href="{% append_back_url pick_search_url back %}" class="app-btn app-btn--secondary app-btn--sm">品目から選ぶ</a>
+            {% endwith %}
+          {% endwith %}
+          <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="overheadModal">諸経費計算</button>
+          <form method="post"
+                action="{% url 'quotations:quotation_item_bulk_margin' pk=quotation.pk %}"
+                id="bulkMarginForm"
+                style="display: inline-flex; align-items: center; gap: 6px; margin: 0;">
+            {% csrf_token %}
+            {% hidden_back_field back %}
+            <input type="number" step="0.01" min="0" max="99.99" name="margin_rate" class="app-input" style="width: 110px; padding: 4px 8px; font-size: 12px;" placeholder="粗利率(%)">
+            <button type="submit" class="app-btn app-btn--secondary app-btn--sm">粗利率を一括変更</button>
+          </form>
+        {% endif %}
+        {% if can_view_cost %}
+        <label
+          style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; user-select: none;">
+          <input type="checkbox" id="toggleCostSwitch" checked>
+          <span>原価を表示</span>
+        </label>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="app-table-wrapper" style="overflow: visible;">
+      <table class="app-table" id="quotation-items-table" style="width: 100%; font-size: 13px;">
+        <thead>
+          <tr>
+            {% if can_edit_items %}
+            <th style="width: 105px;">操作・選択</th>
+            {% endif %}
+            <th style="min-width: 240px;">品名・項目（備考）</th>
+            <th style="width: 90px; text-align: right;">数量</th>
+            <th style="width: 80px;">単位</th>
+            <th style="width: 120px; text-align: right;">単価 / 値引</th>
+            <th style="width: 145px;">税区分</th>
+            <th style="width: 120px; text-align: right;">金額 / 小計</th>
+            {% if can_view_cost %}
+            <th class="js-cost-col" style="width: 115px; text-align: right;">仕入れ単価</th>
+            <th class="js-cost-col" style="width: 105px; text-align: right;">粗利率(%)</th>
+            <th class="js-cost-col" style="width: 115px; text-align: right;">仕入れ金額</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody id="quotation-items-tbody">
+          {% for row in rows %}
+            <tr id="row-{{ row.item.pk }}"
+                data-row-id="{{ row.item.pk }}"
+                data-item-type="{{ row.item.item_type }}"
+                data-parent-id="{{ row.item.parent_id|default:'' }}"
+                data-is-overhead="{% if row.item.is_overhead %}1{% else %}0{% endif %}"
+                data-edit-url="{% url 'quotations:quotation_item_edit' pk=quotation.pk item_pk=row.item.pk %}"
+                data-change-type-url="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
+                data-move-url="{% url 'quotations:quotation_item_move' pk=quotation.pk item_pk=row.item.pk %}"
+                data-delete-url="{% url 'quotations:quotation_item_delete' pk=quotation.pk item_pk=row.item.pk %}"
+                {% if row.is_heading %}style="background: #f8fafc;"{% endif %}>
+              {% if can_edit_items %}
+                <td style="vertical-align: top;">
+                  <div style="display: flex; align-items: center; gap: 6px;">
+                    {% if row.is_detail %}
+                      <input type="checkbox"
+                             form="bulkMarginForm"
+                             name="item_ids"
+                             value="{{ row.item.pk }}"
+                             class="js-bulk-margin-cb"
+                             aria-label="{{ row.item.name }}を選択">
+                    {% endif %}
+                    <details class="row-action-menu">
+                      <summary class="app-btn app-btn--sm" title="行操作メニュー">⋮</summary>
+                      <div class="row-action-popover">
+                      <form method="post" action="{% url 'quotations:quotation_item_move' pk=quotation.pk item_pk=row.item.pk %}" style="margin: 0;">
+                        {% csrf_token %}
+                        {% hidden_back_field back %}
+                        <input type="hidden" name="direction" value="up">
+                        <button type="submit" class="app-btn app-btn--sm" {% if not row.can_move_up %}disabled{% endif %}>上へ</button>
+                      </form>
+                      <form method="post" action="{% url 'quotations:quotation_item_move' pk=quotation.pk item_pk=row.item.pk %}" style="margin: 0;">
+                        {% csrf_token %}
+                        {% hidden_back_field back %}
+                        <input type="hidden" name="direction" value="down">
+                        <button type="submit" class="app-btn app-btn--sm" {% if not row.can_move_down %}disabled{% endif %}>下へ</button>
+                      </form>
+                      <button type="button" class="app-btn app-btn--sm js-insert-after" data-row-id="{{ row.item.pk }}" data-indent-px="{{ row.indent_px }}">この下に追加</button>
+                      {% if row.can_add_child %}
+                        <button type="button" class="app-btn app-btn--sm js-insert-child" data-row-id="{{ row.item.pk }}" data-indent-px="{{ row.indent_px }}">子として追加</button>
+                      {% endif %}
+                      {% if row.is_heading and can_view_cost %}
+                        {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as row_att_url %}
+                        <a href="{% append_back_url row_att_url back %}" class="app-btn app-btn--sm">添付（{{ row.attachment_count }}件）</a>
+                      {% endif %}
+
+                      {% if not row.item.is_overhead %}
+                        <div style="border-top: 1px solid #e2e8f0; margin: 4px 0;"></div>
+                        <label style="font-size: 11px; color: var(--app-muted, #64748b); padding: 0 4px;">親項目</label>
+                        <select class="app-select app-input js-cell-input" data-field="parent" style="font-size: 12px; padding: 3px 6px;">
+                          <option value="">（最上位 / 親なし）</option>
+                          {% for h in heading_choices %}
+                            {% if h.id != row.item.pk|stringformat:"s" %}
+                              <option value="{{ h.id }}" {% if row.item.parent_id|stringformat:"s" == h.id %}selected{% endif %}>{{ h.name }}</option>
+                            {% endif %}
+                          {% endfor %}
+                        </select>
+
+                  {% for t_val, t_label in row.item.item_type.field.choices|default:"" %}{% endfor %}
+                  {% if row.item.item_type != 'heading' %}
+                  <form method="post"
+                    action="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
+                    style="margin: 0;">
+                    {% csrf_token %}{% hidden_back_field back %}
+                    <input type="hidden" name="item_type" value="heading">
+                    <input type="hidden" name="name" value="{{ row.item.name }}">
+                    <input type="hidden" name="note" value="{{ row.item.note }}">
+                    <input type="hidden" name="parent" value="{{ row.item.parent_id|default:'' }}">
+                    <button type="submit" class="app-btn app-btn--sm">見出しにする</button>
+                  </form>
+                  {% endif %}
+                  {% if row.item.item_type != 'detail' %}
+                  {% if row.attachment_count > 0 and row.item.item_type == 'heading' %}
+                  {% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk as ct_detail_url %}
+                  {% with full_ct=ct_detail_url|add:"?item_type=detail" %}
+                  <a href="{% append_back_url full_ct back %}" class="app-btn app-btn--sm">明細にする</a>
+                  {% endwith %}
+                  {% else %}
+                  <form method="post"
+                    action="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
+                    style="margin: 0;">
+                    {% csrf_token %}{% hidden_back_field back %}
+                    <input type="hidden" name="item_type" value="detail">
+                    <input type="hidden" name="name" value="{{ row.item.name }}">
+                    <input type="hidden" name="quantity" value="{{ row.quantity_input|default:'1' }}">
+                    <input type="hidden" name="unit_price" value="{{ row.unit_price_input|default:'0' }}">
+                    <input type="hidden" name="tax_category"
+                      value="{{ row.item.tax_category_id|default:default_tax_id }}">
+                    <input type="hidden" name="note" value="{{ row.item.note }}">
+                    <input type="hidden" name="parent" value="{{ row.item.parent_id|default:'' }}">
+                    <button type="submit" class="app-btn app-btn--sm">明細にする</button>
+                  </form>
+                  {% endif %}
+                  {% endif %}
+                  {% if row.item.item_type != 'discount' %}
+                  {% if row.attachment_count > 0 and row.item.item_type == 'heading' %}
+                  {% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk as ct_disc_url %}
+                  {% with full_ct=ct_disc_url|add:"?item_type=discount" %}
+                  <a href="{% append_back_url full_ct back %}" class="app-btn app-btn--sm">値引きにする</a>
+                  {% endwith %}
+                  {% else %}
+                  <form method="post"
+                    action="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
+                    style="margin: 0;">
+                    {% csrf_token %}{% hidden_back_field back %}
+                    <input type="hidden" name="item_type" value="discount">
+                    <input type="hidden" name="name" value="{{ row.item.name }}">
+                    <input type="hidden" name="amount" value="-1000">
+                    <input type="hidden" name="tax_category"
+                      value="{{ row.item.tax_category_id|default:default_tax_id }}">
+                    <input type="hidden" name="note" value="{{ row.item.note }}">
+                    <input type="hidden" name="parent" value="{{ row.item.parent_id|default:'' }}">
+                    <button type="submit" class="app-btn app-btn--sm">値引きにする</button>
+                  </form>
+                  {% endif %}
+                  {% endif %}
+                  {% if row.item.item_type != 'note' %}
+                  {% if row.attachment_count > 0 and row.item.item_type == 'heading' %}
+                  {% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk as ct_note_url %}
+                  {% with full_ct=ct_note_url|add:"?item_type=note" %}
+                  <a href="{% append_back_url full_ct back %}" class="app-btn app-btn--sm">メモにする</a>
+                  {% endwith %}
+                  {% else %}
+                  <form method="post"
+                    action="{% url 'quotations:quotation_item_change_type' pk=quotation.pk item_pk=row.item.pk %}"
+                    style="margin: 0;">
+                    {% csrf_token %}{% hidden_back_field back %}
+                    <input type="hidden" name="item_type" value="note">
+                    <input type="hidden" name="name" value="{{ row.item.name }}">
+                    <input type="hidden" name="note" value="{{ row.item.note }}">
+                    <input type="hidden" name="parent" value="{{ row.item.parent_id|default:'' }}">
+                    <button type="submit" class="app-btn app-btn--sm">メモにする</button>
+                  </form>
+                  {% endif %}
+                  {% endif %}
+                  {% endif %}
+
+                  <div style="border-top: 1px solid #e2e8f0; margin: 4px 0;"></div>
+                  {% if row.subtree_attachment_count > 0 %}
+                  {% url 'quotations:quotation_item_delete' pk=quotation.pk item_pk=row.item.pk as del_confirm_url %}
+                  <a href="{% append_back_url del_confirm_url back %}"
+                    class="app-btn app-btn--danger app-btn--sm">削除</a>
+                  {% else %}
+                  <form method="post"
+                    action="{% url 'quotations:quotation_item_delete' pk=quotation.pk item_pk=row.item.pk %}"
+                    style="margin: 0;">
+                    {% csrf_token %}
+                    {% hidden_back_field back %}
+                    <button type="submit" class="app-btn app-btn--danger app-btn--sm">削除</button>
+                  </form>
+                  {% endif %}
+                </div>
+              </details>
+              </div>
+            </td>
+            {% endif %}
+
+            <td>
+              <div style="padding-left: {{ row.indent_px }}px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span class="app-badge app-badge--neutral" style="flex-shrink: 0;">{{ row.item.get_item_type_display }}</span>
+                  {% if row.item.is_overhead %}
+                  <span class="app-badge app-badge--info" style="flex-shrink: 0;">諸経費</span>
+                  {% endif %}
+                  {% if row.is_editable_row %}
+                  <input type="text" class="misoca-cell-input js-cell-input" data-field="name"
+                    data-last-saved="{{ row.item.name }}" value="{{ row.item.name }}"
+                    style="flex: 1; {% if row.is_heading %}font-weight: 700;{% endif %}">
+                  {% else %}
+                  <span style="{% if row.is_heading %}font-weight: 700;{% endif %}">{{ row.item.name }}</span>
+                  {% endif %}
+                </div>
+                {% if row.is_editable_row %}
+                <input type="text" class="misoca-note-input js-cell-input" data-field="note"
+                  data-last-saved="{{ row.item.note }}" value="{{ row.item.note }}" placeholder="備考（社外向け）">
+                {% elif row.item.note %}
+                <div style="font-size: 11px; color: var(--app-muted, #64748b);">{{ row.item.note }}</div>
+                {% endif %}
+                {% if row.is_heading and can_view_cost %}
+                <div style="margin-top: 2px;">
+                  {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as head_att_url %}
+                  <a href="{% append_back_url head_att_url back %}" style="font-size: 11px;">添付 ({{ row.attachment_count }}件)</a>
+                </div>
+                {% endif %}
+                {% if row.has_price_changed %}
+                <div style="display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: #b45309;">
+                  <span>品目の単価が変わっています。</span>
+                  {% url 'quotations:quotation_item_refresh_price' pk=quotation.pk item_pk=row.item.pk as refresh_price_url %}
+                  <a href="{% append_back_url refresh_price_url back %}" class="app-btn app-btn--sm" style="padding: 1px 6px; font-size: 11px;">最新価格に更新</a>
+                </div>
+                {% endif %}
+                <div class="js-row-error" style="color: #dc2626; font-size: 12px; display: none; margin-top: 2px;">
+                </div>
+              </div>
+            </td>
+
+            <td style="text-align: right;">
+              {% if row.is_detail %}
+              {% if row.is_editable_row %}
+              <input type="number" step="any" min="0" class="misoca-cell-input misoca-num js-cell-input"
+                data-field="quantity" data-last-saved="{{ row.quantity_input }}" value="{{ row.quantity_input }}">
+              {% else %}
+              {{ row.quantity_input }}
+              {% endif %}
+              {% else %}-{% endif %}
+            </td>
+
+            <td>
+              {% if row.is_detail %}
+              {% if row.is_editable_row %}
+              <input type="text" class="misoca-cell-input js-cell-input" data-field="unit"
+                data-last-saved="{{ row.item.unit }}" value="{{ row.item.unit }}" placeholder="式">
+              {% else %}
+              {{ row.item.unit|default:"-" }}
+              {% endif %}
+              {% else %}-{% endif %}
+            </td>
+
+            <td style="text-align: right;">
+              {% if row.is_detail %}
+              {% if row.is_editable_row %}
+              <input type="number" step="{{ decimal_step }}" min="0" class="misoca-cell-input misoca-num js-cell-input"
+                data-field="unit_price" data-last-saved="{{ row.unit_price_input }}" value="{{ row.unit_price_input }}">
+              {% else %}
+              {{ row.unit_price_display|default:"-" }}
+              {% endif %}
+              {% elif row.is_discount %}
+              {% if row.is_editable_row %}
+              <input type="number" step="{{ decimal_step }}" class="misoca-cell-input misoca-num js-cell-input"
+                data-field="amount" data-last-saved="{{ row.unit_price_input }}" value="{{ row.unit_price_input }}">
+              {% else %}
+              {{ row.amount_display|default:"-" }}
+              {% endif %}
+              {% else %}-{% endif %}
+            </td>
+
+            <td>
+              {% if row.is_detail or row.is_discount %}
+              {% if row.is_editable_row %}
+              <select class="misoca-cell-input js-cell-input" data-field="tax_category"
+                data-last-saved="{{ row.item.tax_category_id|default:'' }}">
+                <option value="">---------</option>
+                {% for tax in active_taxes %}
+                <option value="{{ tax.pk }}" {% if row.item.tax_category_id == tax.pk %}selected{% endif %}>{{ tax.name }}</option>
+                {% endfor %}
+              </select>
+              {% else %}
+              {{ row.item.tax_category.name|default:"-" }}
+              {% endif %}
+              {% else %}-{% endif %}
+            </td>
+
+            <td style="text-align: right; white-space: nowrap;">
+              <span class="js-row-amount" {% if row.is_heading %}data-heading-subtotal-id="{{ row.item.pk }}"
+                style="font-weight: 700;" {% endif %}>
+                {% if row.is_heading %}小計: {% endif %}{{ row.amount_display|default:"-" }}
+              </span>
+            </td>
+
+            {% if can_view_cost %}
+            <td class="js-cost-col" style="text-align: right;">
+              {% if row.is_detail %}
+              {% if row.is_editable_row %}
+              <input type="number" step="{{ decimal_step }}" min="0" class="misoca-cell-input misoca-num js-cell-input"
+                data-field="cost_unit_price" data-last-saved="{{ row.cost_unit_input }}"
+                value="{{ row.cost_unit_input }}" placeholder="-">
+              {% else %}
+              {{ row.cost_unit_price_display|default:"-" }}
+              {% endif %}
+              {% else %}-{% endif %}
+            </td>
+
+            <td class="js-cost-col"
+              style="text-align: right; {% if row.is_negative_margin %}color: #dc2626; font-weight: 700;{% endif %}">
+              {% if row.is_detail %}
+              {% if row.is_editable_row %}
+              <div style="display: flex; align-items: center; gap: 2px; justify-content: flex-end;">
+                <input type="number" step="0.01" class="misoca-cell-input misoca-num js-cell-input"
+                  data-field="margin_rate" data-last-saved="{{ row.margin_input }}" value="{{ row.margin_input }}"
+                  style="{% if row.is_negative_margin %}color: #dc2626; font-weight: 700;{% endif %}" placeholder="-">
+                <span class="js-neg-badge"
+                  style="color: #dc2626; font-size: 11px; font-weight: 700; white-space: nowrap;">{% if row.is_negative_margin %}逆ざや{% endif %}</span>
+              </div>
+              {% else %}
+              {% if row.item.margin_rate is not None %}
+              {{ row.item.margin_rate }}%
+              {% if row.is_negative_margin %}（逆ざや）{% endif %}
+              {% else %}-{% endif %}
+              {% endif %}
+              {% else %}-{% endif %}
+            </td>
+
+            <td class="js-cost-col" style="text-align: right; white-space: nowrap;">
+              <span class="js-row-cost-amount">
+                {% if row.is_detail %}{{ row.cost_amount_display|default:"-" }}{% else %}-{% endif %}
+              </span>
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if can_edit_items %}
+    <div style="margin-top: 12px;">
+      <button type="button" id="btn-add-bottom-row" class="app-btn app-btn--secondary app-btn--sm">＋ 行の追加</button>
+    </div>
+    {% endif %}
+  </section>
+
+  {# 画面下部固定バー：税抜小計・消費税・税込合計・税率別内訳・原価サマリー #}
+  <div class="misoca-bottom-bar">
+    <div
+      style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; font-size: 13px;">
+      <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: baseline;">
+        <div><span style="color: var(--app-muted, #64748b);">税抜小計:</span> <strong id="totals-subtotal">{{ subtotal_display }}</strong></div>
+        <div><span style="color: var(--app-muted, #64748b);">消費税:</span> <strong id="totals-tax">{{ tax_display }}</strong></div>
+        <div style="font-size: 15px;"><span style="color: var(--app-muted, #64748b);">税込合計:</span> <strong id="totals-total">{{ total_display }}</strong></div>
+        <div id="totals-tax-breakdown" style="font-size: 12px; color: var(--app-muted, #64748b);">
+          {% for tb in tax_breakdown %}
+          <span style="margin-right: 10px;">{{ tb.label }}（対象 {{ tb.taxable_display }} / 税 {{ tb.tax_display }}）</span>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% if can_view_cost and cost_info %}
+      <div id="cost-summary-box" class="js-cost-col"
+        style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px;">
+        <div>原価合計: <strong id="summary-total-cost">{{ cost_info.total_cost_display }}</strong></div>
+        <div>
+          見積粗利額:
+          <strong id="summary-gross-profit"
+            style="{% if cost_info.is_gross_profit_negative %}color: #dc2626;{% endif %}">
+            {{ cost_info.gross_profit_display }}
+          </strong>
+        </div>
+        <div>
+          粗利率:
+          <strong id="summary-gross-margin"
+            style="{% if cost_info.is_gross_profit_negative %}color: #dc2626;{% endif %}">
+            {% if cost_info.gross_margin_rate is not None %}{{ cost_info.gross_margin_rate }}%{% else %}-{% endif %}
+          </strong>
+        </div>
+        <div>原価未入力の明細: <strong id="summary-missing-cost">{{ cost_info.missing_cost_count }}</strong> 行</div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if can_edit_items %}
+  <div class="app-modal" id="overheadModal" hidden role="dialog" aria-modal="true" aria-labelledby="overheadModalTitle">
+    <div class="app-modal__panel" style="width: min(520px, 95vw);">
+      <form method="post" action="{% url 'quotations:quotation_item_overhead' pk=quotation.pk %}" style="margin: 0;">
+        {% csrf_token %}
+        {% hidden_back_field back %}
+        <div class="app-modal__header">
+          <h2 id="overheadModalTitle" style="font-size: 16px; margin: 0;">諸経費計算</h2>
+        </div>
+        <div class="app-modal__body" style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="app-field">
+            <label class="app-field__label" for="id_overhead_rate_percent">料率 (%)</label>
+            <input type="number" step="0.01" min="0.01" name="rate_percent" id="id_overhead_rate_percent" class="app-input" required placeholder="10">
+          </div>
+          <div class="app-field">
+            <label class="app-field__label" for="id_overhead_parent">対象範囲</label>
+            <select name="parent" id="id_overhead_parent" class="app-select app-input">
+              <option value="">全体（見積全体を対象）</option>
+              {% for h in heading_choices %}
+                <option value="{{ h.id }}">{{ h.name }} の配下のみ</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="app-field">
+            <label class="app-field__label" for="id_overhead_name">項目名</label>
+            <input type="text" name="name" id="id_overhead_name" class="app-input" value="諸経費" required>
+          </div>
+        </div>
+        <div class="app-modal__footer" style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px;">
+          <button type="button" class="app-btn" data-action="close-modal">キャンセル</button>
+          <button type="submit" class="app-btn app-btn--primary">諸経費行を追加</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+<template id="new-row-template">
+  <tr data-is-new="1" data-item-type="detail">
+    <td>
+      <button type="button" class="app-btn app-btn--danger app-btn--sm js-remove-unsaved">取消</button>
+    </td>
+    <td>
+      <div class="js-indent-wrap">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <span class="app-badge app-badge--neutral" style="flex-shrink: 0;">明細</span>
+          <input type="text" class="misoca-cell-input js-cell-input" data-field="name" data-last-saved="" value=""
+            placeholder="品名を入力">
+        </div>
+        <input type="text" class="misoca-note-input js-cell-input" data-field="note" data-last-saved="" value=""
+          placeholder="備考（社外向け）">
+        <div class="js-row-error" style="color: #dc2626; font-size: 12px; display: none; margin-top: 2px;"></div>
+      </div>
+    </td>
+    <td style="text-align: right;">
+      <input type="number" step="any" min="0" class="misoca-cell-input misoca-num js-cell-input" data-field="quantity"
+        data-last-saved="1" value="1">
+    </td>
+    <td>
+      <input type="text" class="misoca-cell-input js-cell-input" data-field="unit" data-last-saved="" value=""
+        placeholder="式">
+    </td>
+    <td style="text-align: right;">
+      <input type="number" step="{{ decimal_step }}" min="0" class="misoca-cell-input misoca-num js-cell-input"
+        data-field="unit_price" data-last-saved="0" value="0">
+    </td>
+    <td>
+      <select class="misoca-cell-input js-cell-input" data-field="tax_category" data-last-saved="{{ default_tax_id }}">
+        <option value="">---------</option>
+        {% for tax in active_taxes %}
+        <option value="{{ tax.pk }}" {% if tax.pk|stringformat:"s" == default_tax_id %}selected{% endif %}>{{ tax.name }}</option>
+        {% endfor %}
+      </select>
+    </td>
+    <td style="text-align: right; white-space: nowrap;">
+      <span class="js-row-amount">-</span>
+    </td>
+    {% if can_view_cost %}
+    <td class="js-cost-col" style="text-align: right;">
+      <input type="number" step="{{ decimal_step }}" min="0" class="misoca-cell-input misoca-num js-cell-input"
+        data-field="cost_unit_price" data-last-saved="" value="" placeholder="-">
+    </td>
+    <td class="js-cost-col" style="text-align: right;">
+      <div style="display: flex; align-items: center; gap: 2px; justify-content: flex-end;">
+        <input type="number" step="0.01" class="misoca-cell-input misoca-num js-cell-input" data-field="margin_rate"
+          data-last-saved="" value="" placeholder="-">
+        <span class="js-neg-badge"
+          style="color: #dc2626; font-size: 11px; font-weight: 700; white-space: nowrap;"></span>
+      </div>
+    </td>
+    <td class="js-cost-col" style="text-align: right; white-space: nowrap;">
+      <span class="js-row-cost-amount">-</span>
+    </td>
+    {% endif %}
+  </tr>
+</template>
+{% endif %}
+
+<script>
+  (function () {
+    var card = document.getElementById('items-editor-card');
+    if (!card) return;
+
+    var tbody = document.getElementById('quotation-items-tbody');
+    var statusEl = document.getElementById('autosave-status');
+    var costSwitch = document.getElementById('toggleCostSwitch');
+    var summaryBox = document.getElementById('cost-summary-box');
+    var addBottomBtn = document.getElementById('btn-add-bottom-row');
+    var newRowTpl = document.getElementById('new-row-template');
+    var csrfInput = card.querySelector('input[name="csrfmiddlewaretoken"]');
+    var csrfToken = csrfInput ? csrfInput.value : '';
+    var addUrl = card.getAttribute('data-add-url');
+    var canEdit = card.getAttribute('data-can-edit') === '1';
+
+    if (costSwitch) {
+      function applyCostToggle() {
+        var show = costSwitch.checked;
+        card.classList.toggle('hide-cost', !show);
+        if (summaryBox) summaryBox.style.display = show ? 'flex' : 'none';
+      }
+      costSwitch.addEventListener('change', applyCostToggle);
+      applyCostToggle();
+    }
+
+    // 他の行操作メニューを閉じる
+    document.addEventListener('click', function (ev) {
+      document.querySelectorAll('details.row-action-menu[open]').forEach(function (d) {
+        if (!d.contains(ev.target)) d.removeAttribute('open');
+      });
+    });
+
+    {% if can_edit_items %}
+    function setStatus(text, isError) {
+      if (!statusEl) return;
+      statusEl.textContent = text;
+      statusEl.style.color = isError ? '#dc2626' : 'var(--app-muted, #64748b)';
+    }
+
+    function updateTotalsUI(data) {
+      if (data.heading_subtotals) {
+        Object.keys(data.heading_subtotals).forEach(function (hid) {
+          var el = document.querySelector('[data-heading-subtotal-id="' + hid + '"]');
+          if (el) el.textContent = '小計: ' + data.heading_subtotals[hid];
+        });
+      }
+      if (data.totals) {
+        var subEl = document.getElementById('totals-subtotal');
+        var taxEl = document.getElementById('totals-tax');
+        var totEl = document.getElementById('totals-total');
+        var bdEl = document.getElementById('totals-tax-breakdown');
+        if (subEl) subEl.textContent = data.totals.subtotal_display;
+        if (taxEl) taxEl.textContent = data.totals.tax_display;
+        if (totEl) totEl.textContent = data.totals.total_display;
+        if (bdEl && Array.isArray(data.totals.tax_breakdown)) {
+          bdEl.innerHTML = data.totals.tax_breakdown.map(function (tb) {
+            return '<span style="margin-right:10px;">' + tb.label + '（対象 ' + tb.taxable_display + ' / 税 ' + tb.tax_display + '）</span>';
+          }).join('');
+        }
+      }
+      if (data.cost_info) {
+        var cEl = document.getElementById('summary-total-cost');
+        var gpEl = document.getElementById('summary-gross-profit');
+        var gmEl = document.getElementById('summary-gross-margin');
+        var mcEl = document.getElementById('summary-missing-cost');
+        var negAlert = document.getElementById('negative-margin-alert');
+        if (cEl) cEl.textContent = data.cost_info.total_cost_display;
+        if (gpEl) {
+          gpEl.textContent = data.cost_info.gross_profit_display;
+          gpEl.style.color = data.cost_info.is_gross_profit_negative ? '#dc2626' : '';
+        }
+        if (gmEl) {
+          gmEl.textContent = data.cost_info.gross_margin_rate !== null ? data.cost_info.gross_margin_rate + '%' : '-';
+          gmEl.style.color = data.cost_info.is_gross_profit_negative ? '#dc2626' : '';
+        }
+        if (mcEl) mcEl.textContent = String(data.cost_info.missing_cost_count);
+        if (negAlert) {
+          negAlert.style.display = (data.cost_info.has_negative_margin || data.cost_info.is_gross_profit_negative) ? '' : 'none';
+        }
+      }
+    }
+
+    var rowSaveStates = new WeakMap();
+    var saveQueue = Promise.resolve();
+
+    function getRowSaveState(tr) {
+      var st = rowSaveStates.get(tr);
+      if (!st) {
+        st = { seq: 0, queuedSig: null, inFlightSig: null };
+        rowSaveStates.set(tr, st);
+      }
+      return st;
+    }
+
+    function syncRowIdentity(tr, row) {
+      tr.setAttribute('data-row-id', row.id);
+      tr.setAttribute('id', 'row-' + row.id);
+      tr.setAttribute('data-parent-id', row.parent_id || '');
+      tr.removeAttribute('data-is-new');
+      tr.removeAttribute('data-add-after-id');
+      tr.removeAttribute('data-add-child-id');
+      tr.setAttribute('data-edit-url', row.edit_url);
+      tr.setAttribute('data-change-type-url', row.change_type_url);
+      tr.setAttribute('data-move-url', row.move_url);
+      tr.setAttribute('data-delete-url', row.delete_url);
+    }
+
+    function applyRowResponse(tr, row, sentPayload, isLatest) {
+      syncRowIdentity(tr, row);
+
+      var amtEl = tr.querySelector('.js-row-amount');
+      if (amtEl) {
+        amtEl.textContent = (row.item_type === 'heading' ? '小計: ' : '') + (row.amount_display || '-');
+      }
+      var caEl = tr.querySelector('.js-row-cost-amount');
+      if (caEl && row.cost_amount_display !== undefined) {
+        caEl.textContent = row.cost_amount_display || '-';
+      }
+
+      var fieldMap = {
+        parent: row.parent_id || '',
+        name: row.name,
+        note: row.note,
+        quantity: row.quantity,
+        unit: row.unit,
+        unit_price: row.unit_price,
+        amount: row.amount_input,
+        tax_category: row.tax_category,
+        cost_unit_price: row.cost_unit_price,
+        margin_rate: row.margin_rate
+      };
+      tr.querySelectorAll('.js-cell-input').forEach(function (inp) {
+        var f = inp.getAttribute('data-field');
+        if (!f || fieldMap[f] === undefined) return;
+        var serverVal = fieldMap[f];
+        var sentVal = sentPayload && sentPayload[f] !== undefined ? String(sentPayload[f]) : inp.value;
+        var touchedSinceSend = (inp.value !== sentVal);
+        inp.setAttribute('data-last-saved', serverVal);
+        if (!touchedSinceSend) {
+          inp.value = serverVal;
+        }
+      });
+
+      var marginInp = tr.querySelector('[data-field="margin_rate"]');
+      var negBadge = tr.querySelector('.js-neg-badge');
+      if (marginInp && row.is_negative_margin !== undefined) {
+        marginInp.style.color = row.is_negative_margin ? '#dc2626' : '';
+        marginInp.style.fontWeight = row.is_negative_margin ? '700' : '';
+        if (negBadge) negBadge.textContent = row.is_negative_margin ? '逆ざや' : '';
+      }
+    }
+
+    function collectRowPayload(tr, editedField) {
+      var payload = {
+        item_type: tr.getAttribute('data-item-type') || 'detail',
+        parent: tr.getAttribute('data-parent-id') || '',
+        edited_field: editedField || ''
+      };
+      var addAfterId = tr.getAttribute('data-add-after-id');
+      var addChildId = tr.getAttribute('data-add-child-id');
+      if (addAfterId) payload.add_after_id = addAfterId;
+      if (addChildId) payload.add_child_id = addChildId;
+
+      tr.querySelectorAll('.js-cell-input').forEach(function (inp) {
+        var f = inp.getAttribute('data-field');
+        if (f) payload[f] = inp.value;
+      });
+      return payload;
+    }
+
+    function buildPayloadSignature(payload) {
+      var clone = {};
+      Object.keys(payload).sort().forEach(function(k) {
+        if (k === 'edited_field') {
+          clone[k] = payload[k] === 'margin_rate' ? 'margin_rate' : '';
+        } else if (k !== 'add_after_id' && k !== 'add_child_id') {
+          clone[k] = payload[k];
+        }
+      });
+      return JSON.stringify(clone);
+    }
+
+    function rowHasChanges(tr) {
+      if (tr.getAttribute('data-is-new') === '1') {
+        var nameInp = tr.querySelector('[data-field="name"]');
+        return Boolean(nameInp && nameInp.value.trim() !== '');
+      }
+      var changed = false;
+      tr.querySelectorAll('.js-cell-input').forEach(function (inp) {
+        var prev = inp.getAttribute('data-last-saved');
+        if (prev === null) prev = '';
+        if (inp.value !== prev) changed = true;
+      });
+      return changed;
+    }
+
+    function saveRow(tr, editedField) {
+      if (!tr || !tr.isConnected || !rowHasChanges(tr)) return Promise.resolve();
+
+      var st = getRowSaveState(tr);
+      var sig = buildPayloadSignature(collectRowPayload(tr, editedField));
+      if (sig === st.queuedSig || sig === st.inFlightSig) {
+        return saveQueue;
+      }
+
+      st.seq += 1;
+      var mySeq = st.seq;
+      st.queuedSig = sig;
+
+      var runTask = function() {
+        if (st.queuedSig === sig) st.queuedSig = null;
+        if (!tr.isConnected || mySeq !== st.seq || !rowHasChanges(tr)) {
+          return Promise.resolve();
+        }
+
+        var isNew = tr.getAttribute('data-is-new') === '1';
+        var url = isNew ? addUrl : tr.getAttribute('data-edit-url');
+        if (!url) return Promise.resolve();
+
+        var errEl = tr.querySelector('.js-row-error');
+        var payload = collectRowPayload(tr, editedField);
+        var actualSig = buildPayloadSignature(payload);
+        st.inFlightSig = actualSig;
+        setStatus('保存中...', false);
+
+        return fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRFToken': csrfToken
+          },
+          body: JSON.stringify(payload)
+        })
+          .then(function(res) {
+            return res.json().then(function(json) {
+              return { ok: res.ok, json: json };
+            });
+          })
+          .then(function(result) {
+            if (st.inFlightSig === actualSig) st.inFlightSig = null;
+            var isLatest = (mySeq === st.seq);
+            if (!result.ok || !result.json.ok) {
+              if (isLatest) {
+                var msg = (result.json && result.json.error) || '保存に失敗しました。';
+                if (errEl) {
+                  errEl.textContent = msg;
+                  errEl.style.display = 'block';
+                }
+                setStatus('エラーがあります', true);
+              }
+              return;
+            }
+            if (errEl && isLatest) {
+              errEl.textContent = '';
+              errEl.style.display = 'none';
+            }
+            if (result.json.reload) {
+              window.location.reload();
+              return;
+            }
+            if (result.json.row) {
+              applyRowResponse(tr, result.json.row, payload, isLatest);
+              if (isNew) {
+                card.setAttribute('data-prev-margin-rate', result.json.row.margin_rate || card.getAttribute('data-prev-margin-rate') || '');
+              }
+            }
+            updateTotalsUI(result.json);
+            if (isLatest) {
+              setStatus(result.json.message || '保存しました', false);
+            }
+          })
+          .catch(function() {
+            if (st.inFlightSig === actualSig) st.inFlightSig = null;
+            if (mySeq === st.seq) {
+              if (errEl) {
+                errEl.textContent = '通信エラーにより保存できませんでした。';
+                errEl.style.display = 'block';
+              }
+              setStatus('通信エラー', true);
+            }
+          });
+      };
+
+      saveQueue = saveQueue.then(runTask, runTask);
+      return saveQueue;
+    }
+
+    function findSubtreeLastRow(rootTr) {
+      var rootId = rootTr.getAttribute('data-row-id');
+      if (!rootId) return rootTr;
+      var trackedIds = {};
+      trackedIds[rootId] = true;
+      var last = rootTr;
+      var cur = rootTr.nextElementSibling;
+      while (cur) {
+        var pid = cur.getAttribute('data-parent-id') || '';
+        if (!pid || !trackedIds[pid]) {
+          break;
+        }
+        var curId = cur.getAttribute('data-row-id');
+        if (curId) trackedIds[curId] = true;
+        last = cur;
+        cur = cur.nextElementSibling;
+      }
+      return last;
+    }
+
+    function insertNewRow(opts) {
+      if (!newRowTpl || !tbody) return null;
+      var frag = newRowTpl.content.cloneNode(true);
+      var tr = frag.querySelector('tr');
+      var refRow = opts && opts.refRow;
+      var parentId = '';
+      var indentPx = 0;
+
+      if (opts && opts.afterId) {
+        tr.setAttribute('data-add-after-id', opts.afterId);
+        if (refRow) {
+          parentId = refRow.getAttribute('data-parent-id') || '';
+        }
+        indentPx = opts.indentPx || 0;
+      }
+      if (opts && opts.childId) {
+        tr.setAttribute('data-add-child-id', opts.childId);
+        parentId = opts.childId;
+        indentPx = (opts.indentPx || 0) + 20;
+      }
+
+      tr.setAttribute('data-parent-id', parentId);
+      var wrap = tr.querySelector('.js-indent-wrap');
+      if (wrap && indentPx > 0) {
+        wrap.style.paddingLeft = String(indentPx) + 'px';
+      }
+
+      if (refRow && refRow.parentNode === tbody) {
+        var insertAfterTr = findSubtreeLastRow(refRow);
+        tbody.insertBefore(tr, insertAfterTr.nextSibling);
+      } else {
+        tbody.appendChild(tr);
+      }
+      var nameInp = tr.querySelector('[data-field="name"]');
+      if (nameInp) nameInp.focus();
+      return tr;
+    }
+
+    tbody.addEventListener('change', function (ev) {
+      var inp = ev.target.closest('.js-cell-input');
+      if (!inp) return;
+      var tr = inp.closest('tr');
+      if (!tr) return;
+      var field = inp.getAttribute('data-field') || '';
+      if (field === 'cost_unit_price' && inp.value.trim() !== '') {
+        var mInp = tr.querySelector('[data-field="margin_rate"]');
+        var prevM = card.getAttribute('data-prev-margin-rate') || '';
+        if (mInp && mInp.value.trim() === '' && prevM) {
+          mInp.value = prevM;
+        }
+      }
+      saveRow(tr, field);
+    });
+
+    tbody.addEventListener('focusout', function (ev) {
+      var inp = ev.target.closest('.js-cell-input');
+      if (!inp) return;
+      var tr = inp.closest('tr');
+      if (!tr) return;
+      if (rowHasChanges(tr)) {
+        saveRow(tr, inp.getAttribute('data-field') || '');
+      }
+    });
+
+    tbody.addEventListener('keydown', function (ev) {
+      var inp = ev.target.closest('.js-cell-input');
+      if (!inp) return;
+      var tr = inp.closest('tr');
+      if (!tr) return;
+      var field = inp.getAttribute('data-field') || '';
+      var rows = Array.from(tbody.querySelectorAll('tr'));
+      var isLastRow = rows.length > 0 && rows[rows.length - 1] === tr;
+
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        saveRow(tr, field);
+        if (isLastRow && (field === 'quantity' || field === 'unit_price')) {
+          insertNewRow({});
+        }
+      } else if (ev.key === 'Tab' && !ev.shiftKey && isLastRow && field === 'unit_price') {
+        ev.preventDefault();
+        saveRow(tr, field);
+        insertNewRow({});
+      }
+    });
+
+    tbody.addEventListener('click', function (ev) {
+      var afterBtn = ev.target.closest('.js-insert-after');
+      if (afterBtn) {
+        var tr = afterBtn.closest('tr');
+        var det = afterBtn.closest('details');
+        if (det) det.removeAttribute('open');
+        insertNewRow({
+          afterId: afterBtn.getAttribute('data-row-id'),
+          indentPx: parseInt(afterBtn.getAttribute('data-indent-px') || '0', 10),
+          refRow: tr
+        });
+        return;
+      }
+      var childBtn = ev.target.closest('.js-insert-child');
+      if (childBtn) {
+        var tr2 = childBtn.closest('tr');
+        var det2 = childBtn.closest('details');
+        if (det2) det2.removeAttribute('open');
+        insertNewRow({
+          childId: childBtn.getAttribute('data-row-id'),
+          indentPx: parseInt(childBtn.getAttribute('data-indent-px') || '0', 10),
+          refRow: tr2
+        });
+        return;
+      }
+      var cancelBtn = ev.target.closest('.js-remove-unsaved');
+      if (cancelBtn) {
+        var tr3 = cancelBtn.closest('tr');
+        if (tr3 && tr3.getAttribute('data-is-new') === '1') tr3.remove();
+      }
+    });
+
+    if (addBottomBtn) {
+      addBottomBtn.addEventListener('click', function () {
+        insertNewRow({});
+      });
+    }
+    {% endif %}
+  })();
+</script>
+{% endblock %}
