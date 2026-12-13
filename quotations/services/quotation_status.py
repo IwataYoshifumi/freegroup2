@@ -1,0 +1,765 @@
+"""見積書の作成・ヘッダ更新・状態遷移・改訂・コピーのサービス（仕様書 §6 / §14 / §15）。"""
+
+from datetime import date, timedelta
+from decimal import Decimal
+import secrets
+
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.db.models import Max
+from django.utils import timezone
+
+from actionlogs.models import ActionLog
+from companies.models import Company
+from persons.models import Person
+from quotations.currencies import get_enabled_currency_codes
+from quotations.models import (
+    CompanyProfile,
+    DocumentItemType,
+    DocumentType,
+    Quotation,
+    QuotationItem,
+    QuotationStatus,
+)
+from quotations.services.calculation import calculate_document_totals
+from quotations.services.numbering import issue_document_number
+
+_UNSET = object()
+
+
+def _truncate_to_minute(dt):
+    return dt.replace(second=0, microsecond=0)
+
+
+def _resolve_valid_until(issued_on: date, profile: CompanyProfile) -> date | None:
+    if profile.quotation_valid_days and profile.quotation_valid_days > 0:
+        return issued_on + timedelta(days=profile.quotation_valid_days)
+    return None
+
+
+def _validate_selected_company_and_person(
+    *,
+    company: Company | None,
+    person: Person | None,
+    prev_company_id=None,
+    prev_person_id=None,
+    allow_archived_unchanged: bool = False,
+) -> None:
+    """宛先会社・相手先担当者の状態（active / archived / merged）を検証する（§6.1 / v0.6.18-19）。"""
+    if company is None and person is None:
+        raise ValidationError("会社または相手先担当者のどちらかを指定してください。")
+
+    if company is not None:
+        if company.status == Company.Status.MERGED:
+            raise ValidationError("統合済みの会社は指定できません。統合先の会社を選択してください。")
+        if company.status != Company.Status.ACTIVE:
+            unchanged = allow_archived_unchanged and prev_company_id == company.id
+            if not unchanged:
+                raise ValidationError("有効（active）な会社を選択してください。")
+
+    if person is not None:
+        if person.status == Person.Status.MERGED:
+            raise ValidationError(
+                "マージ済みの相手先担当者は指定できません。統合先のパーソンを選択してください。"
+            )
+        if person.status != Person.Status.ACTIVE:
+            unchanged = allow_archived_unchanged and prev_person_id == person.id
+            if not unchanged:
+                raise ValidationError("有効（通常）なパーソンを選択してください。")
+
+
+def _snapshot_quotation_recipient(quotation: Quotation) -> tuple[str, str, str]:
+    """確定時の宛先名・宛先住所・宛名を組み立てる（§5.8 / §14-33）。
+
+    見積書（v0.6.25）:
+      - 会社があれば会社名のみ（recipient_name=会社名, recipient_title="御中"）。
+      - 会社がなく担当者だけなら担当者氏名（recipient_name=氏名, recipient_title="様"）。
+    """
+    if quotation.company_id is not None:
+        comp = quotation.company
+        return (comp.organization, comp.address or "", "御中")
+
+    person = quotation.person
+    contact = person.primary_contact or person.effective_contact
+    address = ""
+    if contact is not None:
+        postal = (contact.postal_code or "").strip()
+        addr = (contact.address or "").strip()
+        if postal and addr:
+            address = f"〒{postal} {addr}"
+        elif postal:
+            address = f"〒{postal}"
+        else:
+            address = addr
+    return (person.display_name, address, "様")
+
+
+def _clone_quotation_items(
+    source: Quotation,
+    target: Quotation,
+    *,
+    recompute_with_target_rounding: bool = False,
+) -> None:
+    """見積項目を階層ごと複製する（税率は税区分から写し直し、添付は複製しない、§6.6 / §6.7）。"""
+    from quotations.services.calculation import calc_item_amount
+
+    source_items = list(
+        source.items.select_related("tax_category", "item").order_by("sort_order", "id")
+    )
+    children_map: dict = {}
+    for row in source_items:
+        children_map.setdefault(row.parent_id, []).append(row)
+
+    ordered_items: list[QuotationItem] = []
+
+    def _walk(parent_id):
+        for child in children_map.get(parent_id, []):
+            ordered_items.append(child)
+            _walk(child.id)
+
+    _walk(None)
+
+    id_map: dict = {}
+    for row in ordered_items:
+        new_parent = id_map.get(row.parent_id) if row.parent_id else None
+        tax_cat = row.tax_category
+        tax_rate = tax_cat.rate if tax_cat is not None else None
+        amount = row.amount
+        if (
+            recompute_with_target_rounding
+            and row.item_type == DocumentItemType.DETAIL
+            and row.quantity is not None
+            and row.unit_price is not None
+        ):
+            amount = calc_item_amount(
+                row.quantity,
+                row.unit_price,
+                target.amount_rounding,
+                target.currency,
+            )
+
+        cloned = QuotationItem(
+            quotation=target,
+            parent=new_parent,
+            sort_order=row.sort_order,
+            item_type=row.item_type,
+            name=row.name,
+            quantity=row.quantity,
+            unit=row.unit,
+            unit_price=row.unit_price,
+            amount=amount,
+            tax_category=tax_cat,
+            tax_rate=tax_rate,
+            item=row.item,
+            item_unit_price=row.item_unit_price,
+            note=row.note,
+            cost_unit_price=row.cost_unit_price,
+            item_cost_unit_price=row.item_cost_unit_price,
+            margin_rate=row.margin_rate,
+            is_overhead=row.is_overhead,
+        )
+        cloned.save()
+        id_map[row.id] = cloned
+
+
+def create_quotation(
+    user,
+    *,
+    title: str,
+    company: Company | None = None,
+    person: Person | None = None,
+    deal=None,
+    issued_on: date | None = None,
+    valid_until: date | None | object = _UNSET,
+    delivery_term: str = "",
+    payment_terms: str | object = _UNSET,
+    currency: str | object = _UNSET,
+    note: str | object = _UNSET,
+    memo: str = "",
+) -> Quotation:
+    """見積書を下書きで新規作成し、番号採番と自社設定初期値反映を行う（§6.3）。"""
+    _validate_selected_company_and_person(company=company, person=person)
+
+    profile = CompanyProfile.load()
+    eff_issued_on = issued_on if issued_on is not None else timezone.localdate()
+    eff_valid_until = (
+        _resolve_valid_until(eff_issued_on, profile)
+        if valid_until is _UNSET
+        else valid_until
+    )
+    eff_currency = (
+        profile.default_currency if currency is _UNSET else (currency or "").strip().upper()
+    )
+    if eff_currency not in get_enabled_currency_codes():
+        raise ValidationError(f"使用が許可されていない通貨です: {eff_currency}")
+
+    with transaction.atomic():
+        number = issue_document_number(DocumentType.QUOTATION, target_date=eff_issued_on)
+        quotation = Quotation(
+            deal=deal,
+            number=number,
+            branch_no=1,
+            company=company,
+            person=person,
+            title=title,
+            issued_on=eff_issued_on,
+            valid_until=eff_valid_until,
+            delivery_term=delivery_term,
+            payment_terms=(
+                profile.default_payment_terms
+                if payment_terms is _UNSET
+                else payment_terms
+            ),
+            currency=eff_currency,
+            status=QuotationStatus.DRAFT,
+            amount_rounding=profile.amount_rounding,
+            tax_rounding=profile.tax_rounding,
+            note=profile.quotation_default_note if note is _UNSET else note,
+            memo=memo,
+            created_by=user,
+            updated_by=user,
+        )
+        quotation.full_clean()
+        quotation.save()
+
+        ActionLog.record(
+            user=user,
+            action="quotation_created",
+            content_object=quotation,
+            object_repr=quotation.display_number,
+            data={
+                "number": quotation.number,
+                "branch_no": quotation.branch_no,
+                "status": quotation.status,
+            },
+        )
+        return quotation
+
+
+def update_quotation_header(
+    quotation_or_id,
+    user,
+    *,
+    company=_UNSET,
+    person=_UNSET,
+    title=_UNSET,
+    issued_on=_UNSET,
+    valid_until=_UNSET,
+    delivery_term=_UNSET,
+    payment_terms=_UNSET,
+    note=_UNSET,
+    memo=_UNSET,
+) -> Quotation:
+    """下書きの見積書ヘッダを更新する（確定後は不可、通常の編集のため操作ログなし。§6.4 / §14-37 / §15.1）。"""
+    q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
+
+    with transaction.atomic():
+        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if quotation.status != QuotationStatus.DRAFT:
+            raise ValidationError("確定済みの見積書ヘッダは変更できません。")
+
+        prev_company_id = quotation.company_id
+        prev_person_id = quotation.person_id
+        update_fields = ["updated_by", "updated_at"]
+
+        if company is not _UNSET:
+            quotation.company = company
+            update_fields.append("company")
+        if person is not _UNSET:
+            if (person.id if person else None) != prev_person_id:
+                # マージ以外で相手先担当者を変えた時は previous_person を空にする（§12.4）
+                quotation.previous_person = None
+                update_fields.append("previous_person")
+            quotation.person = person
+            update_fields.append("person")
+
+        _validate_selected_company_and_person(
+            company=quotation.company,
+            person=quotation.person,
+            prev_company_id=prev_company_id,
+            prev_person_id=prev_person_id,
+            allow_archived_unchanged=True,
+        )
+
+        for field_name, val in (
+            ("title", title),
+            ("issued_on", issued_on),
+            ("valid_until", valid_until),
+            ("delivery_term", delivery_term),
+            ("payment_terms", payment_terms),
+            ("note", note),
+            ("memo", memo),
+        ):
+            if val is not _UNSET:
+                setattr(quotation, field_name, val)
+                update_fields.append(field_name)
+
+        quotation.updated_by = user
+        quotation.full_clean()
+        quotation.save(update_fields=update_fields)
+        return quotation
+
+
+def finalize_quotation(quotation_or_id, user) -> Quotation:
+    """見積書を確定し、合計・税率別内訳・宛先文字・発注確認トークンを固定する（§6.4 / §14-12）。
+
+    Note: Step 2a 時点では PDF 生成・添付保存（Step 2b / Step 3）は未接続。
+    """
+    q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
+
+    with transaction.atomic():
+        # 改訂時はデッドロック防止のため「新しい見積 → 元の見積」の順で排他取得する（§14-12）
+        quotation = (
+            Quotation.objects.select_for_update(of=("self",))
+            .get(pk=q_id)
+        )
+        revised_from = None
+        if quotation.revised_from_id is not None:
+            revised_from = Quotation.objects.select_for_update(of=("self",)).get(
+                pk=quotation.revised_from_id
+            )
+
+        if quotation.status != QuotationStatus.DRAFT:
+            raise ValidationError("下書き状態の見積書のみ確定できます。")
+
+        if revised_from is not None:
+            if revised_from.status == QuotationStatus.WON:
+                raise ValidationError(
+                    "元の見積がすでに受注済みのため確定できません。追加見積を作成してください。"
+                )
+            if revised_from.status not in (
+                QuotationStatus.FINALIZED,
+                QuotationStatus.SUBMITTED,
+            ):
+                raise ValidationError(
+                    "元の見積の状態が確定・提出済ではなくなっているため、改訂を確定できません。"
+                )
+
+        if quotation.company_id is None and quotation.person_id is None:
+            raise ValidationError("会社または相手先担当者のどちらかが必須です。")
+        if quotation.company_id is not None and quotation.company.status == Company.Status.MERGED:
+            raise ValidationError("統合済みの会社が付いているため確定できません。")
+        if quotation.person_id is not None and quotation.person.status == Person.Status.MERGED:
+            raise ValidationError("マージ済みの相手先担当者が付いているため確定できません。")
+
+        items = list(quotation.items.select_related("tax_category").all())
+        if not any(row.item_type == DocumentItemType.DETAIL for row in items):
+            raise ValidationError("明細行が 1 行以上必要です。")
+
+        for row in items:
+            if row.item_type not in (DocumentItemType.DETAIL, DocumentItemType.DISCOUNT):
+                continue
+            tax_cat = row.tax_category
+            if tax_cat is None:
+                raise ValidationError("すべての明細行・値引き行に税区分を設定してください。")
+            if not tax_cat.is_active:
+                raise ValidationError(
+                    f"無効な税区分「{tax_cat.name}」を使った行があるため確定できません。税区分を選び直してください。"
+                )
+            if tax_cat.kind == "taxable":
+                if row.tax_rate != tax_cat.rate:
+                    raise ValidationError(
+                        f"明細行「{row.name}」の税率が税区分と一致しません。"
+                    )
+            else:
+                if row.tax_rate is not None:
+                    raise ValidationError(
+                        f"明細行「{row.name}」の税率が税区分と一致しません。"
+                    )
+
+        totals = calculate_document_totals(quotation)
+        for entry in totals.tax_breakdown:
+            if Decimal(entry["taxable_amount"]) < Decimal("0"):
+                raise ValidationError(
+                    "税率ごとの対象額が負になるため確定できません（値引き額を確認してください）。"
+                )
+
+        recipient_name, recipient_address, recipient_title = _snapshot_quotation_recipient(
+            quotation
+        )
+
+        quotation.subtotal = totals.subtotal
+        quotation.tax_amount = totals.tax_amount
+        quotation.total = totals.total
+        quotation.tax_breakdown = totals.tax_breakdown
+        quotation.recipient_name = recipient_name
+        quotation.recipient_address = recipient_address
+        quotation.recipient_title = recipient_title
+        quotation.order_token = secrets.token_urlsafe(32)
+        quotation.finalized_at = timezone.now()
+        quotation.finalized_by = user
+        quotation.status = QuotationStatus.FINALIZED
+        quotation.updated_by = user
+        quotation.save(
+            update_fields=[
+                "subtotal",
+                "tax_amount",
+                "total",
+                "tax_breakdown",
+                "recipient_name",
+                "recipient_address",
+                "recipient_title",
+                "order_token",
+                "finalized_at",
+                "finalized_by",
+                "status",
+                "updated_by",
+                "updated_at",
+            ]
+        )
+
+        if revised_from is not None:
+            revised_from.status = QuotationStatus.REVISED
+            revised_from.updated_by = user
+            revised_from.save(update_fields=["status", "updated_by", "updated_at"])
+
+        ActionLog.record(
+            user=user,
+            action="quotation_finalized",
+            content_object=quotation,
+            object_repr=quotation.display_number,
+            data={
+                "from_status": QuotationStatus.DRAFT,
+                "to_status": QuotationStatus.FINALIZED,
+                "total": str(quotation.total),
+                "revised_from_id": str(revised_from.id) if revised_from else None,
+            },
+        )
+        return quotation
+
+
+def unfinalize_quotation(quotation_or_id, user) -> Quotation:
+    """確定を取り消して下書きに戻し、発注確認トークン・固定合計・宛先文字を消去する（§6.2）。"""
+    q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
+
+    with transaction.atomic():
+        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if quotation.status != QuotationStatus.FINALIZED:
+            raise ValidationError("提出前かつ確定状態の見積書のみ確定を取り消せます。")
+
+        quotation.status = QuotationStatus.DRAFT
+        quotation.order_token = None
+        quotation.recipient_name = ""
+        quotation.recipient_address = ""
+        quotation.recipient_title = ""
+        quotation.subtotal = None
+        quotation.tax_amount = None
+        quotation.total = None
+        quotation.tax_breakdown = []
+        quotation.finalized_at = None
+        quotation.finalized_by = None
+        quotation.updated_by = user
+        quotation.save(
+            update_fields=[
+                "status",
+                "order_token",
+                "recipient_name",
+                "recipient_address",
+                "recipient_title",
+                "subtotal",
+                "tax_amount",
+                "total",
+                "tax_breakdown",
+                "finalized_at",
+                "finalized_by",
+                "updated_by",
+                "updated_at",
+            ]
+        )
+
+        ActionLog.record(
+            user=user,
+            action="quotation_unfinalized",
+            content_object=quotation,
+            object_repr=quotation.display_number,
+            data={
+                "from_status": QuotationStatus.FINALIZED,
+                "to_status": QuotationStatus.DRAFT,
+            },
+        )
+        return quotation
+
+
+def mark_quotation_submitted(quotation_or_id, user) -> Quotation:
+    """メールを使わずに見積書を提出済にする（§6.2 / §6.5 / 付録A.10）。"""
+    q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
+
+    with transaction.atomic():
+        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if quotation.status != QuotationStatus.FINALIZED:
+            raise ValidationError("確定状態の見積書のみ提出済にできます。")
+
+        quotation.status = QuotationStatus.SUBMITTED
+        quotation.submitted_at = timezone.now()
+        quotation.updated_by = user
+        quotation.save(
+            update_fields=["status", "submitted_at", "updated_by", "updated_at"]
+        )
+
+        ActionLog.record(
+            user=user,
+            action="quotation_submitted",
+            content_object=quotation,
+            object_repr=quotation.display_number,
+            data={
+                "from_status": QuotationStatus.FINALIZED,
+                "to_status": QuotationStatus.SUBMITTED,
+            },
+        )
+        return quotation
+
+
+def lose_quotation(
+    quotation_or_id, user, *, lost_reason: str, closed_at=None
+) -> Quotation:
+    """確定または提出済の見積書を失注にする（トークンは維持、§6.2 / §8.2）。"""
+    reason = (lost_reason or "").strip()
+    if not reason:
+        raise ValidationError("失注理由は必須です。")
+
+    eff_closed_at = (
+        _truncate_to_minute(closed_at)
+        if closed_at is not None
+        else _truncate_to_minute(timezone.now())
+    )
+    now_min = _truncate_to_minute(timezone.now())
+    if eff_closed_at > now_min:
+        raise ValidationError("失注日時に未来の日時は指定できません。")
+
+    q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
+
+    with transaction.atomic():
+        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if quotation.status not in (
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+        ):
+            raise ValidationError("確定または提出済の見積書のみ失注にできます。")
+
+        old_status = quotation.status
+        quotation.status = QuotationStatus.LOST
+        quotation.closed_at = eff_closed_at
+        quotation.lost_reason = reason
+        quotation.updated_by = user
+        quotation.full_clean()
+        quotation.save(
+            update_fields=[
+                "status",
+                "closed_at",
+                "lost_reason",
+                "updated_by",
+                "updated_at",
+            ]
+        )
+
+        ActionLog.record(
+            user=user,
+            action="quotation_lost",
+            content_object=quotation,
+            object_repr=quotation.display_number,
+            data={
+                "from_status": old_status,
+                "to_status": QuotationStatus.LOST,
+                "lost_reason": reason,
+            },
+        )
+        return quotation
+
+
+def cancel_quotation(quotation_or_id, user) -> Quotation:
+    """下書きまたは確定状態の見積書を取り消す（番号は欠番として残す、§6.2）。"""
+    q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
+
+    with transaction.atomic():
+        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if quotation.status not in (
+            QuotationStatus.DRAFT,
+            QuotationStatus.FINALIZED,
+        ):
+            raise ValidationError("下書きまたは確定状態の見積書のみ取消できます。")
+
+        old_status = quotation.status
+        quotation.status = QuotationStatus.CANCELLED
+        quotation.updated_by = user
+        quotation.save(update_fields=["status", "updated_by", "updated_at"])
+
+        ActionLog.record(
+            user=user,
+            action="quotation_cancelled",
+            content_object=quotation,
+            object_repr=quotation.display_number,
+            data={
+                "from_status": old_status,
+                "to_status": QuotationStatus.CANCELLED,
+            },
+        )
+        return quotation
+
+
+def revise_quotation(source_or_id, user) -> Quotation:
+    """確定または提出済（失効含む）の見積書を改訂し、新しい枝番の下書きを作成する（§6.6 / §12.4）。"""
+    src_id = source_or_id.id if isinstance(source_or_id, Quotation) else source_or_id
+    profile = CompanyProfile.load()
+
+    with transaction.atomic():
+        source = Quotation.objects.select_for_update(of=("self",)).get(pk=src_id)
+        if source.status not in (
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+        ):
+            raise ValidationError(
+                "改訂できるのは確定または提出済の見積書だけです（受注済みの変更は追加見積を作成してください）。"
+            )
+
+        if Quotation.objects.filter(
+            number=source.number, status=QuotationStatus.DRAFT
+        ).exists():
+            raise ValidationError("同じ見積番号の改訂下書きがすでに存在します。")
+
+        _validate_selected_company_and_person(
+            company=source.company,
+            person=source.person,
+            prev_company_id=source.company_id,
+            prev_person_id=source.person_id,
+            allow_archived_unchanged=True,
+        )
+
+        issued_on = timezone.localdate()
+        valid_until = _resolve_valid_until(issued_on, profile)
+
+        new_quotation = None
+        for _attempt in range(3):
+            max_branch = (
+                Quotation.objects.filter(number=source.number).aggregate(
+                    max_b=Max("branch_no")
+                )["max_b"]
+                or 1
+            )
+            next_branch = max_branch + 1
+            try:
+                with transaction.atomic():
+                    candidate = Quotation(
+                        deal=source.deal,
+                        number=source.number,
+                        branch_no=next_branch,
+                        revised_from=source,
+                        company=source.company,
+                        person=source.person,
+                        previous_person=None,  # 改訂では previous_person を写さない（§6.6 / §12.4）
+                        title=source.title,
+                        issued_on=issued_on,
+                        valid_until=valid_until,
+                        delivery_term=source.delivery_term,
+                        payment_terms=source.payment_terms,
+                        currency=source.currency,
+                        status=QuotationStatus.DRAFT,
+                        amount_rounding=source.amount_rounding,
+                        tax_rounding=source.tax_rounding,
+                        note=source.note,
+                        memo=source.memo,
+                        created_by=user,
+                        updated_by=user,
+                    )
+                    candidate.full_clean()
+                    candidate.save()
+                    new_quotation = candidate
+                    break
+            except IntegrityError:
+                continue
+
+        if new_quotation is None:
+            raise ValidationError("枝番の採番が競合したため改訂を作成できませんでした。")
+
+        _clone_quotation_items(source, new_quotation, recompute_with_target_rounding=False)
+
+        ActionLog.record(
+            user=user,
+            action="quotation_revised",
+            content_object=new_quotation,
+            object_repr=new_quotation.display_number,
+            data={
+                "revised_from_id": str(source.id),
+                "number": new_quotation.number,
+                "branch_no": new_quotation.branch_no,
+            },
+        )
+        return new_quotation
+
+
+def copy_quotation(source_or_id, user, *, target_deal=None) -> Quotation:
+    """見積書を別の案件または案件なしへ新しい見積番号でコピーする（§6.7 / §12.4）。"""
+    src_id = source_or_id.id if isinstance(source_or_id, Quotation) else source_or_id
+    profile = CompanyProfile.load()
+
+    with transaction.atomic():
+        source = Quotation.objects.select_for_update(of=("self",)).get(pk=src_id)
+        issued_on = timezone.localdate()
+        valid_until = _resolve_valid_until(issued_on, profile)
+
+        if target_deal is not None:
+            deal_company = target_deal.company
+            if deal_company is not None:
+                deal_company = deal_company.get_surviving_company()
+                if deal_company.status != Company.Status.ACTIVE:
+                    deal_company = None
+            deal_person = target_deal.primary_partner
+            if deal_person is not None:
+                deal_person = deal_person.get_surviving_person()
+                if deal_person.status != Person.Status.ACTIVE:
+                    deal_person = None
+            target_company = deal_company
+            target_person = deal_person
+            _validate_selected_company_and_person(
+                company=target_company,
+                person=target_person,
+            )
+        else:
+            target_company = source.company
+            target_person = source.person
+            _validate_selected_company_and_person(
+                company=target_company,
+                person=target_person,
+                prev_company_id=source.company_id,
+                prev_person_id=source.person_id,
+                allow_archived_unchanged=True,
+            )
+
+        number = issue_document_number(DocumentType.QUOTATION, target_date=issued_on)
+        copied = Quotation(
+            deal=target_deal,
+            number=number,
+            branch_no=1,
+            revised_from=None,
+            company=target_company,
+            person=target_person,
+            previous_person=None,  # コピーでは previous_person を写さない（§12.4）
+            title=source.title,
+            issued_on=issued_on,
+            valid_until=valid_until,
+            delivery_term=source.delivery_term,
+            payment_terms=source.payment_terms,
+            currency=source.currency,
+            status=QuotationStatus.DRAFT,
+            amount_rounding=profile.amount_rounding,
+            tax_rounding=profile.tax_rounding,
+            note=source.note,
+            memo=source.memo,
+            created_by=user,
+            updated_by=user,
+        )
+        copied.full_clean()
+        copied.save()
+
+        _clone_quotation_items(source, copied, recompute_with_target_rounding=True)
+
+        ActionLog.record(
+            user=user,
+            action="quotation_copied",
+            content_object=copied,
+            object_repr=copied.display_number,
+            data={
+                "copied_from_id": str(source.id),
+                "target_deal_id": str(target_deal.id) if target_deal else None,
+            },
+        )
+        return copied

@@ -1,0 +1,396 @@
+"""見積書の作成・状態遷移・改訂・コピーの単体テスト（仕様書 §6 / §14 / §17）。"""
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.test import TestCase
+from django.utils import timezone
+
+from actionlogs.models import ActionLog
+from companies.models import Company
+from contacts.models import Contact
+from deals.models import Deal
+from deals.services import create_deal_with_primary_person
+from persons.models import Person
+from quotations.models import (
+    CompanyProfile,
+    DocumentItemType,
+    Quotation,
+    QuotationItem,
+    QuotationStatus,
+    RoundingMethod,
+    TaxCategory,
+    TaxCategoryKind,
+)
+from quotations.services import (
+    add_quotation_item,
+    cancel_quotation,
+    copy_quotation,
+    create_quotation,
+    finalize_quotation,
+    lose_quotation,
+    mark_quotation_submitted,
+    revise_quotation,
+    unfinalize_quotation,
+    update_quotation_header,
+)
+
+User = get_user_model()
+
+
+def _make_person_with_contact(full_name: str, postal: str = "460-0001", addr: str = "名古屋市中区1-1", company=None):
+    person = Person.objects.create()
+    contact = Contact.objects.create(
+        person=person,
+        status=Contact.Status.PRIMARY,
+        full_name=full_name,
+        postal_code=postal,
+        address=addr,
+        company=company,
+    )
+    person.primary_contact = contact
+    person.save(update_fields=["primary_contact"])
+    return person
+
+
+class QuotationStatusLifecycleTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="q_status_user", password="pw")
+        cls.company = Company.objects.create(
+            organization="株式会社みどり商事",
+            address="名古屋市中区栄 1-2-3",
+        )
+        cls.person = _make_person_with_contact("個人 太郎", company=cls.company)
+        cls.individual = _make_person_with_contact(
+            "山田 花子", postal="100-0001", addr="東京都千代田区1-1"
+        )
+        cls.tax_10 = TaxCategory.objects.get(is_default=True)
+
+    def _create_ready_quotation(self, *, company=None, person=None):
+        q = create_quotation(
+            self.user,
+            title="基盤刷新見積",
+            company=company,
+            person=person,
+        )
+        add_quotation_item(
+            q,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="サーバー構築",
+            quantity=Decimal("1"),
+            unit="式",
+            unit_price=Decimal("100000"),
+            tax_category=self.tax_10,
+        )
+        return q
+
+    def test_create_uses_company_profile_defaults_and_actionlog(self):
+        profile = CompanyProfile.load()
+        profile.quotation_valid_days = 15
+        profile.default_payment_terms = "月末締め翌月末払い"
+        profile.quotation_default_note = "既定の備考"
+        profile.save()
+
+        q = create_quotation(
+            self.user,
+            title="新規見積",
+            company=self.company,
+            person=self.person,
+        )
+        self.assertEqual(q.status, QuotationStatus.DRAFT)
+        self.assertEqual(q.branch_no, 1)
+        self.assertTrue(q.number.startswith("Q-"))
+        self.assertEqual(q.valid_until, q.issued_on + timedelta(days=15))
+        self.assertEqual(q.payment_terms, "月末締め翌月末払い")
+        self.assertEqual(q.note, "既定の備考")
+        self.assertTrue(
+            ActionLog.objects.filter(
+                action="quotation_created",
+                object_repr=q.display_number,
+            ).exists()
+        )
+
+    def test_finalize_snapshots_company_or_individual_and_unfinalize_clears(self):
+        # 1) 会社あり・担当者あり → 宛先名は会社名のみ（担当者名を出さない）、宛名は「御中」
+        q_corp = self._create_ready_quotation(company=self.company, person=self.person)
+        q_corp = finalize_quotation(q_corp, self.user)
+        self.assertEqual(q_corp.status, QuotationStatus.FINALIZED)
+        self.assertEqual(q_corp.subtotal, Decimal("100000"))
+        self.assertEqual(q_corp.tax_amount, Decimal("10000"))
+        self.assertEqual(q_corp.total, Decimal("110000"))
+        self.assertEqual(q_corp.recipient_name, "株式会社みどり商事")
+        self.assertEqual(q_corp.recipient_address, "名古屋市中区栄 1-2-3")
+        self.assertEqual(q_corp.recipient_title, "御中")
+        self.assertTrue(q_corp.order_token)
+
+        # 確定後に会社の名前・住所を変えても確定済みスナップショットは変わらない（§14-33）
+        self.company.organization = "株式会社名称変更後"
+        self.company.address = "別住所"
+        self.company.save()
+        q_corp.refresh_from_db()
+        self.assertEqual(q_corp.recipient_name, "株式会社みどり商事")
+        self.assertEqual(q_corp.recipient_address, "名古屋市中区栄 1-2-3")
+
+        # 確定の取り消しで下書きに戻り、トークン・宛先3項目・合計が消去される
+        q_corp = unfinalize_quotation(q_corp, self.user)
+        self.assertEqual(q_corp.status, QuotationStatus.DRAFT)
+        self.assertIsNone(q_corp.order_token)
+        self.assertEqual(q_corp.recipient_name, "")
+        self.assertEqual(q_corp.recipient_address, "")
+        self.assertEqual(q_corp.recipient_title, "")
+        self.assertIsNone(q_corp.total)
+        self.assertEqual(q_corp.tax_breakdown, [])
+
+        # 2) 会社なし・個人のお客様 → 宛先名は個人名、住所は代表コンタクト、宛名は「様」
+        q_ind = self._create_ready_quotation(company=None, person=self.individual)
+        q_ind = finalize_quotation(q_ind, self.user)
+        self.assertEqual(q_ind.recipient_name, "山田 花子")
+        self.assertEqual(q_ind.recipient_address, "〒100-0001 東京都千代田区1-1")
+        self.assertEqual(q_ind.recipient_title, "様")
+
+    def test_finalize_rejections_detail_tax_inactive_mismatch_and_negative_base(self):
+        # 明細行なし（見出しのみ）→ 確定不可
+        q_empty = create_quotation(self.user, title="明細なし", company=self.company)
+        add_quotation_item(q_empty, self.user, item_type=DocumentItemType.HEADING, name="見出しのみ")
+        with self.assertRaises(ValidationError):
+            finalize_quotation(q_empty, self.user)
+
+        # 無効な税区分の行がある → 確定不可（§5.6 / §14-27）
+        temp_tax = TaxCategory.objects.create(
+            name="旧税率5%",
+            kind=TaxCategoryKind.TAXABLE,
+            rate=Decimal("5.00"),
+            print_label="5%",
+            sort_order=20,
+            is_active=True,
+        )
+        q_old_tax = create_quotation(self.user, title="無効区分テスト", company=self.company)
+        item = add_quotation_item(
+            q_old_tax,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("1000"),
+            tax_category=temp_tax,
+        )
+        temp_tax.is_active = False
+        temp_tax.save(update_fields=["is_active"])
+        with self.assertRaises(ValidationError):
+            finalize_quotation(q_old_tax, self.user)
+
+        # 税区分の税率と行に写した税率の不一致 → 確定不可
+        temp_tax.is_active = True
+        temp_tax.save(update_fields=["is_active"])
+        item.tax_rate = Decimal("8.00")
+        item.save(update_fields=["tax_rate"])
+        with self.assertRaises(ValidationError):
+            finalize_quotation(q_old_tax, self.user)
+
+        # 税率別対象額が負（値引き超過）→ 確定不可（§5.6）
+        q_neg = self._create_ready_quotation(company=self.company)
+        add_quotation_item(
+            q_neg,
+            self.user,
+            item_type=DocumentItemType.DISCOUNT,
+            name="過大値引き",
+            amount=Decimal("-200000"),
+            tax_category=self.tax_10,
+        )
+        with self.assertRaises(ValidationError):
+            finalize_quotation(q_neg, self.user)
+
+    def test_allowed_and_disallowed_transitions(self):
+        q = self._create_ready_quotation(company=self.company)
+
+        # 下書きのまま提出・失注・取り消しは不可（取消のみ下書き可）
+        with self.assertRaises(ValidationError):
+            mark_quotation_submitted(q, self.user)
+        with self.assertRaises(ValidationError):
+            lose_quotation(q, self.user, lost_reason="予算見送り")
+        with self.assertRaises(ValidationError):
+            unfinalize_quotation(q, self.user)
+
+        # 確定 → 提出済
+        q = finalize_quotation(q, self.user)
+        q = mark_quotation_submitted(q, self.user)
+        self.assertEqual(q.status, QuotationStatus.SUBMITTED)
+        self.assertIsNotNone(q.submitted_at)
+        # メールを使わない「提出済にする」では quotation_submitted だけ（quotation_sent なし）
+        self.assertTrue(ActionLog.objects.filter(action="quotation_submitted").exists())
+        self.assertFalse(ActionLog.objects.filter(action="quotation_sent").exists())
+
+        # 提出済は確定取り消し・取消不可、失注は可
+        with self.assertRaises(ValidationError):
+            unfinalize_quotation(q, self.user)
+        with self.assertRaises(ValidationError):
+            cancel_quotation(q, self.user)
+
+        token_before = q.order_token
+        q = lose_quotation(q, self.user, lost_reason="他社決定")
+        self.assertEqual(q.status, QuotationStatus.LOST)
+        self.assertEqual(q.order_token, token_before)  # 失注でもトークンは維持
+        self.assertEqual(q.lost_reason, "他社決定")
+
+        # 下書きの取消（番号は残る）
+        q2 = self._create_ready_quotation(company=self.company)
+        q2 = cancel_quotation(q2, self.user)
+        self.assertEqual(q2.status, QuotationStatus.CANCELLED)
+
+    def test_update_header_clears_previous_person_on_person_change_and_no_actionlog(self):
+        other_person = _make_person_with_contact("変更後 担当者", company=self.company)
+        prev_dummy = _make_person_with_contact("マージ前 パーソン")
+        q = create_quotation(self.user, title="ヘッダテスト", company=self.company, person=self.person)
+        Quotation.objects.filter(pk=q.pk).update(previous_person=prev_dummy)
+
+        before_log_count = ActionLog.objects.count()
+        q = update_quotation_header(q, self.user, person=other_person, title="変更後件名")
+        self.assertIsNone(q.previous_person)
+        self.assertEqual(q.title, "変更後件名")
+        self.assertEqual(ActionLog.objects.count(), before_log_count)
+
+        # 確定後はヘッダ編集不可
+        add_quotation_item(
+            q, self.user, item_type=DocumentItemType.DETAIL, name="x", quantity=Decimal("1"), unit_price=Decimal("100"), tax_category=self.tax_10
+        )
+        finalize_quotation(q, self.user)
+        with self.assertRaises(ValidationError):
+            update_quotation_header(q, self.user, title="確定後NG")
+
+
+class QuotationReviseAndCopyTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="q_rev_user", password="pw")
+        cls.company = Company.objects.create(organization="株式会社改訂テスト")
+        cls.person = _make_person_with_contact("担当 一郎", company=cls.company)
+        cls.prev_person = _make_person_with_contact("旧パーソン")
+        cls.tax_10 = TaxCategory.objects.get(is_default=True)
+
+    def test_revise_workflow_and_rules(self):
+        # 元見積を CEIL 設定で作って確定（失効していても改訂可能）
+        profile = CompanyProfile.load()
+        profile.amount_rounding = RoundingMethod.CEIL
+        profile.tax_rounding = RoundingMethod.CEIL
+        profile.quotation_valid_days = 20
+        profile.save()
+
+        today = timezone.localdate()
+        q1 = create_quotation(
+            self.user,
+            title="オリジナル見積",
+            company=self.company,
+            person=self.person,
+            issued_on=today - timedelta(days=30),
+            valid_until=today - timedelta(days=1),
+        )
+        Quotation.objects.filter(pk=q1.pk).update(previous_person=self.prev_person)
+        h = add_quotation_item(q1, self.user, item_type=DocumentItemType.HEADING, name="見出し1")
+        add_quotation_item(
+            q1,
+            self.user,
+            parent=h,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("50000"),
+            cost_unit_price=Decimal("30000"),
+            tax_category=self.tax_10,
+        )
+        q1 = finalize_quotation(q1, self.user)
+        self.assertTrue(q1.is_expired)
+        self.assertTrue(q1.can_be_revised)
+
+        # 改訂作成：枝番2、下書き、見積日=今日・有効期限再計算・previous_person 空・端数処理は元を維持
+        profile.amount_rounding = RoundingMethod.FLOOR
+        profile.save()
+
+        q2 = revise_quotation(q1, self.user)
+        self.assertEqual(q2.number, q1.number)
+        self.assertEqual(q2.branch_no, 2)
+        self.assertEqual(q2.display_number, f"{q1.number}-2")
+        self.assertEqual(q2.status, QuotationStatus.DRAFT)
+        self.assertEqual(q2.revised_from_id, q1.id)
+        self.assertIsNone(q2.previous_person)
+        self.assertEqual(q2.issued_on, today)
+        self.assertEqual(q2.valid_until, today + timedelta(days=20))
+        self.assertEqual(q2.amount_rounding, RoundingMethod.CEIL)
+        self.assertEqual(q2.items.count(), 2)
+        cloned_detail = q2.items.get(item_type=DocumentItemType.DETAIL)
+        self.assertIsNotNone(cloned_detail.parent_id)
+        self.assertEqual(cloned_detail.cost_unit_price, Decimal("30000"))
+
+        # 同じ見積番号の改訂下書きは1件まで
+        with self.assertRaises(ValidationError):
+            revise_quotation(q1, self.user)
+
+        # 改訂下書き中は元見積も有効（FINALIZED のまま）
+        q1.refresh_from_db()
+        self.assertEqual(q1.status, QuotationStatus.FINALIZED)
+
+        # 改訂下書きを確定すると元見積が REVISED になる
+        q2 = finalize_quotation(q2, self.user)
+        q1.refresh_from_db()
+        self.assertEqual(q1.status, QuotationStatus.REVISED)
+        self.assertEqual(q2.status, QuotationStatus.FINALIZED)
+
+    def test_revise_cannot_finalize_if_source_already_won_or_lost(self):
+        q1 = create_quotation(self.user, title="受注阻止テスト", company=self.company)
+        add_quotation_item(
+            q1, self.user, item_type=DocumentItemType.DETAIL, name="A", quantity=Decimal("1"), unit_price=Decimal("1000"), tax_category=self.tax_10
+        )
+        q1 = finalize_quotation(q1, self.user)
+        q2 = revise_quotation(q1, self.user)
+
+        # 下書き中に元見積が受注・失注になった想定
+        Quotation.objects.filter(pk=q1.pk).update(
+            status=QuotationStatus.WON, closed_at=timezone.now()
+        )
+        with self.assertRaises(ValidationError) as ctx:
+            finalize_quotation(q2, self.user)
+        self.assertIn("受注済み", str(ctx.exception))
+
+        # 受注済み見積は改訂自体不可
+        with self.assertRaises(ValidationError):
+            revise_quotation(q1, self.user)
+
+    def test_copy_to_another_deal_uses_current_profile_rounding_and_clears_previous_person(self):
+        profile = CompanyProfile.load()
+        profile.amount_rounding = RoundingMethod.CEIL
+        profile.save()
+
+        src = create_quotation(self.user, title="コピー元", company=self.company, person=self.person)
+        Quotation.objects.filter(pk=src.pk).update(previous_person=self.prev_person)
+        add_quotation_item(
+            src,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="作業",
+            quantity=Decimal("1.5"),
+            unit_price=Decimal("1001"),  # ceil -> 1502
+            cost_unit_price=Decimal("500"),
+            tax_category=self.tax_10,
+        )
+
+        # 自社設定を FLOOR に変更した上で別案件へコピー
+        profile.amount_rounding = RoundingMethod.FLOOR
+        profile.save()
+
+        comp2 = Company.objects.create(organization="株式会社コピー先")
+        p2 = _make_person_with_contact("コピー先 主担当", company=comp2)
+        deal2 = create_deal_with_primary_person(Deal(name="案件2", company=comp2), p2, self.user)
+
+        copied = copy_quotation(src, self.user, target_deal=deal2)
+        self.assertNotEqual(copied.number, src.number)
+        self.assertEqual(copied.branch_no, 1)
+        self.assertEqual(copied.deal_id, deal2.id)
+        self.assertEqual(copied.company_id, comp2.id)
+        self.assertEqual(copied.person_id, p2.id)
+        self.assertIsNone(copied.previous_person)
+        self.assertEqual(copied.amount_rounding, RoundingMethod.FLOOR)
+        # コピー先の FLOOR で 1.5 * 1001 = 1501.5 -> 1501 に丸め直される
+        self.assertEqual(copied.items.first().amount, Decimal("1501"))
