@@ -1,12 +1,14 @@
 """見積書の画面ビュー（一覧・3ステップ作成ウィザード・詳細・ヘッダ編集・状態操作・案件操作、仕様書 §6 / §16.1）。"""
 
 from decimal import Decimal
-from urllib.parse import urlencode
+import logging
+from urllib.parse import quote, urlencode
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Q
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -48,12 +50,15 @@ from quotations.permissions import (
 )
 from quotations.services import (
     build_quotation_item_tree_rows,
+    build_quotation_pdf_filename,
     calc_cost_amount,
     calculate_document_totals,
     cancel_quotation,
     copy_quotation,
     create_quotation,
     finalize_quotation,
+    generate_quotation_pdf_bytes,
+    get_canonical_quotation_pdf_attachment,
     link_quotation_to_deal,
     lose_quotation,
     mark_quotation_submitted,
@@ -63,6 +68,7 @@ from quotations.services import (
     update_quotation_header,
 )
 
+logger = logging.getLogger(__name__)
 QUOTATION_WIZARD_SESSION_KEY = "quotation_create_wizard"
 
 
@@ -827,7 +833,28 @@ class QuotationDetailView(_QuotationObjectMixin, View):
 
         # 状態＋権限に基づく操作ボタン出し分け
         st = quotation.status
+        canonical_pdf_att = (
+            None if st == QuotationStatus.DRAFT else get_canonical_quotation_pdf_attachment(quotation)
+        )
+        canonical_pdf_exists = bool(
+            canonical_pdf_att
+            and canonical_pdf_att.file
+            and canonical_pdf_att.file.storage.exists(canonical_pdf_att.file.name)
+        )
+        expects_finalized_pdf = quotation.finalized_at is not None or st in (
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+            QuotationStatus.WON,
+            QuotationStatus.LOST,
+            QuotationStatus.REVISED,
+        )
+        pdf_missing_error = (
+            "確定済みの見積書PDFが見つかりません。管理者にお問い合わせください。"
+            if expects_finalized_pdf and not canonical_pdf_exists
+            else ""
+        )
         actions = {
+            "view_pdf": st == QuotationStatus.DRAFT or canonical_pdf_exists or expects_finalized_pdf,
             "edit_header": can_edit and st == QuotationStatus.DRAFT,
             "edit_items": can_edit and st == QuotationStatus.DRAFT,
             "finalize": can_finalize and st == QuotationStatus.DRAFT,
@@ -867,6 +894,7 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 "can_view_source": can_view_source,
                 "item_rows": item_rows,
                 "calc_error": calc_error,
+                "pdf_missing_error": pdf_missing_error,
                 "subtotal_display": subtotal_disp,
                 "tax_display": tax_disp,
                 "total_display": total_disp,
@@ -1125,6 +1153,57 @@ class QuotationFinalizeView(_SimpleQuotationConfirmView):
     def perform_action(self, quotation, request):
         updated = finalize_quotation(quotation, request.user)
         return updated, f"見積書「{updated.display_number}」を確定しました。"
+
+    def post(self, request, pk):
+        quotation = self.get_quotation(pk)
+        try:
+            target_q, success_msg = self.perform_action(quotation, request)
+            messages.success(request, success_msg)
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": target_q.pk})
+            )
+        except ValidationError as exc:
+            return render(
+                request,
+                self.template_name,
+                {
+                    "quotation": quotation,
+                    "action_title": self.action_title,
+                    "action_description": self.action_description,
+                    "submit_label": self.submit_label,
+                    "submit_btn_class": self.submit_btn_class,
+                    "warnings": self.get_warnings(quotation),
+                    "errors": exc.messages,
+                    "back": BackNavigator(request),
+                    "active_menu": "quotations:quotation_list",
+                },
+            )
+        except PermissionDenied as exc:
+            messages.error(request, str(exc) or "この操作を行う権限がありません。")
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            )
+        except Exception as exc:
+            logger.exception(
+                "見積確定ビューで予期しないエラーが発生しました: quotation_id=%s exception_type=%s",
+                quotation.pk,
+                type(exc).__name__,
+            )
+            return render(
+                request,
+                self.template_name,
+                {
+                    "quotation": quotation,
+                    "action_title": self.action_title,
+                    "action_description": self.action_description,
+                    "submit_label": self.submit_label,
+                    "submit_btn_class": self.submit_btn_class,
+                    "warnings": self.get_warnings(quotation),
+                    "errors": ["見積書の確定処理に失敗しました。時間をおいて再度お試しください。"],
+                    "back": BackNavigator(request),
+                    "active_menu": "quotations:quotation_list",
+                },
+            )
 
 
 class QuotationUnfinalizeView(_SimpleQuotationConfirmView):
@@ -1536,3 +1615,70 @@ class QuotationLinkDealView(_QuotationObjectMixin, View):
                 form.add_error(None, str(exc) or "この操作を行う権限がありません。")
 
         return self._render_link(request, quotation, form)
+
+
+class QuotationPdfView(_QuotationObjectMixin, View):
+    """見積書 PDF 表示（下書き：透かしプレビュー生成、確定後：保存済み正PDF配信、§5.8 / §16.1 #11）。"""
+
+    required_permission_func = staticmethod(can_view_quotation)
+
+    def get(self, request, pk):
+        quotation = self.get_quotation(pk)
+        filename = build_quotation_pdf_filename(quotation)
+        quoted_filename = quote(filename)
+        disposition = (
+            f'inline; filename="quotation.pdf"; filename*=UTF-8\'\'{quoted_filename}'
+        )
+
+        if quotation.status == QuotationStatus.DRAFT:
+            try:
+                pdf_bytes = generate_quotation_pdf_bytes(quotation, watermark=True)
+            except ValidationError as exc:
+                for msg in exc.messages:
+                    messages.error(request, msg)
+                return redirect(
+                    reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+                )
+            except Exception as exc:
+                logger.exception(
+                    "下書き見積書PDFの生成に失敗しました: quotation_id=%s exception_type=%s",
+                    quotation.pk,
+                    type(exc).__name__,
+                )
+                messages.error(
+                    request,
+                    "見積書PDFの生成に失敗しました。明細や入力内容をご確認ください。",
+                )
+                return redirect(
+                    reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+                )
+
+            response = HttpResponse(pdf_bytes, content_type="application/pdf")
+            response["Content-Disposition"] = disposition
+            return response
+
+        # 確定後は保存済みの「正」PDF のみを返し、その場での再生成は行わない（§14-15）
+        canonical_att = get_canonical_quotation_pdf_attachment(quotation)
+        if (
+            canonical_att is None
+            or not canonical_att.file
+            or not canonical_att.file.storage.exists(canonical_att.file.name)
+        ):
+            logger.error(
+                "確定済み見積書の正PDFが見つかりません: quotation_id=%s",
+                quotation.pk,
+            )
+            messages.error(
+                request,
+                "確定済みの見積書PDFが見つかりません。管理者にお問い合わせください。",
+            )
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            )
+
+        response = FileResponse(
+            canonical_att.file.open("rb"),
+            content_type="application/pdf",
+        )
+        response["Content-Disposition"] = disposition
+        return response

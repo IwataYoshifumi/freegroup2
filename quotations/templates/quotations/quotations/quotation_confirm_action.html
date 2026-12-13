@@ -18,6 +18,12 @@
     <p style="margin: 0 0 12px;">対象の見積書：<strong>{{ quotation.display_number }} {{ quotation.title }}</strong></p>
     <p style="margin: 0 0 16px;">{{ action_description }}</p>
 
+    {% for err in errors %}
+      <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+        {{ err }}
+      </div>
+    {% endfor %}
+
     {% for w in warnings %}
       <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
         {{ w }}

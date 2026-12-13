@@ -15,6 +15,13 @@
       </div>
     </div>
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      {% if actions.view_pdf %}
+        <a href="{% url 'quotations:quotation_pdf' pk=quotation.pk %}"
+           target="_blank"
+           rel="noopener"
+           class="app-btn"
+           title="{% if quotation.status == 'draft' %}下書きプレビューPDFを開く{% else %}確定時のPDFを開く{% endif %}">PDFを見る</a>
+      {% endif %}
       {% if actions.edit_header %}
         {% url 'quotations:quotation_edit' pk=quotation.pk as edit_url %}
         <a href="{% append_back_url edit_url back %}" class="app-btn">ヘッダ編集</a>
@@ -59,6 +66,12 @@
       {% back_link back %}
     </div>
   </div>
+
+  {% if pdf_missing_error %}
+    <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+      {{ pdf_missing_error }}
+    </div>
+  {% endif %}
 
   {# 基本情報カード #}
   <section class="app-card" style="padding: 20px; margin-bottom: 16px;">

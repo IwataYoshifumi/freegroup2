@@ -19,6 +19,11 @@ from .merge_transfer import (
     transfer_quotations_and_invoices_for_person,
 )
 from .numbering import format_document_number, issue_document_number
+from .pdf import (
+    build_quotation_pdf_filename,
+    generate_quotation_pdf_bytes,
+    get_canonical_quotation_pdf_attachment,
+)
 from .quotation_deal import (
     QuotationDealLinkResult,
     link_quotation_to_deal,
@@ -60,6 +65,7 @@ __all__ = [
     "add_quotation_item_from_catalog",
     "apply_rounding",
     "build_quotation_item_tree_rows",
+    "build_quotation_pdf_filename",
     "bulk_update_margin_rate",
     "calc_cost_amount",
     "calc_item_amount",
@@ -71,6 +77,8 @@ __all__ = [
     "delete_quotation_item",
     "finalize_quotation",
     "format_document_number",
+    "generate_quotation_pdf_bytes",
+    "get_canonical_quotation_pdf_attachment",
     "get_previous_detail_margin_rate",
     "has_item_price_changed",
     "issue_document_number",

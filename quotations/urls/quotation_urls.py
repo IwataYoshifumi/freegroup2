@@ -25,6 +25,7 @@ from quotations.views import (
     QuotationListView,
     QuotationLoseView,
     QuotationMarkSubmittedView,
+    QuotationPdfView,
     QuotationReassignDealView,
     QuotationReviseView,
     QuotationUnfinalizeView,
@@ -161,5 +162,10 @@ urlpatterns = [
         "quotations/<uuid:pk>/link-deal/",
         QuotationLinkDealView.as_view(),
         name="quotation_link_deal",
+    ),
+    path(
+        "quotations/<uuid:pk>/pdf/",
+        QuotationPdfView.as_view(),
+        name="quotation_pdf",
     ),
 ]
