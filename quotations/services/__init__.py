@@ -25,9 +25,17 @@ from .pdf import (
     get_canonical_quotation_pdf_attachment,
 )
 from .quotation_deal import (
+    DealQuotationSummary,
     QuotationDealLinkResult,
+    build_deal_quotation_summary,
     link_quotation_to_deal,
     reassign_quotation_deal,
+)
+from .quotation_mail import (
+    QuotationSendResult,
+    build_quotation_email_defaults,
+    build_quotation_public_order_url_text,
+    send_quotation_email,
 )
 from .quotation_items import (
     QuotationTreeRow,
@@ -56,16 +64,21 @@ from .quotation_status import (
 )
 
 __all__ = [
+    "DealQuotationSummary",
     "DocumentTotals",
     "QuotationCostSummary",
     "QuotationDealLinkResult",
+    "QuotationSendResult",
     "QuotationTreeRow",
     "add_overhead_item",
     "add_quotation_item",
     "add_quotation_item_from_catalog",
     "apply_rounding",
+    "build_deal_quotation_summary",
+    "build_quotation_email_defaults",
     "build_quotation_item_tree_rows",
     "build_quotation_pdf_filename",
+    "build_quotation_public_order_url_text",
     "bulk_update_margin_rate",
     "calc_cost_amount",
     "calc_item_amount",
@@ -93,6 +106,7 @@ __all__ = [
     "save_company_profile",
     "save_item",
     "save_item_category",
+    "send_quotation_email",
     "switch_default_tax_category",
     "transfer_quotations_and_invoices_for_company",
     "transfer_quotations_and_invoices_for_person",

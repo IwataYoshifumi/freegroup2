@@ -7,12 +7,14 @@ from urllib.parse import quote, urlencode
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Count, Q
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.generic import ListView
 
@@ -22,7 +24,7 @@ from attachments.permissions import can_delete_attachment
 from back_navigator.back_navigator import BackNavigator
 from companies.models import Company
 from deals.models import Deal, Stage
-from deals.permissions import can_view_deal, visible_deals_for
+from deals.permissions import can_edit_deal, can_view_deal, visible_deals_for
 from persons.models import Person
 from quotations.currencies import format_currency_amount
 from quotations.forms import (
@@ -31,6 +33,7 @@ from quotations.forms import (
     QuotationLinkDealForm,
     QuotationLoseForm,
     QuotationReassignDealForm,
+    QuotationSendMailForm,
     QuotationWizardContentForm,
 )
 from quotations.forms.quotations import get_selectable_deals_queryset
@@ -49,6 +52,7 @@ from quotations.permissions import (
     visible_quotations_for,
 )
 from quotations.services import (
+    build_quotation_email_defaults,
     build_quotation_item_tree_rows,
     build_quotation_pdf_filename,
     calc_cost_amount,
@@ -64,6 +68,7 @@ from quotations.services import (
     mark_quotation_submitted,
     reassign_quotation_deal,
     revise_quotation,
+    send_quotation_email,
     unfinalize_quotation,
     update_quotation_header,
 )
@@ -860,6 +865,8 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             "finalize": can_finalize and st == QuotationStatus.DRAFT,
             "unfinalize": can_finalize and st == QuotationStatus.FINALIZED,
             "mark_submitted": can_finalize and st == QuotationStatus.FINALIZED,
+            "send_mail": can_finalize
+            and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
             "revise": can_finalize
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
             "lose": can_finalize
@@ -881,6 +888,14 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             "copy": can_copy,
         }
 
+        suggest_deal_stage_quotation = bool(
+            st == QuotationStatus.SUBMITTED
+            and quotation.deal_id is not None
+            and quotation.deal.stage
+            in (Stage.INITIAL_MEETING, Stage.NEEDS_ANALYSIS)
+            and can_edit_deal(user, quotation.deal)
+        )
+
         return render(
             request,
             self.template_name,
@@ -895,6 +910,7 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 "item_rows": item_rows,
                 "calc_error": calc_error,
                 "pdf_missing_error": pdf_missing_error,
+                "suggest_deal_stage_quotation": suggest_deal_stage_quotation,
                 "subtotal_display": subtotal_disp,
                 "tax_display": tax_disp,
                 "total_display": total_disp,
@@ -1682,3 +1698,98 @@ class QuotationPdfView(_QuotationObjectMixin, View):
         )
         response["Content-Disposition"] = disposition
         return response
+
+
+@method_decorator(transaction.non_atomic_requests, name="dispatch")
+class QuotationSendMailView(_QuotationObjectMixin, View):
+    """見積書のメール送付画面（同期送付・非 ATOMIC リクエスト、§6.5 / §16.1 #7）。"""
+
+    required_permission_func = staticmethod(can_finalize_quotation)
+    template_name = "quotations/quotations/quotation_send_mail.html"
+
+    def _has_canonical_pdf(self, quotation: Quotation) -> bool:
+        att = get_canonical_quotation_pdf_attachment(quotation)
+        return bool(att and att.file and att.file.storage.exists(att.file.name))
+
+    def _render_send(self, request, quotation: Quotation, form: QuotationSendMailForm):
+        return render(
+            request,
+            self.template_name,
+            {
+                "quotation": quotation,
+                "form": form,
+                "is_resend": quotation.status == QuotationStatus.SUBMITTED,
+                "has_canonical_pdf": self._has_canonical_pdf(quotation),
+                "pdf_filename": build_quotation_pdf_filename(quotation),
+                "back": BackNavigator(request),
+                "active_menu": "quotations:quotation_list",
+            },
+        )
+
+    def get(self, request, pk):
+        quotation = self.get_quotation(pk)
+        if quotation.status not in (
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+        ):
+            messages.error(request, "確定済みまたは提出済みの見積書のみメール送付できます。")
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            )
+        form = QuotationSendMailForm(initial=build_quotation_email_defaults(quotation))
+        return self._render_send(request, quotation, form)
+
+    def post(self, request, pk):
+        quotation = self.get_quotation(pk)
+        if quotation.status not in (
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+        ):
+            messages.error(request, "確定済みまたは提出済みの見積書のみメール送付できます。")
+            return redirect(
+                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            )
+
+        form = QuotationSendMailForm(request.POST)
+        if form.is_valid():
+            cd = form.cleaned_data
+            try:
+                result = send_quotation_email(
+                    quotation,
+                    request.user,
+                    to_email=cd["to_email"],
+                    subject=cd["subject"],
+                    body=cd["body"],
+                )
+                if result.is_resend:
+                    messages.success(
+                        request,
+                        f"見積書「{result.quotation.display_number}」をメールで再送しました。",
+                    )
+                else:
+                    messages.success(
+                        request,
+                        f"見積書「{result.quotation.display_number}」をメールで送付し、提出済にしました。",
+                    )
+                if result.status_changed_concurrently:
+                    messages.warning(
+                        request,
+                        "メール送付中に別の操作で見積書の状態が変更されたため、状態と提出日時は変更しませんでした。",
+                    )
+                if result.activity_error:
+                    messages.warning(
+                        request,
+                        "メールは送付しましたが、関連活動の自動記録に失敗しました。",
+                    )
+                return redirect(
+                    reverse(
+                        "quotations:quotation_detail",
+                        kwargs={"pk": result.quotation.pk},
+                    )
+                )
+            except ValidationError as exc:
+                _apply_validation_error_to_form(form, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+
+        return self._render_send(request, quotation, form)

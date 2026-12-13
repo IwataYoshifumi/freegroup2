@@ -5,6 +5,7 @@ from deals.views import (
     DealAddPersonView,
     DealAddUserView,
     DealArchiveView,
+    DealChangeStageView,
     DealCloseView,
     DealCreateView,
     DealDeletePersonView,
@@ -28,6 +29,7 @@ urlpatterns = [
     path("create/", DealCreateView.as_view(), name="deal_create"),
     path("<uuid:pk>/", DealDetailView.as_view(), name="deal_detail"),
     path("<uuid:pk>/edit/", DealUpdateView.as_view(), name="deal_update"),
+    path("<uuid:pk>/change-stage/", DealChangeStageView.as_view(), name="deal_change_stage"),
     path("<uuid:pk>/close/", DealCloseView.as_view(), name="deal_close"),
     path("<uuid:pk>/reassign-owner/", DealReassignOwnerView.as_view(), name="deal_reassign_owner"),
     path(

@@ -37,6 +37,7 @@ from .quotation_views import (
     QuotationPdfView,
     QuotationReassignDealView,
     QuotationReviseView,
+    QuotationSendMailView,
     QuotationUnfinalizeView,
     QuotationUpdateView,
 )
@@ -86,6 +87,7 @@ __all__ = [
     "QuotationPickerView",
     "QuotationReassignDealView",
     "QuotationReviseView",
+    "QuotationSendMailView",
     "QuotationUnfinalizeView",
     "QuotationUpdateView",
 ]

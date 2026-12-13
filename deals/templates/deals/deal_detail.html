@@ -340,6 +340,102 @@
     </section>
   </div>
 
+  {% if can_view_quotations %}
+    <!-- 見積・請求カード（§11.4） -->
+    <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; gap:8px; flex-wrap:wrap;">
+        <h2 style="font-size:16px; margin:0;">見積・請求</h2>
+        {% if can_create_quotation %}
+          {% url 'quotations:quotation_create' as card_q_create_url %}
+          {% with deal_id_str=deal.id|stringformat:"s" %}
+            {% with card_q_url=card_q_create_url|add:"?deal_id="|add:deal_id_str %}
+              <a href="{% append_back_url card_q_url back %}" class="app-btn app-btn--primary app-btn--sm">新規見積作成</a>
+            {% endwith %}
+          {% endwith %}
+        {% endif %}
+      </div>
+
+      <div class="app-table-wrapper" style="margin-bottom: 16px;">
+        <table class="app-table" style="font-size: 13px;">
+          <thead>
+            <tr>
+              <th style="font-size: 12px; color: var(--app-muted, #64748b);">見積番号</th>
+              <th style="font-size: 12px; color: var(--app-muted, #64748b);">件名</th>
+              <th style="font-size: 12px; color: var(--app-muted, #64748b);">状態</th>
+              <th style="font-size: 12px; color: var(--app-muted, #64748b); text-align: right;">税込合計</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for q in quotation_summary.quotations %}
+              <tr>
+                <td style="white-space: nowrap;">
+                  {% url 'quotations:quotation_detail' pk=q.pk as q_detail_url %}
+                  <a href="{% append_back_url q_detail_url back %}" style="font-weight: 600;">{{ q.display_number }}</a>
+                </td>
+                <td>{{ q.title }}</td>
+                <td style="white-space: nowrap;">
+                  <span class="app-badge app-badge--neutral">{{ q.display_status }}</span>
+                </td>
+                <td style="text-align: right; white-space: nowrap;">{{ q.formatted_total }}</td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="4" class="app-muted" style="text-align:center; padding:12px;">見積書はまだ登録されていません。</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+        <div style="padding: 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 8px;">
+          <h3 style="font-size: 14px; margin: 0 0 8px;">受注見積の合計（税抜）</h3>
+          {% if quotation_summary.won_totals %}
+            <dl style="display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; font-size: 13px;">
+              {% for wt in quotation_summary.won_totals %}
+                <dt>{{ wt.currency_display }}</dt>
+                <dd style="text-align: right; margin: 0; font-weight: 700;">{{ wt.subtotal_display }}</dd>
+              {% endfor %}
+            </dl>
+          {% else %}
+            <p class="app-muted" style="margin: 0; font-size: 13px;">受注した見積はありません。</p>
+          {% endif %}
+        </div>
+
+        {% if can_view_deal_cost %}
+          <div style="padding: 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 8px;">
+            <h3 style="font-size: 14px; margin: 0 0 6px;">見積粗利</h3>
+            <p style="font-size: 11px; color: var(--app-muted, #64748b); margin: 0 0 10px;">
+              受注した見積の仕入れ単価から計算（請求の実績ではありません）
+            </p>
+            {% if quotation_summary.gross_profits %}
+              <div style="display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+                {% for gp in quotation_summary.gross_profits %}
+                  <div style="padding-bottom: 6px; {% if not forloop.last %}border-bottom: 1px dashed var(--app-border, #e2e8f0);{% endif %}">
+                    <div style="font-size: 12px; color: var(--app-muted, #64748b); margin-bottom: 4px;">{{ gp.currency_display }}</div>
+                    <dl style="display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0;">
+                      <dt>受注税抜合計</dt><dd style="text-align: right; margin: 0;">{{ gp.won_subtotal_display }}</dd>
+                      <dt>原価合計</dt><dd style="text-align: right; margin: 0;">{{ gp.cost_total_display }}</dd>
+                      <dt style="font-weight: 700;">見積粗利</dt>
+                      <dd style="text-align: right; margin: 0; font-weight: 700; {% if gp.is_negative %}color: #dc2626;{% endif %}">
+                        {{ gp.gross_profit_display }}
+                        {% if gp.gross_margin_rate is not None %}（{{ gp.gross_margin_rate }}%）{% endif %}
+                      </dd>
+                      <dt>原価未入力明細</dt>
+                      <dd style="text-align: right; margin: 0;">原価未入力 {{ gp.missing_cost_count }} 行</dd>
+                    </dl>
+                  </div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <p class="app-muted" style="margin: 0; font-size: 13px;">受注した見積はありません。</p>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
   <!-- 活動履歴カード（幅 100% = 1040px） -->
   <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">

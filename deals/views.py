@@ -11,6 +11,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import CreateView, DetailView, FormView, ListView, UpdateView
 
@@ -40,6 +41,7 @@ from deals.permissions import (
 from deals.services import (
     add_deal_person,
     archive_deal,
+    change_deal_stage,
     close_deal,
     create_deal_with_primary_person,
     delete_deal_person,
@@ -246,7 +248,13 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["can_reassign_primary_person"] = can_reassign_deal_primary_person(
             self.request.user, deal
         )
-        from quotations.permissions import is_document_admin
+        from quotations.permissions import can_view_deal_cost, is_document_admin
+        from quotations.services import build_deal_quotation_summary
+
+        can_view_quotations = self.request.user.has_perm(
+            "quotations.view_quotation"
+        ) or is_document_admin(self.request.user)
+        can_view_cost_flag = can_view_deal_cost(self.request.user, deal)
 
         context["can_create_quotation"] = can_view_deal(
             self.request.user, deal
@@ -254,6 +262,12 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             self.request.user.has_perm("quotations.add_quotation")
             or is_document_admin(self.request.user)
         )
+        context["can_view_quotations"] = can_view_quotations
+        context["can_view_deal_cost"] = can_view_cost_flag
+        if can_view_quotations:
+            context["quotation_summary"] = build_deal_quotation_summary(
+                deal, include_cost=can_view_cost_flag
+            )
         from attachments.forms import AttachmentUploadForm
 
         context["attachment_form"] = AttachmentUploadForm()
@@ -1186,5 +1200,43 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
             messages.success(request, f"{len(created_attachments)}件のファイルをアップロードしました。")
 
         return redirect(redirect_url)
+
+
+class DealChangeStageView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """オープンなステージ間の変更エンドポイント（見積書DB §11.1 / §16.1 #20）。"""
+
+    permission_required = "deals.change_deal"
+
+    def _get_redirect_url(self, request, deal: Deal) -> str:
+        raw_next = (request.POST.get("next") or request.GET.get("next") or "").strip()
+        if raw_next and url_has_allowed_host_and_scheme(
+            raw_next,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            return raw_next
+        url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
+        return BackNavigator(request).append_url(url)
+
+    def get(self, request, pk):
+        deal = get_object_or_404(Deal, pk=pk)
+        if not can_edit_deal(request.user, deal):
+            raise PermissionDenied
+        return redirect(self._get_redirect_url(request, deal))
+
+    def post(self, request, pk):
+        deal = get_object_or_404(Deal, pk=pk)
+        if not can_edit_deal(request.user, deal):
+            raise PermissionDenied
+        target_stage = (request.POST.get("stage") or "").strip()
+        try:
+            updated = change_deal_stage(deal, target_stage, request.user)
+            messages.success(
+                request,
+                f"案件「{updated.name}」のステージを「{updated.get_stage_display()}」に変更しました。",
+            )
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect(self._get_redirect_url(request, deal))
 
 

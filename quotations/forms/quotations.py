@@ -300,3 +300,48 @@ class QuotationLinkDealForm(forms.Form):
             user,
             require_edit=True,
         )
+
+
+class QuotationSendMailForm(forms.Form):
+    """見積書メール送付フォーム（§6.5 / §15.2）。"""
+
+    to_email = forms.EmailField(
+        label="宛先メールアドレス",
+        max_length=255,
+        required=True,
+        error_messages={
+            "required": "宛先メールアドレスを入力してください。",
+            "invalid": "正しいメールアドレス形式で入力してください。",
+        },
+        widget=forms.EmailInput(
+            attrs={"class": "app-input", "placeholder": "例: client@example.com"}
+        ),
+    )
+    subject = forms.CharField(
+        label="件名",
+        max_length=255,
+        required=True,
+        error_messages={"required": "件名を入力してください。"},
+        widget=forms.TextInput(attrs={"class": "app-input"}),
+    )
+    body = forms.CharField(
+        label="本文",
+        required=True,
+        error_messages={"required": "本文を入力してください。"},
+        widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 14}),
+    )
+
+    def clean_to_email(self):
+        return (self.cleaned_data.get("to_email") or "").strip()
+
+    def clean_subject(self):
+        val = (self.cleaned_data.get("subject") or "").strip()
+        if not val:
+            raise ValidationError("件名を入力してください。")
+        return val
+
+    def clean_body(self):
+        val = (self.cleaned_data.get("body") or "").strip()
+        if not val:
+            raise ValidationError("本文を入力してください。")
+        return val

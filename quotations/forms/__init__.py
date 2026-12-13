@@ -6,6 +6,7 @@ from .quotations import (
     QuotationLinkDealForm,
     QuotationLoseForm,
     QuotationReassignDealForm,
+    QuotationSendMailForm,
     QuotationWizardContentForm,
 )
 
@@ -19,5 +20,6 @@ __all__ = [
     "QuotationLinkDealForm",
     "QuotationLoseForm",
     "QuotationReassignDealForm",
+    "QuotationSendMailForm",
     "QuotationWizardContentForm",
 ]

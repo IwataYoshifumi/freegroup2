@@ -28,6 +28,7 @@ from quotations.views import (
     QuotationPdfView,
     QuotationReassignDealView,
     QuotationReviseView,
+    QuotationSendMailView,
     QuotationUnfinalizeView,
     QuotationUpdateView,
 )
@@ -132,6 +133,11 @@ urlpatterns = [
         "quotations/<uuid:pk>/mark-submitted/",
         QuotationMarkSubmittedView.as_view(),
         name="quotation_mark_submitted",
+    ),
+    path(
+        "quotations/<uuid:pk>/send/",
+        QuotationSendMailView.as_view(),
+        name="quotation_send",
     ),
     path(
         "quotations/<uuid:pk>/lose/",

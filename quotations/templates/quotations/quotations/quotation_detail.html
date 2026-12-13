@@ -38,6 +38,12 @@
         {% url 'quotations:quotation_mark_submitted' pk=quotation.pk as submitted_url %}
         <a href="{% append_back_url submitted_url back %}" class="app-btn app-btn--primary">提出済にする</a>
       {% endif %}
+      {% if actions.send_mail %}
+        {% url 'quotations:quotation_send' pk=quotation.pk as send_mail_url %}
+        <a href="{% append_back_url send_mail_url back %}" class="app-btn app-btn--primary">
+          {% if quotation.status == 'submitted' %}メールで送付（再送）{% else %}メールで送付{% endif %}
+        </a>
+      {% endif %}
       {% if actions.revise %}
         {% url 'quotations:quotation_revise' pk=quotation.pk as revise_url %}
         <a href="{% append_back_url revise_url back %}" class="app-btn">改訂</a>
@@ -70,6 +76,18 @@
   {% if pdf_missing_error %}
     <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
       {{ pdf_missing_error }}
+    </div>
+  {% endif %}
+
+  {% if suggest_deal_stage_quotation %}
+    <div class="app-alert app-alert--info" role="region" aria-label="案件ステージ変更の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+      <span>案件「{{ quotation.deal.name }}」の現在のステージは「{{ quotation.deal.get_stage_display }}」です。案件のステージを「見積提示」に変更しますか？</span>
+      <form method="post" action="{% url 'deals:deal_change_stage' pk=quotation.deal_id %}" style="margin: 0;">
+        {% csrf_token %}
+        <input type="hidden" name="stage" value="quotation">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button type="submit" class="app-btn app-btn--primary app-btn--sm">見積提示に変更する</button>
+      </form>
     </div>
   {% endif %}
 
@@ -120,6 +138,9 @@
       <dt>支払条件</dt><dd>{{ quotation.payment_terms|default:"-" }}</dd>
       <dt>通貨</dt><dd>{{ quotation.currency_display }}</dd>
       <dt>端数処理</dt><dd>金額: {{ quotation.get_amount_rounding_display }} / 消費税: {{ quotation.get_tax_rounding_display }}</dd>
+      {% if quotation.submitted_at %}
+        <dt>提出日時</dt><dd>{{ quotation.submitted_at|date:"Y-m-d H:i" }}</dd>
+      {% endif %}
       {% if quotation.lost_reason %}
         <dt>失注理由</dt><dd>{{ quotation.lost_reason }}</dd>
       {% endif %}

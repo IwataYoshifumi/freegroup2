@@ -1,6 +1,7 @@
 """見積書の案件付け替え・案件紐づけ・案件なしにするサービス（仕様書 §6.7 / §12.1 / §14-32）。"""
 
 from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -10,12 +11,48 @@ from activities.models import Activity
 from activities.permissions import can_edit_activity
 from deals.models import Deal, Stage
 from deals.permissions import can_edit_deal
-from quotations.models import Quotation, QuotationStatus
+from quotations.currencies import format_currency_amount, get_currency_spec
+from quotations.models import DocumentItemType, Quotation, QuotationStatus
 from quotations.permissions import (
     can_edit_quotation,
     can_finalize_quotation,
     is_document_admin,
 )
+from quotations.services.calculation import calc_cost_amount
+
+
+@dataclass(frozen=True)
+class DealCurrencyTotal:
+    """案件詳細「見積・請求」区画の通貨別受注見積税抜合計（§11.4）。"""
+
+    currency: str
+    currency_display: str
+    subtotal: Decimal
+    subtotal_display: str
+
+
+@dataclass(frozen=True)
+class DealCurrencyGrossProfit:
+    """案件詳細「見積・請求」区画の通貨別見積粗利（§11.4）。"""
+
+    currency: str
+    currency_display: str
+    won_subtotal_display: str
+    cost_total_display: str
+    gross_profit: Decimal
+    gross_profit_display: str
+    is_negative: bool
+    gross_margin_rate: Decimal | None
+    missing_cost_count: int
+
+
+@dataclass(frozen=True)
+class DealQuotationSummary:
+    """案件詳細の「見積・請求」区画用データ（§11.4）。"""
+
+    quotations: list[Quotation]
+    won_totals: list[DealCurrencyTotal]
+    gross_profits: list[DealCurrencyGrossProfit]
 
 
 @dataclass(frozen=True)
@@ -171,3 +208,95 @@ def link_quotation_to_deal(
             suggest_deal_won=suggest_deal_won,
             suggest_deal_stage_quotation=suggest_deal_stage_quotation,
         )
+
+
+def build_deal_quotation_summary(
+    deal: Deal, *, include_cost: bool
+) -> DealQuotationSummary:
+    """案件に紐づく見積一覧・通貨別受注合計・Python 計算の見積粗利を返す（§11.4）。
+
+    - 案件なしの見積は deal.quotations に含まれない。
+    - 異なる通貨は合算せず通貨ごとに集計する。
+    - 取消・失注・改訂済・下書き・未受注は受注合計および見積粗利に含めない。
+    - 見積粗利は DB の SUM ではなく calc_cost_amount() を用いて Python で算出する。
+      諸経費行（is_overhead）は原価未入力件数から除外する。
+    """
+    quotations = list(
+        deal.quotations.select_related("company", "person__primary_contact")
+        .prefetch_related("items__tax_category")
+        .order_by("-issued_on", "-created_at")
+    )
+
+    won_by_currency: dict[str, list[Quotation]] = {}
+    for q in quotations:
+        if q.status == QuotationStatus.WON:
+            won_by_currency.setdefault(q.currency, []).append(q)
+
+    def _currency_sort_key(code: str):
+        return (0 if code == "JPY" else 1, code)
+
+    won_totals: list[DealCurrencyTotal] = []
+    gross_profits: list[DealCurrencyGrossProfit] = []
+
+    for currency in sorted(won_by_currency.keys(), key=_currency_sort_key):
+        spec = get_currency_spec(currency)
+        won_subtotal = Decimal("0").quantize(spec.quantum)
+        cost_total = Decimal("0").quantize(spec.quantum)
+        missing_cost_count = 0
+
+        for q in won_by_currency[currency]:
+            q_sub = (
+                q.subtotal
+                if q.subtotal is not None
+                else q.calculate_totals().subtotal
+            )
+            won_subtotal += q_sub
+
+            if include_cost:
+                for row in q.items.all():
+                    if row.item_type != DocumentItemType.DETAIL:
+                        continue
+                    cost_amt = calc_cost_amount(row, q.amount_rounding, currency)
+                    if cost_amt is None:
+                        if not row.is_overhead:
+                            missing_cost_count += 1
+                    else:
+                        cost_total += cost_amt
+
+        won_totals.append(
+            DealCurrencyTotal(
+                currency=currency,
+                currency_display=spec.name,
+                subtotal=won_subtotal,
+                subtotal_display=format_currency_amount(won_subtotal, currency),
+            )
+        )
+
+        if include_cost:
+            gross_profit = won_subtotal - cost_total
+            margin_rate = (
+                ((gross_profit / won_subtotal) * Decimal("100")).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                if won_subtotal > Decimal("0")
+                else None
+            )
+            gross_profits.append(
+                DealCurrencyGrossProfit(
+                    currency=currency,
+                    currency_display=spec.name,
+                    won_subtotal_display=format_currency_amount(won_subtotal, currency),
+                    cost_total_display=format_currency_amount(cost_total, currency),
+                    gross_profit=gross_profit,
+                    gross_profit_display=format_currency_amount(gross_profit, currency),
+                    is_negative=gross_profit < Decimal("0"),
+                    gross_margin_rate=margin_rate,
+                    missing_cost_count=missing_cost_count,
+                )
+            )
+
+    return DealQuotationSummary(
+        quotations=quotations,
+        won_totals=won_totals,
+        gross_profits=gross_profits,
+    )
