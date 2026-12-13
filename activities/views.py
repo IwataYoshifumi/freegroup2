@@ -27,8 +27,10 @@ from activities.permissions import (
 from activities.services import (
     add_activity_person,
     archive_activity,
+    delete_activity_person,
     get_activity_person_row,
     get_unfollowed_campaign_persons,
+    group_persons_for_display,
 )
 from back_navigator.back_navigator import BackNavigator
 from companies.models import Company
@@ -361,11 +363,12 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         activity = self.object
-        context["activity_persons"] = (
+        raw_activity_persons = list(
             activity.activity_persons.filter(person__status=Person.Status.ACTIVE)
             .select_related("person__primary_contact__company")
             .all()
         )
+        context["activity_persons"] = group_persons_for_display(raw_activity_persons)
         context["activity_users"] = activity.activity_users.select_related("user").all()
         context["attachments"] = activity.attachments.select_related("uploaded_by").all()
         context["can_edit"] = can_edit_activity(self.request.user, activity)
@@ -668,7 +671,7 @@ class ActivityDeletePersonView(LoginRequiredMixin, View):
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
         rel = get_object_or_404(ActivityPerson, pk=person_rel_id, activity=activity)
-        rel.delete()
+        delete_activity_person(rel, request.user)
         if not _is_wizard_request(request):
             messages.success(request, "関係者を解除しました。")
         next_url = request.POST.get("next") or reverse("activities:activity_detail", kwargs={"pk": activity.pk})
@@ -728,11 +731,14 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
 
-        activity_persons = activity.activity_persons.select_related(
-            "person__primary_contact__company",
-        ).all()
+        raw_activity_persons = list(
+            activity.activity_persons.select_related(
+                "person__primary_contact__company",
+            ).all()
+        )
+        grouped_activity_persons = group_persons_for_display(raw_activity_persons)
 
-        existing_person_ids = set(activity_persons.values_list("person_id", flat=True))
+        existing_person_ids = {ap.person_id for ap in raw_activity_persons}
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
@@ -769,7 +775,8 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
             "activities/activity_persons_manage.html",
             {
                 "activity": activity,
-                "activity_persons": activity_persons,
+                "activity_persons": grouped_activity_persons,
+                "raw_activity_persons": raw_activity_persons,
                 "candidate_persons": person_qs,
                 "current_q": q,
                 "q": q,
@@ -960,11 +967,14 @@ class ActivityMembersView(LoginRequiredMixin, View):
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
 
-        activity_persons = activity.activity_persons.select_related(
-            "person__primary_contact__company",
-        ).all()
+        raw_member_persons = list(
+            activity.activity_persons.select_related(
+                "person__primary_contact__company",
+            ).all()
+        )
+        grouped_member_persons = group_persons_for_display(raw_member_persons)
 
-        existing_person_ids = set(activity_persons.values_list("person_id", flat=True))
+        existing_person_ids = {ap.person_id for ap in raw_member_persons}
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
@@ -999,7 +1009,8 @@ class ActivityMembersView(LoginRequiredMixin, View):
             "activities/activity_members.html",
             {
                 "activity": activity,
-                "activity_persons": activity_persons,
+                "activity_persons": grouped_member_persons,
+                "raw_activity_persons": raw_member_persons,
                 "candidate_persons": person_qs,
                 "current_q": q,
                 "q": q,

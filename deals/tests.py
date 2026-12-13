@@ -3390,6 +3390,206 @@ class DealPhase4aIsPrimaryViewTests(TestCase):
         self.assertContains(resp_list_after, "非主担当検索姓 花子")
 
 
+class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
+    """フェーズ4b：1人まとめ表示・「外す」一括削除・admin 保護の検証。"""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="p4b_owner", password="password")
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="add_deal"),
+            Permission.objects.get(codename="change_deal"),
+            Permission.objects.get(codename="view_deal"),
+        )
+        self.superuser = User.objects.create_superuser(
+            username="p4b_admin", email="p4b@example.com", password="password"
+        )
+        self.company = Company.objects.create(organization="フェーズ4b商事")
+
+        self.p_primary = Person.objects.create(status=Person.Status.ACTIVE)
+        c_primary = Contact.objects.create(
+            person=self.p_primary,
+            company=self.company,
+            last_name="まとめ",
+            first_name="太郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_primary.primary_contact = c_primary
+        self.p_primary.save(update_fields=["primary_contact"])
+
+        self.p_sub = Person.objects.create(status=Person.Status.ACTIVE)
+        c_sub = Contact.objects.create(
+            person=self.p_sub,
+            company=self.company,
+            last_name="まとめ",
+            first_name="花子",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p_sub.primary_contact = c_sub
+        self.p_sub.save(update_fields=["primary_contact"])
+
+        self.p_merged = Person.objects.create(
+            status=Person.Status.MERGED, merged_into=self.p_primary
+        )
+
+        self.deal = Deal.objects.create(
+            name="フェーズ4b案件",
+            company=self.company,
+            owner=self.owner,
+            stage=Stage.QUOTATION,
+        )
+        self.dp_primary_main = DealPerson.objects.create(
+            deal=self.deal,
+            person=self.p_primary,
+            role=PersonRole.CONTACT_WINDOW,
+            memo="窓口メモ",
+            is_primary=True,
+        )
+        self.dp_primary_merged = DealPerson.objects.create(
+            deal=self.deal,
+            person=self.p_primary,
+            previous_person=self.p_merged,
+            role=PersonRole.DECISION_MAKER,
+            memo="決裁メモ",
+            is_primary=False,
+        )
+        self.dp_sub_normal = DealPerson.objects.create(
+            deal=self.deal,
+            person=self.p_sub,
+            role=PersonRole.ATTENDEE,
+            memo="同席メモ1",
+            is_primary=False,
+        )
+        self.dp_sub_merged = DealPerson.objects.create(
+            deal=self.deal,
+            person=self.p_sub,
+            previous_person=self.p_merged,
+            role=PersonRole.TECHNICAL,
+            memo="技術メモ2",
+            is_primary=False,
+        )
+
+    def test_deal_views_group_same_person_rows_and_show_grouped_count(self):
+        from activities.models import Activity, ActivityPerson, ActivityType
+
+        activity = Activity.objects.create(
+            deal=self.deal,
+            activity_type=ActivityType.VISIT,
+            occurred_at=timezone.now(),
+            user=self.owner,
+            memo="活動参加者まとめ確認",
+        )
+        ActivityPerson.objects.create(
+            activity=activity, person=self.p_primary, role=PersonRole.CONTACT_WINDOW
+        )
+        ActivityPerson.objects.create(
+            activity=activity,
+            person=self.p_primary,
+            previous_person=self.p_merged,
+            role=PersonRole.DECISION_MAKER,
+        )
+
+        self.client.login(username="p4b_owner", password="password")
+
+        # 1. 案件詳細（4行 -> 2人にまとまる、件数も2名、活動参加者も1人表示）
+        resp_detail = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
+        self.assertEqual(resp_detail.status_code, 200)
+        self.assertEqual(len(resp_detail.context["deal_persons"]), 2)
+        self.assertContains(resp_detail, "2名")
+        self.assertContains(resp_detail, "担当窓口、決裁者")
+        self.assertContains(resp_detail, "同席者、技術・実務評価者")
+        detail_html = resp_detail.content.decode("utf-8")
+        self.assertNotIn("まとめ 太郎, まとめ 太郎", detail_html)
+
+        # 2. 相手方管理画面・メンバー画面（通常モード=2人まとめ、編集モード=生4行）
+        for url_name in ("deals:deal_persons_manage", "deals:deal_members"):
+            url = reverse(url_name, kwargs={"pk": self.deal.pk})
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(len(resp.context["deal_persons"]), 2)
+            self.assertContains(resp, "2名")
+            self.assertContains(resp, "担当窓口、決裁者")
+            self.assertContains(resp, "窓口メモ")
+            self.assertContains(resp, "決裁メモ")
+
+            resp_edit = self.client.get(f"{url}?edit=1")
+            self.assertEqual(resp_edit.status_code, 200)
+            self.assertEqual(len(resp_edit.context["raw_deal_persons"]), 4)
+            self.assertContains(resp_edit, "2名")
+
+    def test_deal_delete_person_view_deletes_all_rows_and_guards_primary_with_error_message(self):
+        self.client.login(username="p4b_owner", password="password")
+        manage_url = reverse("deals:deal_persons_manage", kwargs={"pk": self.deal.pk})
+
+        # 主担当行を含む人は、非主担当側の行IDで外しても1行も消えず画面にエラーが出る
+        del_primary_url = reverse(
+            "deals:deal_delete_person",
+            kwargs={"pk": self.deal.pk, "person_rel_id": self.dp_primary_merged.id},
+        )
+        resp_guard = self.client.post(del_primary_url, data={"next": manage_url}, follow=True)
+        self.assertEqual(resp_guard.status_code, 200)
+        self.assertEqual(self.deal.deal_persons.filter(person=self.p_primary).count(), 2)
+        self.assertContains(
+            resp_guard,
+            "主担当の相手方は削除できません。先に別の相手方を主担当に指定してから削除してください。",
+        )
+
+        # 主担当を含まない人は、1回の「外す」で全行（2行）削除される
+        del_sub_url = reverse(
+            "deals:deal_delete_person",
+            kwargs={"pk": self.deal.pk, "person_rel_id": self.dp_sub_normal.id},
+        )
+        resp_ok = self.client.post(del_sub_url, data={"next": manage_url}, follow=True)
+        self.assertEqual(resp_ok.status_code, 200)
+        self.assertEqual(self.deal.deal_persons.filter(person=self.p_sub).count(), 0)
+        self.assertContains(resp_ok, "1名")
+
+    def test_deal_person_admin_and_inline_protections(self):
+        from django.core.exceptions import PermissionDenied
+        from django.test import RequestFactory
+        from deals.admin import DealPersonInline
+
+        site = AdminSite()
+        deal_admin = DealAdmin(Deal, site)
+        dp_admin = DealPersonAdmin(DealPerson, site)
+        dp_inline = DealPersonInline(Deal, site)
+
+        rf = RequestFactory()
+        req = rf.get("/admin/")
+        req.user = self.superuser
+
+        # is_primary と previous_person が常に読み取り専用
+        for obj in (None, self.dp_primary_main):
+            self.assertEqual(dp_admin.get_readonly_fields(req, obj), ["is_primary", "previous_person"])
+            self.assertEqual(dp_inline.get_readonly_fields(req, obj), ["is_primary", "previous_person"])
+
+        # DealPersonInline は DealAdmin に組み込まれ can_delete=False
+        self.assertIn(DealPersonInline, deal_admin.inlines)
+        self.assertFalse(dp_inline.can_delete)
+
+        # has_delete_permission: 主担当行は False、非主担当行は True
+        self.assertFalse(dp_admin.has_delete_permission(req, self.dp_primary_main))
+        self.assertTrue(dp_admin.has_delete_permission(req, self.dp_sub_normal))
+
+        # delete_model: 主担当行は PermissionDenied で削除されない
+        with self.assertRaises(PermissionDenied):
+            dp_admin.delete_model(req, self.dp_primary_main)
+        self.assertTrue(DealPerson.objects.filter(pk=self.dp_primary_main.pk).exists())
+
+        # delete_queryset: 主担当行が1件でも混ざると PermissionDenied で1件も消えない
+        mixed_qs = DealPerson.objects.filter(
+            pk__in=[self.dp_primary_main.pk, self.dp_sub_normal.pk]
+        )
+        with self.assertRaises(PermissionDenied):
+            dp_admin.delete_queryset(req, mixed_qs)
+        self.assertTrue(DealPerson.objects.filter(pk=self.dp_primary_main.pk).exists())
+        self.assertTrue(DealPerson.objects.filter(pk=self.dp_sub_normal.pk).exists())
+
+        # 非主担当のみの queryset は削除できる
+        non_primary_qs = DealPerson.objects.filter(pk=self.dp_sub_normal.pk)
+        dp_admin.delete_queryset(req, non_primary_qs)
+        self.assertFalse(DealPerson.objects.filter(pk=self.dp_sub_normal.pk).exists())
+
+
 
 
 

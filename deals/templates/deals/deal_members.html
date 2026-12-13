@@ -87,7 +87,7 @@
               </tr>
             </thead>
             <tbody>
-              {% for dp in deal_persons %}
+              {% for dp in raw_deal_persons %}
                 <tr>
                   <td>
                     <input type="hidden" name="person_{{ dp.id }}_exists" value="1">
@@ -98,6 +98,9 @@
                         {{ dp.person }}
                       {% endif %}
                     </strong>
+                    {% if dp.is_primary %}
+                      <span class="app-badge app-badge--neutral" style="margin-left:4px; font-size:11px;">主担当</span>
+                    {% endif %}
                   </td>
                   <td>
                     {% if dp.person.primary_contact and dp.person.primary_contact.company %}
@@ -158,6 +161,9 @@
                       {{ dp.person }}
                     {% endif %}
                   </strong>
+                  {% if dp.is_primary %}
+                    <span class="app-badge app-badge--neutral" style="margin-left:4px; font-size:11px;">主担当</span>
+                  {% endif %}
                 </td>
                 <td>
                   {% if dp.person.primary_contact and dp.person.primary_contact.company %}
@@ -167,10 +173,10 @@
                   {% else %}-{% endif %}
                 </td>
                 <td>{{ dp.person.primary_contact.title|default:"-" }}</td>
-                <td><span class="app-status-badge">{{ dp.get_role_display }}</span></td>
-                <td>{{ dp.memo|default:"-" }}</td>
+                <td><span class="app-status-badge">{{ dp.role_display }}</span></td>
+                <td>{% if dp.memo_display %}{{ dp.memo_display|linebreaksbr }}{% else %}-{% endif %}</td>
                 <td style="text-align:center;">
-                  <form method="post" action="{% url 'deals:deal_delete_person' pk=deal.id person_rel_id=dp.id %}" style="margin:0; display:inline;">
+                  <form method="post" action="{% url 'deals:deal_delete_person' pk=deal.id person_rel_id=dp.representative.id %}" style="margin:0; display:inline;">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ request.get_full_path }}">
                     <button type="submit" class="app-icon-btn" style="border:none; background:none; padding:4px; cursor:pointer; color:var(--app-text, #0f172a);" title="削除" aria-label="削除" onclick="return confirm('この関係者を解除しますか？');">

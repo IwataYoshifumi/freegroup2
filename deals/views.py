@@ -42,7 +42,9 @@ from deals.services import (
     archive_deal,
     close_deal,
     create_deal_with_primary_person,
+    delete_deal_person,
     get_deal_person_row,
+    group_persons_for_display,
     reassign_deal_owner,
     reassign_deal_primary_person,
 )
@@ -230,11 +232,12 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             .prefetch_related("activity_persons__person__primary_contact")
             .order_by("-occurred_at")
         )
-        context["deal_persons"] = (
+        raw_deal_persons = list(
             deal.deal_persons.filter(person__status=Person.Status.ACTIVE)
             .select_related("person__primary_contact__company")
             .all()
         )
+        context["deal_persons"] = group_persons_for_display(raw_deal_persons)
         context["deal_users"] = deal.deal_users.select_related("user").all()
         context["attachments"] = deal.attachments.select_related("uploaded_by").all()
         context["can_edit"] = can_edit_deal(self.request.user, deal)
@@ -667,9 +670,12 @@ class DealDeletePersonView(LoginRequiredMixin, View):
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
         rel = get_object_or_404(DealPerson, pk=person_rel_id, deal=deal)
-        rel.delete()
-        if not _is_wizard_request(request):
-            messages.success(request, "関係者を解除しました。")
+        try:
+            delete_deal_person(rel, request.user)
+            if not _is_wizard_request(request):
+                messages.success(request, "関係者を解除しました。")
+        except ValueError as e:
+            messages.error(request, str(e))
         next_url = request.POST.get("next") or reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         return redirect(next_url)
 
@@ -724,11 +730,14 @@ class DealPersonManageView(LoginRequiredMixin, View):
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
 
-        deal_persons = deal.deal_persons.select_related(
-            "person__primary_contact__company",
-        ).all()
+        raw_deal_persons = list(
+            deal.deal_persons.select_related(
+                "person__primary_contact__company",
+            ).all()
+        )
+        grouped_deal_persons = group_persons_for_display(raw_deal_persons)
 
-        existing_person_ids = set(deal_persons.values_list("person_id", flat=True))
+        existing_person_ids = {dp.person_id for dp in raw_deal_persons}
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
@@ -765,7 +774,8 @@ class DealPersonManageView(LoginRequiredMixin, View):
             "deals/deal_persons_manage.html",
             {
                 "deal": deal,
-                "deal_persons": deal_persons,
+                "deal_persons": grouped_deal_persons,
+                "raw_deal_persons": raw_deal_persons,
                 "candidate_persons": person_qs,
                 "current_q": q,
                 "q": q,
@@ -956,11 +966,14 @@ class DealMembersView(LoginRequiredMixin, View):
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
 
-        deal_persons = deal.deal_persons.select_related(
-            "person__primary_contact__company",
-        ).all()
+        raw_member_persons = list(
+            deal.deal_persons.select_related(
+                "person__primary_contact__company",
+            ).all()
+        )
+        grouped_member_persons = group_persons_for_display(raw_member_persons)
 
-        existing_person_ids = set(deal_persons.values_list("person_id", flat=True))
+        existing_person_ids = {dp.person_id for dp in raw_member_persons}
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
@@ -995,7 +1008,8 @@ class DealMembersView(LoginRequiredMixin, View):
             "deals/deal_members.html",
             {
                 "deal": deal,
-                "deal_persons": deal_persons,
+                "deal_persons": grouped_member_persons,
+                "raw_deal_persons": raw_member_persons,
                 "candidate_persons": person_qs,
                 "current_q": q,
                 "q": q,

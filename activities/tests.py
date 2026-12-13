@@ -1708,7 +1708,8 @@ class ActivityPersonMergeTests(TestCase):
         self.assertNotIn(f"Person {self.target_person.id}", content1)
         self.assertIn("佐藤 次郎（本）", content1)
         self.assertNotContains(resp1, "マージ済み")
-        self.assertEqual(len(resp1.context["activity_persons"]), 2)
+        self.assertEqual(len(resp1.context["activity_persons"]), 1)
+        self.assertEqual(resp1.context["activity_persons"][0].role_display, "決裁者、同席者")
 
         resp2 = self.client.get(reverse("activities:activity_detail", kwargs={"pk": act2.pk}))
         self.assertEqual(resp2.status_code, 200)
@@ -2199,6 +2200,130 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
             data={"person": str(self.p_active1.id), "role": PersonRole.ATTENDEE, "memo": ""},
         )
         self.assertEqual(activity.activity_persons.filter(person=self.p_active1).count(), 1)
+
+
+class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
+    """フェーズ4b：活動側の1人まとめ表示・「外す」一括削除・admin 保護の検証。"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="p4b_act_user", password="password")
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="add_activity"),
+            Permission.objects.get(codename="change_activity"),
+            Permission.objects.get(codename="view_activity"),
+        )
+        self.superuser = User.objects.create_superuser(
+            username="p4b_act_admin", email="p4b_act@example.com", password="password"
+        )
+        self.company = Company.objects.create(organization="活動4b株式会社")
+
+        self.p1 = Person.objects.create(status=Person.Status.ACTIVE)
+        c1 = Contact.objects.create(
+            person=self.p1,
+            company=self.company,
+            last_name="活動まとめ",
+            first_name="一郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p1.primary_contact = c1
+        self.p1.save(update_fields=["primary_contact"])
+
+        self.p2 = Person.objects.create(status=Person.Status.ACTIVE)
+        c2 = Contact.objects.create(
+            person=self.p2,
+            company=self.company,
+            last_name="活動まとめ",
+            first_name="二郎",
+            status=Contact.Status.PRIMARY,
+        )
+        self.p2.primary_contact = c2
+        self.p2.save(update_fields=["primary_contact"])
+
+        self.p_merged = Person.objects.create(status=Person.Status.MERGED, merged_into=self.p1)
+
+        self.activity = Activity.objects.create(
+            title="フェーズ4b活動",
+            activity_type=ActivityType.VISIT,
+            direction=Direction.OUTGOING,
+            occurred_at=timezone.now(),
+            user=self.user,
+        )
+        self.ap1_normal = ActivityPerson.objects.create(
+            activity=self.activity,
+            person=self.p1,
+            role=PersonRole.ATTENDEE,
+            memo="通常活動メモ",
+        )
+        self.ap1_merged = ActivityPerson.objects.create(
+            activity=self.activity,
+            person=self.p1,
+            previous_person=self.p_merged,
+            role=PersonRole.DECISION_MAKER,
+            memo="マージ活動メモ",
+        )
+        self.ap2 = ActivityPerson.objects.create(
+            activity=self.activity,
+            person=self.p2,
+            role=PersonRole.CONTACT_WINDOW,
+            memo="二郎メモ",
+        )
+
+    def test_activity_views_group_same_person_rows_and_show_grouped_count(self):
+        self.client.login(username="p4b_act_user", password="password")
+
+        # 1. 活動詳細（3行 -> 2人にまとまり、バッジも2名）
+        resp_detail = self.client.get(reverse("activities:activity_detail", kwargs={"pk": self.activity.pk}))
+        self.assertEqual(resp_detail.status_code, 200)
+        self.assertEqual(len(resp_detail.context["activity_persons"]), 2)
+        self.assertContains(resp_detail, "2名")
+        self.assertContains(resp_detail, "同席者、決裁者")
+        self.assertContains(resp_detail, "通常活動メモ")
+        self.assertContains(resp_detail, "マージ活動メモ")
+
+        # 2. 活動一覧（同じ人がカンマ区切りで重複表示されないこと）
+        resp_list = self.client.get(reverse("activities:activity_list") + "?mode=all&user_id=")
+        self.assertEqual(resp_list.status_code, 200)
+        list_html = resp_list.content.decode("utf-8")
+        self.assertIn("活動まとめ 一郎", list_html)
+        self.assertNotIn("活動まとめ 一郎, 活動まとめ 一郎", list_html)
+
+        # 3. 参加者管理・メンバー画面（通常=2人まとめ、編集=生3行）
+        for url_name in ("activities:activity_persons_manage", "activities:activity_members"):
+            url = reverse(url_name, kwargs={"pk": self.activity.pk})
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(len(resp.context["activity_persons"]), 2)
+            self.assertContains(resp, "2名")
+            self.assertContains(resp, "同席者、決裁者")
+
+            resp_edit = self.client.get(f"{url}?edit=1")
+            self.assertEqual(resp_edit.status_code, 200)
+            self.assertEqual(len(resp_edit.context["raw_activity_persons"]), 3)
+            self.assertContains(resp_edit, "2名")
+
+    def test_activity_delete_person_view_deletes_all_rows_for_person(self):
+        self.client.login(username="p4b_act_user", password="password")
+        manage_url = reverse("activities:activity_persons_manage", kwargs={"pk": self.activity.pk})
+        del_url = reverse(
+            "activities:activity_delete_person",
+            kwargs={"pk": self.activity.pk, "person_rel_id": self.ap1_normal.id},
+        )
+        resp = self.client.post(del_url, data={"next": manage_url}, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.activity.activity_persons.filter(person=self.p1).count(), 0)
+        self.assertContains(resp, "1名")
+
+    def test_activity_person_admin_readonly_previous_person(self):
+        from django.test import RequestFactory
+
+        site = AdminSite()
+        ap_admin = ActivityPersonAdmin(ActivityPerson, site)
+        rf = RequestFactory()
+        req = rf.get("/admin/")
+        req.user = self.superuser
+
+        for obj in (None, self.ap1_normal):
+            self.assertEqual(ap_admin.get_readonly_fields(req, obj), ["previous_person"])
 
 
 

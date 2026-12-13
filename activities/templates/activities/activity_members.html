@@ -84,7 +84,7 @@
               </tr>
             </thead>
             <tbody>
-              {% for ap in activity_persons %}
+              {% for ap in raw_activity_persons %}
                 <tr>
                   <td>
                     <input type="hidden" name="person_{{ ap.id }}_exists" value="1">
@@ -164,10 +164,10 @@
                   {% else %}-{% endif %}
                 </td>
                 <td>{{ ap.person.primary_contact.title|default:"-" }}</td>
-                <td><span class="app-status-badge">{{ ap.get_role_display }}</span></td>
-                <td>{{ ap.memo|default:"-" }}</td>
+                <td><span class="app-status-badge">{{ ap.role_display }}</span></td>
+                <td>{% if ap.memo_display %}{{ ap.memo_display|linebreaksbr }}{% else %}-{% endif %}</td>
                 <td style="text-align:center;">
-                  <form method="post" action="{% url 'activities:activity_delete_person' pk=activity.id person_rel_id=ap.id %}" style="margin:0; display:inline;">
+                  <form method="post" action="{% url 'activities:activity_delete_person' pk=activity.id person_rel_id=ap.representative.id %}" style="margin:0; display:inline;">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ request.get_full_path }}">
                     <button type="submit" class="app-icon-btn" style="border:none; background:none; padding:4px; cursor:pointer; color:var(--app-text, #0f172a);" title="削除" aria-label="削除" onclick="return confirm('この関係者を解除しますか？');">

@@ -1,6 +1,19 @@
 from django.contrib import admin
+from django.core.exceptions import PermissionDenied
 
 from .models import Deal, DealPerson, DealUser
+
+
+class DealPersonInline(admin.TabularInline):
+    """案件管理画面のインライン（仕様書 v1.16 §7.6.1 / §9.2）。"""
+
+    model = DealPerson
+    extra = 0
+    can_delete = False
+    autocomplete_fields = ("person",)
+
+    def get_readonly_fields(self, request, obj=None):
+        return ["is_primary", "previous_person"]
 
 
 @admin.register(Deal)
@@ -32,6 +45,7 @@ class DealAdmin(admin.ModelAdmin):
         "created_by",
         "updated_by",
     )
+    inlines = [DealPersonInline]
 
     def get_readonly_fields(self, request, obj=None):
         if obj is None:
@@ -41,9 +55,29 @@ class DealAdmin(admin.ModelAdmin):
 
 @admin.register(DealPerson)
 class DealPersonAdmin(admin.ModelAdmin):
-    list_display = ("deal", "person", "role", "created_at")
-    list_filter = ("role",)
+    list_display = ("deal", "person", "role", "is_primary", "created_at")
+    list_filter = ("role", "is_primary")
     autocomplete_fields = ("deal", "person")
+
+    def get_readonly_fields(self, request, obj=None):
+        return ["is_primary", "previous_person"]
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.is_primary:
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def delete_model(self, request, obj):
+        if obj.is_primary:
+            raise PermissionDenied("主担当の相手方は削除できません。")
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        if queryset.filter(is_primary=True).exists():
+            raise PermissionDenied(
+                "選択項目に主担当の相手方が含まれています。個別に確認してください。"
+            )
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(DealUser)

@@ -222,7 +222,7 @@
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
         <div style="display:flex; align-items:center; gap:8px;">
           <h2 style="font-size:16px; margin:0;">案件関係者（社外）</h2>
-          <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.deal_persons.count }}名</span>
+          <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal_persons|length }}名</span>
         </div>
         {% if can_edit %}
           {% url 'deals:deal_persons_manage' pk=deal.id as persons_manage_url %}
@@ -263,7 +263,7 @@
                   <a href="{% append_back_url dp_person_url back %}" style="font-weight:600;">{{ dp.person.display_name }}</a>
                 </td>
                 <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ dp.get_role_display }}</span>
+                  <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ dp.role_display }}</span>
                 </td>
               </tr>
             {% empty %}
@@ -371,7 +371,7 @@
               <td>{{ activity.get_direction_display|default:"-" }}</td>
               <td>{{ activity.user|default:"-" }}</td>
               <td>
-                {% for ap in activity.activity_persons.all %}
+                {% for ap in activity.grouped_activity_persons %}
                   {{ ap.person }}{% if not forloop.last %}, {% endif %}
                 {% empty %}-{% endfor %}
               </td>
