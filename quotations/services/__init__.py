@@ -13,6 +13,11 @@ from .masters import (
     save_item_category,
     switch_default_tax_category,
 )
+from .merge_transfer import (
+    restore_quotations_and_invoices_for_person_undo,
+    transfer_quotations_and_invoices_for_company,
+    transfer_quotations_and_invoices_for_person,
+)
 from .numbering import format_document_number, issue_document_number
 from .quotation_deal import (
     QuotationDealLinkResult,
@@ -75,11 +80,14 @@ __all__ = [
     "reassign_quotation_deal",
     "refresh_quotation_item_price",
     "reorder_quotation_items",
+    "restore_quotations_and_invoices_for_person_undo",
     "revise_quotation",
     "save_company_profile",
     "save_item",
     "save_item_category",
     "switch_default_tax_category",
+    "transfer_quotations_and_invoices_for_company",
+    "transfer_quotations_and_invoices_for_person",
     "unfinalize_quotation",
     "update_quotation_header",
     "update_quotation_item",
