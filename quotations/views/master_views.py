@@ -73,7 +73,7 @@ class ItemCategoryListView(LoginRequiredMixin, PermissionRequiredMixin, ListView
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         back = BackNavigator(self.request)
-        back.push_current(title="品目カテゴリー一覧", keys=[])
+        back.push_current(title="品目カテゴリー一覧", keys=["page"])
         context["back"] = back
         context["active_menu"] = "quotations:item_category_list"
         return context
@@ -233,7 +233,7 @@ class ItemDetailView(ItemViewPermissionMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         back = BackNavigator(self.request)
-        back.push_current(title=f"品目: {self.object.name}", keys=[])
+        back.push_current(title=f"品目: {self.object.name}", keys=["page"])
         context["back"] = back
         context["active_menu"] = "quotations:item_list"
         context["can_manage_item"] = can_manage_item(self.request.user)

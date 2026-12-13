@@ -26,7 +26,7 @@
       <dt>型番</dt><dd>{{ item.model_number|default:"-" }}</dd>
       <dt>カテゴリー</dt><dd>{{ item.category.name|default:"-" }}</dd>
       <dt>単位</dt><dd>{{ item.unit|default:"-" }}</dd>
-      <dt>通貨</dt><dd>{{ item.currency }}</dd>
+      <dt>通貨</dt><dd>{{ item.currency_display }}</dd>
       <dt>標準単価</dt><dd>{{ item.standard_unit_price|default_if_none:"-" }}</dd>
       {% if can_view_cost %}
         <dt>標準仕入れ単価</dt><dd>{{ item.standard_cost_unit_price|default_if_none:"-" }}</dd>

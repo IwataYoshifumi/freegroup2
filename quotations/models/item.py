@@ -148,6 +148,40 @@ class Item(models.Model):
         if errors:
             raise ValidationError(errors)
 
+    @property
+    def currency_display(self) -> str:
+        """フォームと同じ通貨表示名（例: '日本円 (JPY)'）を返す。"""
+        spec = CURRENCIES.get(self.currency)
+        return spec.name if spec is not None else self.currency
+
+    def validate_constraints(self, exclude=None):
+        """型番の一意制約違反時に制約名を露出せず利用者向け文言を返す。"""
+        try:
+            super().validate_constraints(exclude=exclude)
+        except ValidationError as exc:
+            error_dict = getattr(exc, "error_dict", None)
+            if error_dict:
+                replaced = False
+                new_dict = {}
+                for field, errs in error_dict.items():
+                    kept = []
+                    for err in errs:
+                        if "unique_non_empty_item_model_number" in "".join(err.messages):
+                            replaced = True
+                        else:
+                            kept.append(err)
+                    if kept:
+                        new_dict[field] = kept
+                if replaced:
+                    new_dict.setdefault("model_number", []).append(
+                        ValidationError(
+                            "この型番の品目はすでに登録されています。",
+                            code="unique",
+                        )
+                    )
+                    raise ValidationError(new_dict)
+            raise
+
     def __str__(self):
         if self.model_number:
             return f"{self.name} ({self.model_number})"

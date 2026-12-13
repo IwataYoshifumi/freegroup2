@@ -84,7 +84,7 @@
             <td>{{ item.maker_name|default:"-" }}</td>
             <td>{{ item.category.name|default:"-" }}</td>
             <td>{{ item.unit|default:"-" }}</td>
-            <td>{{ item.currency }}</td>
+            <td>{{ item.currency_display }}</td>
             <td style="text-align: right;">{{ item.standard_unit_price|default_if_none:"-" }}</td>
             {% if can_view_cost %}
               <td style="text-align: right;">{{ item.standard_cost_unit_price|default_if_none:"-" }}</td>
