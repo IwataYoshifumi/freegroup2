@@ -1,19 +1,19 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}{% if is_wizard %}活動ファイル添付 (4/4) 添付ファイル — {{ activity }} — FreeGroup2{% else %}添付ファイル管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
+{% block title %}{% if is_wizard %}活動報告ファイル添付 (4/4) 添付ファイル — {{ activity }} — FreeGroup2{% else %}添付ファイル管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
 <div style="max-width: 1040px; margin-left: 0; margin-right: auto;">
   <div class="app-page-header">
     <div>
       <div style="font-size:13px; color:var(--app-muted); margin-bottom:4px;">
-        活動: <strong>{{ activity }}</strong>
+        活動報告: <strong>{{ activity }}</strong>
         {% if activity.deal %}
           / 案件: <a href="{% url 'deals:deal_detail' pk=activity.deal.id %}">{{ activity.deal.name }}</a>
         {% endif %}
       </div>
-      <h1>{% if is_wizard %}活動ファイル添付 (4/4) 添付ファイル{% else %}添付ファイル管理{% endif %}</h1>
+      <h1>{% if is_wizard %}活動報告ファイル添付 (4/4) 添付ファイル{% else %}添付ファイル管理{% endif %}</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}

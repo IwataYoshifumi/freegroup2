@@ -399,13 +399,13 @@
   {# ============================================================ #}
   <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-      <h2 style="font-size:16px; margin:0;">活動履歴（{% if activities.count %}{{ activities.count }}{% else %}{{ activities|length }}{% endif %}件）</h2>
+      <h2 style="font-size:16px; margin:0;">活動報告（{% if activities.count %}{{ activities.count }}{% else %}{{ activities|length }}{% endif %}件）</h2>
       {% if perms.activities.add_activity %}
         {% url 'activities:activity_create' as create_activity_url %}
         {% with person_id=person.id|stringformat:"s" %}
         {% with act_create_url=create_activity_url|add:"?person="|add:person_id %}
           <a href="{% append_back_url act_create_url back %}" class="app-btn app-btn--primary app-btn--sm">
-            活動記録
+            活動報告を書く
           </a>
         {% endwith %}
         {% endwith %}
@@ -450,7 +450,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="8" class="app-muted" style="text-align:center; padding:16px;">紐づく活動履歴はありません。</td>
+              <td colspan="8" class="app-muted" style="text-align:center; padding:16px;">紐づく活動報告はありません。</td>
             </tr>
           {% endfor %}
         </tbody>

@@ -1892,28 +1892,31 @@ class DealWizardTests(TestCase):
         )
         self.client.login(username="wizard_user", password="password")
 
-    def test_deal_wizard_4step_flow_and_titles(self):
-        """案件新規作成ウィザードの 4ステップ（Step 1 ➔ Step 2 ➔ Step 3 ➔ Step 4 ➔ 詳細）遷移および各画面のタイトル表記・ボタン・BackNavigator検証。"""
+    def test_deal_wizard_3step_flow_and_titles(self):
+        """案件新規作成ウィザードの 3ステップ（Step 1 ➔ Step 2 ➔ Step 3 ➔ 詳細）遷移および各画面のタイトル表記・ボタン・BackNavigator検証。"""
+        import html as html_lib
+        import re
+
         # Step 1: 基本情報入力画面
         nav = BackNavigator(self.client.get("/").wsgi_request)
         back_stack = nav._calc_encode_stack([{"url": reverse("deals:deal_list"), "title": "案件一覧"}])
         res1 = self.client.get(f"{reverse('deals:deal_create')}?back_stack={back_stack}")
         self.assertEqual(res1.status_code, 200)
         content1 = res1.content.decode("utf-8")
-        self.assertIn("案件新規作成 (1/4) 基本情報", content1)
+        self.assertIn("案件新規作成 (1/3) 基本情報", content1)
         self.assertContains(res1, "次へ")
+        self.assertContains(res1, "次へ進むと、案件は下書きの状態で保存されます。")
         self.assertNotContains(res1, "スキップ")
-        # ステップインジケーター検証: (現在)が無く、シンプル化された表記であること
         self.assertNotContains(res1, "(現在)")
         self.assertContains(res1, "1. 基本情報")
-        # 日時クイック入力ボタン（今日・昨日）およびOKボタン
+        self.assertNotContains(res1, "4. 添付ファイル")
         self.assertContains(res1, "今日")
         self.assertContains(res1, "昨日")
         self.assertContains(res1, "OK")
 
         # Step 1 POST -> Step 2 へリダイレクト
         post_data = {
-            "name": "ウィザード4ステップ案件",
+            "name": "ウィザード3ステップ案件",
             "company": str(self.company.id),
             "stage": Stage.INITIAL_MEETING,
             "probability": 50,
@@ -1923,7 +1926,7 @@ class DealWizardTests(TestCase):
         }
         res_post = self.client.post(f"{reverse('deals:deal_create')}?back_stack={back_stack}", data=post_data)
         self.assertEqual(res_post.status_code, 302)
-        deal = Deal.objects.get(name="ウィザード4ステップ案件")
+        deal = Deal.objects.get(name="ウィザード3ステップ案件")
         self.assertTrue(res_post.url.startswith(reverse("deals:deal_persons_manage", kwargs={"pk": deal.pk})))
         self.assertIn("wizard=1", res_post.url)
 
@@ -1933,48 +1936,42 @@ class DealWizardTests(TestCase):
         self.assertEqual(res2.status_code, 200)
         self.assertTrue(res2.context.get("is_wizard"))
         content2 = res2.content.decode("utf-8")
-        self.assertIn("案件関係者設定 (2/4) 社外関係者", content2)
+        self.assertIn("案件関係者設定 (2/3) 社外関係者", content2)
         self.assertContains(res2, "次へ")
         self.assertNotContains(res2, "スキップ")
         self.assertNotContains(res2, "(現在)")
         self.assertContains(res2, "2. 社外関係者")
-        # BackNavigator: 直前の Step 1 への戻るリンクが存在すること
+        self.assertNotContains(res2, "4. 添付ファイル")
         self.assertTrue(res2.context["back"].back_exist)
 
-        # Step 3: 社内担当者設定画面
+        # Step 3: 社内担当者設定画面（最終ステップ）
         step3_base = reverse("deals:deal_users_manage", kwargs={"pk": deal.pk}) + "?wizard=1"
         step3_url = res2.context["back"].append_url(step3_base)
         res3 = self.client.get(step3_url)
         self.assertEqual(res3.status_code, 200)
         self.assertTrue(res3.context.get("is_wizard"))
         content3 = res3.content.decode("utf-8")
-        self.assertIn("案件関係者設定 (3/4) 社内担当者", content3)
-        self.assertContains(res3, "次へ")
+        self.assertIn("案件関係者設定 (3/3) 社内担当者", content3)
+        self.assertContains(res3, "完了")
         self.assertNotContains(res3, "スキップ")
         self.assertNotContains(res3, "(現在)")
         self.assertContains(res3, "3. 社内担当者")
-        # BackNavigator: 直前の Step 2 への戻るリンクが存在すること
+        self.assertNotContains(res3, "4. 添付ファイル")
+        self.assertNotContains(res3, reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}))
         self.assertTrue(res3.context["back"].back_exist)
 
-        # Step 4: 添付ファイル設定画面
-        step4_base = reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}) + "?wizard=1"
-        step4_url = res3.context["back"].append_url(step4_base)
-        res4 = self.client.get(step4_url)
-        self.assertEqual(res4.status_code, 200)
-        self.assertTrue(res4.context.get("is_wizard"))
-        content4 = res4.content.decode("utf-8")
-        self.assertIn("案件ファイル添付 (4/4) 添付ファイル", content4)
-        self.assertContains(res4, "保存")
-        self.assertNotContains(res4, "スキップ")
-        self.assertNotContains(res4, "(現在)")
-        self.assertContains(res4, "4. 添付ファイル")
-        # BackNavigator: 直前の Step 3 への戻るリンクが存在すること
-        self.assertTrue(res4.context["back"].back_exist)
-
-        # 詳細画面へ遷移
+        # 「案件を作成」リンクが詳細画面（wizard_completed=1）へ向かうこと
+        m = re.search(r'href="([^"]+)"[^>]*id="wizard-finish-btn"', content3)
+        self.assertIsNotNone(m)
+        finish_url = html_lib.unescape(m.group(1))
         detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        res_detail = self.client.get(detail_url)
+        self.assertTrue(finish_url.startswith(detail_url))
+        self.assertIn("wizard_completed=1", finish_url)
+
+        res_detail = self.client.get(finish_url)
         self.assertEqual(res_detail.status_code, 200)
+        self.assertContains(res_detail, f"案件「{deal.name}」を登録しました。")
+        self.assertContains(res_detail, 'id="attachmentUploadModal"')
 
     def test_deal_wizard_step3_add_and_delete_user(self):
         """Step 3（社内担当者設定）においてユーザーの追加・削除が正常に動作し、wizard=1 が維持されること。"""
@@ -2012,28 +2009,29 @@ class DealWizardTests(TestCase):
         self.assertEqual(del_res.url, step3_url)
         self.assertFalse(DealUser.objects.filter(deal=deal, user=target_user).exists())
 
-    def test_deal_wizard_step4_upload_attachment(self):
-        """Step 4（添付ファイル管理画面）においてファイルが正常にアップロード・紐付け保存され、詳細画面等へ遷移できること。"""
+    def test_deal_detail_upload_attachment_after_creation(self):
+        """作成直後の案件詳細画面からファイルを添付でき、単独の添付管理画面も非ウィザードで動作すること。"""
         from django.core.files.uploadedfile import SimpleUploadedFile
         from attachments.models import Attachment
 
         deal = Deal.objects.create(
-            name="Step4添付検証案件",
+            name="作成直後添付検証案件",
             company=self.company,
             owner=self.user,
             created_by=self.user,
         )
-        step4_url = reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}) + "?wizard=1"
         detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
 
         test_file = SimpleUploadedFile("quote_doc.pdf", b"sample content", content_type="application/pdf")
-        post_data = {
-            "deal_id": str(deal.id),
-            "next": detail_url,
-            "memo": "見積書",
-            "files": test_file,
-        }
-        res = self.client.post(step4_url, data=post_data)
+        res = self.client.post(
+            reverse("attachments:attachment_upload"),
+            data={
+                "deal_id": str(deal.id),
+                "next": detail_url,
+                "memo": "見積書",
+                "files": test_file,
+            },
+        )
         self.assertEqual(res.status_code, 302)
         self.assertEqual(res.url, detail_url)
 
@@ -2043,8 +2041,15 @@ class DealWizardTests(TestCase):
         self.assertEqual(att.memo, "見積書")
         self.assertEqual(att.uploaded_by, self.user)
 
+        # 単独の添付ファイル管理画面には (4/4) ウィザード表示が出ないこと
+        manage_url = reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk})
+        manage_res = self.client.get(manage_url)
+        self.assertEqual(manage_res.status_code, 200)
+        self.assertNotContains(manage_res, "(4/4)")
+        self.assertNotContains(manage_res, "wizard-finish-btn")
+
         # ファイル未選択で保存した場合はエラーにならず詳細画面へリダイレクトされること
-        empty_res = self.client.post(step4_url, data={"deal_id": str(deal.id), "next": detail_url})
+        empty_res = self.client.post(manage_url, data={"deal_id": str(deal.id), "next": detail_url})
         self.assertEqual(empty_res.status_code, 302)
         self.assertEqual(empty_res.url, detail_url)
 

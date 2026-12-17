@@ -36,7 +36,7 @@
         {% url 'activities:activity_create' as act_create_base_url %}
         {% with comp_id=company.id|stringformat:"s" %}
         {% with act_create_url=act_create_base_url|add:"?company="|add:comp_id %}
-          <a href="{% append_back_url act_create_url back %}" class="app-btn app-btn--primary app-btn--sm">活動記録</a>
+          <a href="{% append_back_url act_create_url back %}" class="app-btn app-btn--primary app-btn--sm">活動報告を書く</a>
         {% endwith %}
         {% endwith %}
       </div>
@@ -174,12 +174,12 @@
   {# 活動履歴 #}
   <section class="app-card" style="margin-bottom:24px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-      <h2 style="font-size:16px; margin:0;">活動履歴（{{ activities.count }}件）</h2>
+      <h2 style="font-size:16px; margin:0;">活動報告（{{ activities.count }}件）</h2>
       {% url 'activities:activity_create' as act_create_base_url %}
       {% with comp_id=company.id|stringformat:"s" %}
       {% with act_create_url=act_create_base_url|add:"?company="|add:comp_id %}
         <a href="{% append_back_url act_create_url back %}" class="app-btn app-btn--primary app-btn--sm">
-          活動記録
+          活動報告を書く
         </a>
       {% endwith %}
       {% endwith %}
@@ -222,7 +222,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="8" class="app-muted" style="text-align:center; padding:16px;">紐づく活動履歴はありません。</td>
+              <td colspan="8" class="app-muted" style="text-align:center; padding:16px;">紐づく活動報告はありません。</td>
             </tr>
           {% endfor %}
         </tbody>

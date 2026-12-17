@@ -20,7 +20,6 @@ class ActivityForm(forms.ModelForm):
             "memo",
             "deal",
             "campaign",
-            "quotation",
         ]
         labels = {
             "title": "タイトル",
@@ -31,7 +30,6 @@ class ActivityForm(forms.ModelForm):
             "memo": "活動内容メモ",
             "deal": "関連案件",
             "campaign": "関連キャンペーン",
-            "quotation": "関連見積書",
         }
         widgets = {
             "title": forms.TextInput(attrs={"class": "app-input", "placeholder": "件名・タイトルを入力"}),
@@ -45,7 +43,6 @@ class ActivityForm(forms.ModelForm):
             "memo": forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 4, "placeholder": "活動内容・議事録等"}),
             "deal": forms.Select(attrs={"class": "app-select app-input"}),
             "campaign": forms.Select(attrs={"class": "app-select app-input"}),
-            "quotation": forms.Select(attrs={"class": "app-select app-input"}),
         }
 
     def __init__(self, *args, company=None, user=None, **kwargs):
@@ -57,26 +54,6 @@ class ActivityForm(forms.ModelForm):
             if self.instance.pk and self.instance.deal_id:
                 qs = (qs | self.fields["deal"].queryset.filter(pk=self.instance.deal_id)).distinct()
             self.fields["deal"].queryset = qs
-        if user is not None:
-            from quotations.permissions import visible_quotations_for
-
-            q_qs = visible_quotations_for(user)
-            if self.is_bound:
-                posted_deal = self.data.get("deal")
-                if posted_deal:
-                    q_qs = q_qs.filter(deal_id=posted_deal)
-                else:
-                    q_qs = q_qs.filter(deal__isnull=True)
-            else:
-                target_deal_id = self.initial.get("deal")
-                if not target_deal_id and not self.instance._state.adding:
-                    target_deal_id = self.instance.deal_id
-                if target_deal_id:
-                    q_qs = q_qs.filter(deal_id=target_deal_id)
-                else:
-                    q_qs = q_qs.filter(deal__isnull=True)
-            self.fields["quotation"].queryset = q_qs
-        self.fields["quotation"].required = False
 
     def clean_occurred_at(self):
         occurred_at = self.cleaned_data.get("occurred_at")

@@ -279,20 +279,41 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["can_view_quotations"] = can_view_quotations
         context["can_view_invoices"] = can_view_invoices
         context["can_view_deal_cost"] = can_view_cost_flag
+        show_archived_docs = self.request.GET.get("show_archived_docs") == "1"
+        context["show_archived_docs"] = show_archived_docs
+        has_archived_quotations = False
+        has_archived_invoices = False
         if can_view_quotations:
             summary = build_deal_quotation_summary(
                 deal, include_cost=can_view_cost_flag
             )
             context["quotation_summary"] = summary
+            has_archived_quotations = any(q.is_archived for q in summary.quotations)
+            context["deal_quotations"] = (
+                summary.quotations
+                if show_archived_docs
+                else [q for q in summary.quotations if not q.is_archived]
+            )
             context["has_non_jpy_won_quotations"] = any(
                 wt.currency != "JPY" for wt in summary.won_totals
             )
         else:
+            context["deal_quotations"] = []
             context["has_non_jpy_won_quotations"] = False
         if can_view_invoices:
-            context["invoice_summary"] = build_deal_invoice_summary(
+            inv_summary = build_deal_invoice_summary(
                 deal, include_won_comparison=can_view_quotations
             )
+            context["invoice_summary"] = inv_summary
+            has_archived_invoices = any(inv.is_archived for inv in inv_summary.invoices)
+            context["deal_invoices"] = (
+                inv_summary.invoices
+                if show_archived_docs
+                else [inv for inv in inv_summary.invoices if not inv.is_archived]
+            )
+        else:
+            context["deal_invoices"] = []
+        context["has_archived_docs"] = has_archived_quotations or has_archived_invoices
         from attachments.forms import AttachmentUploadForm
 
         context["attachment_form"] = AttachmentUploadForm()
@@ -1132,11 +1153,7 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
 
         back = BackNavigator(request)
         deal_detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        is_wizard = request.GET.get("wizard") == "1"
-        if not is_wizard:
-            back.push_current(title=f"添付ファイル: {deal.name}", keys=["wizard"])
-        else:
-            back.push_current(title=f"添付ファイル: {deal.name}", keys=["wizard"])
+        back.push_current(title=f"添付ファイル: {deal.name}", keys=["page"])
 
         return render(
             request,
@@ -1145,7 +1162,6 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
                 "deal": deal,
                 "attachments": attachments,
                 "can_edit": can_edit,
-                "is_wizard": is_wizard,
                 "back": back,
                 "deal_detail_url": deal_detail_url,
                 "active_menu": "deals:deal_list",
@@ -1187,8 +1203,7 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
         if errors:
             for error in errors:
                 messages.error(request, error)
-            step4_url = reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}) + "?wizard=1"
-            return redirect(step4_url)
+            return redirect(reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}))
 
         created_attachments = []
         try:
@@ -1216,8 +1231,7 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
                     )
         except Exception as e:
             messages.error(request, f"ファイルのアップロード中にエラーが発生しました: {e}")
-            step4_url = reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}) + "?wizard=1"
-            return redirect(step4_url)
+            return redirect(reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}))
 
         if len(created_attachments) == 1:
             messages.success(request, "ファイルをアップロードしました。")

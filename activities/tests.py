@@ -416,7 +416,7 @@ class ActivityViewTests(TestCase):
         # 不要ボタン撤去（日報/全期間ボタンの完全撤去）および新規作成ボタン配置
         self.assertNotContains(response, "本日の日報")
         self.assertNotContains(response, "全期間一覧")
-        self.assertContains(response, "活動新規作成")
+        self.assertContains(response, "活動報告を書く")
         # 期間検索フォーム要素（occurred_after, occurred_before, クイックプリセット）
         self.assertContains(response, 'name="occurred_after"')
         self.assertContains(response, 'name="occurred_before"')
@@ -862,14 +862,14 @@ class ActivityViewTests(TestCase):
         self.assertNotIn('class="app-btn app-btn--warning">アーカイブ<', content)
         # タイトル行の検証（活動詳細テキストのみで種別・方向バッジが撤去されていること）
         self.assertIn('<h1 class="app-title"', content)
-        self.assertIn('活動詳細</h1>', content)
+        self.assertIn('活動報告詳細</h1>', content)
         header_part = content.split('<section class="app-card"')[0]
         self.assertNotIn('app-status-badge', header_part)
 
         # 基本情報カード内にアイコンボタン（app-icon-btn, bi-pencil-fill, bi-trash-fill）が存在すること
-        self.assertIn('class="app-icon-btn" title="活動を編集" aria-label="活動を編集"', content)
+        self.assertIn('class="app-icon-btn" title="活動報告を編集" aria-label="活動報告を編集"', content)
         self.assertIn('bi bi-pencil-fill', content)
-        self.assertIn('class="app-icon-btn" title="活動を削除" aria-label="活動を削除"', content)
+        self.assertIn('class="app-icon-btn" title="活動報告を削除" aria-label="活動報告を削除"', content)
         self.assertIn('bi bi-trash-fill', content)
 
         # 相手方関係者・社内同席者カードに編集アイコン（app-icon-btn, bi-pencil-fill）が存在すること
@@ -1318,7 +1318,7 @@ class ActivityWizardTests(TestCase):
         res1 = self.client.get(f"{reverse('activities:activity_create')}?back_stack={back_stack}")
         self.assertEqual(res1.status_code, 200)
         content1 = res1.content.decode("utf-8")
-        self.assertIn("活動記録作成 (1/4) 基本情報", content1)
+        self.assertIn("活動報告の作成 (1/4) 基本情報", content1)
         self.assertContains(res1, "次へ")
         self.assertNotContains(res1, "スキップ")
         # ステップインジケーター検証: (現在)が無く、シンプル化された表記であること
@@ -1349,7 +1349,7 @@ class ActivityWizardTests(TestCase):
         self.assertEqual(res2.status_code, 200)
         self.assertTrue(res2.context.get("is_wizard"))
         content2 = res2.content.decode("utf-8")
-        self.assertIn("活動参加者設定 (2/4) 相手方関係者", content2)
+        self.assertIn("活動報告参加者設定 (2/4) 相手方関係者", content2)
         self.assertContains(res2, "次へ")
         self.assertNotContains(res2, "スキップ")
         self.assertNotContains(res2, "(現在)")
@@ -1364,7 +1364,7 @@ class ActivityWizardTests(TestCase):
         self.assertEqual(res3.status_code, 200)
         self.assertTrue(res3.context.get("is_wizard"))
         content3 = res3.content.decode("utf-8")
-        self.assertIn("活動参加者設定 (3/4) 社内同席者", content3)
+        self.assertIn("活動報告参加者設定 (3/4) 社内同席者", content3)
         self.assertContains(res3, "次へ")
         self.assertNotContains(res3, "スキップ")
         self.assertNotContains(res3, "(現在)")
@@ -1379,7 +1379,7 @@ class ActivityWizardTests(TestCase):
         self.assertEqual(res4.status_code, 200)
         self.assertTrue(res4.context.get("is_wizard"))
         content4 = res4.content.decode("utf-8")
-        self.assertIn("活動ファイル添付 (4/4) 添付ファイル", content4)
+        self.assertIn("活動報告ファイル添付 (4/4) 添付ファイル", content4)
         self.assertContains(res4, "保存")
         self.assertNotContains(res4, "スキップ")
         self.assertNotContains(res4, "(現在)")
@@ -1527,10 +1527,10 @@ class ActivityWizardTests(TestCase):
         self.assertEqual(deal_detail_res.status_code, 200)
         detail_html = deal_detail_res.content.decode("utf-8")
 
-        # 「活動を記録」リンクの href を抽出
+        # 「活動報告を書く」リンクの href を抽出
         import re
-        match_create = re.search(r'href="([^"]+)"[^>]*>活動を記録</a>', detail_html)
-        self.assertIsNotNone(match_create, "「活動を記録」リンクが見つかりません")
+        match_create = re.search(r'href="([^"]+)"[^>]*>活動報告を書く</a>', detail_html)
+        self.assertIsNotNone(match_create, "「活動報告を書く」リンクが見つかりません")
         step1_url = match_create.group(1).replace("&amp;", "&")
 
         # 2. Step 1: 活動作成画面
@@ -1816,7 +1816,7 @@ class SalesRoleActivityCreatePermissionTests(TestCase):
         url = reverse("activities:activity_create")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "活動記録作成")
+        self.assertContains(response, "活動報告の作成")
 
     def test_sales_role_user_can_create_activity(self):
         """営業ロールを持つユーザーが POST /activities/create/ で活動を正常に起票できること。"""

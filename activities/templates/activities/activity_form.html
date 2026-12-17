@@ -1,12 +1,12 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動記録作成 (1/4) 基本情報 — FreeGroup2{% else %}活動編集 — FreeGroup2{% endif %}{% endblock %}
+{% block title %}{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動報告の作成 (1/4) 基本情報 — FreeGroup2{% else %}活動報告の編集 — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
   <div class="app-page-header" style="max-width: 840px; margin-left: 0; margin-right: auto; margin-bottom: 16px;">
     <div>
-      <h1>{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動記録作成 (1/4) 基本情報{% else %}活動記録の編集{% endif %}</h1>
+      <h1>{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動報告の作成 (1/4) 基本情報{% else %}活動報告の編集{% endif %}</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
@@ -136,20 +136,6 @@
           {% if form.campaign.errors %}<div class="app-form__error">{{ form.campaign.errors }}</div>{% endif %}
         </div>
 
-        {# 関連見積書 #}
-        <div class="app-form__group app-form__group--full">
-          <label class="app-form__label" for="{{ form.quotation.id_for_label }}">
-            {{ form.quotation.label }}{% if form.quotation.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <div style="flex: 1; min-width: 240px;">{{ form.quotation }}</div>
-            {% if search_quotation_url %}
-              <a href="{{ search_quotation_url }}" id="btn-search-quotation" class="app-btn app-btn--secondary app-btn--sm">見積書を検索して選ぶ</a>
-            {% endif %}
-          </div>
-          {% if form.quotation.errors %}<div class="app-form__error">{{ form.quotation.errors }}</div>{% endif %}
-        </div>
-
         {# 活動内容メモ: 1行・全幅 #}
         <div class="app-form__group app-form__group--full">
           <label class="app-form__label" for="{{ form.memo.id_for_label }}">
@@ -199,23 +185,6 @@
           var d = new Date();
           d.setDate(d.getDate() - 1);
           setActivityDate(d);
-        });
-      }
-      var dealSelect = document.getElementById('{{ form.deal.id_for_label }}');
-      var searchQuoteBtn = document.getElementById('btn-search-quotation');
-      if (dealSelect && searchQuoteBtn) {
-        searchQuoteBtn.addEventListener('click', function() {
-          try {
-            var u = new URL(searchQuoteBtn.href, window.location.origin);
-            if (dealSelect.value) {
-              u.searchParams.set('deal_id', dealSelect.value);
-              u.searchParams.delete('deal_none');
-            } else {
-              u.searchParams.delete('deal_id');
-              u.searchParams.set('deal_none', '1');
-            }
-            searchQuoteBtn.href = u.pathname + u.search;
-          } catch (e) {}
         });
       }
     })();

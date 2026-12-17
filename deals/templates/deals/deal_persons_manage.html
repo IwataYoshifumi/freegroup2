@@ -1,7 +1,7 @@
 {% extends "deals/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}{% if is_wizard %}案件関係者設定 (2/4) 社外関係者 — {{ deal.name }} — FreeGroup2{% else %}社外関係者管理 — {{ deal.name }} — FreeGroup2{% endif %}{% endblock %}
+{% block title %}{% if is_wizard %}案件関係者設定 (2/3) 社外関係者 — {{ deal.name }} — FreeGroup2{% else %}社外関係者管理 — {{ deal.name }} — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
 <div style="max-width: 1040px; margin-left: 0; margin-right: auto;">
@@ -13,7 +13,7 @@
           / 会社: <a href="{% url 'companies:company_detail' pk=deal.company.id %}">{{ deal.company.organization }}</a>
         {% endif %}
       </div>
-      <h1>{% if is_wizard %}案件関係者設定 (2/4) 社外関係者{% else %}社外関係者（パーソン）管理{% endif %}</h1>
+      <h1>{% if is_wizard %}案件関係者設定 (2/3) 社外関係者{% else %}社外関係者（パーソン）管理{% endif %}</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
@@ -36,8 +36,6 @@
       <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">2. 社外関係者</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
       <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">3. 社内担当者</span>
-      <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
-      <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">4. 添付ファイル</span>
     </div>
   {% endif %}
 

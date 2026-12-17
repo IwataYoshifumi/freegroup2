@@ -1,14 +1,14 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}活動一覧 — FreeGroup2{% endblock %}
+{% block title %}活動報告一覧 — FreeGroup2{% endblock %}
 
 {% block content %}
 <div class="activity-list-container" style="max-width: 1200px; margin-left: 0; margin-right: auto; width: 100%;">
   {% url 'activities:activity_create' as create_url %}
   <div class="app-page-header" style="margin-bottom: 16px;">
     <div>
-      <h1 style="margin:0; font-size:20px; font-weight:700;">活動一覧</h1>
+      <h1 style="margin:0; font-size:20px; font-weight:700;">活動報告一覧</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
@@ -19,7 +19,7 @@
   {# ① 上部アクションエリア：日報・全期間ボタンを撤去し、左寄せで活動新規作成のみ #}
   {% if perms.activities.add_activity %}
     <div class="app-action-area" style="justify-content:flex-start; margin-bottom:16px;">
-      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">活動新規作成</a>
+      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">活動報告を書く</a>
     </div>
   {% endif %}
 
@@ -239,7 +239,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="10" class="app-muted" style="text-align:center; padding:24px;">該当する活動記録がありません。</td>
+              <td colspan="10" class="app-muted" style="text-align:center; padding:24px;">該当する活動報告がありません。</td>
             </tr>
           {% endfor %}
         </tbody>

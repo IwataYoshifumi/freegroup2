@@ -1,16 +1,16 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}{% if is_wizard %}活動参加者設定 (3/4) 社内同席者 — {{ activity }} — FreeGroup2{% else %}社内同席者管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
+{% block title %}{% if is_wizard %}活動報告参加者設定 (3/4) 社内同席者 — {{ activity }} — FreeGroup2{% else %}社内同席者管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
 <div style="max-width: 1040px; margin-left: 0; margin-right: auto;">
   <div class="app-page-header">
     <div>
       <div style="font-size:13px; color:var(--app-muted); margin-bottom:4px;">
-        活動: <strong>{{ activity }}</strong>
+        活動報告: <strong>{{ activity }}</strong>
       </div>
-      <h1>{% if is_wizard %}活動参加者設定 (3/4) 社内同席者{% else %}社内同席者（ユーザー）管理{% endif %}</h1>
+      <h1>{% if is_wizard %}活動報告参加者設定 (3/4) 社内同席者{% else %}社内同席者（ユーザー）管理{% endif %}</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}

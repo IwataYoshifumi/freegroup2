@@ -19,7 +19,7 @@
 
   <section class="app-card">
     <p class="app-muted" style="margin-bottom:16px;">
-      このキャンペーン内のリンクをクリックしたものの、まだ活動記録が残されていないパーソンの一覧です。
+      このキャンペーン内のリンクをクリックしたものの、まだ活動報告が残されていないパーソンの一覧です。
     </p>
 
     <div class="app-table-wrapper">
@@ -59,7 +59,7 @@
                 </td>
                 <td>
                   <a href="{% url 'activities:activity_create' %}?person_id={{ person.id }}&campaign_id={{ campaign.id }}" class="app-btn app-btn--primary app-btn--sm">
-                    活動を記録
+                    活動報告を書く
                   </a>
                 </td>
               </tr>

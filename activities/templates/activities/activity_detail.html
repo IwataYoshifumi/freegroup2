@@ -1,14 +1,14 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}活動詳細 — FreeGroup2{% endblock %}
+{% block title %}活動報告詳細 — FreeGroup2{% endblock %}
 
 {% block content %}
 <div class="activity-detail-container" style="max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;">
   {# 画面上部: アクションエリア #}
   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
     <div>
-      <h1 class="app-title" style="margin: 0; font-size: 20px; font-weight: 700; color: var(--app-text, #0f172a);">活動詳細</h1>
+      <h1 class="app-title" style="margin: 0; font-size: 20px; font-weight: 700; color: var(--app-text, #0f172a);">活動報告詳細</h1>
     </div>
     <div style="margin-left:auto;">
       {% back_all_link back %}{% back_link back %}
@@ -28,7 +28,7 @@
           </span>
           {% if can_edit %}
             {% url 'activities:activity_update' pk=activity.id as edit_url %}
-            <a href="{% append_back_url edit_url back %}" class="app-icon-btn" title="活動を編集" aria-label="活動を編集" style="color:var(--app-text, #0f172a); text-decoration:none; margin-left:4px;">
+            <a href="{% append_back_url edit_url back %}" class="app-icon-btn" title="活動報告を編集" aria-label="活動報告を編集" style="color:var(--app-text, #0f172a); text-decoration:none; margin-left:4px;">
               <i class="bi bi-pencil-fill"></i>
             </a>
           {% endif %}
@@ -36,7 +36,7 @@
         {% if can_archive %}
           {% url 'activities:activity_archive' pk=activity.id as archive_url %}
           <div style="margin-left:auto;">
-            <a href="{% append_back_url archive_url back %}" class="app-icon-btn" title="活動を削除" aria-label="活動を削除" style="color:var(--app-text, #0f172a); text-decoration:none;">
+            <a href="{% append_back_url archive_url back %}" class="app-icon-btn" title="活動報告を削除" aria-label="活動報告を削除" style="color:var(--app-text, #0f172a); text-decoration:none;">
               <i class="bi bi-trash-fill"></i>
             </a>
           </div>
