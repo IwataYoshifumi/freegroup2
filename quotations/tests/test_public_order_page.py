@@ -749,7 +749,7 @@ class PublicQuotationOrderPageTests(TestCase):
             self.assertEqual(q.orderer_name, "田中 太郎")
             self.assertEqual(q.customer_order_number, "PO-CSRF-1")
             self.assertEqual(q.order_ip, "198.51.100.77")
-            self.assertTrue(Activity.objects.filter(quotation=q).exists())
+            self.assertEqual(Activity.objects.count(), 0)
             console_out = stdout_buf.getvalue()
             self.assertIn("tanaka@client.example.jp", console_out)
             self.assertIn("pub_sales_a@example.jp", console_out)

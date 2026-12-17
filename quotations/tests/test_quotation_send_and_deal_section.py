@@ -2,6 +2,7 @@
 
 from datetime import date, timedelta
 from decimal import Decimal
+import re
 import shutil
 import tempfile
 from unittest.mock import patch
@@ -188,7 +189,7 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.client.force_login(self.sales_a)
         res_before_detail = self.client.get(detail_url)
         self.assertEqual(res_before_detail.status_code, 200)
-        self.assertNotContains(res_before_detail, "<dt>提出日時</dt>")
+        self.assertNotContains(res_before_detail, "提出日時")
 
         res_get = self.client.get(send_url)
         self.assertEqual(res_get.status_code, 200)
@@ -230,7 +231,7 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertIsNone(q.submitted_at)
         self.assertIsNone(q.mail_sending_at)
         self.assertFalse(ActionLog.objects.filter(action="quotation_sent").exists())
-        self.assertEqual(Activity.objects.filter(quotation=q).count(), 0)
+        self.assertEqual(Activity.objects.count(), 0)
 
         with (
             patch("common.mail.get_connection", side_effect=ConnectionRefusedError("SMTP refused")),
@@ -285,9 +286,10 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertIsNotNone(q.submitted_at)
         self.assertIsNone(q.mail_sending_at)
         first_submitted_at = q.submitted_at
-        self.assertContains(
-            res_ok,
-            f"<dt>提出日時</dt><dd>{timezone.localtime(first_submitted_at).strftime('%Y-%m-%d %H:%M')}</dd>",
+        submitted_str = timezone.localtime(first_submitted_at).strftime("%Y-%m-%d %H:%M")
+        self.assertRegex(
+            res_ok.content.decode("utf-8"),
+            rf"<dt[^>]*>提出日時</dt>\s*<dd[^>]*>{re.escape(submitted_str)}</dd>",
         )
 
         self.assertEqual(len(mail.outbox), 1)
@@ -299,13 +301,7 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertEqual(att_mime, "application/pdf")
         self.assertTrue(att_bytes.startswith(b"%PDF-"))
 
-        acts = list(Activity.objects.filter(quotation=q))
-        self.assertEqual(len(acts), 1)
-        self.assertEqual(acts[0].activity_type, Activity.ActivityType.EMAIL)
-        self.assertEqual(acts[0].direction, Activity.Direction.OUTGOING)
-        self.assertEqual(acts[0].title, f"見積書送付 {q.display_number}")
-        self.assertEqual(acts[0].deal, self.deal_early)
-        self.assertEqual(acts[0].user, self.deal_early.owner)
+        self.assertEqual(Activity.objects.count(), 0)
 
         self.assertEqual(ActionLog.objects.filter(action="quotation_sent").count(), 1)
         self.assertEqual(ActionLog.objects.filter(action="quotation_submitted").count(), 1)
@@ -314,7 +310,7 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.deal_early.refresh_from_db()
         self.assertEqual(self.deal_early.stage, Stage.INITIAL_MEETING)
 
-        # 4. 提出済からの再送 → 状態・submitted_at 不変、メール・活動・quotation_sent のみ増える
+        # 4. 提出済からの再送 → 状態・submitted_at 不変、メール・quotation_sent のみ増える
         res_resend_get = self.client.get(send_url)
         self.assertContains(res_resend_get, "すでに提出済み")
         res_resend = self.client.post(
@@ -331,11 +327,11 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertEqual(q.status, QuotationStatus.SUBMITTED)
         self.assertEqual(q.submitted_at, first_submitted_at)
         self.assertEqual(len(mail.outbox), 2)
-        self.assertEqual(Activity.objects.filter(quotation=q).count(), 2)
+        self.assertEqual(Activity.objects.count(), 0)
         self.assertEqual(ActionLog.objects.filter(action="quotation_sent").count(), 2)
         self.assertEqual(ActionLog.objects.filter(action="quotation_submitted").count(), 1)
 
-        # 5. 失効見積は警告表示付きで送付可能／送信後の活動作成失敗でも状態更新は維持＆ログ出力
+        # 5. 失効見積は警告表示付きで送付可能／自動活動は作成されず操作ログのみ記録
         q_exp = self._create_finalized_quote(
             deal=None,
             issued_on=date(2020, 1, 1),
@@ -346,23 +342,25 @@ class QuotationSendAndDealSectionTests(TestCase):
         exp_send_url = reverse("quotations:quotation_send", kwargs={"pk": q_exp.pk})
         self.assertContains(self.client.get(exp_send_url), "有効期限")
 
-        with self.assertLogs("quotations.services.quotation_mail", level="ERROR") as act_log:
-            with patch.object(Activity, "save", side_effect=RuntimeError("mock activity failure")):
-                res_act_err = self.client.post(
-                    exp_send_url,
-                    {
-                        "to_email": "takahashi@example.co.jp",
-                        "subject": "失効送付",
-                        "body": "本文",
-                    },
-                    follow=True,
-                )
+        res_act_err = self.client.post(
+            exp_send_url,
+            {
+                "to_email": "takahashi@example.co.jp",
+                "subject": "失効送付",
+                "body": "本文",
+            },
+            follow=True,
+        )
         self.assertEqual(res_act_err.status_code, 200)
-        self.assertContains(res_act_err, "関連活動の自動記録に失敗しました")
-        self.assertIn("RuntimeError", "\n".join(act_log.output))
         q_exp.refresh_from_db()
         self.assertEqual(q_exp.status, QuotationStatus.SUBMITTED)
-        self.assertEqual(Activity.objects.filter(quotation=q_exp).count(), 0)
+        self.assertEqual(Activity.objects.count(), 0)
+        self.assertEqual(
+            ActionLog.objects.filter(
+                action="quotation_sent", object_id=str(q_exp.pk)
+            ).count(),
+            1,
+        )
 
         # 6. 送信中に別操作で状態が変わっていた場合は状態・提出日時を上書きせず警告付きで完了
         q_conc = self._create_finalized_quote(deal=None, title="並行状態変化テスト")
@@ -400,35 +398,46 @@ class QuotationSendAndDealSectionTests(TestCase):
         )
 
     def test_activity_performer_fallback_created_by_and_acting_user(self):
-        """案件なし・作成者あり→作成者、案件オーナーと作成者なし→操作者の順で実施者が入ること。"""
+        """案件なし見積送付で自動活動は作られず、操作ログの操作者が記録されること。"""
         q_creator = self._create_finalized_quote(
             deal=None, creator=self.sales_a, title="作成者実施者テスト"
         )
-        # 確定は管理者、送付は doc_admin で行っても作成者 sales_a が実施者になる
-        send_quotation_email(
+        res1 = send_quotation_email(
             q_creator,
             self.doc_admin_no_deal,
             to_email="a@example.com",
             subject="件名",
             body="本文",
         )
-        act1 = Activity.objects.get(quotation=q_creator)
-        self.assertEqual(act1.user, self.sales_a)
+        self.assertIsNone(res1.activity)
+        self.assertFalse(res1.activity_error)
+        self.assertEqual(Activity.objects.count(), 0)
+        log1 = ActionLog.objects.filter(
+            action="quotation_sent", object_id=str(q_creator.pk)
+        ).first()
+        self.assertIsNotNone(log1)
+        self.assertEqual(log1.user, self.doc_admin_no_deal)
 
         q_no_creator = self._create_finalized_quote(
             deal=None, creator=self.sales_a, title="作成者空テスト"
         )
         q_no_creator.created_by = None
         q_no_creator.save(update_fields=["created_by"])
-        send_quotation_email(
+        res2 = send_quotation_email(
             q_no_creator,
             self.doc_admin_no_deal,
             to_email="b@example.com",
             subject="件名",
             body="本文",
         )
-        act2 = Activity.objects.get(quotation=q_no_creator)
-        self.assertEqual(act2.user, self.doc_admin_no_deal)
+        self.assertIsNone(res2.activity)
+        self.assertFalse(res2.activity_error)
+        self.assertEqual(Activity.objects.count(), 0)
+        log2 = ActionLog.objects.filter(
+            action="quotation_sent", object_id=str(q_no_creator.pk)
+        ).first()
+        self.assertIsNotNone(log2)
+        self.assertEqual(log2.user, self.doc_admin_no_deal)
 
     def test_mark_submitted_without_email_and_deal_stage_suggestion_permissions(self):
         """メールなし「提出済にする」・案件ステージ変更提案の表示条件と権限制御（§6.5 / §11.1）。"""
@@ -456,7 +465,7 @@ class QuotationSendAndDealSectionTests(TestCase):
         q.refresh_from_db()
         self.assertEqual(q.status, QuotationStatus.SUBMITTED)
         self.assertEqual(len(mail.outbox), 0)
-        self.assertEqual(Activity.objects.filter(quotation=q).count(), 0)
+        self.assertEqual(Activity.objects.count(), 0)
         self.assertEqual(ActionLog.objects.filter(action="quotation_submitted").count(), 1)
         self.assertEqual(ActionLog.objects.filter(action="quotation_sent").count(), 0)
 
@@ -666,7 +675,7 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertContains(res_viewer, "¥130,000")
         self.assertContains(res_viewer, "$1,000.00")
         self.assertContains(res_viewer, "¥70,000")
-        self.assertContains(res_viewer, "原価未入力 1 行")
+        self.assertContains(res_viewer, "原価未入力あり")
         self.assertContains(res_viewer, "受注した見積の仕入れ単価から計算（請求の実績ではありません）")
         self.assertNotContains(res_viewer, q_nodeal_won.display_number)
         self.assertNotContains(res_viewer, "¥555,555")

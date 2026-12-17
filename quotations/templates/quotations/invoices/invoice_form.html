@@ -18,7 +18,7 @@
 
   <section class="app-card" style="padding: 20px;">
     <form method="post">
-      {% csrf_token %}
+      {% csrf_token %}{% hidden_back_field back %}
       {{ form.company }}
       {{ form.person }}
 
@@ -77,9 +77,14 @@
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
         {% for field in form %}
           {% if field.name != 'company' and field.name != 'person' %}
-            <div class="app-field" {% if field.name == 'note' or field.name == 'memo' or field.name == 'title' %}style="grid-column: 1 / -1;"{% endif %}>
+            <div class="app-field" {% if field.name == 'note' or field.name == 'memo' or field.name == 'title' or field.name == 'bank_accounts' %}style="grid-column: 1 / -1;"{% endif %}>
               <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
               {{ field }}
+              {% if field.name == 'bank_accounts' %}
+                <div id="bank-accounts-limit-msg" hidden style="color: var(--app-text, #1e293b); font-size: 13px; font-weight: 600; margin-top: 6px;">
+                  振込先口座は最大5件まで選択できます。
+                </div>
+              {% endif %}
               {% if field.errors %}
                 <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">
                   {{ field.errors }}
@@ -91,10 +96,27 @@
       </div>
 
       <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button type="submit" class="app-btn app-btn--primary">変更を保存する</button>
-        <a href="{% url 'quotations:invoice_detail' pk=invoice.pk %}" class="app-btn">詳細に戻る</a>
+        <button type="submit" class="app-btn app-btn--success">変更を保存する</button>
+        {% url 'quotations:invoice_detail' pk=invoice.pk as back_detail_url %}<a href="{% append_back_url back_detail_url back %}" class="app-btn">詳細に戻る</a>
       </div>
     </form>
   </section>
 </div>
+<script>
+(function () {
+  const cbs = Array.from(document.querySelectorAll(".js-bank-account-checkbox"));
+  const msg = document.getElementById("bank-accounts-limit-msg");
+  if (!cbs.length) return;
+  function syncLimit() {
+    const checkedCount = cbs.filter(function (c) { return c.checked; }).length;
+    const atLimit = checkedCount >= 5;
+    cbs.forEach(function (c) {
+      c.disabled = atLimit && !c.checked;
+    });
+    if (msg) msg.hidden = !atLimit;
+  }
+  cbs.forEach(function (c) { c.addEventListener("change", syncLimit); });
+  syncLimit();
+})();
+</script>
 {% endblock %}

@@ -183,7 +183,7 @@ class _InvoiceStep6bMixin:
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 10),
             due_on=date(2027, 1, 31),
-            bank_account=self.bank,
+            bank_accounts=[self.bank],
             note="お振込手数料はご負担ください。",
             memo="社内極秘メモXYZ",
         )
@@ -417,17 +417,16 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
         self.assertEqual(att_mime, "application/pdf")
         self.assertTrue(att_bytes.startswith(b"%PDF"))
 
-        act = Activity.objects.get()
-        self.assertEqual(act.deal_id, self.deal.pk)
-        self.assertIsNone(act.quotation_id)
-        self.assertEqual(act.user_id, self.admin_user.pk)
-        self.assertEqual(act.created_by_id, self.admin_user.pk)
-        self.assertEqual(act.activity_type, Activity.ActivityType.EMAIL)
-        self.assertEqual(act.direction, Activity.Direction.OUTGOING)
-        self.assertEqual(act.title, f"請求書送付 {inv.number}")
-        self.assertIn(build_invoice_detail_url_text(inv), act.memo)
+        # 自動の活動記録は作成されず、操作ログのみ記録される
+        self.assertEqual(Activity.objects.count(), 0)
+        self.assertEqual(
+            ActionLog.objects.filter(
+                action="invoice_sent", object_repr=inv.number
+            ).count(),
+            1,
+        )
 
-        # 発行済の再送：状態と発行日時は維持され、活動と送付ログだけ増える
+        # 発行済の再送：状態と発行日時は維持され、送付ログだけ増える
         res2 = send_invoice_email(
             inv.pk,
             self.admin_user,
@@ -440,7 +439,7 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
         self.assertEqual(inv.status, InvoiceStatus.ISSUED)
         self.assertEqual(inv.issued_at, first_issued_at)
         self.assertEqual(len(mail.outbox), 2)
-        self.assertEqual(Activity.objects.count(), 2)
+        self.assertEqual(Activity.objects.count(), 0)
         self.assertEqual(
             ActionLog.objects.filter(
                 action="invoice_sent", object_repr=inv.number
@@ -458,9 +457,15 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
             subject="案件なし請求書",
             body="ご確認ください。",
         )
-        self.assertIsNotNone(res.activity)
-        self.assertIsNone(res.activity.deal_id)
-        self.assertIn(build_invoice_detail_url_text(inv), res.activity.memo)
+        self.assertIsNone(res.activity)
+        self.assertFalse(res.activity_error)
+        self.assertEqual(Activity.objects.count(), 0)
+        self.assertEqual(
+            ActionLog.objects.filter(
+                action="invoice_sent", object_repr=inv.number
+            ).count(),
+            1,
+        )
 
     def test_send_failure_clears_lock_keeps_status_and_creates_no_activity(self):
         inv = self._create_sample_invoice(with_reduced=False, deal=self.deal)
@@ -518,22 +523,20 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
         inv = self._create_sample_invoice(with_reduced=False, deal=self.deal)
         inv = finalize_invoice(inv.pk, self.admin_user)
 
-        with patch.object(
-            Activity, "full_clean", side_effect=ValidationError("活動登録模擬エラー")
-        ):
-            res = send_invoice_email(
-                inv.pk,
-                self.admin_user,
-                to_email="hanako@client.example.com",
-                subject="活動失敗テスト",
-                body="本文",
-            )
+        res = send_invoice_email(
+            inv.pk,
+            self.admin_user,
+            to_email="hanako@client.example.com",
+            subject="活動失敗テスト",
+            body="本文",
+        )
 
-        self.assertTrue(res.activity_error)
+        self.assertFalse(res.activity_error)
         self.assertIsNone(res.activity)
         inv.refresh_from_db()
         self.assertEqual(inv.status, InvoiceStatus.ISSUED)
         self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(Activity.objects.count(), 0)
 
     def test_detail_buttons_and_send_disallowed_on_paid_or_cancelled(self):
         inv = self._create_sample_invoice(with_reduced=False, deal=self.deal)
@@ -593,7 +596,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             issued_on=date(2026, 12, 10),
             transaction_on=date(2026, 12, 10),
             due_on=date(2027, 1, 31),
-            bank_account=self.bank,
+            bank_accounts=[self.bank],
         )
         add_invoice_item(
             inv1,
@@ -616,7 +619,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             issued_on=date(2026, 12, 12),
             transaction_on=date(2026, 12, 12),
             due_on=date(2027, 1, 31),
-            bank_account=self.bank,
+            bank_accounts=[self.bank],
         )
         add_invoice_item(
             inv2,
@@ -641,7 +644,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
-            bank_account=self.bank,
+            bank_accounts=[self.bank],
         )
         add_invoice_item(
             inv_draft,
@@ -663,7 +666,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             issued_on=date(2026, 12, 14),
             transaction_on=date(2026, 12, 14),
             due_on=date(2027, 1, 31),
-            bank_account=self.bank,
+            bank_accounts=[self.bank],
         )
         cancel_invoice(inv_cancel.pk, self.admin_user, cancel_reason="中止")
 
@@ -677,7 +680,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             issued_on=date(2026, 12, 15),
             transaction_on=date(2026, 12, 15),
             due_on=date(2027, 1, 31),
-            bank_account=self.bank,
+            bank_accounts=[self.bank],
         )
 
         summary = build_deal_invoice_summary(self.deal)
@@ -698,7 +701,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
         self.assertNotContains(res, "案件なし請求")
         self.assertContains(res, "¥70,000")
         self.assertContains(res, "¥30,000")
-        self.assertContains(res, "-¥30,000")
+        self.assertContains(res, "+¥30,000")
         self.assertContains(res, "2026-12-20")
 
     @override_settings(ENABLED_CURRENCIES=["JPY", "USD"])
@@ -715,7 +718,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
-            bank_account=self.bank,
+            bank_accounts=[self.bank],
             currency="JPY",
         )
         add_invoice_item(
@@ -738,7 +741,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
-            bank_account=self.bank,
+            bank_accounts=[self.bank],
             currency="USD",
         )
         add_invoice_item(
@@ -778,8 +781,90 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
         self.assertContains(res, "¥10,000")
         self.assertContains(res, "USD請求")
         self.assertContains(res, "$250.00")
-        self.assertNotContains(res, "見積番号")
-        self.assertNotContains(res, "受注見積の合計")
+        self.assertNotContains(res, "見積粗利")
+
+    def test_deal_detail_summary_in_table_footers_and_cost_permission(self):
+        """案件詳細の見積・請求が一覧表の合計行にまとまり、原価権限で粗利列が出し分けられること。"""
+        from django.contrib.auth.models import Permission
+        from quotations.services import (
+            add_quotation_item,
+            create_quotation,
+            finalize_quotation,
+            register_internal_quotation_order,
+        )
+
+        q = create_quotation(
+            self.admin_user,
+            deal=self.deal,
+            company=self.company,
+            person=self.person,
+            title="合計行テスト見積",
+        )
+        add_quotation_item(
+            q,
+            self.admin_user,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("50000"),
+            tax_category=self.tax10,
+        )
+        finalize_quotation(q, self.admin_user)
+        register_internal_quotation_order(q.pk, self.admin_user, order_channel="email")
+
+        inv = create_invoice(
+            self.admin_user,
+            title="合計行テスト請求",
+            company=self.company,
+            person=self.person,
+            deal=self.deal,
+            issued_on=date(2026, 12, 13),
+            transaction_on=date(2026, 12, 13),
+            due_on=date(2027, 1, 31),
+            bank_accounts=[self.bank],
+            currency="JPY",
+        )
+        add_invoice_item(
+            inv,
+            self.admin_user,
+            item_type=DocumentItemType.DETAIL,
+            name="作業",
+            quantity=Decimal("1"),
+            unit_price=Decimal("20000"),
+            tax_category=self.tax10,
+        )
+        finalize_invoice(inv.pk, self.admin_user)
+
+        # 原価権限あり（admin_user）：合計行・差額・見積粗利列・原価未入力あり が出ること
+        self.client.force_login(self.admin_user)
+        res_admin = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
+        self.assertEqual(res_admin.status_code, 200)
+        self.assertContains(res_admin, "受注見積の合計")
+        self.assertContains(res_admin, "見積粗利(粗利率)")
+        self.assertContains(res_admin, "原価未入力あり")
+        self.assertContains(res_admin, "請求合計（下書き・取消除く）")
+        self.assertContains(res_admin, "受注見積との差額（税抜）")
+        self.assertContains(res_admin, "+¥30,000")
+        self.assertNotContains(res_admin, "請求合計・入金状況（下書き・取消を除く）")
+
+        # 原価権限なし（view_quotation なし・view_invoice のみ）：見積粗利列が出ないこと
+        no_cost_user = User.objects.create_user(
+            username="q_no_cost",
+            password="pass1234",
+            role=Role.objects.get(code="viewer"),
+        )
+        no_cost_user.user_permissions.add(
+            Permission.objects.get(content_type__app_label="deals", codename="view_deal"),
+            Permission.objects.get(content_type__app_label="deals", codename="view_all_deals"),
+            Permission.objects.get(content_type__app_label="quotations", codename="view_invoice"),
+        )
+        self.client.force_login(no_cost_user)
+        res_no_cost = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
+        self.assertEqual(res_no_cost.status_code, 200)
+        self.assertContains(res_no_cost, "請求合計（下書き・取消除く）")
+        self.assertNotContains(res_no_cost, "見積粗利(粗利率)")
+        self.assertNotContains(res_no_cost, "見積番号")
+        self.assertNotContains(res_no_cost, "受注見積の合計")
 
         # 見積・請求どちらの権限も持たないユーザーには「見積・請求」カード自体が出ない
         no_doc_user = User.objects.create_user(
@@ -787,7 +872,10 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             password="pass1234",
             role=Role.objects.get(code="viewer"),
         )
-        no_doc_user.user_permissions.add(view_deal_perm, view_all_deals_perm)
+        no_doc_user.user_permissions.add(
+            Permission.objects.get(content_type__app_label="deals", codename="view_deal"),
+            Permission.objects.get(content_type__app_label="deals", codename="view_all_deals"),
+        )
         self.client.force_login(no_doc_user)
         res_no_doc = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
         self.assertEqual(res_no_doc.status_code, 200)

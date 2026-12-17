@@ -186,14 +186,16 @@ class QuotationScreenTests(TestCase):
         self.client.force_login(self.sales_a)
         urls = [
             reverse("quotations:quotation_list"),
-            reverse("quotations:quotation_create") + f"?deal_id={self.deal_a.pk}",
+            reverse("quotations:quotation_create") + f"?company_id={self.company.pk}",
             reverse("quotations:quotation_create_step2"),
             reverse("quotations:quotation_create_step3"),
+            reverse("quotations:quotation_create") + f"?deal_id={self.deal_a.pk}",
             reverse("quotations:search_companies"),
             reverse("quotations:search_persons"),
             reverse("quotations:search_deals"),
             reverse("quotations:search_quotations"),
             reverse("quotations:quotation_detail", kwargs={"pk": q_draft.pk}),
+            reverse("quotations:quotation_history", kwargs={"pk": q_draft.pk}),
             reverse("quotations:quotation_edit", kwargs={"pk": q_draft.pk}),
             reverse("quotations:quotation_finalize", kwargs={"pk": q_draft.pk}),
             reverse("quotations:quotation_cancel", kwargs={"pk": q_draft.pk}),
@@ -202,7 +204,8 @@ class QuotationScreenTests(TestCase):
             reverse("quotations:quotation_unfinalize", kwargs={"pk": q_final.pk}),
             reverse("quotations:quotation_mark_submitted", kwargs={"pk": q_final.pk}),
             reverse("quotations:quotation_revise", kwargs={"pk": q_final.pk}),
-            reverse("quotations:quotation_lose", kwargs={"pk": q_final.pk}),
+            reverse("quotations:quotation_register_order", kwargs={"pk": q_final.pk}),
+            reverse("quotations:quotation_register_order", kwargs={"pk": q_final.pk}) + "?result=lost",
             reverse("quotations:quotation_copy", kwargs={"pk": q_final.pk}),
         ]
         for url in urls:
@@ -270,10 +273,10 @@ class QuotationScreenTests(TestCase):
         # 閲覧のみの人には新規作成ボタンが出ない
         self.assertNotContains(res, reverse("quotations:quotation_create"))
 
-        # sales_a には自分の案件なしも見え、検索・失効・案件なしで絞れる
+        # sales_a には自分の案件なしも見え、検索・状態（確定/失効）・案件なしで絞れる
         self.client.force_login(self.sales_a)
         res_exp = self.client.get(
-            reverse("quotations:quotation_list"), {"status": "expired"}
+            reverse("quotations:quotation_list"), {"status": QuotationStatus.FINALIZED}
         )
         self.assertContains(res_exp, q_a_expired.display_number)
         self.assertNotContains(res_exp, q_a_draft.display_number)
@@ -291,7 +294,7 @@ class QuotationScreenTests(TestCase):
         self.assertNotContains(res_search, q_a_expired.display_number)
 
     def test_create_wizard_from_deal_detail_and_no_simultaneous_deal_creation(self):
-        """案件詳細からの3ステップ作成ウィザード遷移と、「新しい案件を同時に作る」廃止を検証。"""
+        """案件詳細からの2段階作成ウィザード遷移（Step 2 スキップ）と、「新しい案件を同時に作る」廃止を検証。"""
         self.client.force_login(self.sales_a)
         step1_url = reverse("quotations:quotation_create")
 
@@ -301,20 +304,16 @@ class QuotationScreenTests(TestCase):
         self.assertEqual(res1.context["deal"], self.deal_a)
         self.assertEqual(res1.context["company"], self.company)
         self.assertEqual(res1.context["person"], self.person_a)
+        self.assertTrue(res1.context["skip_deal_step"])
         self.assertNotContains(res1, "新しい案件を同時に作る")
         self.assertNotContains(res1, "案件の主担当者")
 
-        # ステップ1 確認のみ → ステップ2 → ステップ3 → 作成
-        res2 = self.client.post(step1_url, {"wizard_action": "next"}, follow=True)
-        self.assertEqual(res2.status_code, 200)
-        self.assertEqual(res2.context["selected_deal"], self.deal_a)
-
-        res3 = self.client.post(
-            reverse("quotations:quotation_create_step2"),
-            {"deal_choice": str(self.deal_a.pk), "wizard_action": "next"},
-            follow=True,
-        )
-        self.assertEqual(res3.status_code, 200)
+        # ステップ1 確認のみ → ステップ2 を飛ばしてステップ3 へ直接進み、案件が固定されている
+        res_step3 = self.client.post(step1_url, {"wizard_action": "next"}, follow=True)
+        self.assertRedirects(res_step3, reverse("quotations:quotation_create_step3"))
+        self.assertEqual(res_step3.context["deal"], self.deal_a)
+        self.assertTrue(res_step3.context["skip_deal_step"])
+        self.assertContains(res_step3, self.deal_a.name)
 
         res_done = self.client.post(
             reverse("quotations:quotation_create_step3"),
@@ -353,58 +352,36 @@ class QuotationScreenTests(TestCase):
             tax_category=self.tax10,
             cost_unit_price=Decimal("60000"),
         )
-        # 関連活動 2 件（1つは案件A経由のみで見える活動、1つは帳票管理者も実施者）
-        act_secret = Activity.objects.create(
-            title="営業秘密活動",
-            activity_type=ActivityType.VISIT,
-            occurred_at=timezone.now() - timedelta(hours=2),
-            user=self.sales_a,
-            deal=self.deal_a,
-            quotation=q,
-        )
-        act_admin = Activity.objects.create(
-            title="帳票管理者自身の活動",
-            activity_type=ActivityType.EMAIL,
-            occurred_at=timezone.now() - timedelta(hours=1),
-            user=self.doc_admin_no_deal,
-            deal=self.deal_a,
-            quotation=q,
-        )
-
         detail_url = reverse("quotations:quotation_detail", kwargs={"pk": q.pk})
 
-        # 1. viewer_u（帳票閲覧者＋案件閲覧あり）：原価・粗利と案件リンクが見えるが編集ボタンは出ない
+        # 1. viewer_u（帳票閲覧者＋案件閲覧あり）：原価・粗利と案件リンクが見えるが編集ボタン・関連する活動報告は出ない
         self.client.force_login(self.viewer_u)
         res_viewer = self.client.get(detail_url)
         self.assertEqual(res_viewer.status_code, 200)
         self.assertContains(res_viewer, "原価・見積粗利")
         self.assertContains(res_viewer, "¥60,000")
         self.assertContains(res_viewer, reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk}))
-        self.assertNotContains(res_viewer, "ヘッダ編集")
-        self.assertNotContains(res_viewer, "確定")
+        self.assertNotContains(res_viewer, "基本情報を編集")
+        self.assertNotContains(
+            res_viewer, reverse("quotations:quotation_finalize", kwargs={"pk": q.pk})
+        )
+        self.assertNotContains(
+            res_viewer, reverse("quotations:quotation_edit", kwargs={"pk": q.pk})
+        )
+        self.assertNotContains(res_viewer, "関連する活動報告")
+        self.assertNotContains(res_viewer, "活動報告を書く")
 
-        # 2. 案件を見られない帳票管理者：詳細・編集ボタン・原価は見えるが、案件リンクは外れ、見られる活動のみ出る
+        # 2. 案件を見られない帳票管理者：詳細・編集ボタン・原価は見えるが、案件リンクは外れる
         self.client.force_login(self.doc_admin_no_deal)
         res_admin = self.client.get(detail_url)
         self.assertEqual(res_admin.status_code, 200)
         self.assertContains(res_admin, self.deal_a.name)
         self.assertNotContains(res_admin, reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk}))
-        self.assertContains(res_admin, act_admin.title)
-        self.assertNotContains(res_admin, act_secret.title)
-        self.assertContains(res_admin, "ヘッダ編集")
+        self.assertContains(res_admin, "基本情報を編集")
+        self.assertNotContains(res_admin, "関連する活動報告")
 
-        # 3. 活動追加リンクから活動作成画面を初期値付きで開ける
-        act_create_url = (
-            reverse("activities:activity_create")
-            + f"?quotation_id={q.pk}&deal_id={self.deal_a.pk}"
-        )
+        # 3. 添付アップロードが quotation_detail へリダイレクトして一覧に表示される
         self.client.force_login(self.sales_a)
-        act_res = self.client.get(act_create_url)
-        self.assertEqual(act_res.status_code, 200)
-        self.assertEqual(str(act_res.context["form"].initial.get("quotation")), str(q.pk))
-        self.assertEqual(str(act_res.context["form"].initial.get("deal")), str(self.deal_a.pk))
-
-        # 4. 添付アップロードが quotation_detail へリダイレクトして一覧に表示される
         up_res = self.client.post(
             reverse("attachments:attachment_upload"),
             {
@@ -564,3 +541,1094 @@ class QuotationScreenTests(TestCase):
         copied = Quotation.objects.filter(deal=self.deal_a, title=q.title).latest("created_at")
         self.assertEqual(copied.status, QuotationStatus.DRAFT)
         self.assertNotEqual(copied.number, q.number)
+
+    def test_detail_title_excludes_number_and_edit_icon_visibility(self):
+        """詳細タイトルに見積番号を含めず、基本情報アイコンが権限・状態に応じて表示されること。"""
+        import re
+
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="UI整理テスト見積",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="商品X",
+            quantity=Decimal("1"),
+            unit_price=Decimal("5000"),
+            tax_category=self.tax10,
+        )
+        detail_url = reverse("quotations:quotation_detail", kwargs={"pk": q.pk})
+        edit_url = reverse("quotations:quotation_edit", kwargs={"pk": q.pk})
+
+        # 1. 編集権限あり・下書き: h1 は「見積書詳細」で見積番号なし、基本情報見出しに件名・本文に見積番号あり、編集アイコンあり、ヘッダ編集ボタンなし
+        self.client.force_login(self.sales_a)
+        res_draft = self.client.get(detail_url)
+        self.assertEqual(res_draft.status_code, 200)
+        html_draft = res_draft.content.decode("utf-8")
+        h1_match = re.search(r"<h1[^>]*>(.*?)</h1>", html_draft, re.S)
+        self.assertIsNotNone(h1_match)
+        h1_text = h1_match.group(1).strip()
+        self.assertEqual(h1_text, "見積書詳細")
+        self.assertNotIn(q.display_number, h1_text)
+        h2_match = re.search(r"<h2[^>]*>(.*?)</h2>", html_draft, re.S)
+        self.assertIsNotNone(h2_match)
+        self.assertEqual(h2_match.group(1).strip(), "UI整理テスト見積")
+        self.assertContains(res_draft, q.display_number)
+        self.assertNotContains(res_draft, "ヘッダ編集")
+        self.assertContains(res_draft, edit_url)
+        self.assertContains(res_draft, 'aria-label="基本情報を編集"')
+        self.assertContains(res_draft, "bi-pencil-fill")
+
+        # 2. 閲覧権限のみ: 編集アイコンなし
+        self.client.force_login(self.viewer_u)
+        res_viewer = self.client.get(detail_url)
+        self.assertEqual(res_viewer.status_code, 200)
+        self.assertNotContains(res_viewer, edit_url)
+        self.assertNotContains(res_viewer, 'aria-label="基本情報を編集"')
+
+        # 3. 確定後: 編集権限ユーザーでも編集アイコンなし
+        finalize_quotation(q, self.sales_a)
+        self.client.force_login(self.sales_a)
+        res_final = self.client.get(detail_url)
+        self.assertEqual(res_final.status_code, 200)
+        self.assertNotContains(res_final, edit_url)
+        self.assertNotContains(res_final, 'aria-label="基本情報を編集"')
+
+    def test_list_draft_reference_total_default_active_filter_and_query_count(self):
+        """見積一覧：下書き参考額（灰色・参考）、初期対応中絞込、案件集計非混入、クエリ数定数を検証。"""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from quotations.models import BankAccount, BankAccountType, OrderChannel
+        from quotations.services import cancel_quotation, register_internal_quotation_order
+
+        # 1. 下書き（明細あり → 参考 ¥22,000）と受注・取消を用意
+        q_draft = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="下書き参考額テスト",
+        )
+        add_quotation_item(
+            q_draft,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="商品A",
+            quantity=Decimal("2"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+            cost_unit_price=Decimal("4000"),
+        )
+
+        q_won = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="受注済見積テスト",
+        )
+        add_quotation_item(
+            q_won,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="商品B",
+            quantity=Decimal("1"),
+            unit_price=Decimal("50000"),
+            tax_category=self.tax10,
+            cost_unit_price=Decimal("20000"),
+        )
+        finalize_quotation(q_won, self.sales_a)
+        register_internal_quotation_order(
+            q_won,
+            self.sales_a,
+            order_channel=OrderChannel.EMAIL,
+            orderer_name="担当者",
+        )
+
+        q_cancelled = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="取消済見積テスト",
+        )
+        cancel_quotation(q_cancelled, self.sales_a)
+
+        self.client.force_login(self.sales_a)
+        list_url = reverse("quotations:quotation_list")
+
+        # 2. 初期表示（アーカイブ済み以外のすべて）：下書き・受注・取消すべて表示される
+        res_default = self.client.get(list_url)
+        self.assertEqual(res_default.status_code, 200)
+        self.assertContains(res_default, q_draft.display_number)
+        self.assertContains(res_default, "参考")
+        self.assertContains(res_default, "¥22,000")
+        self.assertContains(res_default, "var(--app-muted")
+        self.assertContains(res_default, q_won.display_number)
+        self.assertContains(res_default, "¥55,000")
+        self.assertContains(res_default, q_cancelled.display_number)
+
+        # 3. 複数状態で絞り込み（下書き・確定のみ）すると受注・取消は出ない
+        res_filtered = self.client.get(
+            list_url, {"filter_submitted": "1", "status": ["draft", "finalized"]}
+        )
+        self.assertContains(res_filtered, q_draft.display_number)
+        self.assertNotContains(res_filtered, q_won.display_number)
+        self.assertNotContains(res_filtered, q_cancelled.display_number)
+
+        # 4. 案件詳細：見積一覧に下書き参考額が出るが、受注合計（税抜 ¥50,000）と見積粗利には下書きが含まれない
+        res_deal = self.client.get(
+            reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
+        )
+        self.assertEqual(res_deal.status_code, 200)
+        self.assertContains(res_deal, "参考")
+        self.assertContains(res_deal, "¥22,000")
+        self.assertContains(res_deal, "¥50,000")
+        self.assertNotContains(res_deal, "¥70,000")
+
+        # 5. 一覧のクエリ数が件数に比例して増えないこと（2件 vs 12件）
+        with CaptureQueriesContext(connection) as ctx_few:
+            self.client.get(list_url)
+        for i in range(10):
+            qd = create_quotation(
+                self.sales_a,
+                deal=self.deal_a,
+                company=self.company,
+                person=self.person_a,
+                title=f"追加下書き{i}",
+            )
+            add_quotation_item(
+                qd,
+                self.sales_a,
+                item_type=DocumentItemType.DETAIL,
+                name=f"品目{i}",
+                quantity=Decimal("1"),
+                unit_price=Decimal("1000"),
+                tax_category=self.tax10,
+            )
+        with CaptureQueriesContext(connection) as ctx_many:
+            self.client.get(list_url)
+        self.assertEqual(len(ctx_few), len(ctx_many))
+
+    def test_detail_next_action_primary_more_menu_and_cancel_confirm(self):
+        """見積書・請求書詳細の状態別主ボタン・その他メニュー・取消確認画面を検証。"""
+        import re
+
+        from quotations.models import BankAccount, BankAccountType, OrderChannel
+        from quotations.services import (
+            add_invoice_item,
+            cancel_invoice,
+            cancel_quotation,
+            create_invoice,
+            finalize_invoice,
+            finalize_quotation,
+            mark_invoice_issued,
+            mark_quotation_submitted,
+            register_internal_quotation_order,
+        )
+
+        self.client.force_login(self.sales_a)
+
+        def _links_by_class(html_text: str, cls_name: str) -> list[str]:
+            top_area = html_text.split('<section class="app-card"')[0]
+            return [
+                t.strip()
+                for t in re.findall(
+                    rf'<a [^>]*class="[^"]*{re.escape(cls_name)}[^"]*"[^>]*>(.*?)</a>',
+                    top_area,
+                    re.DOTALL,
+                )
+            ]
+
+        # 1. 見積書：下書き → 確定 → 提出済 → 受注
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="詳細ボタン整理テスト",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目1",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        detail_url = reverse("quotations:quotation_detail", kwargs={"pk": q.pk})
+
+        res_draft = self.client.get(detail_url)
+        self.assertEqual(res_draft.status_code, 200)
+        html_draft = res_draft.content.decode("utf-8")
+        self.assertEqual(_links_by_class(html_draft, "app-btn--success"), ["確定"])
+        self.assertEqual(_links_by_class(html_draft, "app-btn--primary"), [])
+        self.assertContains(res_draft, "PDFを見る")
+        self.assertContains(res_draft, "その他 ▾")
+        self.assertContains(res_draft, "案件変更")
+        self.assertContains(res_draft, "複製")
+        self.assertContains(res_draft, "見積を取消")
+        self.assertContains(res_draft, 'class="app-btn app-btn--warning"')
+        self.assertContains(res_draft, 'class="app-btn app-btn--success app-btn--sm">明細を編集</a>')
+
+        # 取消確認画面（元に戻せない・欠番で残る・最終ボタンのみ赤）
+        cancel_url = reverse("quotations:quotation_cancel", kwargs={"pk": q.pk})
+        res_cancel_confirm = self.client.get(cancel_url)
+        self.assertEqual(res_cancel_confirm.status_code, 200)
+        self.assertContains(res_cancel_confirm, "元に戻せず")
+        self.assertContains(res_cancel_confirm, "欠番")
+        self.assertContains(res_cancel_confirm, "app-btn--danger")
+
+        # 確定状態
+        finalize_quotation(q, self.sales_a)
+        res_fin = self.client.get(detail_url)
+        html_fin = res_fin.content.decode("utf-8")
+        self.assertEqual(
+            _links_by_class(html_fin, "app-btn--success"),
+            ["メールで送付", "提出済にする", "受注・失注を登録"],
+        )
+        self.assertEqual(_links_by_class(html_fin, "app-btn--primary"), [])
+        self.assertContains(res_fin, "確定を戻す")
+        self.assertNotContains(res_fin, "失注にする")
+        self.assertContains(res_fin, "見積を取消")
+
+        # 受注・失注登録統合画面の実行ボタンが緑（app-btn--success）であること
+        res_order_form = self.client.get(
+            reverse("quotations:quotation_register_order", kwargs={"pk": q.pk})
+        )
+        self.assertContains(res_order_form, "見積書の受注・失注の登録")
+        self.assertContains(res_order_form, "受注として登録する")
+        self.assertContains(res_order_form, 'class="app-btn app-btn--success"')
+        res_lose_form = self.client.get(
+            reverse("quotations:quotation_lose", kwargs={"pk": q.pk}),
+            follow=True,
+        )
+        self.assertContains(res_lose_form, "失注として登録する")
+        self.assertContains(res_lose_form, 'class="app-btn app-btn--success"')
+
+        # 提出済状態
+        mark_quotation_submitted(q, self.sales_a)
+        res_sub = self.client.get(detail_url)
+        html_sub = res_sub.content.decode("utf-8")
+        self.assertEqual(_links_by_class(html_sub, "app-btn--success"), ["受注・失注を登録"])
+        self.assertEqual(_links_by_class(html_sub, "app-btn--primary"), [])
+        self.assertContains(res_sub, "メールで送付（再送）")
+
+        # 受注状態
+        register_internal_quotation_order(
+            q, self.sales_a, order_channel=OrderChannel.EMAIL
+        )
+        res_won = self.client.get(detail_url)
+        html_won = res_won.content.decode("utf-8")
+        self.assertEqual(_links_by_class(html_won, "app-btn--success"), [])
+        self.assertEqual(_links_by_class(html_won, "app-btn--primary"), ["請求書を作成"])
+        self.assertContains(res_won, "受注の取り消し")
+
+        # 取消済み見積：緑/青ボタンなし・案内表示・複製はその他メニュー内
+        q_can = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="取消済み表示テスト",
+        )
+        cancel_quotation(q_can, self.sales_a)
+        res_can = self.client.get(
+            reverse("quotations:quotation_detail", kwargs={"pk": q_can.pk})
+        )
+        self.assertEqual(res_can.status_code, 200)
+        html_can = res_can.content.decode("utf-8")
+        self.assertEqual(_links_by_class(html_can, "app-btn--success"), [])
+        self.assertEqual(_links_by_class(html_can, "app-btn--primary"), [])
+        self.assertContains(res_can, "取消済みです。複製して新しく作れます")
+        self.assertContains(res_can, "その他 ▾")
+        self.assertContains(res_can, "複製")
+
+        # 2. 請求書：下書き → 確定 → 発行済 → 取消
+        BankAccount.objects.create(
+            bank_name="テスト銀行",
+            branch_name="本店",
+            account_type=BankAccountType.ORDINARY,
+            account_number="1234567",
+            account_holder="テスト",
+            is_default=True,
+            is_active=True,
+        )
+        inv = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="請求詳細ボタン整理テスト",
+        )
+        add_invoice_item(
+            inv,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="請求品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("20000"),
+            tax_category=self.tax10,
+        )
+        inv_url = reverse("quotations:invoice_detail", kwargs={"pk": inv.pk})
+
+        res_inv_d = self.client.get(inv_url)
+        self.assertEqual(
+            _links_by_class(res_inv_d.content.decode("utf-8"), "app-btn--success"),
+            ["確定"],
+        )
+        self.assertContains(res_inv_d, 'class="app-btn app-btn--warning"')
+        self.assertContains(res_inv_d, 'class="app-btn app-btn--success app-btn--sm">明細を編集</a>')
+        self.assertContains(res_inv_d, "請求書を取消")
+
+        finalize_invoice(inv, self.sales_a)
+        res_inv_f = self.client.get(inv_url)
+        self.assertEqual(
+            _links_by_class(res_inv_f.content.decode("utf-8"), "app-btn--success"),
+            ["メールで送付", "発行済にする"],
+        )
+        self.assertContains(res_inv_f, "確定を戻す")
+
+        mark_invoice_issued(inv, self.sales_a)
+        res_inv_i = self.client.get(inv_url)
+        self.assertEqual(
+            _links_by_class(res_inv_i.content.decode("utf-8"), "app-btn--success"),
+            ["入金済にする"],
+        )
+        self.assertContains(res_inv_i, "メールで送付（再送）")
+        self.assertContains(res_inv_i, "訂正して再発行")
+
+        cancel_invoice(inv, self.sales_a, cancel_reason="テスト取消")
+        res_inv_c = self.client.get(inv_url)
+        self.assertEqual(_links_by_class(res_inv_c.content.decode("utf-8"), "app-btn--success"), [])
+        self.assertEqual(_links_by_class(res_inv_c.content.decode("utf-8"), "app-btn--primary"), [])
+        self.assertContains(res_inv_c, "取消済みです。")
+
+    def test_archive_toggle_list_filter_badges_and_deal_section(self):
+        """アーカイブ/解除・一覧初期表示・複数状態チェック絞り込み・バッジ・案件集計非影響・案件詳細表示を検証。"""
+        from actionlogs.models import ActionLog
+        from quotations.models import BankAccount, BankAccountType, OrderChannel
+        from quotations.services import (
+            add_invoice_item,
+            build_deal_invoice_summary,
+            build_deal_quotation_summary,
+            cancel_quotation,
+            copy_quotation,
+            create_invoice,
+            finalize_invoice,
+            finalize_quotation,
+            mark_quotation_submitted,
+            register_internal_quotation_order,
+        )
+
+        self.client.force_login(self.sales_a)
+
+        q_draft = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="通常下書き見積",
+        )
+        q_won_arch = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="アーカイブ受注見積",
+        )
+        add_quotation_item(
+            q_won_arch,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="受注品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("50000"),
+            tax_category=self.tax10,
+        )
+        finalize_quotation(q_won_arch, self.sales_a)
+        mark_quotation_submitted(q_won_arch, self.sales_a)
+        register_internal_quotation_order(
+            q_won_arch, self.sales_a, order_channel=OrderChannel.EMAIL
+        )
+
+        q_cancelled = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="取消見積",
+        )
+        cancel_quotation(q_cancelled, self.sales_a)
+
+        # 1. アーカイブ実行（確認画面なし・ActionLog 記録・詳細画面に案内と「アーカイブを解除」）
+        q_detail_url = reverse(
+            "quotations:quotation_detail", kwargs={"pk": q_won_arch.pk}
+        )
+        res_before = self.client.get(q_detail_url)
+        self.assertContains(res_before, "bi-archive-fill")
+        self.assertNotContains(res_before, 'bi-archive"')
+        self.assertContains(res_before, 'class="app-btn app-btn--warning"')
+        self.assertContains(res_before, "アーカイブ")
+        self.assertNotContains(res_before, "アーカイブ済みです")
+
+        archive_url = reverse(
+            "quotations:quotation_archive_toggle", kwargs={"pk": q_won_arch.pk}
+        )
+        res_arch = self.client.post(archive_url, {"archived": "1"}, follow=True)
+        self.assertEqual(res_arch.status_code, 200)
+        q_won_arch.refresh_from_db()
+        self.assertTrue(q_won_arch.is_archived)
+        self.assertContains(res_arch, "をアーカイブしました。")
+        self.assertNotContains(res_arch, "アーカイブ済みです")
+        self.assertContains(res_arch, "bi-archive-fill")
+        self.assertNotContains(res_arch, 'bi-archive"')
+        self.assertContains(res_arch, "アーカイブを解除")
+
+        res_after = self.client.get(q_detail_url)
+        self.assertContains(res_after, "アーカイブ済みです")
+        self.assertTrue(
+            ActionLog.objects.filter(
+                action="quotation_archived", object_id=str(q_won_arch.pk)
+            ).exists()
+        )
+
+        # 権限のないユーザー（viewer）はアーカイブ不可（403）
+        self.client.force_login(self.viewer_u)
+        self.assertEqual(
+            self.client.post(archive_url, {"archived": "0"}).status_code, 403
+        )
+        self.client.force_login(self.sales_a)
+
+        # アーカイブ済み見積からも複製できること
+        copied_arch = copy_quotation(q_won_arch, self.sales_a)
+        self.assertFalse(copied_arch.is_archived)
+
+        # 2. 見積一覧の初期表示：アーカイブ済み以外のすべてが出ること
+        list_url = reverse("quotations:quotation_list")
+        res_list = self.client.get(list_url)
+        self.assertEqual(res_list.status_code, 200)
+        self.assertContains(res_list, q_draft.display_number)
+        self.assertContains(res_list, q_cancelled.display_number)
+        self.assertNotContains(res_list, q_won_arch.display_number)
+        self.assertContains(res_list, "状態: 7件選択")
+        self.assertContains(res_list, "text-decoration: line-through;")
+
+        # 複数状態絞り込み + アーカイブ済みも含める
+        res_inc = self.client.get(
+            list_url,
+            {
+                "filter_submitted": "1",
+                "status": ["won", "cancelled"],
+                "include_archived": "1",
+            },
+        )
+        self.assertContains(res_inc, q_won_arch.display_number)
+        self.assertContains(res_inc, q_cancelled.display_number)
+        self.assertNotContains(res_inc, q_draft.display_number)
+        self.assertContains(res_inc, "状態: 2件選択")
+        self.assertContains(res_inc, "bi-archive-fill")
+        self.assertNotContains(res_inc, 'bi-archive"')
+        self.assertContains(res_inc, "アーカイブ")
+
+        # どれも選ばなかったときは全状態として扱う
+        res_none_checked = self.client.get(list_url, {"filter_submitted": "1"})
+        self.assertContains(res_none_checked, q_draft.display_number)
+        self.assertContains(res_none_checked, q_cancelled.display_number)
+        self.assertNotContains(res_none_checked, q_won_arch.display_number)
+
+        # 3. 案件集計にはアーカイブ済み見積も含まれること（隠すだけ）
+        q_sum = build_deal_quotation_summary(self.deal_a, include_cost=False)
+        self.assertTrue(any(wt.subtotal == Decimal("50000") for wt in q_sum.won_totals))
+
+        # 案件詳細：初期はアーカイブ済み見積を隠し、show_archived_docs=1 で表示されること
+        deal_url = reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
+        res_deal_hide = self.client.get(deal_url)
+        self.assertNotContains(res_deal_hide, "アーカイブ受注見積")
+        self.assertContains(res_deal_hide, "アーカイブ済みも表示")
+        self.assertContains(res_deal_hide, "¥50,000")
+
+        res_deal_show = self.client.get(deal_url, {"show_archived_docs": "1"})
+        self.assertContains(res_deal_show, "アーカイブ受注見積")
+        self.assertContains(res_deal_show, "アーカイブ済みを隠す")
+
+        # 4. アーカイブ解除
+        res_unarch = self.client.post(archive_url, {"archived": "0"}, follow=True)
+        self.assertEqual(res_unarch.status_code, 200)
+        q_won_arch.refresh_from_db()
+        self.assertFalse(q_won_arch.is_archived)
+        self.assertNotContains(res_unarch, "アーカイブ済みです")
+
+        # 5. 請求書：アーカイブ・一覧初期表示・複数状態絞り込み・案件集計非影響
+        BankAccount.objects.create(
+            bank_name="アーカイブテスト銀行",
+            branch_name="本店",
+            account_type=BankAccountType.ORDINARY,
+            account_number="9999999",
+            account_holder="テスト",
+            is_default=True,
+            is_active=True,
+        )
+        inv = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="アーカイブ請求テスト",
+        )
+        add_invoice_item(
+            inv,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="請求品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("30000"),
+            tax_category=self.tax10,
+        )
+        finalize_invoice(inv, self.sales_a)
+
+        inv_arch_url = reverse(
+            "quotations:invoice_archive_toggle", kwargs={"pk": inv.pk}
+        )
+        res_inv_arch = self.client.post(inv_arch_url, {"archived": "1"}, follow=True)
+        self.assertEqual(res_inv_arch.status_code, 200)
+        inv.refresh_from_db()
+        self.assertTrue(inv.is_archived)
+        self.assertTrue(
+            ActionLog.objects.filter(
+                action="invoice_archived", object_id=str(inv.pk)
+            ).exists()
+        )
+
+        inv_list_url = reverse("quotations:invoice_list")
+        res_inv_default = self.client.get(inv_list_url)
+        self.assertNotContains(res_inv_default, inv.number)
+        self.assertContains(res_inv_default, "状態: 5件選択")
+
+        res_inv_inc = self.client.get(
+            inv_list_url,
+            {
+                "filter_submitted": "1",
+                "status": ["finalized"],
+                "include_archived": "1",
+            },
+        )
+        self.assertContains(res_inv_inc, inv.number)
+        self.assertContains(res_inv_inc, "bi-archive-fill")
+        self.assertNotContains(res_inv_inc, 'bi-archive"')
+        self.assertContains(res_inv_inc, "状態: 1件選択")
+
+        # 請求書の案件集計にもアーカイブ済みが含まれること
+        inv_sum = build_deal_invoice_summary(self.deal_a, include_won_comparison=False)
+        self.assertTrue(any(ct.invoiced_total == Decimal("33000") for ct in inv_sum.currency_totals))
+
+    def test_order_and_lost_info_inside_basic_info_card_three_columns(self):
+        """受注情報・失注情報が基本情報カード内に3列・指定順で配置され、空項目が「-」になること。"""
+        from quotations.models import OrderChannel
+        from quotations.services import (
+            finalize_quotation,
+            lose_quotation,
+            mark_quotation_submitted,
+            register_internal_quotation_order,
+        )
+
+        self.client.force_login(self.sales_a)
+
+        # 1. 受注見積
+        q_won = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="受注情報カード統合テスト",
+        )
+        add_quotation_item(
+            q_won,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="受注明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        finalize_quotation(q_won, self.sales_a)
+        mark_quotation_submitted(q_won, self.sales_a)
+        register_internal_quotation_order(
+            q_won,
+            self.sales_a,
+            order_channel=OrderChannel.EMAIL,
+            orderer_name="山田太郎",
+            customer_order_number="PO-999",
+        )
+
+        res_won = self.client.get(
+            reverse("quotations:quotation_detail", kwargs={"pk": q_won.pk})
+        )
+        self.assertEqual(res_won.status_code, 200)
+        html_won = res_won.content.decode("utf-8")
+
+        # 基本情報カード（最初の app-card）の中に受注情報があり、詳細ボタンより前にあること
+        first_card = html_won.split('<section class="app-card"')[1].split("</section>")[0]
+        self.assertIn("受注情報", first_card)
+        self.assertLess(first_card.index("受注情報"), first_card.index("<span>詳細</span>"))
+        self.assertIn("q-order-comment-item", first_card)
+
+        # 項目の並び順
+        labels = [
+            "発注受付経路",
+            "受注日時",
+            "先方注文番号",
+            "発注者氏名",
+            "発注者会社名・部署",
+            "発注者電話",
+            "発注者メール",
+            "発注者コメント",
+        ]
+        positions = [first_card.index(lbl) for lbl in labels]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("PO-999", first_card)
+        self.assertIn("山田太郎", first_card)
+
+        # 2. 失注見積
+        q_lost = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="失注情報カード統合テスト",
+        )
+        add_quotation_item(
+            q_lost,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="失注明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        finalize_quotation(q_lost, self.sales_a)
+        lose_quotation(q_lost, self.sales_a, lost_reason="他社決定のため")
+
+        res_lost = self.client.get(
+            reverse("quotations:quotation_detail", kwargs={"pk": q_lost.pk})
+        )
+        self.assertEqual(res_lost.status_code, 200)
+        lost_card = res_lost.content.decode("utf-8").split('<section class="app-card"')[1].split("</section>")[0]
+        self.assertIn("失注情報", lost_card)
+        self.assertIn("他社決定のため", lost_card)
+        self.assertLess(lost_card.index("失注情報"), lost_card.index("<span>詳細</span>"))
+
+    def test_confirm_action_screens_hig_button_colors(self):
+        """見積書・請求書の全状態変更確認画面の実行ボタン色が HIG に合致すること。"""
+        from quotations.models import BankAccount, BankAccountType, OrderChannel
+        from quotations.services import (
+            add_invoice_item,
+            create_invoice,
+            finalize_invoice,
+            finalize_quotation,
+            mark_invoice_issued,
+            mark_invoice_paid,
+            mark_quotation_submitted,
+            register_internal_quotation_order,
+        )
+
+        self.client.force_login(self.sales_a)
+        BankAccount.objects.create(
+            bank_name="色確認銀行",
+            branch_name="本店",
+            account_type=BankAccountType.ORDINARY,
+            account_number="5555555",
+            account_holder="テスト",
+            is_default=True,
+            is_active=True,
+        )
+
+        # --- 見積書 ---
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="確認画面色テスト見積",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目1",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+
+        # 下書き：確定する(緑)・取消(赤)
+        res_q_fin = self.client.get(reverse("quotations:quotation_finalize", kwargs={"pk": q.pk}))
+        self.assertContains(res_q_fin, 'class="app-btn app-btn--success">確定する</button>')
+        res_q_can = self.client.get(reverse("quotations:quotation_cancel", kwargs={"pk": q.pk}))
+        self.assertContains(res_q_can, 'class="app-btn app-btn--danger">取り消す</button>')
+
+        # 確定済：確定を戻す(緑)・提出済にする(緑)・メール送付(緑)・改訂(青)
+        finalize_quotation(q, self.sales_a)
+        res_q_unfin = self.client.get(reverse("quotations:quotation_unfinalize", kwargs={"pk": q.pk}))
+        self.assertContains(res_q_unfin, 'class="app-btn app-btn--success">確定を取り消す</button>')
+        res_q_sub = self.client.get(reverse("quotations:quotation_mark_submitted", kwargs={"pk": q.pk}))
+        self.assertContains(res_q_sub, 'class="app-btn app-btn--success">提出済にする</button>')
+        res_q_mail = self.client.get(reverse("quotations:quotation_send", kwargs={"pk": q.pk}))
+        self.assertContains(res_q_mail, 'id="sendMailSubmitBtn" class="app-btn app-btn--success"')
+        res_q_rev = self.client.get(reverse("quotations:quotation_revise", kwargs={"pk": q.pk}))
+        self.assertContains(res_q_rev, 'class="app-btn app-btn--primary">改訂の下書きを作成する</button>')
+
+        # 受注済：受注を取り消す(緑)
+        mark_quotation_submitted(q, self.sales_a)
+        register_internal_quotation_order(q, self.sales_a, order_channel=OrderChannel.EMAIL)
+        res_q_can_ord = self.client.get(reverse("quotations:quotation_cancel_order", kwargs={"pk": q.pk}))
+        self.assertContains(res_q_can_ord, 'class="app-btn app-btn--success">受注を取り消す</button>')
+
+        # --- 請求書 ---
+        inv = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="確認画面色テスト請求",
+        )
+        add_invoice_item(
+            inv,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="請求品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("20000"),
+            tax_category=self.tax10,
+        )
+
+        # 下書き：確定する(緑)・取消(赤)
+        res_i_fin = self.client.get(reverse("quotations:invoice_finalize", kwargs={"pk": inv.pk}))
+        self.assertContains(res_i_fin, 'class="app-btn app-btn--success">確定する</button>')
+        res_i_can = self.client.get(reverse("quotations:invoice_cancel", kwargs={"pk": inv.pk}))
+        self.assertContains(res_i_can, 'class="app-btn app-btn--danger">取り消す</button>')
+
+        # 確定済：確定を戻す(緑)・発行済にする(緑)・メール送付(緑)
+        finalize_invoice(inv, self.sales_a)
+        res_i_unfin = self.client.get(reverse("quotations:invoice_unfinalize", kwargs={"pk": inv.pk}))
+        self.assertContains(res_i_unfin, 'class="app-btn app-btn--success">確定を取り消す</button>')
+        res_i_iss = self.client.get(reverse("quotations:invoice_mark_issued", kwargs={"pk": inv.pk}))
+        self.assertContains(res_i_iss, 'class="app-btn app-btn--success">発行済にする</button>')
+        res_i_mail = self.client.get(reverse("quotations:invoice_send", kwargs={"pk": inv.pk}))
+        self.assertContains(res_i_mail, 'id="sendMailSubmitBtn" class="app-btn app-btn--success"')
+
+        # 発行済：入金済にする(緑)・訂正して再発行(青 + 取消明記)
+        mark_invoice_issued(inv, self.sales_a)
+        res_i_paid = self.client.get(reverse("quotations:invoice_mark_paid", kwargs={"pk": inv.pk}))
+        self.assertContains(res_i_paid, 'class="app-btn app-btn--success">入金済として登録する</button>')
+        res_i_reissue = self.client.get(reverse("quotations:invoice_reissue", kwargs={"pk": inv.pk}))
+        self.assertContains(res_i_reissue, 'class="app-btn app-btn--primary">元の請求書を取り消して再発行下書きを作成</button>')
+        self.assertContains(res_i_reissue, "元の請求書を「取消」にし")
+
+        # 入金済：入金を取り消す(緑)
+        mark_invoice_paid(inv, self.sales_a, paid_on=date.today())
+        res_i_can_pay = self.client.get(reverse("quotations:invoice_cancel_payment", kwargs={"pk": inv.pk}))
+        self.assertContains(res_i_can_pay, 'class="app-btn app-btn--success">入金を取り消す</button>')
+
+    def test_combined_register_order_and_lose_screen(self):
+        """受注・失注統合画面：結果選択・エラー時の選択維持・権限制御・失注登録を検証。"""
+        from datetime import timedelta
+        from django.contrib.auth.models import Permission
+        from quotations.models import OrderChannel, QuotationStatus
+        from quotations.services import finalize_quotation
+
+        self.client.force_login(self.sales_a)
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="受注失注統合テスト",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        finalize_quotation(q, self.sales_a)
+        reg_url = reverse("quotations:quotation_register_order", kwargs={"pk": q.pk})
+
+        # 1. 初期表示は「受注」が選択され、両方のラジオボタンが出る
+        res_get = self.client.get(reg_url)
+        self.assertEqual(res_get.status_code, 200)
+        self.assertContains(res_get, "見積書の受注・失注の登録")
+        self.assertContains(res_get, 'value="won"')
+        self.assertContains(res_get, 'value="lost"')
+        self.assertContains(res_get, "受注として登録する")
+
+        # 2. 失注で未来日時（検証エラー）を送ったとき、結果の選択「失注」が維持されること
+        future_dt = (timezone.localtime() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        res_err = self.client.post(
+            reg_url,
+            {
+                "result": "lost",
+                "closed_at": future_dt,
+                "lost_reason": "価格不一致",
+            },
+        )
+        self.assertEqual(res_err.status_code, 200)
+        self.assertRegex(
+            res_err.content.decode("utf-8"),
+            r'value="lost"[^>]*checked',
+        )
+        self.assertContains(res_err, "失注として登録する")
+
+        # 3. 受注権限のみ（finalize_quotation なし）のユーザーには「失注」の選択肢が出ないこと
+        User = get_user_model()
+        edit_only = User.objects.create_user(username="edit_only_order", password="pw")
+        edit_only.user_permissions.add(
+            Permission.objects.get(codename="view_quotation"),
+            Permission.objects.get(codename="add_quotation"),
+            Permission.objects.get(codename="change_quotation"),
+        )
+        from quotations.models import Quotation as QModel
+        q_other = create_quotation(
+            edit_only,
+            deal=None,
+            company=self.company,
+            person=self.person_a,
+            title="受注のみ権限テスト",
+        )
+        add_quotation_item(
+            q_other,
+            edit_only,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("1000"),
+            tax_category=self.tax10,
+        )
+        QModel.objects.filter(pk=q_other.pk).update(status=QuotationStatus.FINALIZED)
+        self.client.force_login(edit_only)
+        res_edit_only = self.client.get(
+            reverse("quotations:quotation_register_order", kwargs={"pk": q_other.pk})
+        )
+        self.assertEqual(res_edit_only.status_code, 200)
+        self.assertContains(res_edit_only, 'value="won"')
+        self.assertNotContains(res_edit_only, 'value="lost"')
+
+        # 4. 正しい失注データで失注登録できること
+        self.client.force_login(self.sales_a)
+        past_dt = (timezone.localtime() - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M")
+        res_ok = self.client.post(
+            reg_url,
+            {
+                "result": "lost",
+                "closed_at": past_dt,
+                "lost_reason": "予算都合",
+            },
+            follow=True,
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        q.refresh_from_db()
+        self.assertEqual(q.status, QuotationStatus.LOST)
+        self.assertEqual(q.lost_reason, "予算都合")
+
+    def test_copy_in_more_menu_and_back_button_preserved(self):
+        """複製がその他メニュー内にあること、状態変更後のback_stack引継ぎ、back_stackなしでも戻るが出ることを検証。"""
+        from datetime import timedelta
+        import re
+        from quotations.services import create_invoice, finalize_quotation
+
+        self.client.force_login(self.sales_a)
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="戻るボタン検証見積",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        finalize_quotation(q, self.sales_a)
+
+        # 1. back_stack なしで見積書詳細を直接開いても「戻る」（一覧行き）が出ること
+        q_detail_url = reverse("quotations:quotation_detail", kwargs={"pk": q.pk})
+        q_list_url = reverse("quotations:quotation_list")
+        res_direct_q = self.client.get(q_detail_url)
+        self.assertEqual(res_direct_q.status_code, 200)
+        self.assertContains(res_direct_q, f'href="{q_list_url}" class="app-btn app-btn--secondary">戻る</a>')
+
+        # back_stack なしで請求書詳細を直接開いても「戻る」（一覧行き）が出ること
+        inv = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="戻るボタン検証請求",
+        )
+        inv_detail_url = reverse("quotations:invoice_detail", kwargs={"pk": inv.pk})
+        inv_list_url = reverse("quotations:invoice_list")
+        res_direct_inv = self.client.get(inv_detail_url)
+        self.assertEqual(res_direct_inv.status_code, 200)
+        self.assertContains(res_direct_inv, f'href="{inv_list_url}" class="app-btn app-btn--secondary">戻る</a>')
+
+        # 2. 一覧 → 見積書詳細（back_stack付き）→ 受注・失注登録（失注）→ 見積書詳細で back_stack が維持され「戻る」が出ること
+        res_list = self.client.get(q_list_url)
+        m_detail = re.search(rf'href="({re.escape(q_detail_url)}\?back_stack=[^"]+)"', res_list.content.decode("utf-8"))
+        self.assertIsNotNone(m_detail)
+        detail_with_back = m_detail.group(1)
+
+        res_detail_back = self.client.get(detail_with_back)
+        reg_url = reverse("quotations:quotation_register_order", kwargs={"pk": q.pk})
+        m_reg = re.search(rf'href="({re.escape(reg_url)}\?back_stack=[^"]+)"', res_detail_back.content.decode("utf-8"))
+        self.assertIsNotNone(m_reg)
+        reg_with_back = m_reg.group(1)
+
+        res_reg_get = self.client.get(reg_with_back)
+        m_hidden = re.search(r'<input type="hidden" name="back_stack" value="([^"]+)"', res_reg_get.content.decode("utf-8"))
+        self.assertIsNotNone(m_hidden)
+        back_val = m_hidden.group(1)
+
+        past_dt = (timezone.localtime() - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M")
+        res_lost_post = self.client.post(
+            reg_url,
+            {
+                "back_stack": back_val,
+                "result": "lost",
+                "closed_at": past_dt,
+                "lost_reason": "条件不一致",
+            },
+            follow=True,
+        )
+        self.assertEqual(res_lost_post.status_code, 200)
+        html_after_lost = res_lost_post.content.decode("utf-8")
+        # 戻るボタンが表示されており、back_stack 経由で戻る
+        self.assertContains(res_lost_post, ">戻る</a>")
+        self.assertIn("back_stack=", res_lost_post.redirect_chain[-1][0])
+        # 失注案内文があり、複製はその他メニュー内にある（外に独立青ボタンがない）
+        self.assertContains(res_lost_post, "失注です。複製して新しく作れます")
+        self.assertContains(res_lost_post, "その他 ▾")
+        more_block = html_after_lost.split('class="js-detail-more-dropdown"')[1].split("</div>")[0]
+        self.assertIn("複製", more_block)
+
+    def test_draft_finalize_disabled_with_reason_and_enabled_when_ready(self):
+        """下書きで確定条件未達時は確定ボタンが無効＋理由表示、条件達成時は緑の確定リンクが出ることを検証。"""
+        from quotations.models import BankAccount, BankAccountType
+        from quotations.services import add_invoice_item, create_invoice
+
+        self.client.force_login(self.sales_a)
+
+        # 1. 見積書：明細0行 → 無効の確定ボタン＋理由
+        q_empty = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="明細なし見積",
+        )
+        res_empty = self.client.get(
+            reverse("quotations:quotation_detail", kwargs={"pk": q_empty.pk})
+        )
+        self.assertEqual(res_empty.status_code, 200)
+        self.assertContains(res_empty, "disabled")
+        self.assertContains(res_empty, ">確定</button>")
+        self.assertNotContains(res_empty, "明細行が 1 行以上必要です。")
+        self.assertNotContains(res_empty, 'class="app-btn app-btn--success">確定</a>')
+
+        # 2. 見積書：明細あり・税率ごとの対象額が負 → 無効の確定ボタン＋理由
+        q_neg = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="負対象額見積",
+        )
+        add_quotation_item(
+            q_neg,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目1",
+            quantity=Decimal("1"),
+            unit_price=Decimal("1000"),
+            tax_category=self.tax10,
+        )
+        add_quotation_item(
+            q_neg,
+            self.sales_a,
+            item_type=DocumentItemType.DISCOUNT,
+            name="過大値引き",
+            amount=Decimal("-5000"),
+            tax_category=self.tax10,
+        )
+        res_neg = self.client.get(
+            reverse("quotations:quotation_detail", kwargs={"pk": q_neg.pk})
+        )
+        self.assertEqual(res_neg.status_code, 200)
+        self.assertContains(res_neg, ">確定</button>")
+        self.assertContains(res_neg, "税率ごとの対象額が負になるため確定できません")
+        self.assertNotContains(res_neg, 'class="app-btn app-btn--success">確定</a>')
+
+        # 3. 見積書：明細あり・宛先あり → 緑の確定リンク
+        add_quotation_item(
+            q_empty,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目1",
+            quantity=Decimal("1"),
+            unit_price=Decimal("1000"),
+            tax_category=self.tax10,
+        )
+        res_ready = self.client.get(
+            reverse("quotations:quotation_detail", kwargs={"pk": q_empty.pk})
+        )
+        self.assertContains(res_ready, 'class="app-btn app-btn--success">確定</a>')
+        self.assertNotContains(res_ready, ">確定</button>")
+
+        # 4. 請求書：条件未達時は無効＋理由、条件達成時は緑の確定リンク
+        BankAccount.objects.create(
+            bank_name="確定判定銀行",
+            branch_name="本店",
+            account_type=BankAccountType.ORDINARY,
+            account_number="7777777",
+            account_holder="テスト",
+            is_default=True,
+            is_active=True,
+        )
+        inv = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="確定判定請求",
+        )
+        inv_url = reverse("quotations:invoice_detail", kwargs={"pk": inv.pk})
+        res_inv_empty = self.client.get(inv_url)
+        self.assertContains(res_inv_empty, ">確定</button>")
+        self.assertNotContains(res_inv_empty, "明細行が 1 行以上必要です。")
+        self.assertNotContains(res_inv_empty, 'class="app-btn app-btn--success">確定</a>')
+
+        add_invoice_item(
+            inv,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="請求品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("2000"),
+            tax_category=self.tax10,
+        )
+        res_inv_ready = self.client.get(inv_url)
+        self.assertContains(res_inv_ready, 'class="app-btn app-btn--success">確定</a>')
+        self.assertNotContains(res_inv_ready, ">確定</button>")

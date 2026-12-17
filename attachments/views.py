@@ -67,16 +67,25 @@ class ProtectedFileDownloadView(LoginRequiredMixin, PermissionRequiredMixin, Vie
         if not can_view_attachment(request.user, obj):
             raise PermissionDenied
 
+        import mimetypes
         from pathlib import Path
         quoted_filename = quote(obj.original_filename)
         ext = Path(obj.original_filename).suffix
         ascii_fallback = f"attachment{ext}"
+        mime_type, _ = mimetypes.guess_type(obj.original_filename)
+        allow_inline = (
+            request.GET.get("inline") == "1"
+            and mime_type is not None
+            and (mime_type == "application/pdf" or mime_type.startswith("image/"))
+        )
+        disposition_type = "inline" if allow_inline else "attachment"
         response = FileResponse(
             obj.file.open("rb"),
-            as_attachment=True,
+            as_attachment=not allow_inline,
+            content_type=mime_type or "application/octet-stream",
         )
         response["Content-Disposition"] = (
-            f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quoted_filename}'
+            f'{disposition_type}; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quoted_filename}'
         )
         return response
 

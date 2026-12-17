@@ -183,6 +183,7 @@ def update_invoice_item(
 
         old_item_type = row.item_type
         old_tax_cat_id = row.tax_category_id
+        old_parent_id = row.parent_id
         for attr, val in (
             ("parent", parent),
             ("item_type", item_type),
@@ -224,6 +225,44 @@ def update_invoice_item(
         _sync_invoice_detail_fields(row, invoice)
         row.full_clean()
         row.save()
+
+        if parent is not _UNSET and sort_order is _UNSET and old_parent_id != row.parent_id:
+            if row.parent_id is not None:
+                max_sort = (
+                    InvoiceItem.objects.filter(invoice=invoice, parent_id=row.parent_id)
+                    .exclude(pk=row.pk)
+                    .aggregate(m=Max("sort_order"))["m"]
+                )
+                row.sort_order = 1 if max_sort is None else max_sort + 1
+                row.save(update_fields=["sort_order"])
+            elif old_parent_id is not None:
+                top_anc_id = old_parent_id
+                seen = set()
+                while top_anc_id and top_anc_id not in seen:
+                    seen.add(top_anc_id)
+                    p_id = (
+                        InvoiceItem.objects.filter(pk=top_anc_id, invoice=invoice)
+                        .values_list("parent_id", flat=True)
+                        .first()
+                    )
+                    if p_id is None:
+                        break
+                    top_anc_id = p_id
+                top_siblings = list(
+                    InvoiceItem.objects.filter(invoice=invoice, parent_id__isnull=True)
+                    .exclude(pk=row.pk)
+                    .order_by("sort_order", "id")
+                )
+                insert_idx = len(top_siblings)
+                for idx, sib in enumerate(top_siblings):
+                    if sib.pk == top_anc_id:
+                        insert_idx = idx + 1
+                        break
+                top_siblings.insert(insert_idx, row)
+                for order_no, sib in enumerate(top_siblings, start=1):
+                    if sib.sort_order != order_no or sib.pk == row.pk:
+                        sib.sort_order = order_no
+                        sib.save(update_fields=["sort_order"])
 
         if parent is not _UNSET:
             all_rows = list(

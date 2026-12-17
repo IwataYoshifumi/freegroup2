@@ -340,13 +340,8 @@ class QuotationOrderStep4aTests(TestCase):
         self.assertEqual(manual_att.uploaded_by, self.sales_a)
         delete_attachment(manual_att, self.sales_a)  # 手動扱いなので削除可能
 
-        # 活動（その他・受信・件名「受注（社内）<番号>」・実施者=案件オーナー）と操作ログ quotation_won
-        act = Activity.objects.get(quotation=q_warn)
-        self.assertEqual(act.activity_type, Activity.ActivityType.OTHER)
-        self.assertEqual(act.direction, Activity.Direction.INCOMING)
-        self.assertEqual(act.title, f"受注（社内）{q_warn.display_number}")
-        self.assertEqual(act.user, self.sales_a)
-        self.assertEqual(act.deal, expired_deal)
+        # 自動の活動記録は作成されず、操作ログ quotation_won のみ記録される
+        self.assertEqual(Activity.objects.count(), 0)
 
         log = ActionLog.objects.filter(action="quotation_won", object_id=str(q_warn.pk)).first()
         self.assertIsNotNone(log)
@@ -431,11 +426,10 @@ class QuotationOrderStep4aTests(TestCase):
         self.assertIn("203.0.113.55", pdf_text)
         self.assertIn("高橋 花子", pdf_text)
 
-        # 活動（実施者=案件オーナー、created_by=None）＋操作ログ（user=None）
-        self.assertIsNotNone(result.activity)
-        self.assertEqual(result.activity.title, f"受注（Web）{q.display_number}")
-        self.assertEqual(result.activity.user, self.sales_a)
-        self.assertIsNone(result.activity.created_by)
+        # 自動の活動記録は作成されず、操作ログ（user=None）のみ記録される
+        self.assertIsNone(result.activity)
+        self.assertFalse(result.activity_error)
+        self.assertEqual(Activity.objects.count(), 0)
         web_log = ActionLog.objects.filter(
             action="quotation_web_ordered", object_id=str(q.pk)
         ).first()
@@ -490,11 +484,12 @@ class QuotationOrderStep4aTests(TestCase):
                 orderer_name="顧客B",
                 orderer_email="cust_b@example.jp",
             )
-        self.assertEqual(res_nodeal.activity.user, self.sales_b)
-        self.assertIsNone(res_nodeal.activity.deal)
+        self.assertIsNone(res_nodeal.activity)
+        self.assertFalse(res_nodeal.activity_error)
+        self.assertEqual(Activity.objects.count(), 0)
         self.assertEqual(mail.outbox[1].to, ["sales_b@example.jp"])
 
-        # 案件なし・作成者なし・自社設定メール空 → 社内通知送らずエラーログ、活動は作成者なし（user=None）で作成、PDF生成失敗やメール失敗でも受注成功
+        # 案件なし・作成者なし・自社設定メール空 → 社内通知送らずエラーログ、PDF生成失敗やメール失敗でも受注成功
         mail.outbox.clear()
         profile = CompanyProfile.load()
         profile.email = ""
@@ -523,17 +518,13 @@ class QuotationOrderStep4aTests(TestCase):
         self.assertEqual(q_no_actor.status, QuotationStatus.WON)
         self.assertTrue(res_resilient.receipt_pdf_error)
         self.assertIsNone(res_resilient.receipt_attachment)
-        self.assertIsNotNone(res_resilient.activity)
-        self.assertIsNone(res_resilient.activity.user)
+        self.assertIsNone(res_resilient.activity)
+        self.assertFalse(res_resilient.activity_error)
         self.assertTrue(any("PDF" in m or "通知メール" in m for m in order_logs.output))
 
-        # 4. 活動作成が ValidationError 等で失敗しても受注は成功すること（§8.4）
+        # 4. Web 受注でも自動の活動記録は作られないこと
         q_act_fail = self._create_finalized_quote(deal=self.deal)
-        with (
-            patch.object(Activity, "full_clean", side_effect=ValidationError("必須不足")),
-            self.assertLogs("quotations.services.quotation_order", level="ERROR") as act_logs,
-            self.captureOnCommitCallbacks(execute=True),
-        ):
+        with self.captureOnCommitCallbacks(execute=True):
             res_act_fail = register_web_quotation_order(
                 q_act_fail,
                 orderer_name="顧客D",
@@ -541,9 +532,9 @@ class QuotationOrderStep4aTests(TestCase):
             )
         q_act_fail.refresh_from_db()
         self.assertEqual(q_act_fail.status, QuotationStatus.WON)
-        self.assertTrue(res_act_fail.activity_error)
+        self.assertFalse(res_act_fail.activity_error)
         self.assertIsNone(res_act_fail.activity)
-        self.assertTrue(any("活動記録作成に失敗" in m for m in act_logs.output))
+        self.assertEqual(Activity.objects.count(), 0)
 
     def test_cancel_order_clears_order_fields_and_preserves_attachments_and_deal(self):
         """受注の取り消しで戻り先分岐（確定/提出済）・項目消去・添付保持・案件不変・理由必須を検証。"""

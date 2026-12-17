@@ -20,7 +20,7 @@
       現在の案件：{{ invoice.deal.name }}（請求書の宛先会社・請求先担当者は変更されません）
     </p>
     <form method="post">
-      {% csrf_token %}
+      {% csrf_token %}{% hidden_back_field back %}
       {{ form.new_deal }}
       {% if form.non_field_errors %}
         <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">{{ form.non_field_errors }}</div>
@@ -47,8 +47,8 @@
         {% endif %}
       </div>
       <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button type="submit" class="app-btn app-btn--primary">変更を適用する</button>
-        <a href="{% url 'quotations:invoice_detail' pk=invoice.pk %}" class="app-btn">詳細に戻る</a>
+        <button type="submit" class="app-btn app-btn--success">変更を適用する</button>
+        {% url 'quotations:invoice_detail' pk=invoice.pk as back_detail_url %}<a href="{% append_back_url back_detail_url back %}" class="app-btn">詳細に戻る</a>
       </div>
     </form>
   </section>

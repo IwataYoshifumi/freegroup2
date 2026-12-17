@@ -13,7 +13,9 @@ from django.utils import timezone
 
 from accounts.models import Role
 from companies.models import Company
+from contacts.models import Contact
 from deals.models import Deal, Stage
+from persons.models import Person
 from quotations.models import (
     BankAccount,
     BankAccountType,
@@ -239,35 +241,25 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         self.assertEqual(resp_deal.status_code, 200)
         self.assertContains(resp_deal, "請求書を作成")
 
-        # 3) 受注見積からウィザードへ進む（Step1 -> Step2 -> 作成）
+        # 3) 受注見積からウィザードへ進む（1画面目を飛ばして Step2 へ直行 -> 作成）
         step1_url = reverse("quotations:invoice_create")
         resp_s1 = self.client.get(step1_url, {"quotation_id": str(won_q.pk)})
-        self.assertEqual(resp_s1.status_code, 200)
-        self.assertContains(resp_s1, won_q.display_number)
-
-        resp_s1_post = self.client.post(
-            step1_url,
-            {
-                "mode": "quotation",
-                "quotation_choice": str(won_q.pk),
-                "copy_mode": "summarize_headings",
-                "wizard_action": "next",
-            },
-        )
-        self.assertRedirects(resp_s1_post, reverse("quotations:invoice_create_step2"))
+        self.assertRedirects(resp_s1, reverse("quotations:invoice_create_step2"))
 
         resp_s2 = self.client.get(reverse("quotations:invoice_create_step2"))
         self.assertEqual(resp_s2.status_code, 200)
         self.assertContains(resp_s2, "受注見積の合計")
+        self.assertContains(resp_s2, 'name="copy_mode"')
 
         resp_s2_post = self.client.post(
             reverse("quotations:invoice_create_step2"),
             {
+                "copy_mode": "summarize_headings",
                 "title": "第1回請求書",
                 "issued_on": "2026-12-13",
                 "transaction_on": "2026-12-10",
                 "due_on": "2027-01-31",
-                "bank_account": str(self.bank.pk),
+                "bank_accounts": [str(self.bank.pk)],
                 "currency": "JPY",
                 "note": "お振込みをお願いします。",
                 "memo": "社内メモテスト",
@@ -359,7 +351,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
                 "issued_on": "2026-12-13",
                 "transaction_on": "2026-12-10",
                 "due_on": "2027-01-31",
-                "bank_account": str(self.bank.pk),
+                "bank_accounts": [str(self.bank.pk)],
                 "note": "変更後備考",
                 "memo": "",
             },
@@ -433,7 +425,9 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, "ヘッダ編集")
         self.assertNotContains(resp, "明細を編集")
-        self.assertNotContains(resp, ">確定<")
+        self.assertNotContains(
+            resp, reverse("quotations:invoice_finalize", kwargs={"pk": inv_with_deal.pk})
+        )
 
         # POST 拒否
         self.assertEqual(
@@ -483,7 +477,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
                 "issued_on": "2026-12-13",
                 "transaction_on": "2026-12-10",
                 "due_on": "2027-01-31",
-                "bank_account": str(self.bank.pk),
+                "bank_accounts": [str(self.bank.pk)],
                 "currency": "JPY",
                 "wizard_action": "create",
             },
@@ -497,3 +491,232 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         self.assertContains(resp_det, self.deal_a.name)
         deal_url = reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
         self.assertNotContains(resp_det, deal_url)
+
+    def test_invoice_list_draft_reference_total_default_filter_and_query_count(self):
+        """請求書一覧：下書き参考額、初期対応中絞込、案件集計非混入、クエリ数定数を検証。"""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from quotations.services import (
+            add_invoice_item,
+            cancel_invoice,
+            create_invoice,
+            finalize_invoice,
+            mark_invoice_issued,
+            mark_invoice_paid,
+            set_invoice_archived,
+        )
+
+        inv_draft = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            bank_accounts=[self.bank],
+            title="請求下書き参考テスト",
+        )
+        add_invoice_item(
+            inv_draft,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="請求品目A",
+            quantity=Decimal("1"),
+            unit_price=Decimal("30000"),
+            tax_category=self.tax10,
+        )
+
+        inv_paid = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            bank_accounts=[self.bank],
+            title="入金済請求テスト",
+        )
+        add_invoice_item(
+            inv_paid,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="請求品目B",
+            quantity=Decimal("1"),
+            unit_price=Decimal("40000"),
+            tax_category=self.tax10,
+        )
+        finalize_invoice(inv_paid, self.sales_a)
+        mark_invoice_issued(inv_paid, self.sales_a)
+        mark_invoice_paid(inv_paid, self.sales_a, paid_on=date(2026, 12, 15))
+
+        inv_cancelled = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            bank_accounts=[self.bank],
+            title="取消請求テスト",
+        )
+        cancel_invoice(inv_cancelled, self.sales_a)
+
+        inv_archived = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            bank_accounts=[self.bank],
+            title="アーカイブ請求テスト",
+        )
+        set_invoice_archived(inv_archived, self.sales_a, archived=True)
+
+        self.client.force_login(self.sales_a)
+        list_url = reverse("quotations:invoice_list")
+
+        # 初期表示（アーカイブ以外すべて）：下書き・入金済・取消は表示され、手動アーカイブだけ除かれる
+        res_default = self.client.get(list_url)
+        self.assertEqual(res_default.status_code, 200)
+        self.assertContains(res_default, inv_draft.number)
+        self.assertContains(res_default, "参考")
+        self.assertContains(res_default, "¥33,000")
+        self.assertContains(res_default, inv_paid.number)
+        self.assertContains(res_default, "¥44,000")
+        self.assertContains(res_default, inv_cancelled.number)
+        self.assertNotContains(res_default, inv_archived.number)
+
+        # 「アーカイブ済みも含める（include_archived=1）」を選ぶとアーカイブ済みも出る
+        res_with_arch = self.client.get(list_url, {"include_archived": "1"})
+        self.assertContains(res_with_arch, inv_archived.number)
+
+        # 案件詳細の請求合計には下書き（¥30,000）が含まれない（請求合計税抜 ¥40,000 のみ）
+        res_deal = self.client.get(
+            reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
+        )
+        self.assertContains(res_deal, "¥33,000")
+        self.assertContains(res_deal, "¥40,000")
+        self.assertNotContains(res_deal, "¥70,000")
+
+        # 一覧のクエリ数が件数に比例して増えないこと
+        with CaptureQueriesContext(connection) as ctx_few:
+            self.client.get(list_url)
+        for i in range(10):
+            inv_extra = create_invoice(
+                self.sales_a,
+                deal=self.deal_a,
+                company=self.company,
+                bank_accounts=[self.bank],
+                title=f"追加請求下書き{i}",
+            )
+            add_invoice_item(
+                inv_extra,
+                self.sales_a,
+                item_type=DocumentItemType.DETAIL,
+                name=f"請求品目{i}",
+                quantity=Decimal("1"),
+                unit_price=Decimal("1000"),
+                tax_category=self.tax10,
+            )
+        with CaptureQueriesContext(connection) as ctx_many:
+            self.client.get(list_url)
+        self.assertEqual(len(ctx_few), len(ctx_many))
+
+    def test_invoice_detail_basic_info_layout_and_bank_account_display(self):
+        """請求書詳細の基本情報が3列×2行＋詳細折りたたみで表示され、振込先口座未設定が赤字表示になること。"""
+        self.client.force_login(self.sales_a)
+
+        person = Person.objects.create(status=Person.Status.ACTIVE)
+        Contact.objects.create(
+            person=person,
+            company=self.company,
+            last_name="請求",
+            first_name="太郎",
+        )
+
+        # 振込先口座未設定の下書き請求書
+        inv_no_bank = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=person,
+            bank_accounts=[],
+            title="基本情報レイアウト確認",
+        )
+        res_draft = self.client.get(
+            reverse("quotations:invoice_detail", kwargs={"pk": inv_no_bank.pk})
+        )
+        self.assertEqual(res_draft.status_code, 200)
+        html_draft = res_draft.content.decode("utf-8")
+
+        # 状態は基本情報から外れ、見出し横に編集の鉛筆アイコンが出ること
+        self.assertIn("bi-pencil-fill", html_draft)
+        self.assertIn('title="基本情報を編集"', html_draft)
+        self.assertIn("app-detail-grid", html_draft)
+        self.assertIn("app-collapsible", html_draft)
+        self.assertIn('<span style="color: #b91c1c; font-weight: 700;">未設定</span>', html_draft)
+        # 宛先会社に担当者「様」が併記されること
+        self.assertIn(f"{self.company.organization} {person} 様", html_draft)
+
+        # 振込先口座を設定した状態では「銀行名 支店名 種別 口座番号」が出ること
+        inv_with_bank = create_invoice(
+            self.sales_a,
+            deal=None,
+            company=self.company,
+            bank_accounts=[self.bank],
+            title="口座あり請求",
+        )
+        res_with_bank = self.client.get(
+            reverse("quotations:invoice_detail", kwargs={"pk": inv_with_bank.pk})
+        )
+        self.assertEqual(res_with_bank.status_code, 200)
+        self.assertContains(res_with_bank, "案件なし")
+        self.assertContains(
+            res_with_bank,
+            f"{self.bank.bank_name} {self.bank.branch_name} {self.bank.get_account_type_display()} {self.bank.account_number}",
+        )
+        self.assertNotContains(res_with_bank, "未設定")
+        # 詳細折りたたみ内の項目も含まれること
+        self.assertContains(res_with_bank, "取引日")
+        self.assertContains(res_with_bank, "通貨")
+        self.assertContains(res_with_bank, "端数処理")
+        self.assertContains(res_with_bank, "備考（社外向け）")
+        self.assertContains(res_with_bank, "社内メモ")
+        self.assertContains(res_with_bank, "作成者・日時")
+        self.assertContains(res_with_bank, "更新者・日時")
+
+    def test_invoice_wizard_skip_and_search_flows(self):
+        """入口に応じた1画面目スキップ・検索選択・コピー方法2画面目移動・非受注拒否を検証。"""
+        self.client.force_login(self.sales_a)
+        step1_url = reverse("quotations:invoice_create")
+        step2_url = reverse("quotations:invoice_create_step2")
+
+        # 1. 請求書一覧からの1画面目：見積ラジオボタン一覧は出ず、「受注見積を検索して選ぶ」が出ること
+        won_q = self._make_won_quotation(deal=self.deal_a)
+        res_from_list = self.client.get(step1_url)
+        self.assertEqual(res_from_list.status_code, 200)
+        self.assertContains(res_from_list, "受注見積を検索して選ぶ")
+        self.assertNotContains(res_from_list, 'name="quotation_choice"')
+        self.assertNotContains(res_from_list, 'name="copy_mode"')
+        self.assertNotContains(res_from_list, "の見積・請求比較（参考）")
+
+        # 2. 見積検索画面（status=won）：受注見積だけが出て、下書き見積は出ないこと
+        draft_q = create_quotation(
+            self.sales_a, deal=self.deal_a, company=self.company, title="下書き検索除外テスト"
+        )
+        search_res = self.client.get(
+            reverse("quotations:search_quotations"),
+            {"status": QuotationStatus.WON, "next": f"{step1_url}?keep=1", "param": "quotation_id"},
+        )
+        self.assertEqual(search_res.status_code, 200)
+        self.assertContains(search_res, won_q.display_number)
+        self.assertNotContains(search_res, draft_q.display_number)
+
+        # 3. 受注でない見積（下書き）では作成できないこと
+        res_draft_q = self.client.get(step1_url, {"quotation_id": str(draft_q.pk)})
+        self.assertEqual(res_draft_q.status_code, 200)
+        self.assertContains(res_draft_q, "請求書を作成できる受注済みの見積書が見つかりません。")
+
+        # 4. 案件詳細から来た場合：受注見積が1件だけなら1画面目を飛ばして2画面目に進むこと
+        res_deal_one = self.client.get(step1_url, {"deal_id": str(self.deal_a.pk)})
+        self.assertRedirects(res_deal_one, step2_url)
+        res_s2 = self.client.get(step2_url)
+        self.assertEqual(res_s2.status_code, 200)
+        self.assertNotContains(res_s2, "戻る（1. 作成元・宛先へ）")
+        self.assertContains(res_s2, 'name="copy_mode"')
+
+        # 5. 案件の受注見積が2件以上なら1画面目に留まり、検索リンクに deal_id が付くこと
+        self._make_won_quotation(deal=self.deal_a)
+        res_deal_two = self.client.get(step1_url, {"deal_id": str(self.deal_a.pk)})
+        self.assertEqual(res_deal_two.status_code, 200)
+        self.assertContains(res_deal_two, f"deal_id={self.deal_a.pk}")
+        self.assertContains(res_deal_two, "の見積・請求比較（参考）")

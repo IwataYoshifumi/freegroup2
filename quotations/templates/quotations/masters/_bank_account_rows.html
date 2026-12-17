@@ -1,0 +1,184 @@
+{% for acc in accounts %}
+  <tr
+    data-account-id="{{ acc.pk }}"
+    data-is-active="{% if acc.is_active %}1{% else %}0{% endif %}"
+  >
+    <td
+      class="js-drag-handle"
+      draggable="true"
+      style="text-align: center; color: var(--app-muted, #64748b); cursor: grab;"
+      title="ドラッグして並び替え"
+    >
+      <i class="bi bi-grip-vertical" aria-hidden="true"></i>
+    </td>
+    <td>
+      <div class="js-display-cell" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <button
+          type="button"
+          class="bank-name-btn js-bank-name-btn"
+          style="color: {% if acc.is_active %}var(--app-text, #1e293b){% else %}#64748b{% endif %};"
+          title="押して編集"
+          aria-label="{{ acc.bank_name }}（押して編集）"
+        >{{ acc.bank_name }}</button>
+        {% if not acc.is_active %}
+          <span
+            class="app-badge"
+            style="font-size: 12px; padding: 2px 8px; background: #e2e8f0; color: #475569; border-radius: 999px; font-weight: 600;"
+          >無効</span>
+        {% endif %}
+      </div>
+      <div class="js-edit-cell" hidden style="display: none;">
+        <input
+          type="text"
+          class="app-input js-edit-bank-name"
+          value="{{ acc.bank_name }}"
+          aria-label="銀行名"
+          style="width: 100%; min-width: 110px;"
+        >
+      </div>
+      <div class="js-row-error js-inline-error" hidden></div>
+    </td>
+    <td style="color: {% if acc.is_active %}var(--app-text, #1e293b){% else %}#64748b{% endif %};">
+      <span class="js-display-cell">{{ acc.branch_name }}</span>
+      <span class="js-edit-cell" hidden style="display: none;">
+        <input
+          type="text"
+          class="app-input js-edit-branch-name"
+          value="{{ acc.branch_name }}"
+          aria-label="支店名"
+          style="width: 100%; min-width: 100px;"
+        >
+      </span>
+    </td>
+    <td style="white-space: nowrap; color: {% if acc.is_active %}var(--app-text, #1e293b){% else %}#64748b{% endif %};">
+      <span class="js-display-cell">{{ acc.get_account_type_display }}</span>
+      <span class="js-edit-cell" hidden style="display: none;">
+        <select class="app-select app-input js-edit-account-type" aria-label="種別" style="min-width: 86px;">
+          {% for val, label in account_type_choices %}
+            <option value="{{ val }}" {% if acc.account_type == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </span>
+    </td>
+    <td style="white-space: nowrap; color: {% if acc.is_active %}var(--app-text, #1e293b){% else %}#64748b{% endif %};">
+      <span class="js-display-cell">{{ acc.account_number }}</span>
+      <span class="js-edit-cell" hidden style="display: none;">
+        <input
+          type="text"
+          class="app-input js-edit-account-number"
+          value="{{ acc.account_number }}"
+          aria-label="口座番号"
+          style="width: 100%; min-width: 96px;"
+        >
+      </span>
+    </td>
+    <td style="color: {% if acc.is_active %}var(--app-text, #1e293b){% else %}#64748b{% endif %};">
+      <span class="js-display-cell">{{ acc.account_holder }}</span>
+      <span class="js-edit-cell" hidden style="display: none;">
+        <input
+          type="text"
+          class="app-input js-edit-account-holder"
+          value="{{ acc.account_holder }}"
+          aria-label="口座名義"
+          style="width: 100%; min-width: 120px;"
+        >
+      </span>
+    </td>
+    <td style="text-align: center; white-space: nowrap;">
+      {% if acc.is_default %}
+        <span
+          class="bank-icon-btn"
+          style="color: #eab308; cursor: default;"
+          title="既定の口座"
+          aria-label="{{ acc.bank_name }}は既定の口座です"
+        >
+          <i class="bi bi-star-fill" aria-hidden="true"></i>
+        </span>
+      {% elif not acc.is_active %}
+        <button
+          type="button"
+          class="bank-icon-btn"
+          disabled
+          title="無効な口座は既定にできません"
+          aria-label="無効な口座は既定にできません"
+        >
+          <i class="bi bi-star" aria-hidden="true"></i>
+        </button>
+      {% else %}
+        <form
+          method="post"
+          action="{% url 'quotations:bank_account_set_default' pk=acc.pk %}"
+          class="js-set-default-form"
+          style="display: inline; margin: 0;"
+        >
+          {% csrf_token %}
+          <input type="hidden" name="show_inactive" value="{% if show_inactive %}1{% else %}0{% endif %}">
+          <button
+            type="submit"
+            class="bank-icon-btn"
+            title="既定にする"
+            aria-label="{{ acc.bank_name }}を既定にする"
+          >
+            <i class="bi bi-star" aria-hidden="true"></i>
+          </button>
+        </form>
+      {% endif %}
+    </td>
+    <td style="text-align: right; white-space: nowrap;">
+      <div class="js-row-display-actions" style="display: inline-flex; align-items: center; gap: 4px;">
+        <form
+          method="post"
+          action="{% url 'quotations:bank_account_toggle_active' pk=acc.pk %}"
+          class="js-toggle-active-form"
+          style="display: inline; margin: 0;"
+        >
+          {% csrf_token %}
+          <input type="hidden" name="show_inactive" value="{% if show_inactive %}1{% else %}0{% endif %}">
+          {% if acc.is_active %}
+            <button
+              type="submit"
+              class="bank-icon-btn"
+              title="無効にする"
+              aria-label="{{ acc.bank_name }}を無効にする"
+            >
+              <i class="bi bi-archive-fill" aria-hidden="true"></i>
+            </button>
+          {% else %}
+            <button
+              type="submit"
+              class="bank-icon-btn"
+              title="有効に戻す"
+              aria-label="{{ acc.bank_name }}を有効に戻す"
+            >
+              <i class="bi bi-archive-fill" aria-hidden="true"></i>
+            </button>
+          {% endif %}
+        </form>
+      </div>
+      <div class="js-row-edit-actions" hidden style="display: none; align-items: center; gap: 4px; justify-content: flex-end;">
+        <button
+          type="button"
+          class="bank-icon-btn bank-icon-btn--success js-edit-save"
+          title="確定"
+          aria-label="{{ acc.bank_name }}の変更を確定"
+        >
+          <i class="bi bi-check-lg" aria-hidden="true"></i>
+        </button>
+        <button
+          type="button"
+          class="bank-icon-btn js-edit-cancel"
+          title="取りやめ"
+          aria-label="{{ acc.bank_name }}の編集を取りやめ"
+        >
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+      </div>
+    </td>
+  </tr>
+{% empty %}
+  <tr>
+    <td colspan="8" style="text-align: center; color: var(--app-muted, #64748b);">
+      口座がありません。「口座を追加」を押してください。
+    </td>
+  </tr>
+{% endfor %}

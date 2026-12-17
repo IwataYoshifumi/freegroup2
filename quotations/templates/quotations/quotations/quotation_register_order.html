@@ -1,13 +1,13 @@
 {% extends "quotations/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}受注登録 — {{ quotation.display_number }} — FreeGroup2{% endblock %}
+{% block title %}受注・失注の登録 — {{ quotation.display_number }} — FreeGroup2{% endblock %}
 
 {% block content %}
 <div style="max-width: 680px; margin-left: 0; margin-right: auto; width: 100%;">
   <div class="app-page-header" style="margin-bottom: 16px;">
     <div>
-      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書の受注登録</h1>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書の受注・失注の登録</h1>
     </div>
     <div style="display: flex; align-items: center; gap: 8px;">
       {% back_link back %}
@@ -19,21 +19,41 @@
       対象の見積書：<strong>{{ quotation.display_number }} {{ quotation.title }}</strong>（{{ quotation.formatted_total }}）
     </p>
 
-    {% for w in warnings %}
-      <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 14px;">
-        {{ w }}
-      </div>
-    {% endfor %}
+    <div id="js-order-warnings" {% if selected_result == 'lost' %}hidden{% endif %}>
+      {% for w in warnings %}
+        <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 14px;">
+          {{ w }}
+        </div>
+      {% endfor %}
+    </div>
 
     <form method="post" enctype="multipart/form-data">
-      {% csrf_token %}
+      {% csrf_token %}{% hidden_back_field back %}
       {% if form.non_field_errors %}
         <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
           {{ form.non_field_errors }}
         </div>
       {% endif %}
-      <div style="display: flex; flex-direction: column; gap: 14px;">
-        {% for field in form %}
+
+      <div class="app-field" style="margin-bottom: 16px;">
+        <span class="app-field__label" style="display: block; margin-bottom: 8px; font-weight: 700; color: var(--app-text, #0f172a);">結果</span>
+        <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+          {% for val, label in available_results %}
+            <label style="display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; cursor: pointer; font-size: 15px; font-weight: 700; color: var(--app-text, #0f172a);">
+              <input type="radio"
+                     name="result"
+                     value="{{ val }}"
+                     class="js-result-radio"
+                     style="width: 18px; height: 18px;"
+                     {% if selected_result == val %}checked{% endif %}>
+              <span>{{ label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div id="js-order-fields" style="display: flex; flex-direction: column; gap: 14px;" {% if selected_result == 'lost' %}hidden{% endif %}>
+        {% for field in order_form %}
           <div class="app-field">
             <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
             {{ field }}
@@ -43,11 +63,67 @@
           </div>
         {% endfor %}
       </div>
+
+      <div id="js-lose-fields" style="display: flex; flex-direction: column; gap: 14px;" {% if selected_result != 'lost' %}hidden{% endif %}>
+        {% for field in lose_form %}
+          <div class="app-field">
+            <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+              <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ field.errors }}</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+
       <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button type="submit" class="app-btn app-btn--primary">受注として登録する</button>
-        <a href="{% url 'quotations:quotation_detail' pk=quotation.pk %}" class="app-btn">詳細に戻る</a>
+        <button type="submit" id="js-result-submit-btn" class="app-btn app-btn--success">
+          {% if selected_result == 'lost' %}失注として登録する{% else %}受注として登録する{% endif %}
+        </button>
+        {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}<a href="{% append_back_url back_detail_url back %}" class="app-btn">詳細に戻る</a>
       </div>
     </form>
   </section>
 </div>
+<script>
+  (function () {
+    var radios = document.querySelectorAll('.js-result-radio');
+    var orderBox = document.getElementById('js-order-fields');
+    var loseBox = document.getElementById('js-lose-fields');
+    var warningsBox = document.getElementById('js-order-warnings');
+    var submitBtn = document.getElementById('js-result-submit-btn');
+
+    function syncResultMode(val) {
+      var isLost = (val === 'lost');
+      if (orderBox) {
+        orderBox.hidden = isLost;
+        orderBox.style.display = isLost ? 'none' : 'flex';
+        orderBox.querySelectorAll('input, select, textarea').forEach(function (el) {
+          el.disabled = isLost;
+        });
+      }
+      if (loseBox) {
+        loseBox.hidden = !isLost;
+        loseBox.style.display = isLost ? 'flex' : 'none';
+        loseBox.querySelectorAll('input, select, textarea').forEach(function (el) {
+          el.disabled = !isLost;
+        });
+      }
+      if (warningsBox) {
+        warningsBox.hidden = isLost;
+      }
+      if (submitBtn) {
+        submitBtn.textContent = isLost ? '失注として登録する' : '受注として登録する';
+      }
+    }
+
+    var checked = document.querySelector('.js-result-radio:checked');
+    if (checked) syncResultMode(checked.value);
+    radios.forEach(function (r) {
+      r.addEventListener('change', function () {
+        if (r.checked) syncResultMode(r.value);
+      });
+    });
+  })();
+</script>
 {% endblock %}

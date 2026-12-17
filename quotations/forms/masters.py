@@ -67,18 +67,6 @@ class CompanyProfileForm(forms.ModelForm):
         self.fields["default_currency"].choices = get_enabled_currency_choices()
 
 
-class ItemCategoryForm(forms.ModelForm):
-    """品目カテゴリーの登録・編集フォーム。"""
-
-    class Meta:
-        model = ItemCategory
-        fields = ["name", "sort_order", "is_active"]
-        widgets = {
-            "name": forms.TextInput(attrs={"class": "app-input"}),
-            "sort_order": forms.NumberInput(attrs={"class": "app-input"}),
-        }
-
-
 class ItemForm(forms.ModelForm):
     """品目の登録・編集フォーム。"""
 
@@ -124,45 +112,26 @@ class ItemForm(forms.ModelForm):
             profile = CompanyProfile.load()
             self.initial.setdefault("currency", profile.default_currency)
 
-        # カテゴリー・税区分は有効なものを選べるようにする（編集時は既存の選択値を維持）
-        cat_filter = Q(is_active=True)
-        if self.instance.pk and self.instance.category_id:
-            cat_filter |= Q(pk=self.instance.category_id)
-        self.fields["category"].queryset = ItemCategory.objects.filter(cat_filter)
-        self.fields["category"].required = False
+        # カテゴリー・税区分は有効なものを選べるようにする（編集時は既存の選択値を維持、階層順「親 / 子」）
+        from quotations.services.masters import build_item_category_tree_rows
+
+        tree_cats = [
+            r["category"]
+            for r in build_item_category_tree_rows(active_only=False)
+            if r["category"].is_active
+            or (self.instance.pk and self.instance.category_id == r["category"].pk)
+        ]
+        cat_field = self.fields["category"]
+        cat_field.queryset = ItemCategory.objects.filter(
+            pk__in=[c.pk for c in tree_cats]
+        ).select_related("parent")
+        cat_field.choices = [("", "---------")] + [
+            (c.pk, c.display_hierarchy_name) for c in tree_cats
+        ]
+        cat_field.required = False
 
         tax_filter = Q(is_active=True)
         if self.instance.pk and self.instance.default_tax_category_id:
             tax_filter |= Q(pk=self.instance.default_tax_category_id)
         self.fields["default_tax_category"].queryset = TaxCategory.objects.filter(tax_filter)
         self.fields["default_tax_category"].required = False
-
-
-class BankAccountForm(forms.ModelForm):
-    """自社口座の登録・編集フォーム（無効化・削除は別操作/禁止、§5.2）。"""
-
-    class Meta:
-        model = BankAccount
-        fields = [
-            "bank_name",
-            "branch_name",
-            "account_type",
-            "account_number",
-            "account_holder",
-            "is_default",
-            "sort_order",
-        ]
-        widgets = {
-            "bank_name": forms.TextInput(attrs={"class": "app-input", "placeholder": "例: みずほ銀行"}),
-            "branch_name": forms.TextInput(attrs={"class": "app-input", "placeholder": "例: 東京営業部"}),
-            "account_type": forms.Select(attrs={"class": "app-select app-input"}),
-            "account_number": forms.TextInput(attrs={"class": "app-input", "placeholder": "例: 1234567"}),
-            "account_holder": forms.TextInput(attrs={"class": "app-input", "placeholder": "例: カ）フリーグループ"}),
-            "sort_order": forms.NumberInput(attrs={"class": "app-input"}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if self.instance.pk and not self.instance.is_active:
-            self.fields["is_default"].disabled = True
-            self.fields["is_default"].help_text = "無効な口座は既定に設定できません。"

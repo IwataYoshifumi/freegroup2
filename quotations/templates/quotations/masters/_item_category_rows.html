@@ -1,0 +1,188 @@
+{% load back_tags %}
+{% for row in category_rows %}
+  <tr
+    data-category-id="{{ row.category.pk }}"
+    data-parent-id="{{ row.category.parent_id|default:'' }}"
+    data-is-child="{% if row.is_child %}1{% else %}0{% endif %}"
+  >
+    <td
+      class="js-drag-handle"
+      draggable="true"
+      style="text-align: center; color: var(--app-muted, #64748b); cursor: grab;"
+      title="ドラッグして並び替え"
+    >
+      <i class="bi bi-grip-vertical" aria-hidden="true"></i>
+    </td>
+    <td style="{% if row.is_child %}padding-left: 36px;{% else %}padding-left: 12px;{% endif %}">
+      <div class="js-name-display" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        {% if row.is_child %}
+          <i class="bi bi-arrow-return-right" aria-hidden="true" style="color: var(--app-muted, #64748b); flex-shrink: 0;"></i>
+        {% else %}
+          {% if row.has_visible_children %}
+            <button
+              type="button"
+              class="category-toggle-btn js-toggle-children-btn"
+              data-parent-id="{{ row.category.pk }}"
+              data-category-name="{{ row.category.name }}"
+              aria-expanded="true"
+              aria-label="{{ row.category.name }}の子カテゴリを閉じる"
+              title="子カテゴリを閉じる"
+            >▼</button>
+          {% else %}
+            <span class="category-toggle-spacer" aria-hidden="true"></span>
+          {% endif %}
+          <i class="bi bi-folder-fill" aria-hidden="true" style="color: var(--app-muted, #64748b); flex-shrink: 0;"></i>
+        {% endif %}
+        <button
+          type="button"
+          class="category-name-btn js-category-name-btn"
+          style="color: {% if row.category.is_active %}var(--app-text, #1e293b){% else %}#64748b{% endif %};"
+          title="押して編集"
+          aria-label="{{ row.category.name }}（押して編集）"
+        >{{ row.category.name }}</button>
+        {% if not row.category.is_active %}
+          <span
+            class="app-badge"
+            style="font-size: 12px; padding: 2px 8px; background: #e2e8f0; color: #475569; border-radius: 999px; font-weight: 600;"
+          >無効</span>
+        {% endif %}
+      </div>
+      <div class="js-rename-box" hidden style="display: none; align-items: center; gap: 8px; flex-wrap: wrap;">
+        {% if row.is_child %}
+          <i class="bi bi-arrow-return-right" aria-hidden="true" style="color: var(--app-muted, #64748b); flex-shrink: 0;"></i>
+        {% else %}
+          {% if row.has_visible_children %}
+            <button
+              type="button"
+              class="category-toggle-btn js-toggle-children-btn"
+              data-parent-id="{{ row.category.pk }}"
+              data-category-name="{{ row.category.name }}"
+              aria-expanded="true"
+              aria-label="{{ row.category.name }}の子カテゴリを閉じる"
+              title="子カテゴリを閉じる"
+            >▼</button>
+          {% else %}
+            <span class="category-toggle-spacer" aria-hidden="true"></span>
+          {% endif %}
+          <i class="bi bi-folder-fill" aria-hidden="true" style="color: var(--app-muted, #64748b); flex-shrink: 0;"></i>
+        {% endif %}
+        <input
+          type="text"
+          class="app-input js-rename-input"
+          value="{{ row.category.name }}"
+          aria-label="{{ row.category.name }}の新しい名称"
+          style="width: auto; min-width: 180px; max-width: 260px;"
+        >
+        {% if not row.has_children %}
+          <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--app-text, #1e293b);">
+            <span>親:</span>
+            <select
+              class="app-select app-input js-rename-parent"
+              aria-label="{{ row.category.name }}の親カテゴリー"
+              style="width: auto; min-width: 170px;"
+            >
+              <option value="">なし（最上位）</option>
+              {% for p in top_parent_choices %}
+                {% if p.pk != row.category.pk %}
+                  <option value="{{ p.pk }}" {% if row.category.parent_id == p.pk %}selected{% endif %}>{{ p.name }}</option>
+                {% endif %}
+              {% endfor %}
+            </select>
+          </label>
+        {% endif %}
+        <button
+          type="button"
+          class="category-icon-btn category-icon-btn--success js-rename-save"
+          title="確定"
+          aria-label="{{ row.category.name }}の変更を確定"
+        >
+          <i class="bi bi-check-lg" aria-hidden="true"></i>
+        </button>
+        <button
+          type="button"
+          class="category-icon-btn js-rename-cancel"
+          title="取りやめ"
+          aria-label="{{ row.category.name }}の編集を取りやめ"
+        >
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="js-row-error js-inline-error" hidden></div>
+    </td>
+    <td>
+      <div class="category-actions-grid">
+        {% if not row.is_child and row.category.is_active %}
+          <button
+            type="button"
+            class="category-icon-btn js-child-add-btn"
+            data-parent-id="{{ row.category.pk }}"
+            data-parent-name="{{ row.category.name }}"
+            title="子を追加"
+            aria-label="{{ row.category.name }}に子を追加"
+          >
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+          </button>
+        {% else %}
+          <span class="category-icon-slot" aria-hidden="true"></span>
+        {% endif %}
+        <form
+          method="post"
+          action="{% url 'quotations:item_category_toggle_active' pk=row.category.pk %}"
+          class="js-toggle-active-form"
+          style="display: inline; margin: 0;"
+        >
+          {% csrf_token %}
+          <input type="hidden" name="show_inactive" value="{% if show_inactive %}1{% else %}0{% endif %}">
+          {% if row.is_child and not row.category.is_active and row.parent_is_inactive %}
+            <button
+              type="submit"
+              class="category-icon-btn"
+              disabled
+              title="親カテゴリーを有効にしてから有効にできます"
+              aria-label="{{ row.category.name }}を有効に戻す（親カテゴリーを有効にしてから操作可能）"
+            >
+              <i class="bi bi-archive-fill" aria-hidden="true"></i>
+            </button>
+          {% elif row.category.is_active %}
+            <button
+              type="submit"
+              class="category-icon-btn"
+              title="無効にする"
+              aria-label="{{ row.category.name }}を無効にする"
+            >
+              <i class="bi bi-archive-fill" aria-hidden="true"></i>
+            </button>
+          {% else %}
+            <button
+              type="submit"
+              class="category-icon-btn"
+              title="有効に戻す"
+              aria-label="{{ row.category.name }}を有効に戻す"
+            >
+              <i class="bi bi-archive-fill" aria-hidden="true"></i>
+            </button>
+          {% endif %}
+        </form>
+        {% if row.can_delete %}
+          {% url 'quotations:item_category_delete' pk=row.category.pk as delete_url %}
+          <a
+            href="{% append_back_url delete_url back %}"
+            class="category-icon-btn"
+            title="削除"
+            aria-label="{{ row.category.name }}を削除"
+          >
+            <i class="bi bi-trash-fill" aria-hidden="true"></i>
+          </a>
+        {% else %}
+          <span class="category-icon-slot" aria-hidden="true"></span>
+        {% endif %}
+      </div>
+    </td>
+  </tr>
+{% empty %}
+  <tr>
+    <td colspan="3" style="text-align: center; color: var(--app-muted, #64748b);">
+      カテゴリーはまだ登録されていません。
+    </td>
+  </tr>
+{% endfor %}

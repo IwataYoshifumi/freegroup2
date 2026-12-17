@@ -442,47 +442,7 @@ def _execute_quotation_order(
                     type(pdf_exc).__name__,
                 )
 
-        # 4. 活動を作成（失敗しても受注は成功させ、エラーログを残す）
-        created_activity: Activity | None = None
-        activity_error = False
-        try:
-            with transaction.atomic():
-                performer = _resolve_order_activity_performer(
-                    quotation, is_web=is_web, acting_user=acting_user
-                )
-                act_title = (
-                    f"受注（Web）{quotation.display_number}"
-                    if is_web
-                    else f"受注（社内）{quotation.display_number}"
-                )
-                memo_parts = [f"受付経路: {quotation.get_order_channel_display()}"]
-                if clean_orderer_name:
-                    memo_parts.append(f"発注者: {clean_orderer_name}")
-                if clean_customer_order_number:
-                    memo_parts.append(f"先方注文番号: {clean_customer_order_number}")
-                act = Activity(
-                    deal=quotation.deal,
-                    quotation=quotation,
-                    activity_type=Activity.ActivityType.OTHER,
-                    direction=Activity.Direction.INCOMING,
-                    occurred_at=quotation.closed_at,
-                    user=performer,
-                    created_by=None if is_web else acting_user,
-                    title=act_title,
-                    memo="\n".join(memo_parts),
-                )
-                act.full_clean()
-                act.save()
-                created_activity = act
-        except Exception as act_exc:
-            activity_error = True
-            logger.exception(
-                "受注時の活動記録作成に失敗しました: quotation_id=%s exception_type=%s",
-                quotation.pk,
-                type(act_exc).__name__,
-            )
-
-        # 5. 操作ログ記録（§15.1 / 付録A.10）
+        # 4. 操作ログ記録（§15.1 / 付録A.10）
         if is_web:
             ActionLog.record(
                 user=None,
@@ -549,8 +509,8 @@ def _execute_quotation_order(
 
         return QuotationOrderResult(
             quotation=quotation,
-            activity=created_activity,
-            activity_error=activity_error,
+            activity=None,
+            activity_error=False,
             receipt_attachment=receipt_attachment,
             receipt_pdf_error=receipt_pdf_error,
         )

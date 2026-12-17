@@ -5,7 +5,11 @@ from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
 
-from quotations.currencies import get_currency_spec, validate_decimal_precision_for_currency
+from quotations.currencies import (
+    format_currency_amount,
+    get_currency_spec,
+    validate_decimal_precision_for_currency,
+)
 from quotations.models.choices import DocumentItemType, RoundingMethod, TaxCategoryKind
 
 MAX_DOCUMENT_DECIMAL_AMOUNT = Decimal("9999999999999.99")
@@ -234,4 +238,42 @@ def calculate_quotation_cost_summary(quotation) -> QuotationCostSummary:
         gross_profit=gross_profit,
         gross_margin_rate=gross_margin_rate,
         missing_cost_count=missing_cost_count,
+    )
+
+
+@dataclass(frozen=True)
+class DocumentListTotal:
+    """一覧・案件詳細の税込合計表示用データ（下書きは参考額）。"""
+
+    text: str
+    is_reference: bool
+
+
+def get_document_list_total(document) -> DocumentListTotal:
+    """確定以降は確定税込合計、下書きは明細ありなら参考税込合計、明細なしは '—' を返す。"""
+    if document.status != "draft" and document.total is not None:
+        return DocumentListTotal(
+            text=format_currency_amount(document.total, document.currency),
+            is_reference=False,
+        )
+
+    if document.status != "draft":
+        return DocumentListTotal(text="—", is_reference=False)
+
+    items = _get_document_items(document)
+    has_amount_items = any(
+        row.item_type in (DocumentItemType.DETAIL, DocumentItemType.DISCOUNT)
+        for row in items
+    )
+    if not has_amount_items:
+        return DocumentListTotal(text="—", is_reference=False)
+
+    try:
+        totals = calculate_document_totals(document)
+    except ValidationError:
+        return DocumentListTotal(text="—", is_reference=False)
+
+    return DocumentListTotal(
+        text=format_currency_amount(totals.total, document.currency),
+        is_reference=True,
     )

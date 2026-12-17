@@ -29,32 +29,38 @@ class MasterScreenBugfixTests(TestCase):
 
     @override_settings(DEBUG=True)
     def test_item_category_list_and_save_redirects_return_200_under_debug(self):
-        """DEBUG=True でも品目カテゴリー一覧と登録・編集後の遷移先が 200 で開くこと。"""
+        """DEBUG=True でも品目カテゴリー一覧と削除後の遷移先が 200 で開くこと。"""
+        import json
+
         list_url = reverse("quotations:item_category_list")
         res = self.client.get(list_url)
         self.assertEqual(res.status_code, 200)
         self.assertContains(res, "品目カテゴリー一覧")
 
-        # 登録後のリダイレクト先（カテゴリー一覧）も 200 で開く
         create_res = self.client.post(
-            reverse("quotations:item_category_create"),
-            {"name": "サーバー", "sort_order": 1, "is_active": True},
-            follow=True,
+            reverse("quotations:item_category_inline_create"),
+            data=json.dumps({"name": "サーバー", "parent_id": None}),
+            content_type="application/json",
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
         self.assertEqual(create_res.status_code, 200)
-        self.assertRedirects(create_res, list_url)
-        self.assertContains(create_res, "サーバー")
-
         cat = ItemCategory.objects.get(name="サーバー")
-        # 編集後のリダイレクト先（カテゴリー一覧）も 200 で開く
+
         edit_res = self.client.post(
-            reverse("quotations:item_category_edit", kwargs={"pk": cat.pk}),
-            {"name": "サーバー機器", "sort_order": 2, "is_active": True},
-            follow=True,
+            reverse("quotations:item_category_inline_rename", kwargs={"pk": cat.pk}),
+            data=json.dumps({"name": "サーバー機器"}),
+            content_type="application/json",
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
         self.assertEqual(edit_res.status_code, 200)
-        self.assertRedirects(edit_res, list_url)
-        self.assertContains(edit_res, "サーバー機器")
+
+        del_res = self.client.post(
+            reverse("quotations:item_category_delete", kwargs={"pk": cat.pk}),
+            follow=True,
+        )
+        self.assertEqual(del_res.status_code, 200)
+        self.assertRedirects(del_res, list_url)
+        self.assertFalse(ItemCategory.objects.filter(pk=cat.pk).exists())
 
     @override_settings(DEBUG=True)
     def test_item_detail_and_save_redirects_return_200_under_debug(self):

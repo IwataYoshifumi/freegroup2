@@ -300,6 +300,7 @@ def update_quotation_item(
 
         old_item_type = row.item_type
         old_tax_cat_id = row.tax_category_id
+        old_parent_id = row.parent_id
         for attr, val in (
             ("parent", parent),
             ("item_type", item_type),
@@ -354,6 +355,48 @@ def update_quotation_item(
         ):
             _delete_attachments_for_items([row.id])
         row.save()
+
+        if parent is not _UNSET and sort_order is _UNSET and old_parent_id != row.parent_id:
+            if row.parent_id is not None:
+                max_sort = (
+                    QuotationItem.objects.filter(
+                        quotation=quotation, parent_id=row.parent_id
+                    )
+                    .exclude(pk=row.pk)
+                    .aggregate(m=Max("sort_order"))["m"]
+                )
+                row.sort_order = 1 if max_sort is None else max_sort + 1
+                row.save(update_fields=["sort_order"])
+            elif old_parent_id is not None:
+                top_anc_id = old_parent_id
+                seen = set()
+                while top_anc_id and top_anc_id not in seen:
+                    seen.add(top_anc_id)
+                    p_id = (
+                        QuotationItem.objects.filter(pk=top_anc_id, quotation=quotation)
+                        .values_list("parent_id", flat=True)
+                        .first()
+                    )
+                    if p_id is None:
+                        break
+                    top_anc_id = p_id
+                top_siblings = list(
+                    QuotationItem.objects.filter(
+                        quotation=quotation, parent_id__isnull=True
+                    )
+                    .exclude(pk=row.pk)
+                    .order_by("sort_order", "id")
+                )
+                insert_idx = len(top_siblings)
+                for idx, sib in enumerate(top_siblings):
+                    if sib.pk == top_anc_id:
+                        insert_idx = idx + 1
+                        break
+                top_siblings.insert(insert_idx, row)
+                for order_no, sib in enumerate(top_siblings, start=1):
+                    if sib.sort_order != order_no or sib.pk == row.pk:
+                        sib.sort_order = order_no
+                        sib.save(update_fields=["sort_order"])
 
         # 親項目を変更した場合、配下の子孫行を含めて階層上限を再検証する（§5.5 / §14-18）
         if parent is not _UNSET:

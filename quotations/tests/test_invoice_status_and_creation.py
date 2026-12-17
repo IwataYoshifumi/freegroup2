@@ -264,7 +264,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
         self.assertEqual(inv1.issued_on, timezone.localdate())
         self.assertEqual(inv1.amount_rounding, RoundingMethod.CEIL)
         self.assertEqual(inv1.note, "既定の請求備考")
-        self.assertEqual(inv1.bank_account, self.bank)
+        self.assertEqual(list(inv1.bank_accounts.all()), [self.bank])
         self.assertEqual(inv1.attachments.count(), 0)
 
         inv_items = [tr.item for tr in build_invoice_item_tree_rows(inv1)]
@@ -518,12 +518,14 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
 
     def test_finalize_validation_requires_bank_account_and_details(self):
         """確定条件：口座必須・有効口座なし不可・明細必須・負の対象額不可を確認。"""
-        # 口座未設定
+        # 口座未設定（かつ既定口座なし）
+        self.bank.is_default = False
+        self.bank.save(update_fields=["is_default"])
         inv = create_invoice(
             self.sales_user,
             title="口座チェック",
             company=self.company,
-            bank_account=None,
+            bank_accounts=[],
             due_on=date(2027, 1, 31),
         )
         # 明細なし -> 失敗
@@ -539,17 +541,17 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
             unit_price=Decimal("10000"),
             tax_category=self.tax10,
         )
-        # 口座未設定 -> 失敗
+        # 口座未設定かつ既定なし -> 失敗
         with self.assertRaises(ValidationError):
             finalize_invoice(inv, self.sales_user)
 
         # 有効口座が 0 件の場合のメッセージ
         BankAccount.objects.update(is_active=False)
-        with self.assertRaisesMessage(ValidationError, "自社設定で振込先口座を登録してください"):
+        with self.assertRaisesMessage(ValidationError, "自社口座で口座を登録してください"):
             finalize_invoice(inv, self.sales_user)
-        BankAccount.objects.filter(pk=self.bank.pk).update(is_active=True)
+        BankAccount.objects.filter(pk=self.bank.pk).update(is_active=True, is_default=True)
 
-        inv = update_invoice_header(inv, self.sales_user, bank_account=self.bank)
+        inv = update_invoice_header(inv, self.sales_user, bank_accounts=[self.bank])
         inv = finalize_invoice(inv, self.sales_user)
         self.assertEqual(inv.status, InvoiceStatus.FINALIZED)
 
@@ -721,3 +723,91 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
         )
         with self.assertRaises(ValidationError):
             reissue_invoice(inv_arch, self.sales_user)
+
+    def test_multi_bank_accounts_defaults_limit_snapshot_and_pdf(self):
+        """複数振込先口座の既定自動設定・最大5件制限・確定時固定・PDF出力・詳細表示を確認。"""
+        from django.urls import reverse
+        from quotations.services.pdf import generate_invoice_pdf_bytes
+        from quotations.tests.test_quotation_pdf import extract_pdf_text_per_page
+
+        # 既定口座を合計6件用意（self.bank + 追加5件）
+        extra_banks = []
+        for i in range(2, 7):
+            extra_banks.append(
+                BankAccount.objects.create(
+                    bank_name=f"第{i}銀行",
+                    branch_name=f"第{i}支店",
+                    account_type=BankAccountType.ORDINARY,
+                    account_number=f"200000{i}",
+                    account_holder="カ）テスト",
+                    is_default=True,
+                    is_active=True,
+                    sort_order=i,
+                )
+            )
+        self.bank.sort_order = 1
+        self.bank.save(update_fields=["sort_order"])
+
+        # 1. 既定が6件あるとき、請求書作成では並び順の先頭5件が入る
+        inv_auto = create_invoice(
+            self.sales_user,
+            title="複数既定自動設定",
+            company=self.company,
+            due_on=date(2027, 1, 31),
+        )
+        selected_ids = list(
+            inv_auto.bank_accounts.order_by("sort_order", "id").values_list("pk", flat=True)
+        )
+        self.assertEqual(len(selected_ids), 5)
+        self.assertNotIn(extra_banks[-1].pk, selected_ids)
+
+        # 2. 6件目を選ぼうとすると拒否される
+        all_six = [self.bank] + extra_banks
+        with self.assertRaisesMessage(ValidationError, "最大5件"):
+            update_invoice_header(inv_auto, self.sales_user, bank_accounts=all_six)
+
+        # 3. 既定がないときは空で作られ、確定時に既定がなければ確定できない
+        BankAccount.objects.update(is_default=False)
+        inv_empty = create_invoice(
+            self.sales_user,
+            title="既定なし作成",
+            company=self.company,
+            due_on=date(2027, 1, 31),
+        )
+        self.assertEqual(inv_empty.bank_accounts.count(), 0)
+        add_invoice_item(
+            inv_empty,
+            self.sales_user,
+            item_type=DocumentItemType.DETAIL,
+            name="品目1",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        with self.assertRaises(ValidationError):
+            finalize_invoice(inv_empty, self.sales_user)
+
+        # 4. 振込先が空の下書きでも、有効な既定口座を2件設定すれば自動で入って確定できる
+        BankAccount.objects.filter(pk__in=[self.bank.pk, extra_banks[0].pk]).update(is_default=True)
+        inv_empty = finalize_invoice(inv_empty, self.sales_user)
+        self.assertEqual(inv_empty.status, InvoiceStatus.FINALIZED)
+        self.assertIn(self.bank.bank_name, inv_empty.bank_account_text)
+        self.assertIn(extra_banks[0].bank_name, inv_empty.bank_account_text)
+
+        # 5. 複数の口座が請求書PDFに出ること
+        pdf_text = "\n".join(extract_pdf_text_per_page(generate_invoice_pdf_bytes(inv_empty)))
+        self.assertIn(self.bank.bank_name, pdf_text)
+        self.assertIn(extra_banks[0].bank_name, pdf_text)
+
+        # 6. 確定後に口座名変更・無効化しても請求書の口座表示が変わらないこと
+        orig_bank_text = inv_empty.bank_account_text
+        self.bank.bank_name = "改名後銀行"
+        self.bank.is_active = False
+        self.bank.is_default = False
+        self.bank.save()
+        inv_empty.refresh_from_db()
+        self.assertEqual(inv_empty.bank_account_text, orig_bank_text)
+        self.client.force_login(self.sales_user)
+        detail_res = self.client.get(reverse("quotations:invoice_detail", kwargs={"pk": inv_empty.pk}))
+        self.assertContains(detail_res, "第2銀行")
+        self.assertNotContains(detail_res, "改名後銀行")

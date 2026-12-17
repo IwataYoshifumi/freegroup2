@@ -50,7 +50,7 @@
         <select name="category" class="app-select app-input">
           <option value="">すべて</option>
           {% for cat in categories %}
-            <option value="{{ cat.pk }}" {% if current_category == cat.pk|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
+            <option value="{{ cat.pk }}" {% if current_category == cat.pk|stringformat:"s" %}selected{% endif %}>{{ cat.display_hierarchy_name }}</option>
           {% endfor %}
         </select>
       </div>
@@ -84,7 +84,7 @@
               <td>{{ row.item.name }}</td>
               <td>{{ row.item.model_number|default:"-" }}</td>
               <td>{{ row.item.maker_name|default:"-" }}</td>
-              <td>{{ row.item.category.name|default:"-" }}</td>
+              <td>{{ row.item.category.display_hierarchy_name|default:"-" }}</td>
               <td>{{ row.item.unit|default:"-" }}</td>
               <td>{{ row.currency_display }}</td>
               <td style="text-align: right;">{{ row.unit_price_display }}</td>

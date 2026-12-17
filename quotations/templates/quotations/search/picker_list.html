@@ -16,6 +16,12 @@
   </div>
 
   <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+    {% if filter_company %}
+      <div class="app-alert app-alert--info" style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+        <span>{{ filter_company.organization }}の担当者に絞っています</span>
+        <a href="{{ clear_company_filter_url }}" class="app-btn app-btn--outline-secondary app-btn--sm">すべての担当者を表示</a>
+      </div>
+    {% endif %}
     <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
       <input type="hidden" name="next" value="{{ next_url }}">
       <input type="hidden" name="param" value="{{ param_name }}">
@@ -54,7 +60,12 @@
           {% empty %}
             <tr>
               <td colspan="{{ table_headers|length|add:1 }}" style="text-align: center; color: var(--app-muted, #64748b);">
-                該当する候補はありません。
+                {% if filter_company %}
+                  この会社に登録された担当者はいません
+                  <a href="{{ clear_company_filter_url }}" style="margin-left: 8px;">すべての担当者を表示</a>
+                {% else %}
+                  該当する候補はありません。
+                {% endif %}
               </td>
             </tr>
           {% endfor %}

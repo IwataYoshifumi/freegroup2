@@ -1,7 +1,8 @@
 """マスタ系（自社設定・自社口座・税区分・品目カテゴリー・品目）のサービス関数。"""
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Exists, Max, OuterRef
 
 from actionlogs.models import ActionLog
 from quotations.models.bank_account import BankAccount
@@ -157,24 +158,159 @@ def save_item(item, user) -> object:
     return item
 
 
+def build_item_category_tree_rows(*, active_only: bool = False) -> list[dict]:
+    """品目カテゴリーを階層順（親 → その子 → 次の親）で返す。"""
+    from quotations.models import Item, ItemCategory
+
+    qs = (
+        ItemCategory.objects.select_related("parent")
+        .annotate(
+            has_items=Exists(Item.objects.filter(category_id=OuterRef("pk"))),
+            has_any_children=Exists(ItemCategory.objects.filter(parent_id=OuterRef("pk"))),
+        )
+        .order_by("sort_order", "id")
+    )
+    if active_only:
+        qs = qs.filter(is_active=True)
+    all_cats = list(qs)
+    top_cats = [c for c in all_cats if c.parent_id is None]
+    children_map: dict = {}
+    for c in all_cats:
+        if c.parent_id is not None:
+            children_map.setdefault(c.parent_id, []).append(c)
+
+    rows: list[dict] = []
+    top_len = len(top_cats)
+    for t_idx, parent in enumerate(top_cats):
+        children = children_map.get(parent.id, [])
+        parent_has_children = bool(getattr(parent, "has_any_children", bool(children)))
+        parent_has_items = bool(getattr(parent, "has_items", False))
+        rows.append(
+            {
+                "category": parent,
+                "is_child": False,
+                "has_children": parent_has_children,
+                "has_visible_children": bool(children),
+                "can_delete": not parent_has_children and not parent_has_items,
+                "parent_is_inactive": False,
+                "display_name": parent.display_hierarchy_name,
+                "can_move_up": t_idx > 0,
+                "can_move_down": t_idx < top_len - 1,
+            }
+        )
+        c_len = len(children)
+        for c_idx, child in enumerate(children):
+            child_has_children = bool(getattr(child, "has_any_children", False))
+            child_has_items = bool(getattr(child, "has_items", False))
+            rows.append(
+                {
+                    "category": child,
+                    "is_child": True,
+                    "has_children": child_has_children,
+                    "has_visible_children": False,
+                    "can_delete": not child_has_children and not child_has_items,
+                    "parent_is_inactive": not parent.is_active,
+                    "display_name": child.display_hierarchy_name,
+                    "can_move_up": c_idx > 0,
+                    "can_move_down": c_idx < c_len - 1,
+                }
+            )
+    return rows
+
+
+def delete_item_category(category_or_id, user) -> str:
+    """未使用（品目 0 件かつ子 0 件）の品目カテゴリーを排他取得して物理削除し、操作ログに記録する。"""
+    from quotations.models import Item, ItemCategory
+    from quotations.permissions import is_document_admin
+
+    if not user or not user.is_authenticated or not (
+        user.has_perm("quotations.manage_item") or is_document_admin(user)
+    ):
+        raise PermissionDenied("品目カテゴリーを削除する権限がありません。")
+
+    cat_id = getattr(category_or_id, "pk", category_or_id)
+    with transaction.atomic():
+        cat = ItemCategory.objects.select_for_update().filter(pk=cat_id).first()
+        if cat is None:
+            raise ValidationError("指定されたカテゴリが見つかりません。")
+        if Item.objects.filter(category_id=cat.pk).exists():
+            raise ValidationError("品目が登録されているカテゴリは削除できません。")
+        if ItemCategory.objects.filter(parent_id=cat.pk).exists():
+            raise ValidationError("子があるカテゴリは削除できません。")
+
+        deleted_name = cat.name
+        deleted_snapshot = {
+            "id": str(cat.pk),
+            "name": cat.name,
+            "parent_id": str(cat.parent_id) if cat.parent_id else None,
+            "sort_order": cat.sort_order,
+            "is_active": cat.is_active,
+        }
+        ActionLog.record(
+            user=user,
+            action="item_category_deleted",
+            content_object=cat,
+            object_repr=deleted_name,
+            data={"deleted": deleted_snapshot},
+        )
+        cat.delete()
+    return deleted_name
+
+
 def save_item_category(category, user) -> object:
-    """品目カテゴリーを検証・保存し、操作ログに記録する（§15.1）。"""
+    """品目カテゴリーを検証・保存し、親無効化時は子も無効化して操作ログに記録する（§15.1）。"""
+    from quotations.models import ItemCategory
+
     with transaction.atomic():
         before = None
+        is_new = category.pk is None
+        parent_changed = False
         if category.pk:
-            from quotations.models import ItemCategory
-
-            orig = ItemCategory.objects.filter(pk=category.pk).first()
+            orig = ItemCategory.objects.select_for_update().filter(pk=category.pk).first()
             if orig is not None:
                 before = {
                     "name": orig.name,
+                    "parent_id": str(orig.parent_id) if orig.parent_id else None,
                     "sort_order": orig.sort_order,
                     "is_active": orig.is_active,
                 }
+                parent_changed = orig.parent_id != category.parent_id
+
+        if is_new or parent_changed:
+            max_sort = ItemCategory.objects.filter(
+                parent_id=category.parent_id
+            ).aggregate(m=Max("sort_order"))["m"]
+            category.sort_order = 1 if max_sort is None else max_sort + 1
+
         category.full_clean()
         category.save()
+
+        deactivated_children = []
+        if not category.is_active and category.parent_id is None:
+            active_children = list(
+                ItemCategory.objects.select_for_update().filter(
+                    parent_id=category.pk, is_active=True
+                )
+            )
+            for child in active_children:
+                child.is_active = False
+                child.save(update_fields=["is_active"])
+                deactivated_children.append(str(child.pk))
+                ActionLog.record(
+                    user=user,
+                    action="item_category_updated",
+                    content_object=child,
+                    object_repr=child.name,
+                    data={
+                        "before": {"is_active": True},
+                        "after": {"is_active": False},
+                        "deactivated_by_parent_id": str(category.pk),
+                    },
+                )
+
         after = {
             "name": category.name,
+            "parent_id": str(category.parent_id) if category.parent_id else None,
             "sort_order": category.sort_order,
             "is_active": category.is_active,
         }
@@ -183,9 +319,91 @@ def save_item_category(category, user) -> object:
             action="item_category_updated",
             content_object=category,
             object_repr=category.name,
-            data={"before": before, "after": after},
+            data={
+                "before": before,
+                "after": after,
+                "deactivated_children": deactivated_children,
+            },
         )
     return category
+
+
+def reorder_item_categories(user, *, parent_id=None, ordered_ids: list) -> list:
+    """同じ親カテゴリー配下（または最上位）の並び順を一括更新し操作ログに記録する。"""
+    from quotations.models import ItemCategory
+    from quotations.permissions import is_document_admin
+
+    if not user or not user.is_authenticated or not (
+        user.has_perm("quotations.manage_item") or is_document_admin(user)
+    ):
+        raise PermissionDenied("品目カテゴリーを並べ替える権限がありません。")
+
+    norm_parent_id = parent_id or None
+    with transaction.atomic():
+        siblings = list(
+            ItemCategory.objects.select_for_update()
+            .filter(parent_id=norm_parent_id)
+            .order_by("sort_order", "id")
+        )
+        sibling_map = {str(s.pk): s for s in siblings}
+        ordered_strs = [str(x) for x in ordered_ids]
+        if len(ordered_strs) != len(siblings) or set(ordered_strs) != set(sibling_map.keys()):
+            raise ValidationError("同じ親のカテゴリをすべて指定してください。")
+
+        updated_rows = []
+        for idx, cid in enumerate(ordered_strs, start=1):
+            row = sibling_map[cid]
+            if row.sort_order != idx:
+                row.sort_order = idx
+                row.save(update_fields=["sort_order"])
+            updated_rows.append(row)
+
+        if updated_rows:
+            ActionLog.record(
+                user=user,
+                action="item_category_reordered",
+                content_object=updated_rows[0],
+                object_repr=updated_rows[0].name,
+                data={
+                    "parent_id": str(norm_parent_id) if norm_parent_id else None,
+                    "ordered_ids": ordered_strs,
+                },
+            )
+    return updated_rows
+
+
+def move_item_category(category_or_id, user, *, direction: str):
+    """同じ親の中でカテゴリーを 1 つ上または下へ移動する。"""
+    from quotations.models import ItemCategory
+    from quotations.permissions import is_document_admin
+
+    if not user or not user.is_authenticated or not (
+        user.has_perm("quotations.manage_item") or is_document_admin(user)
+    ):
+        raise PermissionDenied("品目カテゴリーを並べ替える権限がありません。")
+
+    cat_id = category_or_id.id if isinstance(category_or_id, ItemCategory) else category_or_id
+    with transaction.atomic():
+        target = ItemCategory.objects.select_for_update().get(pk=cat_id)
+        siblings = list(
+            ItemCategory.objects.select_for_update()
+            .filter(parent_id=target.parent_id)
+            .order_by("sort_order", "id")
+        )
+        idx = next((i for i, s in enumerate(siblings) if s.pk == target.pk), None)
+        if idx is None:
+            return target
+        swap_idx = idx - 1 if direction == "up" else idx + 1
+        if swap_idx < 0 or swap_idx >= len(siblings):
+            return target
+        siblings[idx], siblings[swap_idx] = siblings[swap_idx], siblings[idx]
+        reorder_item_categories(
+            user,
+            parent_id=target.parent_id,
+            ordered_ids=[s.pk for s in siblings],
+        )
+        target.refresh_from_db()
+        return target
 
 
 def _snapshot_bank_account(account: BankAccount) -> dict:
@@ -208,18 +426,16 @@ def save_bank_account(account: BankAccount, user) -> BankAccount:
 
     with transaction.atomic():
         before = None
+        is_new = True
         if account.pk:
             orig = BankAccount.objects.select_for_update().filter(pk=account.pk).first()
             if orig is not None:
                 before = _snapshot_bank_account(orig)
+                is_new = False
 
-        if account.is_default and account.is_active:
-            qs = BankAccount.objects.select_for_update().filter(is_default=True)
-            if account.pk:
-                qs = qs.exclude(pk=account.pk)
-            for old in qs:
-                old.is_default = False
-                old.save(update_fields=["is_default"])
+        if is_new and account.sort_order == 0:
+            max_sort = BankAccount.objects.aggregate(m=Max("sort_order"))["m"]
+            account.sort_order = 1 if max_sort is None else max_sort + 1
 
         account.full_clean()
         account.save()
@@ -236,7 +452,7 @@ def save_bank_account(account: BankAccount, user) -> BankAccount:
 
 
 def switch_default_bank_account(account_or_id, user) -> BankAccount:
-    """既定の自社口座を切り替える（有効な口座のみ・常に高々1件、§5.2 / §15.1）。"""
+    """自社口座の既定フラグを切り替える（有効な口座のみ・複数既定可、§5.2 / §15.1）。"""
     acc_id = account_or_id.id if isinstance(account_or_id, BankAccount) else account_or_id
 
     with transaction.atomic():
@@ -244,17 +460,7 @@ def switch_default_bank_account(account_or_id, user) -> BankAccount:
         if not locked.is_active:
             raise ValidationError("無効な口座は既定にできません。")
 
-        old_defaults = list(
-            BankAccount.objects.select_for_update()
-            .filter(is_default=True)
-            .exclude(pk=locked.pk)
-        )
-        old_ids = [str(ba.id) for ba in old_defaults]
-        for old in old_defaults:
-            old.is_default = False
-            old.save(update_fields=["is_default"])
-
-        locked.is_default = True
+        locked.is_default = not locked.is_default
         locked.full_clean()
         locked.save(update_fields=["is_default"])
 
@@ -264,9 +470,9 @@ def switch_default_bank_account(account_or_id, user) -> BankAccount:
             content_object=locked,
             object_repr=str(locked),
             data={
-                "operation": "switch_default",
-                "old_default_ids": old_ids,
-                "new_default_id": str(locked.id),
+                "operation": "toggle_default",
+                "account_id": str(locked.id),
+                "is_default": locked.is_default,
             },
         )
     return locked
@@ -298,3 +504,42 @@ def toggle_bank_account_active(account_or_id, user) -> BankAccount:
             },
         )
     return locked
+
+
+def reorder_bank_accounts(user, *, ordered_ids: list) -> list[BankAccount]:
+    """自社口座の並び順を一括更新し操作ログに記録する。"""
+    from quotations.permissions import is_document_admin
+
+    if not user or not user.is_authenticated or not (
+        user.has_perm("quotations.manage_company_profile") or is_document_admin(user)
+    ):
+        raise PermissionDenied("自社口座を並べ替える権限がありません。")
+
+    with transaction.atomic():
+        all_accounts = list(
+            BankAccount.objects.select_for_update().order_by("sort_order", "id")
+        )
+        acc_map = {str(a.pk): a for a in all_accounts}
+        ordered_strs = [str(x) for x in ordered_ids]
+        if len(ordered_strs) != len(set(ordered_strs)) or any(
+            cid not in acc_map for cid in ordered_strs
+        ):
+            raise ValidationError("並び替える口座の指定が不正です。")
+
+        new_order = [acc_map[cid] for cid in ordered_strs] + [
+            a for a in all_accounts if str(a.pk) not in set(ordered_strs)
+        ]
+        for idx, acc in enumerate(new_order, start=1):
+            if acc.sort_order != idx:
+                acc.sort_order = idx
+                acc.save(update_fields=["sort_order"])
+
+        if new_order:
+            ActionLog.record(
+                user=user,
+                action="bank_account_reordered",
+                content_object=new_order[0],
+                object_repr=str(new_order[0]),
+                data={"ordered_ids": [str(a.pk) for a in new_order]},
+            )
+    return new_order

@@ -100,7 +100,6 @@ class InvoiceAdmin(admin.ModelAdmin):
         "company",
         "person",
         "previous_person",
-        "bank_account",
         "finalized_by",
         "created_by",
         "updated_by",

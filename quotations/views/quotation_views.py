@@ -7,6 +7,7 @@ from urllib.parse import quote, urlencode
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import FileResponse, HttpResponse
@@ -18,7 +19,6 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.generic import ListView
 
-from activities.permissions import visible_activities_for
 from attachments.models import Attachment
 from attachments.permissions import can_delete_attachment
 from back_navigator.back_navigator import BackNavigator
@@ -55,6 +55,7 @@ from quotations.permissions import (
     visible_quotations_for,
 )
 from quotations.services import (
+    build_document_attachment_rows,
     build_quotation_email_defaults,
     build_quotation_item_tree_rows,
     build_quotation_pdf_filename,
@@ -62,9 +63,14 @@ from quotations.services import (
     calculate_document_totals,
     cancel_quotation,
     cancel_quotation_order,
+    set_quotation_archived,
     copy_quotation,
     create_quotation,
     finalize_quotation,
+    format_action_log_row,
+    get_document_history_queryset,
+    get_document_history_rows,
+    get_quotation_finalize_blocker,
     generate_quotation_pdf_bytes,
     get_canonical_order_receipt_attachment,
     get_canonical_quotation_pdf_attachment,
@@ -175,6 +181,12 @@ class _QuotationObjectMixin(LoginRequiredMixin):
         return quotation
 
 
+
+def _redirect_to_quotation_detail(request, pk):
+    url = reverse("quotations:quotation_detail", kwargs={"pk": pk})
+    return redirect(BackNavigator(request).append_url(url))
+
+
 class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
     """見積一覧画面（§6.7 / §16.1 #1）。"""
 
@@ -214,14 +226,14 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
                     q_filter |= Q(number__icontains=base, branch_no=int(branch))
             qs = qs.filter(q_filter).distinct()
 
-        status_filter = (self.request.GET.get("status") or "").strip()
-        if status_filter == "expired":
-            qs = qs.filter(
-                status__in=[QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED],
-                valid_until__lt=timezone.localdate(),
-            )
-        elif status_filter in QuotationStatus.values:
-            qs = qs.filter(status=status_filter)
+        raw_statuses = self.request.GET.getlist("status")
+        selected_statuses = [s for s in raw_statuses if s in QuotationStatus.values]
+        if selected_statuses:
+            qs = qs.filter(status__in=selected_statuses)
+
+        include_archived = self.request.GET.get("include_archived") == "1"
+        if not include_archived:
+            qs = qs.filter(is_archived=False)
 
         deal_filter = (self.request.GET.get("deal_filter") or "").strip()
         if deal_filter == "none":
@@ -254,24 +266,50 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         return qs.order_by(*sort_map.get(sort_key, ["-issued_on", "-created_at"]))
 
     def get_context_data(self, **kwargs):
+        from django.db.models import prefetch_related_objects
+        from quotations.services.calculation import get_document_list_total
+
         context = super().get_context_data(**kwargs)
+        page_quotations = list(context["quotations"])
+        prefetch_related_objects(page_quotations, "items__tax_category")
+        for q in page_quotations:
+            q.list_total_info = get_document_list_total(q)
+        context["quotations"] = page_quotations
+
         back = BackNavigator(self.request)
         back.push_current(
             title="見積一覧",
-            keys=["q", "status", "deal_filter", "date_from", "date_to", "sort", "page"],
+            keys=[
+                "q",
+                "status",
+                "include_archived",
+                "filter_submitted",
+                "deal_filter",
+                "date_from",
+                "date_to",
+                "sort",
+                "page",
+            ],
         )
         context["back"] = back
         context["active_menu"] = "quotations:quotation_list"
         context["can_create"] = self.request.user.has_perm(
             "quotations.add_quotation"
         ) or is_document_admin(self.request.user)
-        context["status_choices"] = [
-            ("", "すべて"),
-            *QuotationStatus.choices,
-            ("expired", "失効（確定・提出済で期限切れ）"),
-        ]
+        context["status_choices"] = list(QuotationStatus.choices)
+        filter_submitted = self.request.GET.get("filter_submitted") == "1"
+        raw_statuses = self.request.GET.getlist("status")
+        selected_statuses = [s for s in raw_statuses if s in QuotationStatus.values]
+        if selected_statuses:
+            checked_statuses = set(selected_statuses)
+        elif filter_submitted:
+            checked_statuses = set()
+        else:
+            checked_statuses = set(QuotationStatus.values)
+        context["checked_statuses"] = checked_statuses
+        context["selected_status_count"] = len(checked_statuses)
+        context["include_archived"] = self.request.GET.get("include_archived") == "1"
         context["current_q"] = self.request.GET.get("q", "")
-        context["current_status"] = self.request.GET.get("status", "")
         context["current_deal_filter"] = self.request.GET.get("deal_filter", "")
         context["current_date_from"] = self.request.GET.get("date_from", "")
         context["current_date_to"] = self.request.GET.get("date_to", "")
@@ -294,17 +332,18 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
 
     template_name = "quotations/quotations/quotation_wizard_step1.html"
 
-    def _build_picker_urls(self):
+    def _build_picker_urls(self, company=None):
         return_url = reverse("quotations:quotation_create") + "?keep=1"
         search_company_url = (
             reverse("quotations:search_companies")
             + "?"
             + urlencode({"next": return_url, "param": "company_id"})
         )
+        person_params = {"next": return_url, "param": "person_id"}
+        if company is not None:
+            person_params["company_id"] = str(company.pk)
         search_person_url = (
-            reverse("quotations:search_persons")
-            + "?"
-            + urlencode({"next": return_url, "param": "person_id"})
+            reverse("quotations:search_persons") + "?" + urlencode(person_params)
         )
         return search_company_url, search_person_url
 
@@ -350,7 +389,9 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
             ).first()
             if comp is not None:
                 new_company_id = str(comp.pk)
-                if new_company_id != prev_company_id:
+                if new_company_id != prev_company_id and (
+                    not state.get("locked_from_deal") or prev_company_id
+                ):
                     _reset_wizard_deal_selection(state)
                 state["company_id"] = new_company_id
 
@@ -362,7 +403,9 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
             )
             if person_obj is not None:
                 new_person_id = str(person_obj.pk)
-                if new_person_id != prev_person_id:
+                if new_person_id != prev_person_id and (
+                    not state.get("locked_from_deal") or prev_person_id
+                ):
                     _reset_wizard_deal_selection(state)
                 state["person_id"] = new_person_id
                 # パーソン選択時は所属する有効な会社を自動補完する（所属会社がなければ空のまま）
@@ -371,14 +414,17 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
                     surv_company = pc.company.get_surviving_company()
                     if surv_company.status == Company.Status.ACTIVE:
                         new_company_id = str(surv_company.pk)
-                        if new_company_id != prev_company_id:
+                        if new_company_id != prev_company_id and not state.get(
+                            "locked_from_deal"
+                        ):
                             _reset_wizard_deal_selection(state)
                         state["company_id"] = new_company_id
 
         request.session[QUOTATION_WIZARD_SESSION_KEY] = state
         company, person, deal = _resolve_wizard_entities(state, request.user)
-        search_company_url, search_person_url = self._build_picker_urls()
+        search_company_url, search_person_url = self._build_picker_urls(company=company)
 
+        back = BackNavigator(request)
         return render(
             request,
             self.template_name,
@@ -387,10 +433,11 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
                 "person": person,
                 "deal": deal,
                 "locked_from_deal": bool(state.get("locked_from_deal")),
+                "skip_deal_step": bool(state.get("locked_from_deal") and deal is not None),
                 "search_company_url": search_company_url,
                 "search_person_url": search_person_url,
                 "error_message": "",
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:quotation_list",
             },
         )
@@ -411,9 +458,10 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
             request.session[QUOTATION_WIZARD_SESSION_KEY] = state
             return redirect(reverse("quotations:quotation_create") + "?keep=1")
 
+        back = BackNavigator(request)
         company, person, deal = _resolve_wizard_entities(state, request.user)
         if company is None and person is None:
-            search_company_url, search_person_url = self._build_picker_urls()
+            search_company_url, search_person_url = self._build_picker_urls(company=company)
             return render(
                 request,
                 self.template_name,
@@ -422,16 +470,21 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
                     "person": person,
                     "deal": deal,
                     "locked_from_deal": bool(state.get("locked_from_deal")),
+                    "skip_deal_step": bool(state.get("locked_from_deal") and deal is not None),
                     "search_company_url": search_company_url,
                     "search_person_url": search_person_url,
                     "error_message": "宛先会社または相手先担当者のどちらかを選択してください。",
-                    "back": BackNavigator(request),
+                    "back": back,
                     "active_menu": "quotations:quotation_list",
                 },
             )
 
         request.session[QUOTATION_WIZARD_SESSION_KEY] = state
-        return redirect(reverse("quotations:quotation_create_step2"))
+        if state.get("locked_from_deal") and deal is not None:
+            next_url = reverse("quotations:quotation_create_step3")
+        else:
+            next_url = reverse("quotations:quotation_create_step2")
+        return redirect(back.append_url(next_url) if back.back_exist else next_url)
 
 
 class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
@@ -456,10 +509,14 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
 
     def get(self, request):
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
-        company, person, _ = _resolve_wizard_entities(state, request.user)
+        company, person, deal = _resolve_wizard_entities(state, request.user)
         if company is None and person is None:
             messages.warning(request, "先にステップ 1 で宛先（会社または担当者）を選択してください。")
             return redirect(reverse("quotations:quotation_create"))
+        if state.get("locked_from_deal") and deal is not None:
+            back = BackNavigator(request)
+            step3_url = reverse("quotations:quotation_create_step3")
+            return redirect(back.append_url(step3_url) if back.back_exist else step3_url)
 
         picked_deal_id = (request.GET.get("deal_id") or "").strip()
         if picked_deal_id:
@@ -596,6 +653,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
             return redirect(reverse("quotations:quotation_create"))
 
         form = QuotationWizardContentForm(initial=self._build_initial_from_state(state))
+        skip_deal_step = bool(state.get("locked_from_deal") and deal is not None)
         return render(
             request,
             self.template_name,
@@ -604,6 +662,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
                 "company": company,
                 "person": person,
                 "deal": deal,
+                "skip_deal_step": skip_deal_step,
                 "company_mismatch_warning": self._get_company_mismatch_warning(company, deal),
                 "back": BackNavigator(request),
                 "active_menu": "quotations:quotation_list",
@@ -618,9 +677,15 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
 
         state = self._save_post_to_state(state, request.POST)
         request.session[QUOTATION_WIZARD_SESSION_KEY] = state
+        back = BackNavigator(request)
+        skip_deal_step = bool(state.get("locked_from_deal") and deal is not None)
 
         if request.POST.get("wizard_action") == "back":
-            return redirect(reverse("quotations:quotation_create_step2"))
+            if skip_deal_step:
+                back_target = reverse("quotations:quotation_create") + "?keep=1"
+            else:
+                back_target = reverse("quotations:quotation_create_step2")
+            return redirect(back.append_url(back_target) if back.back_exist else back_target)
 
         form = QuotationWizardContentForm(request.POST)
         if form.is_valid():
@@ -644,9 +709,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
                 messages.success(
                     request, f"見積書「{quotation.display_number}」を作成しました。"
                 )
-                return redirect(
-                    reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-                )
+                return _redirect_to_quotation_detail(request, quotation.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -660,8 +723,9 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
                 "company": company,
                 "person": person,
                 "deal": deal,
+                "skip_deal_step": skip_deal_step,
                 "company_mismatch_warning": self._get_company_mismatch_warning(company, deal),
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:quotation_list",
             },
         )
@@ -692,16 +756,17 @@ class QuotationDetailView(_QuotationObjectMixin, View):
         item_rows = []
         totals = None
         calc_error = None
-        heading_attach_counts = (
-            {
-                r["quotation_item_id"]: r["cnt"]
-                for r in Attachment.objects.filter(quotation_item__quotation=quotation)
-                .values("quotation_item_id")
-                .annotate(cnt=Count("id"))
-            }
-            if can_view_cost_flag
-            else {}
-        )
+        heading_attachments_map: dict = {}
+        if can_view_cost_flag:
+            for att in Attachment.objects.filter(
+                quotation_item__quotation=quotation
+            ).order_by("created_at", "id"):
+                heading_attachments_map.setdefault(att.quotation_item_id, []).append(
+                    att
+                )
+        heading_attach_counts = {
+            k: len(v) for k, v in heading_attachments_map.items()
+        }
         try:
             tree_rows = build_quotation_item_tree_rows(quotation)
             totals = calculate_document_totals(quotation)
@@ -759,6 +824,11 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                             heading_attach_counts.get(it.id, 0)
                             if it.item_type == DocumentItemType.HEADING
                             else 0
+                        ),
+                        "attachments": (
+                            heading_attachments_map.get(it.id, [])
+                            if it.item_type == DocumentItemType.HEADING
+                            else []
                         ),
                     }
                 )
@@ -820,23 +890,8 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 "is_gross_profit_negative": summary.gross_profit < Decimal("0"),
             }
 
-        # 関連活動（活動の閲覧判定を通ったもののみ、実施日時の新しい順、§12.1 / §13.1）
-        activities = (
-            visible_activities_for(user)
-            .filter(quotation=quotation, is_archived=False)
-            .select_related("user")
-            .prefetch_related("activity_persons__person__primary_contact")
-            .order_by("-occurred_at")
-        )
-
-        # 添付ファイル（削除可否は既存の共通判定関数で計算）
-        attachment_rows = [
-            {
-                "attachment": att,
-                "can_delete": can_delete_attachment(user, att),
-            }
-            for att in quotation.attachments.select_related("uploaded_by").all()
-        ]
+        # 添付ファイル（新しい順・同一自動保存種別の最新/旧版バッジ付き）
+        attachment_rows = build_document_attachment_rows(quotation.attachments, user)
         source_attachments = (
             list(quotation.revised_from.attachments.select_related("uploaded_by").all())
             if can_view_source
@@ -880,6 +935,7 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
             "cancel": can_finalize
             and st in (QuotationStatus.DRAFT, QuotationStatus.FINALIZED),
+            "archive": can_edit,
             "reassign_deal": can_edit
             and st == QuotationStatus.DRAFT
             and quotation.deal_id is not None,
@@ -904,6 +960,11 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             "create_invoice": st == QuotationStatus.WON
             and (user.has_perm("quotations.add_invoice") or is_document_admin(user)),
         }
+        finalize_blocker = (
+            get_quotation_finalize_blocker(quotation)
+            if st == QuotationStatus.DRAFT and actions["finalize"]
+            else None
+        )
 
         can_edit_deal_flag = bool(
             quotation.deal_id is not None and can_edit_deal(user, quotation.deal)
@@ -951,6 +1012,11 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 else:
                     suggest_deal_lost = True
 
+        history_rows, history_total = get_document_history_rows(quotation, limit=10)
+        history_url = reverse(
+            "quotations:quotation_history", kwargs={"pk": quotation.pk}
+        )
+
         return render(
             request,
             self.template_name,
@@ -974,10 +1040,14 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 "total_display": total_disp,
                 "tax_breakdown": tax_breakdown,
                 "cost_info": cost_info,
-                "activities": activities,
                 "attachment_rows": attachment_rows,
                 "source_attachments": source_attachments,
                 "actions": actions,
+                "finalize_blocker": finalize_blocker,
+                "history_rows": history_rows,
+                "history_has_more": history_total > 10,
+                "history_total": history_total,
+                "history_url": history_url,
             },
         )
 
@@ -1029,9 +1099,7 @@ class QuotationUpdateView(_QuotationObjectMixin, View):
         quotation = self.get_quotation(pk)
         if quotation.status != QuotationStatus.DRAFT:
             messages.error(request, "確定済みの見積書ヘッダは編集できません。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
 
         draft_key = self._draft_key(quotation)
         keep = request.GET.get("keep") == "1"
@@ -1129,9 +1197,7 @@ class QuotationUpdateView(_QuotationObjectMixin, View):
                 messages.success(
                     request, f"見積書「{updated.display_number}」のヘッダを更新しました。"
                 )
-                return redirect(
-                    reverse("quotations:quotation_detail", kwargs={"pk": updated.pk})
-                )
+                return _redirect_to_quotation_detail(request, updated.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1160,9 +1226,7 @@ class _SimpleQuotationConfirmView(_QuotationObjectMixin, View):
     def _check_status_or_redirect(self, request, quotation: Quotation):
         if self.allowed_statuses and quotation.status not in self.allowed_statuses:
             messages.error(request, "現在の状態ではこの操作を実行できません。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
         return None
 
     def get(self, request, pk):
@@ -1190,17 +1254,13 @@ class _SimpleQuotationConfirmView(_QuotationObjectMixin, View):
         try:
             target_q, success_msg = self.perform_action(quotation, request)
             messages.success(request, success_msg)
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": target_q.pk})
-            )
+            return _redirect_to_quotation_detail(request, target_q.pk)
         except ValidationError as exc:
             for msg in exc.messages:
                 messages.error(request, msg)
         except PermissionDenied as exc:
             messages.error(request, str(exc) or "この操作を行う権限がありません。")
-        return redirect(
-            reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-        )
+        return _redirect_to_quotation_detail(request, quotation.pk)
 
 
 class QuotationFinalizeView(_SimpleQuotationConfirmView):
@@ -1212,6 +1272,7 @@ class QuotationFinalizeView(_SimpleQuotationConfirmView):
         "確定後はヘッダおよび明細を直接編集できなくなります。"
     )
     submit_label = "確定する"
+    submit_btn_class = "app-btn--success"
     allowed_statuses = (QuotationStatus.DRAFT,)
 
     def get_warnings(self, quotation: Quotation) -> list[str]:
@@ -1233,9 +1294,7 @@ class QuotationFinalizeView(_SimpleQuotationConfirmView):
         try:
             target_q, success_msg = self.perform_action(quotation, request)
             messages.success(request, success_msg)
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": target_q.pk})
-            )
+            return _redirect_to_quotation_detail(request, target_q.pk)
         except ValidationError as exc:
             return render(
                 request,
@@ -1254,9 +1313,7 @@ class QuotationFinalizeView(_SimpleQuotationConfirmView):
             )
         except PermissionDenied as exc:
             messages.error(request, str(exc) or "この操作を行う権限がありません。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
         except Exception as exc:
             logger.exception(
                 "見積確定ビューで予期しないエラーが発生しました: quotation_id=%s exception_type=%s",
@@ -1289,7 +1346,7 @@ class QuotationUnfinalizeView(_SimpleQuotationConfirmView):
         "発行済みの発注確認URL（トークン）は無効になります。"
     )
     submit_label = "確定を取り消す"
-    submit_btn_class = "app-btn--danger"
+    submit_btn_class = "app-btn--success"
     allowed_statuses = (QuotationStatus.FINALIZED,)
 
     def perform_action(self, quotation, request):
@@ -1306,6 +1363,7 @@ class QuotationMarkSubmittedView(_SimpleQuotationConfirmView):
         "提出済にすると確定の取り消しや取消はできなくなります。"
     )
     submit_label = "提出済にする"
+    submit_btn_class = "app-btn--success"
     allowed_statuses = (QuotationStatus.FINALIZED,)
 
     def perform_action(self, quotation, request):
@@ -1318,7 +1376,8 @@ class QuotationCancelView(_SimpleQuotationConfirmView):
 
     action_title = "見積書を取り消す"
     action_description = (
-        "この見積書を取り消します。見積番号は欠番として残り、取り消し後は状態を変更できません。"
+        "この見積書を取り消します。この操作は元に戻せず、見積番号は欠番として残ります。"
+        "取り消し後は状態を変更できません。"
     )
     submit_label = "取り消す"
     submit_btn_class = "app-btn--danger"
@@ -1327,6 +1386,28 @@ class QuotationCancelView(_SimpleQuotationConfirmView):
     def perform_action(self, quotation, request):
         updated = cancel_quotation(quotation, request.user)
         return updated, f"見積書「{updated.display_number}」を取り消しました。"
+
+
+class QuotationArchiveToggleView(_QuotationObjectMixin, View):
+    """見積書のアーカイブ／解除（確認画面なし・編集権限で実行）。"""
+
+    required_permission_func = staticmethod(can_edit_quotation)
+
+    def post(self, request, pk):
+        quotation = self.get_quotation(pk)
+        raw = (request.POST.get("archived") or "").strip()
+        if raw in ("1", "true", "True"):
+            target = True
+        elif raw in ("0", "false", "False"):
+            target = False
+        else:
+            target = not quotation.is_archived
+        updated = set_quotation_archived(quotation, request.user, archived=target)
+        if updated.is_archived:
+            messages.success(request, f"見積書「{updated.display_number}」をアーカイブしました。")
+        else:
+            messages.success(request, f"見積書「{updated.display_number}」のアーカイブを解除しました。")
+        return _redirect_to_quotation_detail(request, updated.pk)
 
 
 class QuotationReviseView(_SimpleQuotationConfirmView):
@@ -1358,20 +1439,12 @@ class QuotationLoseView(_QuotationObjectMixin, View):
             QuotationStatus.SUBMITTED,
         ):
             messages.error(request, "確定または提出済の見積書のみ失注にできます。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
-        form = QuotationLoseForm()
-        return render(
-            request,
-            self.template_name,
-            {
-                "quotation": quotation,
-                "form": form,
-                "back": BackNavigator(request),
-                "active_menu": "quotations:quotation_list",
-            },
+            return _redirect_to_quotation_detail(request, quotation.pk)
+        target_url = (
+            reverse("quotations:quotation_register_order", kwargs={"pk": quotation.pk})
+            + "?result=lost"
         )
+        return redirect(BackNavigator(request).append_url(target_url))
 
     def post(self, request, pk):
         quotation = self.get_quotation(pk)
@@ -1388,9 +1461,7 @@ class QuotationLoseView(_QuotationObjectMixin, View):
                 messages.success(
                     request, f"見積書「{updated.display_number}」を失注にしました。"
                 )
-                return redirect(
-                    reverse("quotations:quotation_detail", kwargs={"pk": updated.pk})
-                )
+                return _redirect_to_quotation_detail(request, updated.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1481,9 +1552,7 @@ class QuotationCopyView(_QuotationObjectMixin, View):
                 messages.success(
                     request, f"見積書「{copied.display_number}」へコピーしました。"
                 )
-                return redirect(
-                    reverse("quotations:quotation_detail", kwargs={"pk": copied.pk})
-                )
+                return _redirect_to_quotation_detail(request, copied.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1541,9 +1610,7 @@ class QuotationReassignDealView(_QuotationObjectMixin, View):
                 request,
                 "案件の付け替え・解除ができるのは、案件が設定されている下書き見積書だけです。",
             )
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
         initial = {}
         if request.GET.get("deal_id"):
             initial["new_deal"] = request.GET["deal_id"]
@@ -1573,9 +1640,7 @@ class QuotationReassignDealView(_QuotationObjectMixin, View):
                         request,
                         f"見積書「{updated.display_number}」の案件を「{new_deal.name}」へ付け替えました。",
                     )
-                return redirect(
-                    reverse("quotations:quotation_detail", kwargs={"pk": updated.pk})
-                )
+                return _redirect_to_quotation_detail(request, updated.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1638,9 +1703,7 @@ class QuotationLinkDealView(_QuotationObjectMixin, View):
                 request,
                 "案件を紐づけられるのは、下書き〜受注状態にある案件なしの見積書だけです。",
             )
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
         initial = {}
         if request.GET.get("deal_id"):
             initial["deal"] = request.GET["deal_id"]
@@ -1677,12 +1740,7 @@ class QuotationLinkDealView(_QuotationObjectMixin, View):
                         request,
                         "必要に応じて案件のステージを「見積提示」へ進めてください。",
                     )
-                return redirect(
-                    reverse(
-                        "quotations:quotation_detail",
-                        kwargs={"pk": result.quotation.pk},
-                    )
-                )
+                return _redirect_to_quotation_detail(request, result.quotation.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1710,9 +1768,7 @@ class QuotationPdfView(_QuotationObjectMixin, View):
             except ValidationError as exc:
                 for msg in exc.messages:
                     messages.error(request, msg)
-                return redirect(
-                    reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-                )
+                return _redirect_to_quotation_detail(request, quotation.pk)
             except Exception as exc:
                 logger.exception(
                     "下書き見積書PDFの生成に失敗しました: quotation_id=%s exception_type=%s",
@@ -1723,9 +1779,7 @@ class QuotationPdfView(_QuotationObjectMixin, View):
                     request,
                     "見積書PDFの生成に失敗しました。明細や入力内容をご確認ください。",
                 )
-                return redirect(
-                    reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-                )
+                return _redirect_to_quotation_detail(request, quotation.pk)
 
             response = HttpResponse(pdf_bytes, content_type="application/pdf")
             response["Content-Disposition"] = disposition
@@ -1746,9 +1800,7 @@ class QuotationPdfView(_QuotationObjectMixin, View):
                 request,
                 "確定済みの見積書PDFが見つかりません。管理者にお問い合わせください。",
             )
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
 
         response = FileResponse(
             canonical_att.file.open("rb"),
@@ -1791,9 +1843,7 @@ class QuotationSendMailView(_QuotationObjectMixin, View):
             QuotationStatus.SUBMITTED,
         ):
             messages.error(request, "確定済みまたは提出済みの見積書のみメール送付できます。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
         form = QuotationSendMailForm(initial=build_quotation_email_defaults(quotation))
         return self._render_send(request, quotation, form)
 
@@ -1804,9 +1854,7 @@ class QuotationSendMailView(_QuotationObjectMixin, View):
             QuotationStatus.SUBMITTED,
         ):
             messages.error(request, "確定済みまたは提出済みの見積書のみメール送付できます。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
 
         form = QuotationSendMailForm(request.POST)
         if form.is_valid():
@@ -1834,17 +1882,7 @@ class QuotationSendMailView(_QuotationObjectMixin, View):
                         request,
                         "メール送付中に別の操作で見積書の状態が変更されたため、状態と提出日時は変更しませんでした。",
                     )
-                if result.activity_error:
-                    messages.warning(
-                        request,
-                        "メールは送付しましたが、関連活動の自動記録に失敗しました。",
-                    )
-                return redirect(
-                    reverse(
-                        "quotations:quotation_detail",
-                        kwargs={"pk": result.quotation.pk},
-                    )
-                )
+                return _redirect_to_quotation_detail(request, result.quotation.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1854,9 +1892,12 @@ class QuotationSendMailView(_QuotationObjectMixin, View):
 
 
 class QuotationRegisterOrderView(_QuotationObjectMixin, View):
-    """社内の受注登録画面（§8.3 / §16.1 #9）。"""
+    """社内の受注・失注登録統合画面（§8.3 / §6.2 / §16.1 #9・#10）。"""
 
-    required_permission_func = staticmethod(can_edit_quotation)
+    required_permission_func = staticmethod(
+        lambda user, quotation: can_edit_quotation(user, quotation)
+        or can_finalize_quotation(user, quotation)
+    )
     template_name = "quotations/quotations/quotation_register_order.html"
 
     def _get_warnings(self, quotation: Quotation) -> list[str]:
@@ -1877,13 +1918,43 @@ class QuotationRegisterOrderView(_QuotationObjectMixin, View):
                 )
         return warnings
 
-    def _render_order(self, request, quotation: Quotation, form: QuotationRegisterOrderForm):
+    def _available_results(self, user, quotation: Quotation) -> list[tuple[str, str]]:
+        opts: list[tuple[str, str]] = []
+        if can_edit_quotation(user, quotation):
+            opts.append(("won", "受注"))
+        if can_finalize_quotation(user, quotation):
+            opts.append(("lost", "失注"))
+        return opts
+
+    def _resolve_selected_result(
+        self, raw_result: str, available: list[tuple[str, str]]
+    ) -> str:
+        valid_keys = [k for k, _ in available]
+        if raw_result in valid_keys:
+            return raw_result
+        return valid_keys[0] if valid_keys else "won"
+
+    def _render_combined(
+        self,
+        request,
+        quotation: Quotation,
+        *,
+        order_form: QuotationRegisterOrderForm,
+        lose_form: QuotationLoseForm,
+        available_results: list[tuple[str, str]],
+        selected_result: str,
+    ):
+        active_form = order_form if selected_result == "won" else lose_form
         return render(
             request,
             self.template_name,
             {
                 "quotation": quotation,
-                "form": form,
+                "form": active_form,
+                "order_form": order_form,
+                "lose_form": lose_form,
+                "available_results": available_results,
+                "selected_result": selected_result,
                 "warnings": self._get_warnings(quotation),
                 "back": BackNavigator(request),
                 "active_menu": "quotations:quotation_list",
@@ -1896,12 +1967,20 @@ class QuotationRegisterOrderView(_QuotationObjectMixin, View):
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,
         ):
-            messages.error(request, "確定済みまたは提出済みの見積書のみ受注登録できます。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
-        form = QuotationRegisterOrderForm(quotation=quotation)
-        return self._render_order(request, quotation, form)
+            messages.error(request, "確定済みまたは提出済みの見積書のみ受注・失注登録できます。")
+            return _redirect_to_quotation_detail(request, quotation.pk)
+        available = self._available_results(request.user, quotation)
+        selected = self._resolve_selected_result(
+            (request.GET.get("result") or "").strip(), available
+        )
+        return self._render_combined(
+            request,
+            quotation,
+            order_form=QuotationRegisterOrderForm(quotation=quotation),
+            lose_form=QuotationLoseForm(),
+            available_results=available,
+            selected_result=selected,
+        )
 
     def post(self, request, pk):
         quotation = self.get_quotation(pk)
@@ -1909,15 +1988,48 @@ class QuotationRegisterOrderView(_QuotationObjectMixin, View):
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,
         ):
-            messages.error(request, "確定済みまたは提出済みの見積書のみ受注登録できます。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+            messages.error(request, "確定済みまたは提出済みの見積書のみ受注・失注登録できます。")
+            return _redirect_to_quotation_detail(request, quotation.pk)
+        available = self._available_results(request.user, quotation)
+        selected = self._resolve_selected_result(
+            (request.POST.get("result") or "").strip(), available
+        )
+
+        if selected == "lost":
+            order_form = QuotationRegisterOrderForm(quotation=quotation)
+            lose_form = QuotationLoseForm(request.POST)
+            if lose_form.is_valid():
+                cd = lose_form.cleaned_data
+                try:
+                    updated = lose_quotation(
+                        quotation,
+                        request.user,
+                        lost_reason=cd["lost_reason"],
+                        closed_at=cd.get("closed_at"),
+                    )
+                    messages.success(
+                        request, f"見積書「{updated.display_number}」を失注にしました。"
+                    )
+                    return _redirect_to_quotation_detail(request, updated.pk)
+                except ValidationError as exc:
+                    _apply_validation_error_to_form(lose_form, exc)
+                except PermissionDenied as exc:
+                    lose_form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+            return self._render_combined(
+                request,
+                quotation,
+                order_form=order_form,
+                lose_form=lose_form,
+                available_results=available,
+                selected_result="lost",
             )
-        form = QuotationRegisterOrderForm(
+
+        order_form = QuotationRegisterOrderForm(
             request.POST, request.FILES, quotation=quotation
         )
-        if form.is_valid():
-            cd = form.cleaned_data
+        lose_form = QuotationLoseForm()
+        if order_form.is_valid():
+            cd = order_form.cleaned_data
             uploaded_files = request.FILES.getlist("attachment")
             if not uploaded_files and cd.get("attachment") is not None:
                 uploaded_files = [cd["attachment"]]
@@ -1935,23 +2047,20 @@ class QuotationRegisterOrderView(_QuotationObjectMixin, View):
                     request,
                     f"見積書「{result.quotation.display_number}」を受注として登録しました。",
                 )
-                if result.activity_error:
-                    messages.warning(
-                        request,
-                        "受注登録は完了しましたが、関連活動の自動記録に失敗しました。",
-                    )
-                return redirect(
-                    reverse(
-                        "quotations:quotation_detail",
-                        kwargs={"pk": result.quotation.pk},
-                    )
-                )
+                return _redirect_to_quotation_detail(request, result.quotation.pk)
             except ValidationError as exc:
-                _apply_validation_error_to_form(form, exc)
+                _apply_validation_error_to_form(order_form, exc)
             except PermissionDenied as exc:
-                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+                order_form.add_error(None, str(exc) or "この操作を行う権限がありません。")
 
-        return self._render_order(request, quotation, form)
+        return self._render_combined(
+            request,
+            quotation,
+            order_form=order_form,
+            lose_form=lose_form,
+            available_results=available,
+            selected_result="won",
+        )
 
 
 class QuotationCancelOrderView(_QuotationObjectMixin, View):
@@ -1980,9 +2089,7 @@ class QuotationCancelOrderView(_QuotationObjectMixin, View):
         quotation = self.get_quotation(pk)
         if quotation.status != QuotationStatus.WON:
             messages.error(request, "受注状態の見積書のみ受注を取り消せます。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
         form = QuotationCancelOrderForm()
         return self._render_cancel(request, quotation, form)
 
@@ -1990,9 +2097,7 @@ class QuotationCancelOrderView(_QuotationObjectMixin, View):
         quotation = self.get_quotation(pk)
         if quotation.status != QuotationStatus.WON:
             messages.error(request, "受注状態の見積書のみ受注を取り消せます。")
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
         form = QuotationCancelOrderForm(request.POST)
         if form.is_valid():
             try:
@@ -2005,9 +2110,7 @@ class QuotationCancelOrderView(_QuotationObjectMixin, View):
                     request,
                     f"見積書「{updated.display_number}」の受注を取り消し、「{updated.get_status_display()}」に戻しました。",
                 )
-                return redirect(
-                    reverse("quotations:quotation_detail", kwargs={"pk": updated.pk})
-                )
+                return _redirect_to_quotation_detail(request, updated.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -2041,11 +2144,40 @@ class QuotationRegenerateOrderReceiptView(_SimpleQuotationConfirmView):
                 request,
                 "現在この見積書で発注受付記録 PDF を作り直す必要はありません。",
             )
-            return redirect(
-                reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
-            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
         return None
 
     def perform_action(self, quotation, request):
         regenerate_order_receipt_pdf(quotation, request.user)
         return quotation, "発注受付記録 PDF を作り直しました。"
+
+
+class QuotationHistoryView(_QuotationObjectMixin, View):
+    """見積書の操作履歴一覧（ページング付き）。"""
+
+    template_name = "quotations/document_history.html"
+    required_permission_func = staticmethod(can_view_quotation)
+
+    def get(self, request, pk):
+        quotation = self.get_quotation(pk)
+        detail_url = reverse(
+            "quotations:quotation_detail", kwargs={"pk": quotation.pk}
+        )
+        back = BackNavigator(request)
+        paginator = Paginator(get_document_history_queryset(quotation), 30)
+        page_obj = paginator.get_page(request.GET.get("page"))
+        history_rows = [format_action_log_row(log) for log in page_obj.object_list]
+        return render(
+            request,
+            self.template_name,
+            {
+                "document": quotation,
+                "document_kind": "quotation",
+                "document_label": "見積書",
+                "detail_url": detail_url,
+                "back": back,
+                "active_menu": "quotations:quotation_list",
+                "page_obj": page_obj,
+                "history_rows": history_rows,
+            },
+        )

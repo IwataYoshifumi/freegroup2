@@ -92,42 +92,11 @@
             </div>
             <button type="submit" name="wizard_action" value="clear_quotation" class="app-btn app-btn--sm">選択解除</button>
           </div>
-        {% endif %}
-
-        {% if candidate_quotations %}
-          <div style="display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto;">
-            {% for cq in candidate_quotations %}
-              <label style="display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 6px; cursor: pointer;">
-                <input type="radio" name="quotation_choice" value="{{ cq.pk }}" {% if quotation and quotation.pk == cq.pk %}checked{% endif %}>
-                <div style="font-size: 13px;">
-                  <strong>{{ cq.display_number }} {{ cq.title }}</strong>
-                  <span style="color: var(--app-muted, #64748b); margin-left: 8px;">
-                    {{ cq.display_recipient|default:"-" }} ／ {{ cq.formatted_total }}
-                    {% if cq.deal_id %}（案件: {{ cq.deal.name }}）{% else %}（案件なし）{% endif %}
-                  </span>
-                </div>
-              </label>
-            {% endfor %}
-          </div>
         {% else %}
           <p style="font-size: 13px; color: var(--app-muted, #64748b); margin: 0;">
-            {% if locked_from_deal %}この案件には{% endif %}受注済みの見積書が見つかりません。「空の請求書を作成する」をご利用ください。
+            「受注見積を検索して選ぶ」から作成元の見積書を選んでください。
           </p>
         {% endif %}
-
-        <div>
-          <label class="app-field__label" style="margin-bottom: 6px;">明細のコピー方法</label>
-          <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px;">
-            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
-              <input type="radio" name="copy_mode" value="all" {% if copy_mode == 'all' %}checked{% endif %}>
-              <span>明細をすべて引き継ぐ（階層ごとコピー）</span>
-            </label>
-            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
-              <input type="radio" name="copy_mode" value="summarize_headings" {% if copy_mode == 'summarize_headings' %}checked{% endif %}>
-              <span>見出し単位でまとめる（最上位見出しごとに1行／税率混在時は税率ごと）</span>
-            </label>
-          </div>
-        </div>
       </div>
     </section>
 

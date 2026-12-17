@@ -15,11 +15,13 @@
     </div>
   </div>
 
-  <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
-    <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">1. 作成元・宛先</span>
-    <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
-    <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">2. 内容と確認</span>
-  </div>
+  {% if not locked_from_quotation %}
+    <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
+      <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">1. 作成元・宛先</span>
+      <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
+      <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">2. 内容と確認</span>
+    </div>
+  {% endif %}
 
   <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
     <h2 style="font-size: 15px; margin: 0 0 10px;">選択内容の確認</h2>
@@ -101,11 +103,32 @@
         </div>
       {% endif %}
 
+      {% if mode == 'quotation' and quotation %}
+        <div style="margin-bottom: 16px; padding: 12px 14px; background: #f8fafc; border: 1px solid var(--app-border, #e2e8f0); border-radius: 6px;">
+          <label class="app-field__label" style="margin-bottom: 8px;">明細のコピー方法</label>
+          <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--app-text, #1e293b);">
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="radio" name="copy_mode" value="all" {% if copy_mode == 'all' %}checked{% endif %}>
+              <span>明細をすべて引き継ぐ（階層ごとコピー）</span>
+            </label>
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="radio" name="copy_mode" value="summarize_headings" {% if copy_mode == 'summarize_headings' %}checked{% endif %}>
+              <span>見出し単位でまとめる（最上位見出しごとに1行／税率混在時は税率ごと）</span>
+            </label>
+          </div>
+        </div>
+      {% endif %}
+
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
         {% for field in form %}
-          <div class="app-field" {% if field.name == 'title' or field.name == 'note' or field.name == 'memo' %}style="grid-column: 1 / -1;"{% endif %}>
+          <div class="app-field" {% if field.name == 'title' or field.name == 'note' or field.name == 'memo' or field.name == 'bank_accounts' %}style="grid-column: 1 / -1;"{% endif %}>
             <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
             {{ field }}
+            {% if field.name == 'bank_accounts' %}
+              <div id="bank-accounts-limit-msg" hidden style="color: var(--app-text, #1e293b); font-size: 13px; font-weight: 600; margin-top: 6px;">
+                振込先口座は最大5件まで選択できます。
+              </div>
+            {% endif %}
             {% if field.errors %}
               <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ field.errors }}</div>
             {% endif %}
@@ -114,10 +137,29 @@
       </div>
 
       <div style="display: flex; gap: 10px; margin-top: 24px;">
-        <button type="submit" name="wizard_action" value="back" formnovalidate class="app-btn">戻る（1. 作成元・宛先へ）</button>
+        {% if not locked_from_quotation %}
+          <button type="submit" name="wizard_action" value="back" formnovalidate class="app-btn">戻る（1. 作成元・宛先へ）</button>
+        {% endif %}
         <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary">この内容で請求書を作成する</button>
       </div>
     </form>
   </section>
 </div>
+<script>
+(function () {
+  const cbs = Array.from(document.querySelectorAll(".js-bank-account-checkbox"));
+  const msg = document.getElementById("bank-accounts-limit-msg");
+  if (!cbs.length) return;
+  function syncLimit() {
+    const checkedCount = cbs.filter(function (c) { return c.checked; }).length;
+    const atLimit = checkedCount >= 5;
+    cbs.forEach(function (c) {
+      c.disabled = atLimit && !c.checked;
+    });
+    if (msg) msg.hidden = !atLimit;
+  }
+  cbs.forEach(function (c) { c.addEventListener("change", syncLimit); });
+  syncLimit();
+})();
+</script>
 {% endblock %}

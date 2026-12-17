@@ -7,6 +7,7 @@ from urllib.parse import quote, urlencode
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
@@ -56,15 +57,21 @@ from quotations.services import (
     INVOICE_COPY_MODE_ALL,
     INVOICE_COPY_MODE_SUMMARIZE_HEADINGS,
     build_deal_invoice_comparison,
+    build_document_attachment_rows,
     build_invoice_email_defaults,
     build_invoice_item_tree_rows,
     build_invoice_pdf_filename,
     calculate_document_totals,
     cancel_invoice,
     cancel_invoice_payment,
+    set_invoice_archived,
     create_invoice,
     create_invoice_from_quotation,
     finalize_invoice,
+    format_action_log_row,
+    get_document_history_queryset,
+    get_document_history_rows,
+    get_invoice_finalize_blocker,
     generate_invoice_pdf_bytes,
     get_canonical_invoice_pdf_attachment,
     link_invoice_to_deal,
@@ -92,12 +99,13 @@ def _new_invoice_wizard_state() -> dict:
         "person_id": "",
         "deal_id": "",
         "locked_from_deal": False,
+        "locked_from_quotation": False,
         "content_saved": False,
         "title": "",
         "issued_on": "",
         "transaction_on": "",
         "due_on": "",
-        "bank_account": "",
+        "bank_accounts": [],
         "currency": "",
         "note": "",
         "memo": "",
@@ -164,7 +172,6 @@ class _InvoiceObjectMixin(LoginRequiredMixin):
                 "corrected_from",
                 "company",
                 "person__primary_contact",
-                "bank_account",
                 "created_by",
                 "updated_by",
                 "finalized_by",
@@ -181,6 +188,12 @@ class _InvoiceWizardPermissionMixin(LoginRequiredMixin, UserPassesTestMixin):
         return self.request.user.has_perm("quotations.add_invoice") or is_document_admin(
             self.request.user
         )
+
+
+
+def _redirect_to_invoice_detail(request, pk):
+    url = reverse("quotations:invoice_detail", kwargs={"pk": pk})
+    return redirect(BackNavigator(request).append_url(url))
 
 
 class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
@@ -217,14 +230,14 @@ class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
                 | Q(person__primary_contact__first_name__icontains=q)
             ).distinct()
 
-        status_filter = (self.request.GET.get("status") or "").strip()
-        if status_filter == "overdue":
-            qs = qs.filter(
-                status__in=[InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED],
-                due_on__lt=timezone.localdate(),
-            )
-        elif status_filter in InvoiceStatus.values:
-            qs = qs.filter(status=status_filter)
+        raw_statuses = self.request.GET.getlist("status")
+        selected_statuses = [s for s in raw_statuses if s in InvoiceStatus.values]
+        if selected_statuses:
+            qs = qs.filter(status__in=selected_statuses)
+
+        include_archived = self.request.GET.get("include_archived") == "1"
+        if not include_archived:
+            qs = qs.filter(is_archived=False)
 
         deal_filter = (self.request.GET.get("deal_filter") or "").strip()
         if deal_filter == "none":
@@ -259,24 +272,50 @@ class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         return qs.order_by(*sort_map.get(sort_key, ["-issued_on", "-created_at"]))
 
     def get_context_data(self, **kwargs):
+        from django.db.models import prefetch_related_objects
+        from quotations.services.calculation import get_document_list_total
+
         context = super().get_context_data(**kwargs)
+        page_invoices = list(context["invoices"])
+        prefetch_related_objects(page_invoices, "items__tax_category")
+        for inv in page_invoices:
+            inv.list_total_info = get_document_list_total(inv)
+        context["invoices"] = page_invoices
+
         back = BackNavigator(self.request)
         back.push_current(
             title="請求書一覧",
-            keys=["q", "status", "deal_filter", "date_from", "date_to", "sort", "page"],
+            keys=[
+                "q",
+                "status",
+                "include_archived",
+                "filter_submitted",
+                "deal_filter",
+                "date_from",
+                "date_to",
+                "sort",
+                "page",
+            ],
         )
         context["back"] = back
         context["active_menu"] = "quotations:invoice_list"
         context["can_create"] = self.request.user.has_perm(
             "quotations.add_invoice"
         ) or is_document_admin(self.request.user)
-        context["status_choices"] = [
-            ("", "すべて"),
-            *InvoiceStatus.choices,
-            ("overdue", "支払期限超過（確定・発行済）"),
-        ]
+        context["status_choices"] = list(InvoiceStatus.choices)
+        filter_submitted = self.request.GET.get("filter_submitted") == "1"
+        raw_statuses = self.request.GET.getlist("status")
+        selected_statuses = [s for s in raw_statuses if s in InvoiceStatus.values]
+        if selected_statuses:
+            checked_statuses = set(selected_statuses)
+        elif filter_submitted:
+            checked_statuses = set()
+        else:
+            checked_statuses = set(InvoiceStatus.values)
+        context["checked_statuses"] = checked_statuses
+        context["selected_status_count"] = len(checked_statuses)
+        context["include_archived"] = self.request.GET.get("include_archived") == "1"
         context["current_q"] = self.request.GET.get("q", "")
-        context["current_status"] = self.request.GET.get("status", "")
         context["current_deal_filter"] = self.request.GET.get("deal_filter", "")
         context["current_date_from"] = self.request.GET.get("date_from", "")
         context["current_date_to"] = self.request.GET.get("date_to", "")
@@ -309,10 +348,11 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
             + "?"
             + urlencode({"next": return_url, "param": "company_id"})
         )
+        person_params = {"next": return_url, "param": "person_id"}
+        if (state.get("company_id") or "").strip():
+            person_params["company_id"] = state["company_id"].strip()
         search_person_url = (
-            reverse("quotations:search_persons")
-            + "?"
-            + urlencode({"next": return_url, "param": "person_id"})
+            reverse("quotations:search_persons") + "?" + urlencode(person_params)
         )
         search_deal_url = (
             reverse("quotations:search_deals")
@@ -368,18 +408,17 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
             search_deal_url,
         ) = self._build_picker_urls(state)
 
-        candidate_quotations = self._get_candidate_quotations(
-            request.user,
-            deal=deal if state.get("locked_from_deal") else None,
-            selected_quotation=quotation,
-        )
         related_deals = self._get_related_deals(request.user, company, person)
         comparison_deal = (
             quotation.deal
             if mode == "quotation" and quotation is not None and quotation.deal_id
             else deal
         )
-        deal_comparison = build_deal_invoice_comparison(comparison_deal)
+        deal_comparison = (
+            build_deal_invoice_comparison(comparison_deal)
+            if comparison_deal is not None
+            else []
+        )
 
         return render(
             request,
@@ -387,8 +426,6 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
             {
                 "mode": mode,
                 "quotation": quotation,
-                "copy_mode": state.get("copy_mode") or INVOICE_COPY_MODE_ALL,
-                "candidate_quotations": candidate_quotations,
                 "company": company,
                 "person": person,
                 "deal": deal,
@@ -405,6 +442,13 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                 "active_menu": "quotations:invoice_list",
             },
         )
+
+    def _redirect_step2(self, request):
+        url = reverse("quotations:invoice_create_step2")
+        bs = (request.GET.get("back_stack") or request.POST.get("back_stack") or "").strip()
+        if bs:
+            url = f"{url}?{urlencode({'back_stack': bs})}"
+        return redirect(url)
 
     def get(self, request):
         keep = request.GET.get("keep") == "1"
@@ -425,13 +469,17 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                 if q_obj is not None:
                     state["mode"] = "quotation"
                     state["quotation_id"] = str(q_obj.pk)
+                    state["locked_from_quotation"] = True
+                    state["copy_mode"] = INVOICE_COPY_MODE_ALL
                     state["title"] = q_obj.title
                     if q_obj.deal_id is not None:
                         state["deal_id"] = str(q_obj.deal_id)
-                else:
-                    messages.error(
-                        request, "請求書を作成できる受注済みの見積書が見つかりません。"
-                    )
+                    request.session[INVOICE_WIZARD_SESSION_KEY] = state
+                    return self._redirect_step2(request)
+                err = "請求書を作成できる受注済みの見積書が見つかりません。"
+                messages.error(request, err)
+                request.session[INVOICE_WIZARD_SESSION_KEY] = state
+                return self._render_step1(request, state, error_message=err)
             elif deal_param:
                 deal = (
                     get_selectable_deals_queryset(request.user)
@@ -452,16 +500,23 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                         surv_person = partner.get_surviving_person()
                         if surv_person.status == Person.Status.ACTIVE:
                             state["person_id"] = str(surv_person.pk)
-                    deal_won = (
+                    won_list = list(
                         visible_quotations_for(request.user)
                         .filter(deal=deal, status=QuotationStatus.WON)
-                        .order_by("-issued_on", "-created_at")
-                        .first()
+                        .order_by("-issued_on", "-created_at")[:2]
                     )
-                    if deal_won is not None:
+                    if len(won_list) == 1:
+                        only_q = won_list[0]
                         state["mode"] = "quotation"
-                        state["quotation_id"] = str(deal_won.pk)
-                        state["title"] = deal_won.title
+                        state["quotation_id"] = str(only_q.pk)
+                        state["locked_from_quotation"] = True
+                        state["copy_mode"] = INVOICE_COPY_MODE_ALL
+                        state["title"] = only_q.title
+                        request.session[INVOICE_WIZARD_SESSION_KEY] = state
+                        return self._redirect_step2(request)
+                    elif len(won_list) >= 2:
+                        state["mode"] = "quotation"
+                        state["quotation_id"] = ""
                     else:
                         state["mode"] = "empty"
         else:
@@ -606,7 +661,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                 )
 
         request.session[INVOICE_WIZARD_SESSION_KEY] = state
-        return redirect(reverse("quotations:invoice_create_step2"))
+        return self._redirect_step2(request)
 
 
 class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
@@ -627,7 +682,7 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
                 or state.get("transaction_on", "")
             ),
             "due_on": parse_date(state.get("due_on", "")) or state.get("due_on", ""),
-            "bank_account": state.get("bank_account") or None,
+            "bank_accounts": state.get("bank_accounts", []),
             "currency": (
                 quotation.currency
                 if quotation is not None
@@ -644,13 +699,19 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
             "issued_on",
             "transaction_on",
             "due_on",
-            "bank_account",
             "currency",
             "note",
             "memo",
         ):
             if key in post_data:
                 state[key] = post_data.get(key, "")
+        state["bank_accounts"] = post_data.getlist("bank_accounts")
+        cm_val = (post_data.get("copy_mode") or "").strip()
+        if cm_val in (
+            INVOICE_COPY_MODE_ALL,
+            INVOICE_COPY_MODE_SUMMARIZE_HEADINGS,
+        ):
+            state["copy_mode"] = cm_val
         return state
 
     def _get_company_mismatch_warning(self, company, deal) -> str:
@@ -703,6 +764,7 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
                 "quotation": quotation,
                 "copy_mode": copy_mode,
                 "copy_mode_label": copy_mode_label,
+                "locked_from_quotation": bool(state.get("locked_from_quotation")),
                 "company": target_company,
                 "person": target_person,
                 "deal": target_deal,
@@ -764,7 +826,11 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
         request.session[INVOICE_WIZARD_SESSION_KEY] = state
 
         if request.POST.get("wizard_action") == "back":
-            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+            url = reverse("quotations:invoice_create") + "?keep=1"
+            bs = (request.GET.get("back_stack") or request.POST.get("back_stack") or "").strip()
+            if bs:
+                url = f"{url}&{urlencode({'back_stack': bs})}"
+            return redirect(url)
 
         fixed_currency = (
             quotation.currency if mode == "quotation" and quotation is not None else None
@@ -782,7 +848,7 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
                         issued_on=cd["issued_on"],
                         transaction_on=cd["transaction_on"],
                         due_on=cd["due_on"],
-                        bank_account=cd["bank_account"],
+                        bank_accounts=cd["bank_accounts"],
                         note=cd["note"],
                         memo=cd["memo"],
                     )
@@ -796,7 +862,7 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
                         issued_on=cd["issued_on"],
                         transaction_on=cd["transaction_on"],
                         due_on=cd["due_on"],
-                        bank_account=cd["bank_account"],
+                        bank_accounts=cd["bank_accounts"],
                         currency=cd["currency"],
                         note=cd["note"],
                         memo=cd["memo"],
@@ -805,9 +871,7 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
                 messages.success(
                     request, f"請求書「{invoice.number}」を作成しました。"
                 )
-                return redirect(
-                    reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-                )
+                return _redirect_to_invoice_detail(request, invoice.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -911,15 +975,7 @@ class InvoiceDetailView(_InvoiceObjectMixin, View):
             subtotal_disp = tax_disp = total_disp = "—"
             tax_breakdown = []
 
-        from attachments.permissions import can_delete_attachment
-
-        attachment_rows = [
-            {
-                "attachment": att,
-                "can_delete": can_delete_attachment(user, att),
-            }
-            for att in invoice.attachments.select_related("uploaded_by").all()
-        ]
+        attachment_rows = build_document_attachment_rows(invoice.attachments, user)
 
         canonical_att = get_canonical_invoice_pdf_attachment(invoice)
         canonical_pdf_exists = bool(
@@ -951,6 +1007,7 @@ class InvoiceDetailView(_InvoiceObjectMixin, View):
             "cancel_payment": can_finalize and st == InvoiceStatus.PAID,
             "cancel": can_finalize
             and st in (InvoiceStatus.DRAFT, InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED),
+            "archive": can_edit,
             "reissue": can_finalize and st == InvoiceStatus.ISSUED,
             "reassign_deal": can_edit
             and st == InvoiceStatus.DRAFT
@@ -960,11 +1017,25 @@ class InvoiceDetailView(_InvoiceObjectMixin, View):
             and st != InvoiceStatus.CANCELLED,
         }
 
+        finalize_blocker = (
+            get_invoice_finalize_blocker(invoice)
+            if st == InvoiceStatus.DRAFT and actions["finalize"]
+            else None
+        )
+
+        history_rows, history_total = get_document_history_rows(invoice, limit=10)
+        history_url = reverse(
+            "quotations:invoice_history", kwargs={"pk": invoice.pk}
+        )
+
         return render(
             request,
             self.template_name,
             {
                 "invoice": invoice,
+                "invoice_bank_accounts": list(
+                    invoice.bank_accounts.order_by("sort_order", "id")
+                ),
                 "back": back,
                 "active_menu": "quotations:invoice_list",
                 "can_edit": can_edit,
@@ -981,6 +1052,11 @@ class InvoiceDetailView(_InvoiceObjectMixin, View):
                 "tax_breakdown": tax_breakdown,
                 "attachment_rows": attachment_rows,
                 "actions": actions,
+                "finalize_blocker": finalize_blocker,
+                "history_rows": history_rows,
+                "history_has_more": history_total > 10,
+                "history_total": history_total,
+                "history_url": history_url,
             },
         )
 
@@ -1026,9 +1102,7 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
         invoice = self.get_invoice(pk)
         if invoice.status != InvoiceStatus.DRAFT:
             messages.error(request, "確定済みの請求書ヘッダは編集できません。")
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
 
         draft_key = self._draft_key(invoice)
         keep = request.GET.get("keep") == "1"
@@ -1052,7 +1126,7 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
                 "issued_on": invoice.issued_on,
                 "transaction_on": invoice.transaction_on,
                 "due_on": invoice.due_on,
-                "bank_account": invoice.bank_account_id,
+                "bank_accounts": list(invoice.bank_accounts.values_list("pk", flat=True)),
                 "note": invoice.note,
                 "memo": invoice.memo,
             }
@@ -1077,7 +1151,7 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
                 "issued_on": request.POST.get("issued_on", ""),
                 "transaction_on": request.POST.get("transaction_on", ""),
                 "due_on": request.POST.get("due_on", ""),
-                "bank_account": request.POST.get("bank_account", ""),
+                "bank_accounts": request.POST.getlist("bank_accounts"),
                 "note": request.POST.get("note", ""),
                 "memo": request.POST.get("memo", ""),
             }
@@ -1117,7 +1191,7 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
                     issued_on=cd["issued_on"],
                     transaction_on=cd["transaction_on"],
                     due_on=cd["due_on"],
-                    bank_account=cd["bank_account"],
+                    bank_accounts=cd["bank_accounts"],
                     note=cd["note"],
                     memo=cd["memo"],
                 )
@@ -1125,9 +1199,7 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
                 messages.success(
                     request, f"請求書「{updated.number}」のヘッダを更新しました。"
                 )
-                return redirect(
-                    reverse("quotations:invoice_detail", kwargs={"pk": updated.pk})
-                )
+                return _redirect_to_invoice_detail(request, updated.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1159,9 +1231,7 @@ class _SimpleInvoiceConfirmView(_InvoiceObjectMixin, View):
     def _check_status_or_redirect(self, request, invoice: Invoice):
         if self.allowed_statuses and invoice.status not in self.allowed_statuses:
             messages.error(request, "現在の状態ではこの操作を実行できません。")
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
         return None
 
     def get(self, request, pk):
@@ -1187,9 +1257,7 @@ class _SimpleInvoiceConfirmView(_InvoiceObjectMixin, View):
         try:
             target_inv, success_msg = self.perform_action(invoice, request)
             messages.success(request, success_msg)
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": target_inv.pk})
-            )
+            return _redirect_to_invoice_detail(request, target_inv.pk)
         except ValidationError as exc:
             ctx = {
                 "invoice": invoice,
@@ -1206,9 +1274,7 @@ class _SimpleInvoiceConfirmView(_InvoiceObjectMixin, View):
             return render(request, self.template_name, ctx)
         except PermissionDenied as exc:
             messages.error(request, str(exc) or "この操作を行う権限がありません。")
-        return redirect(
-            reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-        )
+        return _redirect_to_invoice_detail(request, invoice.pk)
 
 
 class InvoiceFinalizeView(_SimpleInvoiceConfirmView):
@@ -1220,6 +1286,7 @@ class InvoiceFinalizeView(_SimpleInvoiceConfirmView):
         "確定後はヘッダおよび明細を直接編集できなくなります。"
     )
     submit_label = "確定する"
+    submit_btn_class = "app-btn--success"
     allowed_statuses = (InvoiceStatus.DRAFT,)
 
     def get_extra_context(self, request, invoice: Invoice) -> dict:
@@ -1238,10 +1305,11 @@ class InvoiceFinalizeView(_SimpleInvoiceConfirmView):
                 "自社設定にインボイス登録番号が未設定です。登録番号が空のまま確定します。"
             )
         if not BankAccount.objects.filter(is_active=True).exists():
-            warnings.append(
-                "有効な振込先口座が登録されていません。自社設定で振込先口座を登録してください。"
-            )
-        elif invoice.bank_account_id is None:
+            warnings.append("自社口座で口座を登録してください")
+        elif (
+            not invoice.bank_accounts.exists()
+            and not BankAccount.objects.filter(is_active=True, is_default=True).exists()
+        ):
             warnings.append("振込先口座が未設定のため確定できません。ヘッダ編集から選択してください。")
         has_zero_price = invoice.items.filter(
             item_type=DocumentItemType.DETAIL,
@@ -1265,7 +1333,7 @@ class InvoiceUnfinalizeView(_SimpleInvoiceConfirmView):
         "確定時に書き写した宛先・振込先口座・合計金額の固定は解除されます。"
     )
     submit_label = "確定を取り消す"
-    submit_btn_class = "app-btn--danger"
+    submit_btn_class = "app-btn--success"
     allowed_statuses = (InvoiceStatus.FINALIZED,)
 
     def perform_action(self, invoice: Invoice, request):
@@ -1283,9 +1351,7 @@ class InvoiceMarkPaidView(_InvoiceObjectMixin, View):
         invoice = self.get_invoice(pk)
         if invoice.status != InvoiceStatus.ISSUED:
             messages.error(request, "発行済の請求書のみ入金済にできます。")
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
         form = InvoiceMarkPaidForm()
         return render(
             request,
@@ -1311,9 +1377,7 @@ class InvoiceMarkPaidView(_InvoiceObjectMixin, View):
                 messages.success(
                     request, f"請求書「{updated.number}」を入金済にしました。"
                 )
-                return redirect(
-                    reverse("quotations:invoice_detail", kwargs={"pk": updated.pk})
-                )
+                return _redirect_to_invoice_detail(request, updated.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1339,7 +1403,7 @@ class InvoiceCancelPaymentView(_SimpleInvoiceConfirmView):
         "誤操作の訂正用に入金済を取り消し、状態を「発行済」へ戻します（入金日は消去されます）。"
     )
     submit_label = "入金を取り消す"
-    submit_btn_class = "app-btn--danger"
+    submit_btn_class = "app-btn--success"
     allowed_statuses = (InvoiceStatus.PAID,)
 
     def perform_action(self, invoice: Invoice, request):
@@ -1357,18 +1421,14 @@ class InvoiceCancelView(_InvoiceObjectMixin, View):
         invoice = self.get_invoice(pk)
         if invoice.status == InvoiceStatus.PAID:
             messages.error(request, "入金済の請求書は取り消せません。先に入金を取り消してください。")
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
         if invoice.status not in (
             InvoiceStatus.DRAFT,
             InvoiceStatus.FINALIZED,
             InvoiceStatus.ISSUED,
         ):
             messages.error(request, "現在の状態では取り消せません。")
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
         form = InvoiceCancelForm(invoice=invoice)
         return render(
             request,
@@ -1381,6 +1441,28 @@ class InvoiceCancelView(_InvoiceObjectMixin, View):
                 "active_menu": "quotations:invoice_list",
             },
         )
+
+
+class InvoiceArchiveToggleView(_InvoiceObjectMixin, View):
+    """請求書のアーカイブ／解除（確認画面なし・編集権限で実行）。"""
+
+    required_permission_func = staticmethod(can_edit_invoice)
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        raw = (request.POST.get("archived") or "").strip()
+        if raw in ("1", "true", "True"):
+            target = True
+        elif raw in ("0", "false", "False"):
+            target = False
+        else:
+            target = not invoice.is_archived
+        updated = set_invoice_archived(invoice, request.user, archived=target)
+        if updated.is_archived:
+            messages.success(request, f"請求書「{updated.number}」をアーカイブしました。")
+        else:
+            messages.success(request, f"請求書「{updated.number}」のアーカイブを解除しました。")
+        return _redirect_to_invoice_detail(request, updated.pk)
 
     def post(self, request, pk):
         invoice = self.get_invoice(pk)
@@ -1395,9 +1477,7 @@ class InvoiceCancelView(_InvoiceObjectMixin, View):
                 messages.success(
                     request, f"請求書「{updated.number}」を取り消しました。"
                 )
-                return redirect(
-                    reverse("quotations:invoice_detail", kwargs={"pk": updated.pk})
-                )
+                return _redirect_to_invoice_detail(request, updated.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1416,6 +1496,28 @@ class InvoiceCancelView(_InvoiceObjectMixin, View):
         )
 
 
+class InvoiceArchiveToggleView(_InvoiceObjectMixin, View):
+    """請求書のアーカイブ／解除（確認画面なし・編集権限で実行）。"""
+
+    required_permission_func = staticmethod(can_edit_invoice)
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        raw = (request.POST.get("archived") or "").strip()
+        if raw in ("1", "true", "True"):
+            target = True
+        elif raw in ("0", "false", "False"):
+            target = False
+        else:
+            target = not invoice.is_archived
+        updated = set_invoice_archived(invoice, request.user, archived=target)
+        if updated.is_archived:
+            messages.success(request, f"請求書「{updated.number}」をアーカイブしました。")
+        else:
+            messages.success(request, f"請求書「{updated.number}」のアーカイブを解除しました。")
+        return _redirect_to_invoice_detail(request, updated.pk)
+
+
 class InvoiceReissueView(_InvoiceObjectMixin, View):
     """発行済請求書の訂正して再発行画面（§10.3 / §16.1 #14）。"""
 
@@ -1426,9 +1528,7 @@ class InvoiceReissueView(_InvoiceObjectMixin, View):
         invoice = self.get_invoice(pk)
         if invoice.status != InvoiceStatus.ISSUED:
             messages.error(request, "発行済の請求書のみ訂正して再発行できます。")
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
         form = InvoiceReissueForm()
         return render(
             request,
@@ -1455,9 +1555,7 @@ class InvoiceReissueView(_InvoiceObjectMixin, View):
                     request,
                     f"元の請求書「{invoice.number}」を取り消し、訂正用の下書き「{new_invoice.number}」を作成しました。",
                 )
-                return redirect(
-                    reverse("quotations:invoice_detail", kwargs={"pk": new_invoice.pk})
-                )
+                return _redirect_to_invoice_detail(request, new_invoice.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1524,9 +1622,7 @@ class InvoiceReassignDealView(_InvoiceObjectMixin, View):
                 request,
                 "案件の付け替え・解除ができるのは、案件が設定されている下書き請求書だけです。",
             )
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
         initial = {}
         if request.GET.get("deal_id"):
             initial["new_deal"] = request.GET["deal_id"]
@@ -1556,9 +1652,7 @@ class InvoiceReassignDealView(_InvoiceObjectMixin, View):
                         request,
                         f"請求書「{updated.number}」の案件を「{new_deal.name}」へ付け替えました。",
                     )
-                return redirect(
-                    reverse("quotations:invoice_detail", kwargs={"pk": updated.pk})
-                )
+                return _redirect_to_invoice_detail(request, updated.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1616,9 +1710,7 @@ class InvoiceLinkDealView(_InvoiceObjectMixin, View):
                 request,
                 "案件を紐づけられるのは、取消状態以外の案件なしの請求書だけです。",
             )
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
         initial = {}
         if request.GET.get("deal_id"):
             initial["deal"] = request.GET["deal_id"]
@@ -1643,12 +1735,7 @@ class InvoiceLinkDealView(_InvoiceObjectMixin, View):
                         request,
                         "受注・失注済みの案件に紐づけました（案件のステージは自動では変更されません）。",
                     )
-                return redirect(
-                    reverse(
-                        "quotations:invoice_detail",
-                        kwargs={"pk": result.invoice.pk},
-                    )
-                )
+                return _redirect_to_invoice_detail(request, result.invoice.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
@@ -1676,9 +1763,7 @@ class InvoicePdfView(_InvoiceObjectMixin, View):
             except ValidationError as exc:
                 for msg in exc.messages:
                     messages.error(request, msg)
-                return redirect(
-                    reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-                )
+                return _redirect_to_invoice_detail(request, invoice.pk)
             except Exception as exc:
                 logger.exception(
                     "下書き請求書PDFの生成に失敗しました: invoice_id=%s exception_type=%s",
@@ -1689,9 +1774,7 @@ class InvoicePdfView(_InvoiceObjectMixin, View):
                     request,
                     "請求書PDFの生成に失敗しました。明細や入力内容をご確認ください。",
                 )
-                return redirect(
-                    reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-                )
+                return _redirect_to_invoice_detail(request, invoice.pk)
 
             response = HttpResponse(pdf_bytes, content_type="application/pdf")
             response["Content-Disposition"] = disposition
@@ -1708,9 +1791,7 @@ class InvoicePdfView(_InvoiceObjectMixin, View):
                 request,
                 "確定済みの請求書PDFが見つかりません。管理者にお問い合わせください。",
             )
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
 
         try:
             with canonical_att.file.open("rb") as fp:
@@ -1726,9 +1807,7 @@ class InvoicePdfView(_InvoiceObjectMixin, View):
                 request,
                 "確定済みの請求書PDFを読み込めませんでした。管理者にお問い合わせください。",
             )
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
 
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = disposition
@@ -1744,6 +1823,7 @@ class InvoiceMarkIssuedView(_SimpleInvoiceConfirmView):
         "（メールは送信されず、活動記録も自動作成されません。）"
     )
     submit_label = "発行済にする"
+    submit_btn_class = "app-btn--success"
     allowed_statuses = (InvoiceStatus.FINALIZED,)
 
     def perform_action(self, invoice: Invoice, request) -> tuple[Invoice, str]:
@@ -1783,9 +1863,7 @@ class InvoiceSendMailView(_InvoiceObjectMixin, View):
         invoice = self.get_invoice(pk)
         if invoice.status not in (InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED):
             messages.error(request, "確定または発行済の請求書のみメール送付できます。")
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
         form = InvoiceSendMailForm(initial=build_invoice_email_defaults(invoice))
         return self._render_send(request, invoice, form)
 
@@ -1793,9 +1871,7 @@ class InvoiceSendMailView(_InvoiceObjectMixin, View):
         invoice = self.get_invoice(pk)
         if invoice.status not in (InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED):
             messages.error(request, "確定または発行済の請求書のみメール送付できます。")
-            return redirect(
-                reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
-            )
+            return _redirect_to_invoice_detail(request, invoice.pk)
         form = InvoiceSendMailForm(request.POST)
         if form.is_valid():
             cd = form.cleaned_data
@@ -1827,20 +1903,41 @@ class InvoiceSendMailView(_InvoiceObjectMixin, View):
                         f"請求書「{result.invoice.number}」をメールで送付し、「発行済」にしました。",
                     )
 
-                if result.activity_error:
-                    messages.warning(
-                        request,
-                        "メール送付は完了しましたが、関連活動の自動作成に失敗しました。必要に応じて手動で記録してください。",
-                    )
-                return redirect(
-                    reverse(
-                        "quotations:invoice_detail",
-                        kwargs={"pk": result.invoice.pk},
-                    )
-                )
+                return _redirect_to_invoice_detail(request, result.invoice.pk)
             except ValidationError as exc:
                 _apply_validation_error_to_form(form, exc)
             except PermissionDenied as exc:
                 form.add_error(None, str(exc) or "この操作を行う権限がありません。")
 
         return self._render_send(request, invoice, form)
+
+
+class InvoiceHistoryView(_InvoiceObjectMixin, View):
+    """請求書の操作履歴一覧（ページング付き）。"""
+
+    template_name = "quotations/document_history.html"
+    required_permission_func = staticmethod(can_view_invoice)
+
+    def get(self, request, pk):
+        invoice = self.get_invoice(pk)
+        detail_url = reverse(
+            "quotations:invoice_detail", kwargs={"pk": invoice.pk}
+        )
+        back = BackNavigator(request)
+        paginator = Paginator(get_document_history_queryset(invoice), 30)
+        page_obj = paginator.get_page(request.GET.get("page"))
+        history_rows = [format_action_log_row(log) for log in page_obj.object_list]
+        return render(
+            request,
+            self.template_name,
+            {
+                "document": invoice,
+                "document_kind": "invoice",
+                "document_label": "請求書",
+                "detail_url": detail_url,
+                "back": back,
+                "active_menu": "quotations:invoice_list",
+                "page_obj": page_obj,
+                "history_rows": history_rows,
+            },
+        )

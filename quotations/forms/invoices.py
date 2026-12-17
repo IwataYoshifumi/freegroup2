@@ -39,12 +39,11 @@ class InvoiceWizardContentForm(forms.Form):
         error_messages={"required": "支払期限を入力してください。"},
         widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
     )
-    bank_account = forms.ModelChoiceField(
-        label="振込先口座",
+    bank_accounts = forms.ModelMultipleChoiceField(
+        label="振込先口座（最大5件）",
         queryset=BankAccount.objects.none(),
         required=False,
-        empty_label="（未設定 / あとで選択）",
-        widget=forms.Select(attrs={"class": "app-select app-input"}),
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "js-bank-account-checkbox"}),
     )
     currency = forms.ChoiceField(
         label="通貨",
@@ -69,7 +68,7 @@ class InvoiceWizardContentForm(forms.Form):
         active_accounts = BankAccount.objects.filter(is_active=True).order_by(
             "sort_order", "id"
         )
-        self.fields["bank_account"].queryset = active_accounts
+        self.fields["bank_accounts"].queryset = active_accounts
 
         if fixed_currency:
             spec = get_currency_spec(fixed_currency)
@@ -84,9 +83,11 @@ class InvoiceWizardContentForm(forms.Form):
             today = timezone.localdate()
             self.initial.setdefault("issued_on", today)
             self.initial.setdefault("transaction_on", today)
-            default_bank = active_accounts.filter(is_default=True).first()
-            if default_bank is not None:
-                self.initial.setdefault("bank_account", default_bank.pk)
+            default_banks = list(
+                active_accounts.filter(is_default=True).values_list("pk", flat=True)[:5]
+            )
+            if default_banks:
+                self.initial.setdefault("bank_accounts", default_banks)
             if not fixed_currency:
                 self.initial.setdefault("currency", profile.default_currency)
             self.initial.setdefault("note", profile.invoice_default_note)
@@ -95,6 +96,12 @@ class InvoiceWizardContentForm(forms.Form):
         if self.fixed_currency:
             return self.fixed_currency
         return self.cleaned_data.get("currency")
+
+    def clean_bank_accounts(self):
+        accounts = list(self.cleaned_data.get("bank_accounts") or [])
+        if len(accounts) > 5:
+            raise ValidationError("振込先口座は最大5件まで選択できます。")
+        return accounts
 
 
 class InvoiceHeaderForm(forms.Form):
@@ -129,12 +136,11 @@ class InvoiceHeaderForm(forms.Form):
         label="支払期限",
         widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
     )
-    bank_account = forms.ModelChoiceField(
-        label="振込先口座",
+    bank_accounts = forms.ModelMultipleChoiceField(
+        label="振込先口座（最大5件）",
         queryset=BankAccount.objects.none(),
         required=False,
-        empty_label="（未設定）",
-        widget=forms.Select(attrs={"class": "app-select app-input"}),
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "js-bank-account-checkbox"}),
     )
     note = forms.CharField(
         label="備考（社外向け）",
@@ -165,14 +171,20 @@ class InvoiceHeaderForm(forms.Form):
             "primary_contact"
         )
 
+        existing_bank_ids = list(invoice.bank_accounts.values_list("pk", flat=True))
         bank_q = Q(is_active=True)
-        if invoice.bank_account_id:
-            bank_q |= Q(pk=invoice.bank_account_id)
-        self.fields["bank_account"].queryset = BankAccount.objects.filter(bank_q).order_by(
+        if existing_bank_ids:
+            bank_q |= Q(pk__in=existing_bank_ids)
+        self.fields["bank_accounts"].queryset = BankAccount.objects.filter(bank_q).order_by(
             "sort_order", "id"
         )
 
         if not self.is_bound:
+            default_bank_ids = existing_bank_ids or list(
+                BankAccount.objects.filter(is_active=True, is_default=True)
+                .order_by("sort_order", "id")
+                .values_list("pk", flat=True)[:5]
+            )
             defaults = {
                 "company": invoice.company_id,
                 "person": invoice.person_id,
@@ -180,12 +192,18 @@ class InvoiceHeaderForm(forms.Form):
                 "issued_on": invoice.issued_on,
                 "transaction_on": invoice.transaction_on,
                 "due_on": invoice.due_on,
-                "bank_account": invoice.bank_account_id,
+                "bank_accounts": default_bank_ids,
                 "note": invoice.note,
                 "memo": invoice.memo,
             }
             for key, val in defaults.items():
                 self.initial.setdefault(key, val)
+
+    def clean_bank_accounts(self):
+        accounts = list(self.cleaned_data.get("bank_accounts") or [])
+        if len(accounts) > 5:
+            raise ValidationError("振込先口座は最大5件まで選択できます。")
+        return accounts
 
     def clean(self):
         cleaned = super().clean()

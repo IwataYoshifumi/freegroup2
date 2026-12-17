@@ -1,0 +1,72 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ document_label }}の履歴 - {{ document.display_number|default:"番号未採番" }} | FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 1080px; margin-left: 0; margin-right: auto; width: 100%; display: flex; flex-direction: column; gap: 20px;">
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
+    <div>
+      <h1 class="app-page__title" style="margin: 0 0 4px;">{{ document_label }}の履歴</h1>
+      <p style="margin: 0; font-size: 14px; color: var(--app-text, #0f172a);">
+        {{ document.display_number|default:"（番号未採番）" }}{% if document.title %} / {{ document.title }}{% endif %}
+      </p>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        <a href="{{ detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <h2 style="font-size: 16px; margin: 0; color: var(--app-text, #0f172a);">全{{ page_obj.paginator.count }}件</h2>
+    </div>
+
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%; font-size: 14px; color: var(--app-text, #0f172a);">
+        <thead>
+          <tr>
+            <th style="white-space: nowrap;">日時</th>
+            <th style="white-space: nowrap;">操作者</th>
+            <th style="white-space: nowrap;">操作の内容</th>
+            <th>補足</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in history_rows %}
+            <tr>
+              <td style="white-space: nowrap;">{{ row.created_at|date:"Y-m-d H:i" }}</td>
+              <td style="white-space: nowrap;">{{ row.actor_display }}</td>
+              <td style="white-space: nowrap; font-weight: 600;">{{ row.action_label }}</td>
+              <td>{{ row.summary|default:"-" }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="4" style="text-align: center; color: var(--app-muted, #475569);">
+                履歴はまだありません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.has_other_pages %}
+      <nav aria-label="ページ送り" style="margin-top: 16px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px;">
+        {% if page_obj.has_previous %}
+          <a class="app-btn app-btn--sm" href="?page={{ page_obj.previous_page_number }}{% if request.GET.back_stack %}&amp;back_stack={{ request.GET.back_stack|urlencode }}{% endif %}">前へ</a>
+        {% endif %}
+        <span style="color: var(--app-text, #0f172a);">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+          <a class="app-btn app-btn--sm" href="?page={{ page_obj.next_page_number }}{% if request.GET.back_stack %}&amp;back_stack={{ request.GET.back_stack|urlencode }}{% endif %}">次へ</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

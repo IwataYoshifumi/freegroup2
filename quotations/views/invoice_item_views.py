@@ -210,6 +210,7 @@ def _build_invoice_items_editor_context(request, invoice, *, back: BackNavigator
     ]
 
     rows = []
+    prev_heading = None
     for tr in tree_rows:
         it = tr.item
         is_heading = it.item_type == DocumentItemType.HEADING
@@ -233,6 +234,16 @@ def _build_invoice_items_editor_context(request, invoice, *, back: BackNavigator
 
         can_up, can_down = move_flags.get(it.id, (False, False))
         desc_cnt = _descendant_count(it.id)
+        can_indent = bool(
+            can_edit_items
+            and not is_heading
+            and prev_heading is not None
+            and it.parent_id != prev_heading.id
+        )
+        indent_target_parent_id = str(prev_heading.id) if can_indent else ""
+        can_outdent = bool(can_edit_items and it.parent_id is not None)
+        if is_heading:
+            prev_heading = it
 
         rows.append(
             {
@@ -259,6 +270,9 @@ def _build_invoice_items_editor_context(request, invoice, *, back: BackNavigator
                 "can_move_up": can_edit_items and can_up,
                 "can_move_down": can_edit_items and can_down,
                 "can_add_child": can_edit_items and is_heading,
+                "can_indent": can_indent,
+                "indent_target_parent_id": indent_target_parent_id,
+                "can_outdent": can_outdent,
                 "attachment_count": 0,
                 "subtree_attachment_count": 0,
                 "descendant_count": desc_cnt,
@@ -482,11 +496,18 @@ class InvoiceItemAddView(_InvoiceObjectMixin, View):
         form = InvoiceItemForm(data, invoice=invoice)
         if form.is_valid():
             cd = form.cleaned_data
-            target_parent = (
-                child_parent
-                if child_parent is not None
-                else (after_item.parent if after_item is not None else cd.get("parent"))
-            )
+            if cd["item_type"] == DocumentItemType.HEADING:
+                target_parent = None
+            elif child_parent is not None:
+                target_parent = child_parent
+            elif after_item is not None:
+                target_parent = (
+                    after_item
+                    if after_item.item_type == DocumentItemType.HEADING
+                    else after_item.parent
+                )
+            else:
+                target_parent = cd.get("parent")
             try:
                 with transaction.atomic():
                     new_row = add_invoice_item(
@@ -511,11 +532,17 @@ class InvoiceItemAddView(_InvoiceObjectMixin, View):
                             .exclude(pk=new_row.pk)
                             .order_by("sort_order", "id")
                         )
-                        insert_idx = len(siblings)
-                        for idx, sib in enumerate(siblings):
-                            if sib.pk == after_item.pk:
-                                insert_idx = idx + 1
-                                break
+                        if (
+                            after_item.item_type == DocumentItemType.HEADING
+                            and target_parent == after_item
+                        ):
+                            insert_idx = 0
+                        else:
+                            insert_idx = len(siblings)
+                            for idx, sib in enumerate(siblings):
+                                if sib.pk == after_item.pk:
+                                    insert_idx = idx + 1
+                                    break
                         siblings.insert(insert_idx, new_row)
                         updates = [
                             {
@@ -780,11 +807,21 @@ class InvoiceItemPickCatalogView(_InvoiceObjectMixin, View):
         parent_id = (request.POST.get("parent_id") or "").strip()
 
         catalog_item = get_object_or_404(Item, pk=item_id)
-        parent_obj = (
-            get_object_or_404(InvoiceItem, pk=parent_id, invoice=invoice)
-            if parent_id
-            else None
-        )
+        if parent_id:
+            parent_obj = get_object_or_404(
+                InvoiceItem, pk=parent_id, invoice=invoice
+            )
+        else:
+            tree_rows = build_invoice_item_tree_rows(invoice)
+            if tree_rows:
+                last_item = tree_rows[-1].item
+                parent_obj = (
+                    last_item
+                    if last_item.item_type == DocumentItemType.HEADING
+                    else last_item.parent
+                )
+            else:
+                parent_obj = None
         try:
             new_row = add_invoice_item_from_catalog(
                 invoice,

@@ -225,8 +225,8 @@ class QuotationInvoiceAndHierarchyTests(TestCase):
         with self.assertRaises(ValidationError):
             bad_child.full_clean()
 
-    def test_bank_account_default_partial_unique_constraint(self):
-        BankAccount.objects.create(
+    def test_bank_account_allows_multiple_defaults(self):
+        b1 = BankAccount.objects.create(
             bank_name="A銀行",
             branch_name="本店",
             account_number="1234567",
@@ -234,12 +234,13 @@ class QuotationInvoiceAndHierarchyTests(TestCase):
             is_default=True,
             is_active=True,
         )
-        with self.assertRaises(IntegrityError):
-            BankAccount.objects.create(
-                bank_name="B銀行",
-                branch_name="支店",
-                account_number="7654321",
-                account_holder="カ）テスト",
-                is_default=True,
-                is_active=True,
-            )
+        b2 = BankAccount.objects.create(
+            bank_name="B銀行",
+            branch_name="支店",
+            account_number="7654321",
+            account_holder="カ）テスト",
+            is_default=True,
+            is_active=True,
+        )
+        self.assertTrue(b1.is_default)
+        self.assertTrue(b2.is_default)

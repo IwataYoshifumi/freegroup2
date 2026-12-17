@@ -71,7 +71,7 @@ class QuotationDealAndActivitiesTests(TestCase):
         )
         cls.tax_10 = TaxCategory.objects.get(is_default=True)
 
-    def test_reassign_and_unlink_quotation_deal_syncs_activities(self):
+    def test_reassign_and_unlink_quotation_deal_does_not_touch_activities(self):
         q = create_quotation(
             self.user_a,
             title="付け替え対象",
@@ -80,7 +80,6 @@ class QuotationDealAndActivitiesTests(TestCase):
         )
         act = Activity.objects.create(
             deal=self.deal_1,
-            quotation=q,
             activity_type=Activity.ActivityType.EMAIL,
             occurred_at=timezone.now(),
             user=self.user_a,
@@ -91,18 +90,18 @@ class QuotationDealAndActivitiesTests(TestCase):
         with self.assertRaises(PermissionDenied):
             reassign_quotation_deal(q, self.user_a, new_deal=self.deal_b)
 
-        # deal_1 -> deal_2 付け替えで関連活動も同じ案件へ
+        # deal_1 -> deal_2 付け替えでも活動報告の案件は変更されない
         q = reassign_quotation_deal(q, self.user_a, new_deal=self.deal_2)
         act.refresh_from_db()
         self.assertEqual(q.deal_id, self.deal_2.id)
-        self.assertEqual(act.deal_id, self.deal_2.id)
+        self.assertEqual(act.deal_id, self.deal_1.id)
         self.assertTrue(ActionLog.objects.filter(action="quotation_deal_reassigned").exists())
 
-        # 案件なしにする → 関連活動の案件も外れる
+        # 案件なしにする → 活動報告の案件は変更されない
         q = reassign_quotation_deal(q, self.user_a, new_deal=None)
         act.refresh_from_db()
         self.assertIsNone(q.deal_id)
-        self.assertIsNone(act.deal_id)
+        self.assertEqual(act.deal_id, self.deal_1.id)
         self.assertTrue(ActionLog.objects.filter(action="quotation_deal_unlinked").exists())
 
         # 確定後は案件付け替え不可
@@ -113,7 +112,7 @@ class QuotationDealAndActivitiesTests(TestCase):
         with self.assertRaises(ValidationError):
             reassign_quotation_deal(q, self.user_a, new_deal=None)
 
-    def test_link_quotation_to_deal_rules_and_campaign_conflict(self):
+    def test_link_quotation_to_deal_does_not_touch_activities(self):
         q = create_quotation(self.user_a, title="案件なし見積", company=self.company)
         add_quotation_item(
             q, self.user_a, item_type=DocumentItemType.DETAIL, name="x", quantity=Decimal("1"), unit_price=Decimal("1000"), tax_category=self.tax_10
@@ -123,7 +122,6 @@ class QuotationDealAndActivitiesTests(TestCase):
 
         act_no_deal = Activity.objects.create(
             deal=None,
-            quotation=q,
             activity_type=Activity.ActivityType.EMAIL,
             occurred_at=timezone.now(),
             user=self.user_a,
@@ -139,7 +137,7 @@ class QuotationDealAndActivitiesTests(TestCase):
         with self.assertRaises(ValidationError):
             link_quotation_to_deal(q, self.user_a, deal=archived_deal)
 
-        # キャンペーン付き活動がある場合はエラーで止める（§6.7 / §12.1）
+        # キャンペーン付き活動があっても見積書の案件紐づけは成功する
         ml = MailingList.objects.create(name="テストリスト", created_by=self.user_a)
         tpl = EmailTemplate.objects.create(
             name="テストテンプレ", subject="件名", body="本文", created_by=self.user_a
@@ -147,22 +145,18 @@ class QuotationDealAndActivitiesTests(TestCase):
         camp = Campaign.objects.create(
             name="キャンペーン", template=tpl, mailing_list=ml, created_by=self.user_a
         )
-        act_camp = Activity.objects.create(
+        Activity.objects.create(
             campaign=camp,
-            quotation=q,
             activity_type=Activity.ActivityType.OTHER,
             occurred_at=timezone.now(),
             user=self.user_a,
         )
-        with self.assertRaises(ValidationError):
-            link_quotation_to_deal(q, self.user_a, deal=self.deal_1)
-        act_camp.delete()
 
-        # 確定・提出済の見積を後から紐づけできる＋ステージ確認フラグ・関連活動の案件補完
+        # 確定・提出済の見積を後から紐づけできる＋ステージ確認フラグ（活動は変更されない）
         res = link_quotation_to_deal(q, self.user_a, deal=self.deal_1)
         act_no_deal.refresh_from_db()
         self.assertEqual(res.quotation.deal_id, self.deal_1.id)
-        self.assertEqual(act_no_deal.deal_id, self.deal_1.id)
+        self.assertIsNone(act_no_deal.deal_id)
         self.assertTrue(res.suggest_deal_stage_quotation)
         self.assertFalse(res.deal_closed_warning)
         self.assertTrue(ActionLog.objects.filter(action="quotation_deal_linked").exists())
@@ -246,23 +240,7 @@ class QuotationDealAndActivitiesTests(TestCase):
         self.assertEqual(deal_after.amount, 150000)
         self.assertTrue(ActionLog.objects.filter(action="deal_amount_applied").exists())
 
-    def test_activity_clean_and_edit_view_quotation_choices(self):
-        q_a = create_quotation(self.user_a, title="Aの見積", company=self.company, deal=self.deal_1)
-        q_b = create_quotation(self.user_b, title="Bの見積", company=self.company, deal=self.deal_b)
-        q_other_deal = create_quotation(self.user_a, title="別案件の見積", company=self.company, deal=self.deal_2)
-
-        # 別案件の見積を Activity に設定すると clean() が弾く
-        bad_act = Activity(
-            deal=self.deal_1,
-            quotation=q_other_deal,
-            activity_type=Activity.ActivityType.EMAIL,
-            occurred_at=timezone.now(),
-            user=self.user_a,
-        )
-        with self.assertRaises(ValidationError):
-            bad_act.full_clean()
-
-        # ActivityUpdateView の選択肢には閲覧できる同案件の見積だけが出る（§12.1 / §17）
+    def test_activity_create_and_edit_views_do_not_have_quotation_field(self):
         act = Activity.objects.create(
             deal=self.deal_1,
             activity_type=Activity.ActivityType.EMAIL,
@@ -271,9 +249,12 @@ class QuotationDealAndActivitiesTests(TestCase):
             created_by=self.user_a,
         )
         self.client.force_login(self.user_a)
-        res = self.client.get(reverse("activities:activity_update", kwargs={"pk": act.pk}))
-        self.assertEqual(res.status_code, 200)
-        qs = res.context["form"].fields["quotation"].queryset
-        self.assertIn(q_a, qs)
-        self.assertNotIn(q_b, qs)
-        self.assertNotIn(q_other_deal, qs)
+        res_create = self.client.get(reverse("activities:activity_create"))
+        self.assertEqual(res_create.status_code, 200)
+        self.assertNotIn("quotation", res_create.context["form"].fields)
+        self.assertNotContains(res_create, "関連見積書")
+
+        res_update = self.client.get(reverse("activities:activity_update", kwargs={"pk": act.pk}))
+        self.assertEqual(res_update.status_code, 200)
+        self.assertNotIn("quotation", res_update.context["form"].fields)
+        self.assertNotContains(res_update, "関連見積書")

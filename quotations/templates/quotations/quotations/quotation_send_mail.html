@@ -24,7 +24,7 @@
 
   {% if is_resend %}
     <div class="app-alert app-alert--info" role="status" style="margin-bottom: 16px;">
-      この見積書はすでに提出済みです。再送しても状態や提出日時は変更されず、活動記録と送付履歴のみ追加されます。
+      この見積書はすでに提出済みです。再送しても状態や提出日時は変更されず、送付履歴のみ追加されます。
     </div>
   {% endif %}
 
@@ -50,7 +50,7 @@
     </dl>
 
     <form method="post" id="quotationSendMailForm" novalidate>
-      {% csrf_token %}
+      {% csrf_token %}{% hidden_back_field back %}
 
       {% if form.non_field_errors %}
         <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 14px;">
@@ -87,10 +87,10 @@
       </div>
 
       <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button type="submit" id="sendMailSubmitBtn" class="app-btn app-btn--primary" {% if not has_canonical_pdf %}disabled{% endif %}>
+        <button type="submit" id="sendMailSubmitBtn" class="app-btn app-btn--success" {% if not has_canonical_pdf %}disabled{% endif %}>
           {% if is_resend %}再送する{% else %}送信する{% endif %}
         </button>
-        <a href="{% url 'quotations:quotation_detail' pk=quotation.pk %}" class="app-btn">詳細に戻る</a>
+        {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}<a href="{% append_back_url back_detail_url back %}" class="app-btn">詳細に戻る</a>
       </div>
     </form>
   </section>

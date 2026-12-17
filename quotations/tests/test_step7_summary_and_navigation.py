@@ -242,7 +242,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
             title="入金済請求",
             issued_on=date(2026, 12, 10),
             due_on=date(2027, 1, 31),
-            bank_account=self.bank,
+            bank_accounts=[self.bank],
         )
         add_invoice_item(
             inv_paid, self.sales_user, item_type=DocumentItemType.DETAIL, name="請求A", quantity=Decimal("1"), unit_price=Decimal("60000"), tax_category=self.tax10
@@ -252,7 +252,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         mark_invoice_paid(inv_paid.pk, self.sales_user, paid_on=date(2026, 12, 15))
 
         inv_cancelled = create_invoice(
-            self.sales_user, company=self.company, deal=self.deal, title="取消請求", issued_on=date(2026, 12, 11), due_on=date(2027, 1, 31), bank_account=self.bank
+            self.sales_user, company=self.company, deal=self.deal, title="取消請求", issued_on=date(2026, 12, 11), due_on=date(2027, 1, 31), bank_accounts=[self.bank]
         )
         add_invoice_item(
             inv_cancelled, self.sales_user, item_type=DocumentItemType.DETAIL, name="取消分", quantity=Decimal("1"), unit_price=Decimal("40000"), tax_category=self.tax10
@@ -292,7 +292,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertContains(res, "見積粗利")
         self.assertContains(res, "受注した見積の仕入れ単価から計算（請求の実績ではありません）")
-        self.assertContains(res, "原価未入力 1 行")
+        self.assertContains(res, "原価未入力あり")
         self.assertContains(res, "¥120,000")
         self.assertContains(res, "$500.00")
         self.assertContains(res, "確定（失効）")
@@ -342,7 +342,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         self.assertNotContains(res, "受注見積との差額")
         self.assertNotContains(res, "秘密見積")
         # 請求書は 0 件なので未存在の受注見積通貨枠（¥0 / ¥0）も漏れない
-        self.assertContains(res, "確定以降の請求書および受注見積はありません。")
+        self.assertContains(res, "請求書はまだ登録されていません。")
 
         # 案件を見られない帳票管理者は can_view_deal_cost False かつ案件詳細 403（§13.3）
         doc_admin_no_deal = self.doc_admin

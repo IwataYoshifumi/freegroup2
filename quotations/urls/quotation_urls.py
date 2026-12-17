@@ -3,6 +3,7 @@
 from django.urls import path
 
 from quotations.views import (
+    QuotationArchiveToggleView,
     QuotationCancelOrderView,
     QuotationCancelView,
     QuotationCopyView,
@@ -11,6 +12,7 @@ from quotations.views import (
     QuotationCreateWizardStep3View,
     QuotationDetailView,
     QuotationFinalizeView,
+    QuotationHistoryView,
     QuotationItemAddView,
     QuotationItemAttachmentsView,
     QuotationItemBulkMarginView,
@@ -61,6 +63,11 @@ urlpatterns = [
         "quotations/<uuid:pk>/",
         QuotationDetailView.as_view(),
         name="quotation_detail",
+    ),
+    path(
+        "quotations/<uuid:pk>/history/",
+        QuotationHistoryView.as_view(),
+        name="quotation_history",
     ),
     path(
         "quotations/<uuid:pk>/edit/",
@@ -166,6 +173,11 @@ urlpatterns = [
         "quotations/<uuid:pk>/cancel/",
         QuotationCancelView.as_view(),
         name="quotation_cancel",
+    ),
+    path(
+        "quotations/<uuid:pk>/archive/",
+        QuotationArchiveToggleView.as_view(),
+        name="quotation_archive_toggle",
     ),
     path(
         "quotations/<uuid:pk>/revise/",

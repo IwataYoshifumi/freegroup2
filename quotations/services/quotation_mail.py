@@ -285,36 +285,10 @@ def send_quotation_email(
             "メールの送信に失敗しました。送信設定や宛先メールアドレスをご確認のうえ、再度お試しください。"
         )
 
-    # 3. 送信成功後の活動記録（失敗しても状態更新は戻さずエラーログに残す、§6.5）
-    created_activity: Activity | None = None
-    activity_error = False
-    try:
-        performer = _resolve_activity_performer(quotation, user)
-        act = Activity(
-            deal=quotation.deal,
-            quotation=quotation,
-            activity_type=Activity.ActivityType.EMAIL,
-            direction=Activity.Direction.OUTGOING,
-            occurred_at=timezone.now(),
-            user=performer,
-            created_by=user,
-            title=f"見積書送付 {quotation.display_number}",
-        )
-        act.full_clean()
-        act.save()
-        created_activity = act
-    except Exception as act_exc:
-        activity_error = True
-        logger.exception(
-            "見積書メール送信後の活動記録作成に失敗しました: quotation_id=%s exception_type=%s",
-            quotation.pk,
-            type(act_exc).__name__,
-        )
-
     return QuotationSendResult(
         quotation=quotation,
-        activity=created_activity,
-        activity_error=activity_error,
+        activity=None,
+        activity_error=False,
         status_changed_concurrently=status_changed_concurrently,
         is_resend=is_resend,
     )

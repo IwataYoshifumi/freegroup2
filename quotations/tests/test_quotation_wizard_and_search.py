@@ -344,10 +344,8 @@ class QuotationWizardAndSearchTests(TestCase):
         act_create_url = reverse("activities:activity_create")
         act_create_res = self.client.get(act_create_url, {"quotation_id": str(q.pk)})
         self.assertEqual(act_create_res.status_code, 200)
-        self.assertContains(act_create_res, "見積書を検索して選ぶ")
-        self.assertEqual(
-            str(act_create_res.context["form"].initial.get("quotation")), str(q.pk)
-        )
+        self.assertNotContains(act_create_res, "見積書を検索して選ぶ")
+        self.assertNotIn("quotation", act_create_res.context["form"].fields)
 
         act = Activity.objects.create(
             title="既存活動",
@@ -361,10 +359,8 @@ class QuotationWizardAndSearchTests(TestCase):
             {"quotation_id": str(q.pk)},
         )
         self.assertEqual(act_edit_res.status_code, 200)
-        self.assertContains(act_edit_res, "見積書を検索して選ぶ")
-        self.assertEqual(
-            str(act_edit_res.context["form"].initial.get("quotation")), str(q.pk)
-        )
+        self.assertNotContains(act_edit_res, "見積書を検索して選ぶ")
+        self.assertNotIn("quotation", act_edit_res.context["form"].fields)
 
     def test_wizard_clear_recipient_change_and_fresh_start_reset_deal_and_session(self):
         """ステップ1のクリア・宛先変更で案件選択がリセットされ、新規開始時は前回セッションを持ち越さない。"""
@@ -445,9 +441,8 @@ class QuotationWizardAndSearchTests(TestCase):
         self.assertNotContains(step3_fresh, "前回の残骸備考")
         self.assertNotContains(step3_fresh, "前回の残骸メモ")
 
-    def test_quotation_detail_add_activity_prefills_deal_and_quotation_selects(self):
-        """見積詳細の「活動を追加」から活動作成を開くと、案件と関連見積書の両方が selected になること。"""
-        import html as html_lib
+    def test_quotation_detail_does_not_link_to_activity_create(self):
+        """見積詳細に「活動報告を書く」や activities/create/ へのリンクが出ないこと。"""
         import re
 
         q_with_deal = create_quotation(
@@ -465,44 +460,17 @@ class QuotationWizardAndSearchTests(TestCase):
         )
 
         self.client.force_login(self.sales_a)
-        detail_res = self.client.get(
-            reverse("quotations:quotation_detail", kwargs={"pk": q_with_deal.pk})
-        )
-        self.assertEqual(detail_res.status_code, 200)
-        links = re.findall(
-            r'href="([^"]*activities/create/[^"]*)"', detail_res.content.decode()
-        )
-        self.assertTrue(links)
-        act_url = html_lib.unescape(links[0])
-        self.assertIn(f"quotation_id={q_with_deal.pk}", act_url)
-        self.assertIn(f"deal_id={self.deal_comp_a.pk}", act_url)
-
-        act_res = self.client.get(act_url)
-        self.assertEqual(act_res.status_code, 200)
-        act_html = act_res.content.decode()
-        self.assertRegex(
-            act_html,
-            rf'<option value="{re.escape(str(self.deal_comp_a.pk))}" selected>',
-        )
-        self.assertRegex(
-            act_html,
-            rf'<option value="{re.escape(str(q_with_deal.pk))}" selected>',
-        )
-
-        # 案件なし見積からの「活動を追加」でも関連見積書が selected になること
-        detail_no_deal_res = self.client.get(
-            reverse("quotations:quotation_detail", kwargs={"pk": q_no_deal.pk})
-        )
-        links_no_deal = re.findall(
-            r'href="([^"]*activities/create/[^"]*)"', detail_no_deal_res.content.decode()
-        )
-        self.assertTrue(links_no_deal)
-        act_no_deal_res = self.client.get(html_lib.unescape(links_no_deal[0]))
-        self.assertEqual(act_no_deal_res.status_code, 200)
-        self.assertRegex(
-            act_no_deal_res.content.decode(),
-            rf'<option value="{re.escape(str(q_no_deal.pk))}" selected>',
-        )
+        for q in (q_with_deal, q_no_deal):
+            detail_res = self.client.get(
+                reverse("quotations:quotation_detail", kwargs={"pk": q.pk})
+            )
+            self.assertEqual(detail_res.status_code, 200)
+            links = re.findall(
+                r'href="([^"]*activities/create/[^"]*)"', detail_res.content.decode()
+            )
+            self.assertEqual(links, [])
+            self.assertNotContains(detail_res, "関連する活動報告")
+            self.assertNotContains(detail_res, "活動報告を書く")
 
     def test_top_nav_highlights_only_quotations_on_quotation_and_search_screens(self):
         """見積・請求画面およびその検索画面で上部ナビは「見積・請求」のみが強調表示されること。"""
@@ -555,3 +523,258 @@ class QuotationWizardAndSearchTests(TestCase):
                 switcher_match.group(1),
             )
             self.assertEqual(active_labels, [expected_label], f"url={url}, got={active_labels}")
+
+    def test_wizard_from_deal_keeps_deal_when_filling_empty_recipient_and_completes(self):
+        """案件詳細から開いた際、空欄だった会社・担当者を埋めても案件が保持され、通しで作成完了すること。"""
+        import html as html_lib
+        import re
+
+        self.client.force_login(self.sales_a)
+        step1_url = reverse("quotations:quotation_create")
+        step2_url = reverse("quotations:quotation_create_step2")
+        step3_url = reverse("quotations:quotation_create_step3")
+
+        # 1. 会社あり・主担当なしの案件から開き、同じ会社の担当者を追加しても deal が残る
+        deal_no_person = Deal.objects.create(
+            name="主担当なし案件", company=self.comp_a, owner=self.sales_a
+        )
+        self.client.get(step1_url, {"deal_id": str(deal_no_person.pk)})
+        res_add_same = self.client.get(
+            step1_url, {"keep": "1", "person_id": str(self.person_with_comp.pk)}
+        )
+        self.assertEqual(res_add_same.context["deal"], deal_no_person)
+        self.assertEqual(res_add_same.context["company"], self.comp_a)
+        self.assertEqual(res_add_same.context["person"], self.person_with_comp)
+        self.assertTrue(res_add_same.context["locked_from_deal"])
+
+        # 別会社の担当者を追加した場合も deal は保持され、ステップ3で不一致注意書きが出る
+        person_comp_b = Person.objects.create()
+        c_b = Contact.objects.create(
+            person=person_comp_b, company=self.comp_b, full_name="ベータ担当"
+        )
+        person_comp_b.primary_contact = c_b
+        person_comp_b.save()
+        self.client.get(step1_url, {"deal_id": str(deal_no_person.pk)})
+        res_add_diff = self.client.get(
+            step1_url, {"keep": "1", "person_id": str(person_comp_b.pk)}
+        )
+        self.assertEqual(res_add_diff.context["deal"], deal_no_person)
+        self.assertEqual(res_add_diff.context["company"], self.comp_b)
+        res_s1_next = self.client.post(step1_url, {"wizard_action": "next"})
+        self.assertRedirects(res_s1_next, step3_url)
+        res_step3_mismatch = self.client.get(step3_url)
+        self.assertContains(
+            res_step3_mismatch,
+            "宛先の会社（別会社ベータ社）と案件の会社（検索対象アルファ社）が異なります。",
+        )
+
+        # 2. 会社なし・主担当なしの案件から開き、会社を選んでも deal が残る
+        deal_empty = Deal.objects.create(
+            name="会社主担当なし案件", company=None, owner=self.sales_a
+        )
+        self.client.get(step1_url, {"deal_id": str(deal_empty.pk)})
+        res_fill_comp = self.client.get(
+            step1_url, {"keep": "1", "company_id": str(self.comp_a.pk)}
+        )
+        self.assertEqual(res_fill_comp.context["deal"], deal_empty)
+        self.assertEqual(res_fill_comp.context["company"], self.comp_a)
+        self.assertTrue(res_fill_comp.context["locked_from_deal"])
+
+        # 3. すでに入っている会社を別の会社に変えたときは deal が外れる
+        self.client.get(step1_url, {"deal_id": str(deal_no_person.pk)})
+        res_change_comp = self.client.get(
+            step1_url, {"keep": "1", "company_id": str(self.comp_b.pk)}
+        )
+        self.assertIsNone(res_change_comp.context["deal"])
+        self.assertEqual(res_change_comp.context["company"], self.comp_b)
+        self.assertFalse(res_change_comp.context["locked_from_deal"])
+
+        # 4. 案件詳細のリンクからステップ1→2→3→作成完了まで通し、案件と会社が正しいことを確認
+        deal_full = Deal.objects.create(
+            name="通し検証案件", company=self.comp_a, owner=self.sales_a
+        )
+        DealPerson.objects.create(
+            deal=deal_full, person=self.person_with_comp, is_primary=True
+        )
+        detail_res = self.client.get(
+            reverse("deals:deal_detail", kwargs={"pk": deal_full.pk})
+        )
+        self.assertEqual(detail_res.status_code, 200)
+        link_match = re.search(
+            r'href="([^"]*quotations/create/\?deal_id=[^"]*)"',
+            detail_res.content.decode("utf-8"),
+        )
+        self.assertIsNotNone(link_match)
+        start_href = html_lib.unescape(link_match.group(1))
+
+        s1_res = self.client.get(start_href)
+        self.assertEqual(s1_res.status_code, 200)
+        self.assertEqual(s1_res.context["deal"], deal_full)
+        self.assertEqual(s1_res.context["company"], self.comp_a)
+        self.assertEqual(s1_res.context["person"], self.person_with_comp)
+        self.assertTrue(s1_res.context["skip_deal_step"])
+        self.assertContains(s1_res, "見積書作成 (1/2) 宛先")
+        self.assertContains(s1_res, "2. 内容と確認")
+        self.assertNotContains(s1_res, "2. 案件")
+
+        # ステップ1の「次へ」でステップ2を飛ばしてステップ3へ進む（back_stack も引き継ぐ）
+        s1_post = self.client.post(start_href, {"wizard_action": "next"})
+        self.assertEqual(s1_post.status_code, 302)
+        self.assertTrue(s1_post.url.startswith(step3_url))
+
+        # ステップ2へ直接アクセスしてもステップ3へ飛ばされる
+        s2_direct = self.client.get(step2_url)
+        self.assertRedirects(s2_direct, step3_url)
+
+        # ステップ3は (2/2) 表示で、戻るボタンはステップ1へ戻る
+        s3_res = self.client.get(s1_post.url)
+        self.assertEqual(s3_res.status_code, 200)
+        self.assertContains(s3_res, "見積書作成 (2/2) 内容と確認")
+        self.assertContains(s3_res, "戻る（1. 宛先へ）")
+        self.assertContains(s3_res, deal_full.name)
+        self.assertNotContains(s3_res, "2. 案件")
+        self.assertTrue(s3_res.context["back"].back_exist)
+
+        s3_back = self.client.post(s1_post.url, {"wizard_action": "back"})
+        self.assertEqual(s3_back.status_code, 302)
+        self.assertTrue(s3_back.url.startswith(step1_url + "?keep=1"))
+
+        s3_post = self.client.post(
+            step3_url,
+            {
+                "wizard_action": "create",
+                "title": "案件詳細リンク通し見積",
+                "issued_on": "2026-12-16",
+                "valid_until": "2027-01-16",
+                "currency": "JPY",
+            },
+            follow=True,
+        )
+        self.assertEqual(s3_post.status_code, 200)
+        created = Quotation.objects.get(title="案件詳細リンク通し見積")
+        self.assertEqual(created.deal, deal_full)
+        self.assertEqual(created.company, self.comp_a)
+        self.assertEqual(created.person, self.person_with_comp)
+
+        # 5. 見積一覧など（案件詳細以外）から開いた場合は従来どおり 3 段階（ステップ 2 が出る）
+        s1_normal = self.client.get(step1_url)
+        self.assertEqual(s1_normal.status_code, 200)
+        self.assertFalse(s1_normal.context["skip_deal_step"])
+        self.assertContains(s1_normal, "見積書作成 (1/3) 宛先")
+        self.assertContains(s1_normal, "2. 案件")
+        self.client.get(step1_url, {"keep": "1", "company_id": str(self.comp_a.pk)})
+        s1_normal_post = self.client.post(step1_url, {"wizard_action": "next"})
+        self.assertRedirects(s1_normal_post, step2_url)
+        s2_normal = self.client.get(step2_url)
+        self.assertEqual(s2_normal.status_code, 200)
+        self.assertContains(s2_normal, "見積書作成 (2/3) 案件")
+
+    def test_person_picker_filters_by_selected_company_and_allows_clearing_filter(self):
+        """会社選択後の担当者検索が所属会社で絞られ、解除・0件案内・戻る時保持ができること。"""
+        import html as html_lib
+        import re
+
+        self.client.force_login(self.sales_a)
+        step1_url = reverse("quotations:quotation_create")
+        inv_step1_url = reverse("quotations:invoice_create")
+        search_persons_url = reverse("quotations:search_persons")
+
+        # 統合元会社に紐づくパーソンも統合先会社（comp_a）所属としてヒットする
+        merged_comp = Company.objects.create(
+            organization="統合元会社",
+            status=Company.Status.MERGED,
+            merged_into=self.comp_a,
+        )
+        person_merged_comp = Person.objects.create()
+        c_m = Contact.objects.create(
+            person=person_merged_comp, company=merged_comp, full_name="統合元担当"
+        )
+        person_merged_comp.primary_contact = c_m
+        person_merged_comp.save()
+
+        # 他社（comp_b）所属パーソン
+        person_b = Person.objects.create()
+        c_b = Contact.objects.create(
+            person=person_b, company=self.comp_b, full_name="他社ベータ担当"
+        )
+        person_b.primary_contact = c_b
+        person_b.save()
+
+        # 所属0件の会社
+        comp_empty = Company.objects.create(organization="担当者ゼロ社")
+
+        # 1. 見積ウィザード Step1 で comp_a を選ぶと search_person_url に company_id が付く
+        self.client.get(step1_url)
+        res_s1 = self.client.get(
+            step1_url, {"keep": "1", "company_id": str(self.comp_a.pk)}
+        )
+        self.assertIn(f"company_id={self.comp_a.pk}", res_s1.context["search_person_url"])
+
+        # 請求書ウィザード Step1 でも同様に company_id が付く
+        self.client.get(inv_step1_url)
+        res_inv_s1 = self.client.get(
+            inv_step1_url, {"keep": "1", "company_id": str(self.comp_a.pk)}
+        )
+        self.assertIn(
+            f"company_id={self.comp_a.pk}", res_inv_s1.context["search_person_url"]
+        )
+
+        # 2. 会社指定で検索画面を開くと comp_a（統合元含む）のみ出て他社・無所属は出ない
+        picker_url = res_s1.context["search_person_url"]
+        res_filtered = self.client.get(picker_url)
+        self.assertEqual(res_filtered.status_code, 200)
+        self.assertContains(res_filtered, "検索対象アルファ社の担当者に絞っています")
+        self.assertContains(res_filtered, "すべての担当者を表示")
+        self.assertContains(res_filtered, self.person_with_comp.display_name)
+        self.assertContains(res_filtered, "統合元担当")
+        self.assertNotContains(res_filtered, "他社ベータ担当")
+        self.assertNotContains(res_filtered, self.person_no_comp.display_name)
+
+        # キーワード検索しても絞り込み範囲が維持される
+        res_kw = self.client.get(
+            search_persons_url,
+            {
+                "next": step1_url + "?keep=1",
+                "param": "person_id",
+                "company_id": str(self.comp_a.pk),
+                "q": "他社ベータ",
+            },
+        )
+        self.assertNotContains(res_kw, "他社ベータ担当")
+        self.assertContains(res_kw, "この会社に登録された担当者はいません")
+
+        # 3. 「すべての担当者を表示」で絞り込みを外すと全パーソンが出る
+        clear_url = res_filtered.context["clear_company_filter_url"]
+        res_cleared = self.client.get(clear_url)
+        self.assertEqual(res_cleared.status_code, 200)
+        self.assertContains(res_cleared, self.person_with_comp.display_name)
+        self.assertContains(res_cleared, "他社ベータ担当")
+        self.assertContains(res_cleared, self.person_no_comp.display_name)
+        self.assertNotContains(res_cleared, "の担当者に絞っています")
+
+        # 会社未選択時も全パーソンが出る
+        res_no_comp = self.client.get(search_persons_url)
+        self.assertContains(res_no_comp, self.person_with_comp.display_name)
+        self.assertContains(res_no_comp, "他社ベータ担当")
+
+        # 4. 所属が0件の会社では案内文と「すべての担当者を表示」リンクが出る
+        res_zero = self.client.get(
+            search_persons_url,
+            {
+                "next": step1_url + "?keep=1",
+                "param": "person_id",
+                "company_id": str(comp_empty.pk),
+            },
+        )
+        self.assertContains(res_zero, "この会社に登録された担当者はいません")
+        self.assertContains(res_zero, "すべての担当者を表示")
+
+        # 5. 「元の画面に戻る」を押しても Step1 の会社選択が消えない
+        back_match = re.search(
+            r'<a href="([^"]+)"[^>]*>元の画面に戻る</a>',
+            res_filtered.content.decode("utf-8"),
+        )
+        self.assertIsNotNone(back_match)
+        res_back = self.client.get(html_lib.unescape(back_match.group(1)))
+        self.assertEqual(res_back.status_code, 200)
+        self.assertEqual(res_back.context["company"], self.comp_a)

@@ -424,6 +424,58 @@ def _save_finalized_quotation_pdf_attachment(
     )
 
 
+def validate_quotation_for_finalize(
+    quotation: Quotation,
+    *,
+    revised_from: Quotation | None = None,
+):
+    """見積書確定前の検証を行い、(items, totals) を返す。"""
+    if quotation.status != QuotationStatus.DRAFT:
+        raise ValidationError("下書き状態の見積書のみ確定できます。")
+
+    if revised_from is not None:
+        if revised_from.status == QuotationStatus.WON:
+            raise ValidationError(
+                "元の見積がすでに受注済みのため確定できません。追加見積を作成してください。"
+            )
+        if revised_from.status not in (
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+        ):
+            raise ValidationError(
+                "元の見積の状態が確定・提出済ではなくなっているため、改訂を確定できません。"
+            )
+
+    if quotation.company_id is None and quotation.person_id is None:
+        raise ValidationError("会社または相手先担当者のどちらかが必須です。")
+    if quotation.company_id is not None and quotation.company.status == Company.Status.MERGED:
+        raise ValidationError("統合済みの会社が付いているため確定できません。")
+    if quotation.person_id is not None and quotation.person.status == Person.Status.MERGED:
+        raise ValidationError("マージ済みの相手先担当者が付いているため確定できません。")
+
+    items = list(quotation.items.select_related("tax_category").all())
+    validate_document_items_for_finalize(items)
+
+    totals = calculate_document_totals(quotation)
+    for entry in totals.tax_breakdown:
+        if Decimal(entry["taxable_amount"]) < Decimal("0"):
+            raise ValidationError(
+                "税率ごとの対象額が負になるため確定できません（値引き額を確認してください）。"
+            )
+    return items, totals
+
+
+def get_quotation_finalize_blocker(quotation: Quotation) -> str | None:
+    """下書き見積が確定できない理由を返す。確定可能なら None。"""
+    try:
+        validate_quotation_for_finalize(
+            quotation, revised_from=quotation.revised_from
+        )
+    except ValidationError as exc:
+        return " / ".join(exc.messages)
+    return None
+
+
 def finalize_quotation(quotation_or_id, user) -> Quotation:
     """見積書を確定し、合計・税率別内訳・宛先文字・トークンを固定して確定PDFを自動保存する（§6.4 / §14-12）。"""
     q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
@@ -442,38 +494,9 @@ def finalize_quotation(quotation_or_id, user) -> Quotation:
                 pk=quotation.revised_from_id
             )
 
-        if quotation.status != QuotationStatus.DRAFT:
-            raise ValidationError("下書き状態の見積書のみ確定できます。")
-
-        if revised_from is not None:
-            if revised_from.status == QuotationStatus.WON:
-                raise ValidationError(
-                    "元の見積がすでに受注済みのため確定できません。追加見積を作成してください。"
-                )
-            if revised_from.status not in (
-                QuotationStatus.FINALIZED,
-                QuotationStatus.SUBMITTED,
-            ):
-                raise ValidationError(
-                    "元の見積の状態が確定・提出済ではなくなっているため、改訂を確定できません。"
-                )
-
-        if quotation.company_id is None and quotation.person_id is None:
-            raise ValidationError("会社または相手先担当者のどちらかが必須です。")
-        if quotation.company_id is not None and quotation.company.status == Company.Status.MERGED:
-            raise ValidationError("統合済みの会社が付いているため確定できません。")
-        if quotation.person_id is not None and quotation.person.status == Person.Status.MERGED:
-            raise ValidationError("マージ済みの相手先担当者が付いているため確定できません。")
-
-        items = list(quotation.items.select_related("tax_category").all())
-        validate_document_items_for_finalize(items)
-
-        totals = calculate_document_totals(quotation)
-        for entry in totals.tax_breakdown:
-            if Decimal(entry["taxable_amount"]) < Decimal("0"):
-                raise ValidationError(
-                    "税率ごとの対象額が負になるため確定できません（値引き額を確認してください）。"
-                )
+        _, totals = validate_quotation_for_finalize(
+            quotation, revised_from=revised_from
+        )
 
         recipient_name, recipient_address, recipient_title = _snapshot_quotation_recipient(
             quotation
@@ -920,3 +943,40 @@ def copy_quotation(source_or_id, user, *, target_deal=None) -> Quotation:
             },
         )
         return copied
+
+
+def set_quotation_archived(
+    quotation_or_id,
+    user,
+    *,
+    archived: bool,
+) -> Quotation:
+    """見積書のアーカイブ状態を切り替える（状態・集計・受注判定には影響しない）。"""
+    from quotations.permissions import can_edit_quotation
+
+    q_id = (
+        quotation_or_id.id
+        if isinstance(quotation_or_id, Quotation)
+        else quotation_or_id
+    )
+    target = bool(archived)
+    with transaction.atomic():
+        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        if not can_edit_quotation(user, quotation):
+            raise PermissionDenied("この見積書をアーカイブする権限がありません。")
+        if quotation.is_archived == target:
+            return quotation
+        quotation.is_archived = target
+        quotation.updated_by = user
+        quotation.save(update_fields=["is_archived", "updated_by", "updated_at"])
+        ActionLog.record(
+            user=user,
+            action="quotation_archived" if target else "quotation_unarchived",
+            content_object=quotation,
+            object_repr=quotation.display_number,
+            data={
+                "is_archived": target,
+                "status": quotation.status,
+            },
+        )
+        return quotation

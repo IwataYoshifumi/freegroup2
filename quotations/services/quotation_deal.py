@@ -7,8 +7,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
 from actionlogs.models import ActionLog
-from activities.models import Activity
-from activities.permissions import can_edit_activity
 from deals.models import Deal, Stage
 from deals.permissions import can_edit_deal
 from quotations.currencies import format_currency_amount, get_currency_spec
@@ -29,6 +27,11 @@ class DealCurrencyTotal:
     currency_display: str
     subtotal: Decimal
     subtotal_display: str
+    total_display: str = ""
+    gross_profit_display: str = ""
+    gross_margin_rate: Decimal | None = None
+    is_negative: bool = False
+    has_missing_cost: bool = False
 
 
 @dataclass(frozen=True)
@@ -70,7 +73,6 @@ def reassign_quotation_deal(
 ) -> Quotation:
     """下書きの見積書の案件を付け替える、または案件なし（new_deal=None）にする（§6.7 / §14-32）。
 
-    関連活動の案件も同じ値に付け替える（編集権限なし・キャンペーン競合時は全体を失敗させる）。
     見積書．会社および相手先担当者は変更しない。
     """
     q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
@@ -97,20 +99,6 @@ def reassign_quotation_deal(
                 raise ValidationError("アーカイブ済みの案件には付け替えられません。")
 
         old_deal_id = quotation.deal_id
-        related_activities = list(
-            Activity.objects.select_for_update(of=("self",)).filter(quotation=quotation)
-        )
-        for act in related_activities:
-            if not can_edit_activity(user, act):
-                raise PermissionDenied("関連活動を編集する権限がないため、案件を変更できません。")
-            if new_deal is not None and act.campaign_id is not None:
-                raise ValidationError(
-                    "キャンペーンが設定された関連活動があるため、案件を変更できません。"
-                )
-
-        for act in related_activities:
-            act.deal = new_deal
-            act.save(update_fields=["deal", "updated_at"])
 
         quotation.deal = new_deal
         quotation.updated_by = user
@@ -161,24 +149,6 @@ def link_quotation_to_deal(
         if deal.is_archived:
             raise ValidationError("アーカイブ済みの案件には紐づけられません。")
 
-        related_activities = list(
-            Activity.objects.select_for_update(of=("self",)).filter(quotation=quotation)
-        )
-        for act in related_activities:
-            if act.campaign_id is not None:
-                raise ValidationError(
-                    "キャンペーンが設定された関連活動があるため、案件を紐づけられません。"
-                )
-            if act.deal_id is not None and act.deal_id != deal.id:
-                raise ValidationError(
-                    "別の案件が設定された関連活動があるため、案件を紐づけられません。"
-                )
-
-        for act in related_activities:
-            if act.deal_id is None:
-                act.deal = deal
-                act.save(update_fields=["deal", "updated_at"])
-
         quotation.deal = deal
         quotation.updated_by = user
         quotation.save(update_fields=["deal", "updated_by", "updated_at"])
@@ -226,6 +196,39 @@ def build_deal_quotation_summary(
         .prefetch_related("items__tax_category")
         .order_by("-issued_on", "-created_at")
     )
+    from quotations.services.calculation import get_document_list_total
+
+    for q in quotations:
+        q.list_total_info = get_document_list_total(q)
+        q_calc = q.calculate_totals() if (q.subtotal is None or q.total is None) else None
+        q_sub = q.subtotal if q.subtotal is not None else q_calc.subtotal
+        q.list_subtotal_display = format_currency_amount(q_sub, q.currency)
+        if include_cost:
+            q_cost = Decimal("0").quantize(get_currency_spec(q.currency).quantum)
+            q_missing = 0
+            for row in q.items.all():
+                if row.item_type != DocumentItemType.DETAIL:
+                    continue
+                c_amt = calc_cost_amount(row, q.amount_rounding, q.currency)
+                if c_amt is None:
+                    if not row.is_overhead:
+                        q_missing += 1
+                else:
+                    q_cost += c_amt
+            q_gp = q_sub - q_cost
+            q_rate = (
+                ((q_gp / q_sub) * Decimal("100")).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                if q_sub > Decimal("0")
+                else None
+            )
+            q.list_gross_profit_info = {
+                "display": format_currency_amount(q_gp, q.currency),
+                "rate": q_rate,
+                "is_negative": q_gp < Decimal("0"),
+                "has_missing_cost": q_missing > 0,
+            }
 
     won_by_currency: dict[str, list[Quotation]] = {}
     for q in quotations:
@@ -241,16 +244,16 @@ def build_deal_quotation_summary(
     for currency in sorted(won_by_currency.keys(), key=_currency_sort_key):
         spec = get_currency_spec(currency)
         won_subtotal = Decimal("0").quantize(spec.quantum)
+        won_total = Decimal("0").quantize(spec.quantum)
         cost_total = Decimal("0").quantize(spec.quantum)
         missing_cost_count = 0
 
         for q in won_by_currency[currency]:
-            q_sub = (
-                q.subtotal
-                if q.subtotal is not None
-                else q.calculate_totals().subtotal
-            )
+            q_calc = q.calculate_totals() if (q.subtotal is None or q.total is None) else None
+            q_sub = q.subtotal if q.subtotal is not None else q_calc.subtotal
+            q_tot = q.total if q.total is not None else q_calc.total
             won_subtotal += q_sub
+            won_total += q_tot
 
             if include_cost:
                 for row in q.items.all():
@@ -263,24 +266,33 @@ def build_deal_quotation_summary(
                     else:
                         cost_total += cost_amt
 
+        gp_val = won_subtotal - cost_total if include_cost else Decimal("0")
+        gp_rate = (
+            ((gp_val / won_subtotal) * Decimal("100")).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            if include_cost and won_subtotal > Decimal("0")
+            else None
+        )
         won_totals.append(
             DealCurrencyTotal(
                 currency=currency,
                 currency_display=spec.name,
                 subtotal=won_subtotal,
                 subtotal_display=format_currency_amount(won_subtotal, currency),
+                total_display=format_currency_amount(won_total, currency),
+                gross_profit_display=(
+                    format_currency_amount(gp_val, currency) if include_cost else ""
+                ),
+                gross_margin_rate=gp_rate,
+                is_negative=gp_val < Decimal("0") if include_cost else False,
+                has_missing_cost=missing_cost_count > 0 if include_cost else False,
             )
         )
 
         if include_cost:
-            gross_profit = won_subtotal - cost_total
-            margin_rate = (
-                ((gross_profit / won_subtotal) * Decimal("100")).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
-                if won_subtotal > Decimal("0")
-                else None
-            )
+            gross_profit = gp_val
+            margin_rate = gp_rate
             gross_profits.append(
                 DealCurrencyGrossProfit(
                     currency=currency,

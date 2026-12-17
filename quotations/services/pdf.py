@@ -158,6 +158,42 @@ def get_canonical_order_receipt_attachment(quotation: Quotation) -> Attachment |
     )
 
 
+def build_document_attachment_rows(attachments_qs, user) -> list[dict]:
+    """帳票詳細の添付ファイル一覧行を組み立てる（§12.2）。
+
+    新しい順に並べ、同じ自動保存種別（auto_generated_kind）が複数ある場合は
+    最新に「最新」、古いものに「旧版」のバッジ種別を付与する。
+    """
+    from collections import Counter
+    from attachments.permissions import can_delete_attachment
+
+    attachments = list(
+        attachments_qs.select_related("uploaded_by").order_by("-created_at", "-id")
+    )
+    kind_counts = Counter(
+        att.auto_generated_kind for att in attachments if att.auto_generated_kind
+    )
+    seen_kinds: set[str] = set()
+    rows: list[dict] = []
+    for att in attachments:
+        kind = att.auto_generated_kind
+        version_badge = ""
+        if kind and kind_counts[kind] > 1:
+            if kind not in seen_kinds:
+                version_badge = "最新"
+                seen_kinds.add(kind)
+            else:
+                version_badge = "旧版"
+        rows.append(
+            {
+                "attachment": att,
+                "can_delete": can_delete_attachment(user, att),
+                "version_badge": version_badge,
+            }
+        )
+    return rows
+
+
 def _esc_html(text: str | None) -> str:
     if not text:
         return ""
@@ -592,6 +628,102 @@ def _format_display_item_name(item, *, mark_reduced_tax: bool = False) -> str:
     return html
 
 
+class _ItemsWithTotalsFlowable(Flowable):
+    """明細表と合計ブロックを連結し、合計だけの孤立ページや末尾1行残しを防ぐ。"""
+
+    def __init__(
+        self,
+        detail_tbl: Table,
+        spacer_h: float,
+        totals_flowables: list[Flowable],
+        *,
+        min_tail_rows: int = 3,
+    ) -> None:
+        super().__init__()
+        self.detail_tbl = detail_tbl
+        self.spacer_h = spacer_h
+        self.totals_flowables = totals_flowables
+        self.min_tail_rows = min_tail_rows
+        self._dw = 0.0
+        self._dh = 0.0
+        self._totals_heights: list[float] = []
+        self._totals_total_h = 0.0
+
+    def wrap(self, availWidth, availHeight):
+        self._dw, self._dh = self.detail_tbl.wrap(availWidth, availHeight)
+        self._totals_heights = []
+        total_t_h = 0.0
+        for f in self.totals_flowables:
+            _, fh = f.wrap(availWidth, availHeight)
+            self._totals_heights.append(fh)
+            total_t_h += fh
+        self._totals_total_h = total_t_h
+        self.width = self._dw
+        self.height = self._dh + self.spacer_h + self._totals_total_h
+        return self.width, self.height
+
+    def split(self, availWidth, availHeight):
+        num_data_rows = len(self.detail_tbl._cellvalues) - 1
+        if num_data_rows <= 0:
+            return []
+
+        if self._dh > availHeight:
+            parts = self.detail_tbl.split(availWidth, availHeight)
+            if len(parts) != 2:
+                return []
+            part1, part2 = parts
+            tail_data_rows = len(part2._cellvalues) - 1
+            if tail_data_rows < self.min_tail_rows and num_data_rows > self.min_tail_rows:
+                row_heights = getattr(self.detail_tbl, "_rowHeights", None) or []
+                if len(row_heights) == len(self.detail_tbl._cellvalues):
+                    target_h = sum(row_heights[:-self.min_tail_rows]) + 0.5
+                    if target_h > row_heights[0]:
+                        alt_parts = self.detail_tbl.split(availWidth, target_h)
+                        if len(alt_parts) == 2 and len(alt_parts[0]._cellvalues) > 1:
+                            part1, part2 = alt_parts
+            return [
+                part1,
+                _ItemsWithTotalsFlowable(
+                    part2,
+                    self.spacer_h,
+                    self.totals_flowables,
+                    min_tail_rows=self.min_tail_rows,
+                ),
+            ]
+
+        # detail_tbl 自体は収まるが、合計ブロックまで含めると溢れる場合:
+        # 直前の明細数行を合計と同じ次ページへ送る。
+        if num_data_rows <= self.min_tail_rows:
+            return []
+        row_heights = getattr(self.detail_tbl, "_rowHeights", None) or []
+        if len(row_heights) != len(self.detail_tbl._cellvalues):
+            return []
+        target_h = sum(row_heights[:-self.min_tail_rows]) + 0.5
+        if target_h <= row_heights[0]:
+            return []
+        parts = self.detail_tbl.split(availWidth, target_h)
+        if len(parts) != 2 or len(parts[0]._cellvalues) <= 1:
+            return []
+        part1, part2 = parts
+        return [
+            part1,
+            _ItemsWithTotalsFlowable(
+                part2,
+                self.spacer_h,
+                self.totals_flowables,
+                min_tail_rows=self.min_tail_rows,
+            ),
+        ]
+
+    def draw(self):
+        y = self.height - self._dh
+        self.detail_tbl.drawOn(self.canv, 0, y)
+        y -= self.spacer_h
+        for f, fh in zip(self.totals_flowables, self._totals_heights):
+            y -= fh
+            f.drawOn(self.canv, 0, y)
+
+
 def _append_document_items_and_totals_to_story(
     story: list,
     *,
@@ -676,6 +808,7 @@ def _append_document_items_and_totals_to_story(
     ]
 
     has_reduced = False
+    heading_row_indices: list[int] = []
     if not tree_rows:
         tbl_rows.append(
             [
@@ -726,6 +859,7 @@ def _append_document_items_and_totals_to_story(
             )
 
             if it.item_type == DocumentItemType.HEADING:
+                heading_row_indices.append(row_idx)
                 qty_p = Paragraph("", s_num)
                 unit_p = Paragraph("", s_num)
                 amt_p = Paragraph(
@@ -762,10 +896,12 @@ def _append_document_items_and_totals_to_story(
 
             tbl_rows.append([name_p, qty_p, unit_p, amt_p])
 
+    for h_idx in heading_row_indices:
+        if h_idx + 1 < len(tbl_rows):
+            style_cmds.append(("NOSPLIT", (0, h_idx), (-1, h_idx + 1)))
+
     detail_tbl = Table(tbl_rows, colWidths=col_widths, repeatRows=1, splitByRow=1)
     detail_tbl.setStyle(TableStyle(style_cmds))
-    story.append(detail_tbl)
-    story.append(Spacer(1, 5 * mm))
 
     # 表の下の合計・税率別内訳ブロック
     s_sum_lbl = ParagraphStyle(
@@ -828,7 +964,7 @@ def _append_document_items_and_totals_to_story(
         ]
     )
 
-    sum_box = Table(sum_rows, colWidths=[64 * mm, sum_w - 64 * mm])
+    sum_box = Table(sum_rows, colWidths=[64 * mm, sum_w - 64 * mm], splitByRow=0)
     sum_box.setStyle(
         TableStyle(
             [
@@ -844,7 +980,7 @@ def _append_document_items_and_totals_to_story(
             ]
         )
     )
-    sum_row = Table([[Spacer(1, 1), sum_box]], colWidths=[sum_left_spacer, sum_w])
+    sum_row = Table([[Spacer(1, 1), sum_box]], colWidths=[sum_left_spacer, sum_w], splitByRow=0)
     sum_row.setStyle(
         TableStyle(
             [
@@ -855,7 +991,7 @@ def _append_document_items_and_totals_to_story(
             ]
         )
     )
-    story.append(sum_row)
+    totals_flowables: list[Flowable] = [sum_row]
     if mark_reduced_tax and has_reduced:
         s_reduced_note = ParagraphStyle(
             "q_reduced_note",
@@ -865,11 +1001,28 @@ def _append_document_items_and_totals_to_story(
             textColor=BLACK,
             alignment=TA_RIGHT,
         )
-        story.append(Spacer(1, 2 * mm))
-        story.append(Paragraph("※は軽減税率対象", s_reduced_note))
+        totals_flowables.append(Spacer(1, 2 * mm))
+        totals_flowables.append(Paragraph("※は軽減税率対象", s_reduced_note))
+    story.append(
+        _ItemsWithTotalsFlowable(
+            detail_tbl,
+            5 * mm,
+            totals_flowables,
+            min_tail_rows=3,
+        )
+    )
+
+    # 条件・備考欄（document.memo は社内メモのため絶対に出力しない。空/ハイフンの行は出力しない）
+    filtered_terms_rows = [
+        (lbl, val)
+        for lbl, val in terms_rows
+        if val is not None and str(val).strip() not in ("", "-")
+    ]
+    if not filtered_terms_rows:
+        return
+
     story.append(Spacer(1, 6 * mm))
 
-    # 条件・備考欄（document.memo は社内メモのため絶対に出力しない）
     s_meta_lbl = ParagraphStyle(
         "q_meta_lbl",
         fontName=FONT_BOLD_NAME,
@@ -889,9 +1042,10 @@ def _append_document_items_and_totals_to_story(
     terms_tbl = Table(
         [
             [Paragraph(_esc_html(lbl), s_meta_lbl), Paragraph(_esc_html(val), s_meta_val)]
-            for lbl, val in terms_rows
+            for lbl, val in filtered_terms_rows
         ],
         colWidths=[28 * mm, content_w - 28 * mm],
+        splitByRow=0,
     )
     terms_tbl.setStyle(
         TableStyle(
@@ -1049,14 +1203,18 @@ def generate_invoice_pdf_bytes(
     recipient_name, recipient_address, recipient_title = _resolve_document_recipient_for_pdf(
         invoice, InvoiceStatus.DRAFT
     )
+    def _format_invoice_banks_text() -> str:
+        banks = list(invoice.bank_accounts.order_by("sort_order", "id"))
+        if banks:
+            return "\n".join(acc.format_transfer_text() for acc in banks)
+        return "-"
+
     if not is_draft:
         reg_number = invoice.registration_number or ""
-        bank_text = (invoice.bank_account_text or "").strip() or (
-            invoice.bank_account.format_transfer_text() if invoice.bank_account else "-"
-        )
+        bank_text = (invoice.bank_account_text or "").strip() or _format_invoice_banks_text()
     else:
         reg_number = profile.registration_number or ""
-        bank_text = invoice.bank_account.format_transfer_text() if invoice.bank_account else "-"
+        bank_text = _format_invoice_banks_text()
 
     correction_notice = ""
     if invoice.corrected_from_id is not None and invoice.corrected_from is not None:
@@ -1560,21 +1718,22 @@ def generate_order_form_pdf_bytes(quotation: Quotation) -> bytes:
     story.append(quote_tbl)
     story.append(Spacer(1, 7 * mm))
 
-    # 返送先（自社の FAX 番号・メールアドレス）
-    fax_str = (profile.fax or "").strip() or "-"
-    email_str = (profile.email or "").strip() or "-"
+    # 返送先（会社名 → 郵便番号と住所 → TEL → FAX → メール、未登録は行ごと出さない）
+    fax_str = (profile.fax or "").strip()
+    email_str = (profile.email or "").strip()
     phone_str = (profile.phone or "").strip()
     return_lines = [f"宛先：{own_company}"]
-    if profile.postal_code or profile.address:
-        addr_part = " ".join(
-            p for p in ((profile.postal_code or "").strip(), (profile.address or "").strip()) if p
-        )
-        if addr_part:
-            return_lines.append(f"住所：{addr_part}")
-    return_lines.append(f"FAX：{fax_str}")
-    return_lines.append(f"メール：{email_str}")
+    postal_part = f"〒{profile.postal_code.strip()}" if (profile.postal_code or "").strip() else ""
+    addr_body = (profile.address or "").strip()
+    addr_part = " ".join(p for p in (postal_part, addr_body) if p)
+    if addr_part:
+        return_lines.append(f"住所：{addr_part}")
     if phone_str:
         return_lines.append(f"TEL：{phone_str}")
+    if fax_str:
+        return_lines.append(f"FAX：{fax_str}")
+    if email_str:
+        return_lines.append(f"メール：{email_str}")
 
     return_tbl = Table(
         [

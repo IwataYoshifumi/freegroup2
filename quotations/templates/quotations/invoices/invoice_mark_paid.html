@@ -21,7 +21,7 @@
     </p>
 
     <form method="post">
-      {% csrf_token %}
+      {% csrf_token %}{% hidden_back_field back %}
       {% if form.non_field_errors %}
         <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
           {{ form.non_field_errors }}
@@ -39,8 +39,8 @@
         {% endfor %}
       </div>
       <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button type="submit" class="app-btn app-btn--primary">入金済として登録する</button>
-        <a href="{% url 'quotations:invoice_detail' pk=invoice.pk %}" class="app-btn">詳細に戻る</a>
+        <button type="submit" class="app-btn app-btn--success">入金済として登録する</button>
+        {% url 'quotations:invoice_detail' pk=invoice.pk as back_detail_url %}<a href="{% append_back_url back_detail_url back %}" class="app-btn">詳細に戻る</a>
       </div>
     </form>
   </section>

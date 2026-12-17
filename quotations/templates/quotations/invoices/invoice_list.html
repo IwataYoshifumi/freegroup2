@@ -21,17 +21,36 @@
 
   <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
     <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+      <input type="hidden" name="filter_submitted" value="1">
       <div>
         <label style="display: block; font-size: 12px;">検索（番号・件名・会社・案件）</label>
         <input type="text" name="q" value="{{ current_q }}" class="app-input" placeholder="キーワード">
       </div>
-      <div>
+      <div class="js-status-filter-wrap" style="position: relative;">
         <label style="display: block; font-size: 12px;">状態</label>
-        <select name="status" class="app-select app-input">
+        <button type="button"
+                class="app-input js-status-filter-toggle"
+                aria-expanded="false"
+                style="display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 160px; background: #fff; cursor: pointer; text-align: left;">
+          <span class="js-status-filter-summary">状態: {% if selected_status_count == 0 %}すべて{% else %}{{ selected_status_count }}件選択{% endif %}</span>
+          <span aria-hidden="true">▼</span>
+        </button>
+        <div class="js-status-filter-dropdown"
+             hidden
+             style="position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; min-width: 220px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 8px 12px;">
           {% for val, label in status_choices %}
-            <option value="{{ val }}" {% if current_status == val %}selected{% endif %}>{{ label }}</option>
+            <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; cursor: pointer; white-space: nowrap;">
+              <input type="checkbox" name="status" value="{{ val }}" class="js-status-checkbox" {% if val in checked_statuses %}checked{% endif %}>
+              <span>{{ label }}</span>
+            </label>
           {% endfor %}
-        </select>
+          <div style="border-top: 1px solid var(--app-border, #cbd5e1); margin: 6px 0;"></div>
+          <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; cursor: pointer; white-space: nowrap;">
+            <input type="checkbox" name="include_archived" value="1" {% if include_archived %}checked{% endif %}>
+            <i class="bi bi-archive-fill" aria-hidden="true" style="color: var(--app-text, #0f172a);"></i>
+            <span>アーカイブ済みも含める</span>
+          </label>
+        </div>
       </div>
       <div>
         <label style="display: block; font-size: 12px;">案件</label>
@@ -90,7 +109,10 @@
                 <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ inv.number }}</a>
               </td>
               <td style="white-space: nowrap;">
-                <span class="app-badge app-badge--neutral">{{ inv.display_status }}</span>
+                <span class="app-badge" style="{{ inv.status_badge_style }}">{{ inv.display_status }}</span>
+                {% if inv.is_archived %}
+                  <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
+                {% endif %}
               </td>
               <td>
                 {% url 'quotations:invoice_detail' pk=inv.pk as detail_url %}
@@ -111,7 +133,13 @@
               </td>
               <td style="white-space: nowrap;">{{ inv.issued_on|date:"Y-m-d" }}</td>
               <td style="white-space: nowrap;">{{ inv.due_on|date:"Y-m-d" }}</td>
-              <td style="text-align: right; white-space: nowrap;">{{ inv.formatted_total }}</td>
+              <td style="text-align: right; white-space: nowrap;">
+                {% if inv.list_total_info.is_reference %}
+                  <span style="color: var(--app-muted, #64748b);"><span style="font-size: 11px; margin-right: 4px;">参考</span>{{ inv.list_total_info.text }}</span>
+                {% else %}
+                  {{ inv.list_total_info.text }}
+                {% endif %}
+              </td>
             </tr>
           {% empty %}
             <tr>
@@ -129,4 +157,36 @@
     {% endif %}
   </section>
 </div>
+<script>
+  (function () {
+    document.querySelectorAll('.js-status-filter-wrap').forEach(function (wrap) {
+      var btn = wrap.querySelector('.js-status-filter-toggle');
+      var dd = wrap.querySelector('.js-status-filter-dropdown');
+      var summary = wrap.querySelector('.js-status-filter-summary');
+      var checkboxes = wrap.querySelectorAll('.js-status-checkbox');
+      if (!btn || !dd) return;
+      function updateSummary() {
+        if (!summary) return;
+        var count = 0;
+        checkboxes.forEach(function (cb) { if (cb.checked) count += 1; });
+        summary.textContent = count === 0 ? '状態: すべて' : ('状態: ' + count + '件選択');
+      }
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var willOpen = dd.hidden;
+        dd.hidden = !willOpen;
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
+      checkboxes.forEach(function (cb) {
+        cb.addEventListener('change', updateSummary);
+      });
+      document.addEventListener('click', function (ev) {
+        if (!wrap.contains(ev.target)) {
+          dd.hidden = true;
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      });
+    });
+  })();
+</script>
 {% endblock %}

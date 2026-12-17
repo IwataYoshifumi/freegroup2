@@ -222,6 +222,7 @@
                 data-row-id="{{ row.item.pk }}"
                 data-item-type="{{ row.item.item_type }}"
                 data-parent-id="{{ row.item.parent_id|default:'' }}"
+                data-indent-px="{{ row.indent_px }}"
                 data-is-overhead="{% if row.item.is_overhead %}1{% else %}0{% endif %}"
                 data-edit-url="{{ row.edit_url }}"
                 data-change-type-url="{{ row.change_type_url }}"
@@ -255,18 +256,48 @@
                         <button type="submit" class="app-btn app-btn--sm" {% if not row.can_move_down %}disabled{% endif %}>下へ</button>
                       </form>
                       <button type="button" class="app-btn app-btn--sm js-insert-after" data-row-id="{{ row.item.pk }}" data-indent-px="{{ row.indent_px }}">この下に追加</button>
-                      {% if row.can_add_child %}
-                        <button type="button" class="app-btn app-btn--sm js-insert-child" data-row-id="{{ row.item.pk }}" data-indent-px="{{ row.indent_px }}">子として追加</button>
-                      {% endif %}
                       {% if row.is_heading and can_view_cost and show_quotation_item_tools %}
                         {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as row_att_url %}
                         <a href="{% append_back_url row_att_url back %}" class="app-btn app-btn--sm">添付（{{ row.attachment_count }}件）</a>
+                    {% if row.attachment_count == 1 %}
+                      {% with att=row.attachments.0 %}
+                        <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
+                           onclick="window.open(this.href, '_blank', 'noopener'); return false;"
+                           title="添付ファイルを表示"
+                           aria-label="添付ファイルを表示"
+                           style="color: var(--app-text, #0f172a); text-decoration: none; display: inline-flex; align-items: center; margin-left: 4px; vertical-align: middle;">
+                          <i class="bi bi-file-earmark-text-fill"></i>
+                        </a>
+                      {% endwith %}
+                    {% elif row.attachment_count > 1 %}
+                      <span class="js-heading-att-menu-wrap" style="position: relative; display: inline-block; margin-left: 4px; vertical-align: middle;">
+                        <button type="button"
+                                class="app-icon-btn js-heading-att-toggle"
+                                title="添付ファイルを表示"
+                                aria-label="添付ファイルを表示"
+                                aria-expanded="false"
+                                style="color: var(--app-text, #0f172a); padding: 2px;">
+                          <i class="bi bi-file-earmark-text-fill"></i>
+                        </button>
+                        <div class="js-heading-att-dropdown"
+                             hidden
+                             style="position: absolute; top: 100%; right: 0; z-index: 50; min-width: 220px; max-width: 320px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left; font-weight: 400;">
+                          {% for att in row.attachments %}
+                            <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
+                               onclick="window.open(this.href, '_blank', 'noopener'); return false;"
+                               style="display: block; padding: 6px 12px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                              {{ att.original_filename }}
+                            </a>
+                          {% endfor %}
+                        </div>
+                      </span>
+                    {% endif %}
                       {% endif %}
 
                       {% if not row.item.is_overhead %}
                         <div style="border-top: 1px solid #e2e8f0; margin: 4px 0;"></div>
                         <label style="font-size: 11px; color: var(--app-muted, #64748b); padding: 0 4px;">親項目</label>
-                        <select class="app-select app-input js-cell-input" data-field="parent" style="font-size: 12px; padding: 3px 6px;">
+                        <select class="app-select app-input js-cell-input" data-field="parent" data-last-saved="{{ row.item.parent_id|default:'' }}" style="font-size: 12px; padding: 3px 6px;">
                           <option value="">（最上位 / 親なし）</option>
                           {% for h in heading_choices %}
                             {% if h.id != row.item.pk|stringformat:"s" %}
@@ -284,7 +315,7 @@
                     <input type="hidden" name="item_type" value="heading">
                     <input type="hidden" name="name" value="{{ row.item.name }}">
                     <input type="hidden" name="note" value="{{ row.item.note }}">
-                    <input type="hidden" name="parent" value="{{ row.item.parent_id|default:'' }}">
+                    <input type="hidden" name="parent" value="">
                     <button type="submit" class="app-btn app-btn--sm">見出しにする</button>
                   </form>
                   {% endif %}
@@ -381,6 +412,25 @@
                   <input type="text" class="misoca-cell-input js-cell-input" data-field="name"
                     data-last-saved="{{ row.item.name }}" value="{{ row.item.name }}"
                     style="flex: 1; {% if row.is_heading %}font-weight: 700;{% endif %}">
+                  <span style="display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0;">
+                    <button type="button"
+                            class="app-icon-btn js-indent-row"
+                            data-target-parent-id="{{ row.indent_target_parent_id }}"
+                            title="段下げ（直前の見出しの子にする）"
+                            aria-label="段下げ"
+                            {% if not row.can_indent %}disabled{% endif %}
+                            style="color: {% if row.can_indent %}var(--app-text, #0f172a){% else %}var(--app-muted, #94a3b8){% endif %}; padding: 2px;">
+                      <i class="bi bi-text-indent-left"></i>
+                    </button>
+                    <button type="button"
+                            class="app-icon-btn js-outdent-row"
+                            title="段上げ（親を外して最上位にする）"
+                            aria-label="段上げ"
+                            {% if not row.can_outdent %}disabled{% endif %}
+                            style="color: {% if row.can_outdent %}var(--app-text, #0f172a){% else %}var(--app-muted, #94a3b8){% endif %}; padding: 2px;">
+                      <i class="bi bi-text-indent-right"></i>
+                    </button>
+                  </span>
                   {% else %}
                   <span style="{% if row.is_heading %}font-weight: 700;{% endif %}">{{ row.item.name }}</span>
                   {% endif %}
@@ -395,6 +445,39 @@
                 <div style="margin-top: 2px;">
                   {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as head_att_url %}
                   <a href="{% append_back_url head_att_url back %}" style="font-size: 11px;">添付 ({{ row.attachment_count }}件)</a>
+                    {% if row.attachment_count == 1 %}
+                      {% with att=row.attachments.0 %}
+                        <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
+                           onclick="window.open(this.href, '_blank', 'noopener'); return false;"
+                           title="添付ファイルを表示"
+                           aria-label="添付ファイルを表示"
+                           style="color: var(--app-text, #0f172a); text-decoration: none; display: inline-flex; align-items: center; margin-left: 4px; vertical-align: middle;">
+                          <i class="bi bi-file-earmark-text-fill"></i>
+                        </a>
+                      {% endwith %}
+                    {% elif row.attachment_count > 1 %}
+                      <span class="js-heading-att-menu-wrap" style="position: relative; display: inline-block; margin-left: 4px; vertical-align: middle;">
+                        <button type="button"
+                                class="app-icon-btn js-heading-att-toggle"
+                                title="添付ファイルを表示"
+                                aria-label="添付ファイルを表示"
+                                aria-expanded="false"
+                                style="color: var(--app-text, #0f172a); padding: 2px;">
+                          <i class="bi bi-file-earmark-text-fill"></i>
+                        </button>
+                        <div class="js-heading-att-dropdown"
+                             hidden
+                             style="position: absolute; top: 100%; right: 0; z-index: 50; min-width: 220px; max-width: 320px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left; font-weight: 400;">
+                          {% for att in row.attachments %}
+                            <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
+                               onclick="window.open(this.href, '_blank', 'noopener'); return false;"
+                               style="display: block; padding: 6px 12px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                              {{ att.original_filename }}
+                            </a>
+                          {% endfor %}
+                        </div>
+                      </span>
+                    {% endif %}
                 </div>
                 {% endif %}
                 {% if row.has_price_changed %}
@@ -986,14 +1069,29 @@
           parentId = refRow.getAttribute('data-parent-id') || '';
         }
         indentPx = opts.indentPx || 0;
-      }
-      if (opts && opts.childId) {
+      } else if (opts && opts.childId) {
         tr.setAttribute('data-add-child-id', opts.childId);
         parentId = opts.childId;
         indentPx = (opts.indentPx || 0) + 20;
+      } else {
+        var existingRows = tbody.querySelectorAll('tr');
+        var prevTr = existingRows.length ? existingRows[existingRows.length - 1] : null;
+        if (prevTr) {
+          var prevType = prevTr.getAttribute('data-item-type') || '';
+          var prevIndent = parseInt(prevTr.getAttribute('data-indent-px') || '0', 10);
+          var prevRowId = prevTr.getAttribute('data-row-id') || '';
+          if (prevType === 'heading' && prevRowId) {
+            parentId = prevRowId;
+            indentPx = prevIndent + 20;
+          } else {
+            parentId = prevTr.getAttribute('data-parent-id') || '';
+            indentPx = prevIndent;
+          }
+        }
       }
 
       tr.setAttribute('data-parent-id', parentId);
+      tr.setAttribute('data-indent-px', String(indentPx));
       var wrap = tr.querySelector('.js-indent-wrap');
       if (wrap && indentPx > 0) {
         wrap.style.paddingLeft = String(indentPx) + 'px';
@@ -1064,23 +1162,44 @@
         var tr = afterBtn.closest('tr');
         var det = afterBtn.closest('details');
         if (det) det.removeAttribute('open');
-        insertNewRow({
-          afterId: afterBtn.getAttribute('data-row-id'),
-          indentPx: parseInt(afterBtn.getAttribute('data-indent-px') || '0', 10),
-          refRow: tr
-        });
+        var rowId = afterBtn.getAttribute('data-row-id');
+        var baseIndent = parseInt(afterBtn.getAttribute('data-indent-px') || '0', 10);
+        if (tr && tr.getAttribute('data-item-type') === 'heading') {
+          insertNewRow({
+            childId: rowId,
+            indentPx: baseIndent,
+            refRow: tr
+          });
+        } else {
+          insertNewRow({
+            afterId: rowId,
+            indentPx: baseIndent,
+            refRow: tr
+          });
+        }
         return;
       }
-      var childBtn = ev.target.closest('.js-insert-child');
-      if (childBtn) {
-        var tr2 = childBtn.closest('tr');
-        var det2 = childBtn.closest('details');
-        if (det2) det2.removeAttribute('open');
-        insertNewRow({
-          childId: childBtn.getAttribute('data-row-id'),
-          indentPx: parseInt(childBtn.getAttribute('data-indent-px') || '0', 10),
-          refRow: tr2
-        });
+      var indentBtn = ev.target.closest('.js-indent-row');
+      if (indentBtn) {
+        if (indentBtn.disabled) return;
+        var trIndent = indentBtn.closest('tr');
+        var targetPid = indentBtn.getAttribute('data-target-parent-id') || '';
+        if (!trIndent || !targetPid) return;
+        trIndent.setAttribute('data-parent-id', targetPid);
+        var pSel1 = trIndent.querySelector('[data-field="parent"]');
+        if (pSel1) pSel1.value = targetPid;
+        saveRow(trIndent, 'parent');
+        return;
+      }
+      var outdentBtn = ev.target.closest('.js-outdent-row');
+      if (outdentBtn) {
+        if (outdentBtn.disabled) return;
+        var trOutdent = outdentBtn.closest('tr');
+        if (!trOutdent) return;
+        trOutdent.setAttribute('data-parent-id', '');
+        var pSel2 = trOutdent.querySelector('[data-field="parent"]');
+        if (pSel2) pSel2.value = '';
+        saveRow(trOutdent, 'parent');
         return;
       }
       var cancelBtn = ev.target.closest('.js-remove-unsaved');
@@ -1096,6 +1215,35 @@
       });
     }
     {% endif %}
+  })();
+
+  (function () {
+    function closeAllHeadingAttMenus(exceptWrap) {
+      document.querySelectorAll('.js-heading-att-menu-wrap').forEach(function (wrap) {
+        if (exceptWrap && wrap === exceptWrap) return;
+        var dd = wrap.querySelector('.js-heading-att-dropdown');
+        var btn = wrap.querySelector('.js-heading-att-toggle');
+        if (dd) dd.hidden = true;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      });
+    }
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.js-heading-att-toggle');
+      if (btn) {
+        ev.stopPropagation();
+        var wrap = btn.closest('.js-heading-att-menu-wrap');
+        var dd = wrap ? wrap.querySelector('.js-heading-att-dropdown') : null;
+        if (!dd) return;
+        var willOpen = dd.hidden;
+        closeAllHeadingAttMenus(wrap);
+        dd.hidden = !willOpen;
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        return;
+      }
+      if (!ev.target.closest('.js-heading-att-dropdown')) {
+        closeAllHeadingAttMenus(null);
+      }
+    });
   })();
 </script>
 {% endblock %}

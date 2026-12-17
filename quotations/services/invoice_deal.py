@@ -210,6 +210,7 @@ class DealInvoiceCurrencyTotal:
     has_difference: bool
     is_under_invoiced: bool
     is_over_invoiced: bool
+    won_minus_invoiced_display: str = ""
 
 
 @dataclass(frozen=True)
@@ -232,6 +233,12 @@ def build_deal_invoice_summary(
         .prefetch_related("items__tax_category")
         .order_by("-issued_on", "-created_at")
     )
+    from quotations.services.calculation import get_document_list_total
+
+    for inv in invoices:
+        inv.list_total_info = get_document_list_total(inv)
+        inv_sub = inv.subtotal if inv.subtotal is not None else inv.calculate_totals().subtotal
+        inv.list_subtotal_display = format_currency_amount(inv_sub, inv.currency)
 
     won_by_currency: dict[str, DealCurrencyTotal] = {}
     if include_won_comparison:
@@ -281,6 +288,9 @@ def build_deal_invoice_summary(
         diff_sub = invoiced_sub - won_sub
         diff_sign = "+" if diff_sub > zero else ""
         diff_disp = f"{diff_sign}{format_currency_amount(diff_sub, cur)}"
+        won_minus_inv = won_sub - invoiced_sub
+        won_minus_sign = "+" if won_minus_inv > zero else ""
+        won_minus_disp = f"{won_minus_sign}{format_currency_amount(won_minus_inv, cur)}"
 
         currency_totals.append(
             DealInvoiceCurrencyTotal(
@@ -301,6 +311,7 @@ def build_deal_invoice_summary(
                 has_difference=diff_sub != zero,
                 is_under_invoiced=diff_sub < zero,
                 is_over_invoiced=diff_sub > zero,
+                won_minus_invoiced_display=won_minus_disp,
             )
         )
 

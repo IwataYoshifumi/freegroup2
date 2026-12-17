@@ -49,25 +49,39 @@ INVOICE_COPY_MODE_ALL = "all"
 INVOICE_COPY_MODE_SUMMARIZE_HEADINGS = "summarize_headings"
 
 
-def _resolve_default_bank_account() -> BankAccount | None:
-    """有効な既定口座を返す（未設定時は None）。"""
-    return BankAccount.objects.filter(is_active=True, is_default=True).first()
+MAX_INVOICE_BANK_ACCOUNTS = 5
 
 
-def _validate_selected_bank_account(
+def _resolve_default_bank_accounts() -> list[BankAccount]:
+    """有効な既定口座を並び順で最大5件まで返す。"""
+    return list(
+        BankAccount.objects.filter(is_active=True, is_default=True)
+        .order_by("sort_order", "id")[:MAX_INVOICE_BANK_ACCOUNTS]
+    )
+
+
+def _normalize_and_validate_bank_accounts(
+    bank_accounts,
     *,
-    bank_account: BankAccount | None,
-    prev_bank_account_id=None,
+    prev_account_ids: set | None = None,
     allow_inactive_unchanged: bool = False,
-) -> None:
-    if bank_account is None:
-        return
-    if not bank_account.is_active:
-        unchanged = (
-            allow_inactive_unchanged and prev_bank_account_id == bank_account.id
-        )
-        if not unchanged:
-            raise ValidationError("無効な振込先口座は選択できません。")
+) -> list[BankAccount]:
+    if bank_accounts is None:
+        return []
+    seen: set = set()
+    result: list[BankAccount] = []
+    for acc in bank_accounts:
+        if acc is None or acc.id in seen:
+            continue
+        seen.add(acc.id)
+        if not acc.is_active:
+            unchanged = allow_inactive_unchanged and prev_account_ids and acc.id in prev_account_ids
+            if not unchanged:
+                raise ValidationError("無効な振込先口座は選択できません。")
+        result.append(acc)
+    if len(result) > MAX_INVOICE_BANK_ACCOUNTS:
+        raise ValidationError(f"振込先口座は最大{MAX_INVOICE_BANK_ACCOUNTS}件まで選択できます。")
+    return result
 
 
 def _copy_quotation_items_all(source: Quotation, target: Invoice) -> None:
@@ -384,7 +398,7 @@ def create_invoice(
     issued_on: date | None = None,
     transaction_on: date | None = None,
     due_on: date | None = None,
-    bank_account: BankAccount | None | object = _UNSET,
+    bank_accounts: list[BankAccount] | tuple | object = _UNSET,
     currency: str | object = _UNSET,
     note: str | object = _UNSET,
     memo: str = "",
@@ -396,10 +410,11 @@ def create_invoice(
         raise PermissionDenied("指定された案件を閲覧する権限がありません。")
     _validate_selected_company_and_person(company=company, person=person)
 
-    eff_bank = (
-        _resolve_default_bank_account() if bank_account is _UNSET else bank_account
+    eff_banks = (
+        _resolve_default_bank_accounts()
+        if bank_accounts is _UNSET
+        else _normalize_and_validate_bank_accounts(bank_accounts)
     )
-    _validate_selected_bank_account(bank_account=eff_bank)
 
     profile = CompanyProfile.load()
     eff_issued_on = issued_on if issued_on is not None else timezone.localdate()
@@ -427,7 +442,6 @@ def create_invoice(
             issued_on=eff_issued_on,
             transaction_on=eff_transaction_on,
             due_on=eff_due_on,
-            bank_account=eff_bank,
             currency=eff_currency,
             status=InvoiceStatus.DRAFT,
             amount_rounding=profile.amount_rounding,
@@ -439,6 +453,8 @@ def create_invoice(
         )
         invoice.full_clean()
         invoice.save()
+        if eff_banks:
+            invoice.bank_accounts.set(eff_banks)
 
         ActionLog.record(
             user=user,
@@ -462,7 +478,7 @@ def create_invoice_from_quotation(
     issued_on: date | None = None,
     transaction_on: date | None = None,
     due_on: date | None = None,
-    bank_account: BankAccount | None | object = _UNSET,
+    bank_accounts: list[BankAccount] | tuple | object = _UNSET,
     note: str | object = _UNSET,
     memo: str = "",
 ) -> Invoice:
@@ -494,10 +510,11 @@ def create_invoice_from_quotation(
             allow_archived_unchanged=True,
         )
 
-        eff_bank = (
-            _resolve_default_bank_account() if bank_account is _UNSET else bank_account
+        eff_banks = (
+            _resolve_default_bank_accounts()
+            if bank_accounts is _UNSET
+            else _normalize_and_validate_bank_accounts(bank_accounts)
         )
-        _validate_selected_bank_account(bank_account=eff_bank)
 
         profile = CompanyProfile.load()
         eff_issued_on = issued_on if issued_on is not None else timezone.localdate()
@@ -520,7 +537,6 @@ def create_invoice_from_quotation(
             issued_on=eff_issued_on,
             transaction_on=eff_transaction_on,
             due_on=eff_due_on,
-            bank_account=eff_bank,
             currency=quotation.currency,
             status=InvoiceStatus.DRAFT,
             amount_rounding=profile.amount_rounding,
@@ -532,6 +548,8 @@ def create_invoice_from_quotation(
         )
         invoice.full_clean()
         invoice.save()
+        if eff_banks:
+            invoice.bank_accounts.set(eff_banks)
 
         if copy_mode == INVOICE_COPY_MODE_SUMMARIZE_HEADINGS:
             _copy_quotation_items_summarize_headings(quotation, invoice)
@@ -563,7 +581,7 @@ def update_invoice_header(
     issued_on=_UNSET,
     transaction_on=_UNSET,
     due_on=_UNSET,
-    bank_account=_UNSET,
+    bank_accounts=_UNSET,
     note=_UNSET,
     memo=_UNSET,
 ) -> Invoice:
@@ -579,7 +597,9 @@ def update_invoice_header(
 
         prev_company_id = invoice.company_id
         prev_person_id = invoice.person_id
-        prev_bank_account_id = invoice.bank_account_id
+        prev_bank_account_ids = set(
+            invoice.bank_accounts.values_list("id", flat=True)
+        )
         update_fields = ["updated_by", "updated_at"]
 
         if company is not _UNSET:
@@ -592,9 +612,13 @@ def update_invoice_header(
                 update_fields.append("previous_person")
             invoice.person = person
             update_fields.append("person")
-        if bank_account is not _UNSET:
-            invoice.bank_account = bank_account
-            update_fields.append("bank_account")
+        eff_banks = None
+        if bank_accounts is not _UNSET:
+            eff_banks = _normalize_and_validate_bank_accounts(
+                bank_accounts,
+                prev_account_ids=prev_bank_account_ids,
+                allow_inactive_unchanged=True,
+            )
 
         _validate_selected_company_and_person(
             company=invoice.company,
@@ -602,11 +626,6 @@ def update_invoice_header(
             prev_company_id=prev_company_id,
             prev_person_id=prev_person_id,
             allow_archived_unchanged=True,
-        )
-        _validate_selected_bank_account(
-            bank_account=invoice.bank_account,
-            prev_bank_account_id=prev_bank_account_id,
-            allow_inactive_unchanged=True,
         )
 
         for field_name, val in (
@@ -624,7 +643,57 @@ def update_invoice_header(
         invoice.updated_by = user
         invoice.full_clean()
         invoice.save(update_fields=update_fields)
+        if eff_banks is not None:
+            invoice.bank_accounts.set(eff_banks)
         return invoice
+
+
+def validate_invoice_for_finalize(invoice: Invoice):
+    """請求書確定前の検証を行い、(items, totals) を返す。"""
+    if invoice.status != InvoiceStatus.DRAFT:
+        raise ValidationError("下書き状態の請求書のみ確定できます。")
+
+    if invoice.company_id is None and invoice.person_id is None:
+        raise ValidationError("会社または請求先担当者のどちらかが必須です。")
+    if invoice.company_id is not None and invoice.company.status == Company.Status.MERGED:
+        raise ValidationError("統合済みの会社が付いているため確定できません。")
+    if invoice.person_id is not None and invoice.person.status == Person.Status.MERGED:
+        raise ValidationError("マージ済みの請求先担当者が付いているため確定できません。")
+
+    if not BankAccount.objects.filter(is_active=True).exists():
+        raise ValidationError("自社口座で口座を登録してください")
+
+    selected_banks = list(invoice.bank_accounts.order_by("sort_order", "id"))
+    if not selected_banks:
+        default_banks = _resolve_default_bank_accounts()
+        if not default_banks:
+            raise ValidationError("振込先口座を選択してください。")
+    else:
+        for acc in selected_banks:
+            if not acc.is_active:
+                raise ValidationError(
+                    "無効な振込先口座が設定されているため確定できません。有効な口座を選択してください。"
+                )
+
+    items = list(invoice.items.select_related("tax_category").all())
+    validate_document_items_for_finalize(items)
+
+    totals = calculate_document_totals(invoice)
+    for entry in totals.tax_breakdown:
+        if Decimal(entry["taxable_amount"]) < Decimal("0"):
+            raise ValidationError(
+                "税率ごとの対象額が負になるため確定できません（値引き額を確認してください）。"
+            )
+    return items, totals
+
+
+def get_invoice_finalize_blocker(invoice: Invoice) -> str | None:
+    """下書き請求書が確定できない理由を返す。確定可能なら None。"""
+    try:
+        validate_invoice_for_finalize(invoice)
+    except ValidationError as exc:
+        return " / ".join(exc.messages)
+    return None
 
 
 def finalize_invoice(invoice_or_id, user) -> Invoice:
@@ -635,41 +704,17 @@ def finalize_invoice(invoice_or_id, user) -> Invoice:
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書を確定する権限がありません。")
-        if invoice.status != InvoiceStatus.DRAFT:
-            raise ValidationError("下書き状態の請求書のみ確定できます。")
-
-        if invoice.company_id is None and invoice.person_id is None:
-            raise ValidationError("会社または請求先担当者のどちらかが必須です。")
-        if invoice.company_id is not None and invoice.company.status == Company.Status.MERGED:
-            raise ValidationError("統合済みの会社が付いているため確定できません。")
-        if invoice.person_id is not None and invoice.person.status == Person.Status.MERGED:
-            raise ValidationError("マージ済みの請求先担当者が付いているため確定できません。")
-
-        if not BankAccount.objects.filter(is_active=True).exists():
-            raise ValidationError(
-                "有効な口座が1件もないため確定できません。自社設定で振込先口座を登録してください。"
-            )
-        if invoice.bank_account_id is None:
-            raise ValidationError("振込先口座を選択してください。")
-        if not invoice.bank_account.is_active:
-            raise ValidationError(
-                "無効な振込先口座が設定されているため確定できません。有効な口座を選択してください。"
-            )
-
-        items = list(invoice.items.select_related("tax_category").all())
-        validate_document_items_for_finalize(items)
-
-        totals = calculate_document_totals(invoice)
-        for entry in totals.tax_breakdown:
-            if Decimal(entry["taxable_amount"]) < Decimal("0"):
-                raise ValidationError(
-                    "税率ごとの対象額が負になるため確定できません（値引き額を確認してください）。"
-                )
+        _, totals = validate_invoice_for_finalize(invoice)
 
         recipient_name, recipient_address, recipient_title = snapshot_document_recipient(
             invoice
         )
         profile = CompanyProfile.load()
+
+        selected_banks = list(invoice.bank_accounts.order_by("sort_order", "id"))
+        if not selected_banks:
+            selected_banks = _resolve_default_bank_accounts()
+            invoice.bank_accounts.set(selected_banks)
 
         invoice.subtotal = totals.subtotal
         invoice.tax_amount = totals.tax_amount
@@ -678,7 +723,9 @@ def finalize_invoice(invoice_or_id, user) -> Invoice:
         invoice.recipient_name = recipient_name
         invoice.recipient_address = recipient_address
         invoice.recipient_title = recipient_title
-        invoice.bank_account_text = invoice.bank_account.format_transfer_text()
+        invoice.bank_account_text = "\n".join(
+            acc.format_transfer_text() for acc in selected_banks
+        )
         invoice.registration_number = profile.registration_number or ""
         invoice.finalized_at = timezone.now()
         invoice.finalized_by = user
@@ -1010,7 +1057,6 @@ def reissue_invoice(
             issued_on=today,
             transaction_on=source.transaction_on,
             due_on=source.due_on,
-            bank_account=source.bank_account,
             currency=source.currency,
             status=InvoiceStatus.DRAFT,
             amount_rounding=source.amount_rounding,
@@ -1022,6 +1068,9 @@ def reissue_invoice(
         )
         new_invoice.full_clean()
         new_invoice.save()
+        default_banks = _resolve_default_bank_accounts()
+        if default_banks:
+            new_invoice.bank_accounts.set(default_banks)
 
         _clone_invoice_items(source, new_invoice)
 
@@ -1049,3 +1098,36 @@ def reissue_invoice(
             },
         )
         return new_invoice
+
+
+def set_invoice_archived(
+    invoice_or_id,
+    user,
+    *,
+    archived: bool,
+) -> Invoice:
+    """請求書のアーカイブ状態を切り替える（状態・集計・請求判定には影響しない）。"""
+    from quotations.permissions import can_edit_invoice
+
+    inv_id = invoice_or_id.id if isinstance(invoice_or_id, Invoice) else invoice_or_id
+    target = bool(archived)
+    with transaction.atomic():
+        invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
+        if not can_edit_invoice(user, invoice):
+            raise PermissionDenied("この請求書をアーカイブする権限がありません。")
+        if invoice.is_archived == target:
+            return invoice
+        invoice.is_archived = target
+        invoice.updated_by = user
+        invoice.save(update_fields=["is_archived", "updated_by", "updated_at"])
+        ActionLog.record(
+            user=user,
+            action="invoice_archived" if target else "invoice_unarchived",
+            content_object=invoice,
+            object_repr=invoice.number,
+            data={
+                "is_archived": target,
+                "status": invoice.status,
+            },
+        )
+        return invoice

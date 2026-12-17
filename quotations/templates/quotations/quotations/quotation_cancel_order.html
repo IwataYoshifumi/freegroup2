@@ -24,7 +24,7 @@
     </div>
 
     <form method="post">
-      {% csrf_token %}
+      {% csrf_token %}{% hidden_back_field back %}
       {% if form.non_field_errors %}
         <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
           {{ form.non_field_errors }}
@@ -42,8 +42,8 @@
         {% endfor %}
       </div>
       <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button type="submit" class="app-btn app-btn--danger">受注を取り消す</button>
-        <a href="{% url 'quotations:quotation_detail' pk=quotation.pk %}" class="app-btn">詳細に戻る</a>
+        <button type="submit" class="app-btn app-btn--success">受注を取り消す</button>
+        {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}<a href="{% append_back_url back_detail_url back %}" class="app-btn">詳細に戻る</a>
       </div>
     </form>
   </section>

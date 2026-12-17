@@ -304,12 +304,12 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
         for idx, sid in enumerate(sib_ids):
             move_flags[sid] = (idx > 0, idx < last_idx)
 
-    direct_attach_counts = {
-        row["quotation_item_id"]: row["cnt"]
-        for row in Attachment.objects.filter(quotation_item__quotation=quotation)
-        .values("quotation_item_id")
-        .annotate(cnt=Count("id"))
-    }
+    direct_attach_map: dict = {}
+    for att in Attachment.objects.filter(quotation_item__quotation=quotation).order_by(
+        "created_at", "id"
+    ):
+        direct_attach_map.setdefault(att.quotation_item_id, []).append(att)
+    direct_attach_counts = {k: len(v) for k, v in direct_attach_map.items()}
     children_map: dict = {}
     for tr in tree_rows:
         children_map.setdefault(tr.item.parent_id, []).append(tr.item.id)
@@ -342,6 +342,7 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
 
     rows = []
     has_negative_margin = False
+    prev_heading = None
     for tr in tree_rows:
         it = tr.item
         is_heading = it.item_type == DocumentItemType.HEADING
@@ -387,6 +388,17 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
         can_up, can_down = move_flags.get(it.id, (False, False))
         desc_cnt, subtree_att_cnt = _descendant_info(it.id)
         direct_att_cnt = direct_attach_counts.get(it.id, 0)
+        is_editable = can_edit_items and not it.is_overhead
+        can_indent = bool(
+            is_editable
+            and not is_heading
+            and prev_heading is not None
+            and it.parent_id != prev_heading.id
+        )
+        indent_target_parent_id = str(prev_heading.id) if can_indent else ""
+        can_outdent = bool(is_editable and it.parent_id is not None)
+        if is_heading:
+            prev_heading = it
 
         rows.append(
             {
@@ -418,7 +430,11 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
                 "can_move_up": can_edit_items and can_up,
                 "can_move_down": can_edit_items and can_down,
                 "can_add_child": can_edit_items and is_heading,
+                "can_indent": can_indent,
+                "indent_target_parent_id": indent_target_parent_id,
+                "can_outdent": can_outdent,
                 "attachment_count": direct_att_cnt,
+                "attachments": direct_attach_map.get(it.id, []) if is_heading else [],
                 "subtree_attachment_count": subtree_att_cnt,
                 "descendant_count": desc_cnt,
                 "has_children": desc_cnt > 0,
@@ -686,11 +702,18 @@ class QuotationItemAddView(_QuotationObjectMixin, View):
         )
         if form.is_valid():
             cd = form.cleaned_data
-            target_parent = (
-                child_parent
-                if child_parent is not None
-                else (after_item.parent if after_item is not None else cd.get("parent"))
-            )
+            if cd["item_type"] == DocumentItemType.HEADING:
+                target_parent = None
+            elif child_parent is not None:
+                target_parent = child_parent
+            elif after_item is not None:
+                target_parent = (
+                    after_item
+                    if after_item.item_type == DocumentItemType.HEADING
+                    else after_item.parent
+                )
+            else:
+                target_parent = cd.get("parent")
             recalc_from_margin = form.compute_recalc_from_margin()
             add_unit_price = None if recalc_from_margin else cd.get("unit_price")
             try:
@@ -719,11 +742,17 @@ class QuotationItemAddView(_QuotationObjectMixin, View):
                             .exclude(pk=new_row.pk)
                             .order_by("sort_order", "id")
                         )
-                        insert_idx = len(siblings)
-                        for idx, sib in enumerate(siblings):
-                            if sib.pk == after_item.pk:
-                                insert_idx = idx + 1
-                                break
+                        if (
+                            after_item.item_type == DocumentItemType.HEADING
+                            and target_parent == after_item
+                        ):
+                            insert_idx = 0
+                        else:
+                            insert_idx = len(siblings)
+                            for idx, sib in enumerate(siblings):
+                                if sib.pk == after_item.pk:
+                                    insert_idx = idx + 1
+                                    break
                         siblings.insert(insert_idx, new_row)
                         updates = [
                             {
@@ -1176,11 +1205,21 @@ class QuotationItemPickCatalogView(_QuotationObjectMixin, View):
         parent_id = (request.POST.get("parent_id") or "").strip()
 
         catalog_item = get_object_or_404(Item, pk=item_id)
-        parent_obj = (
-            get_object_or_404(QuotationItem, pk=parent_id, quotation=quotation)
-            if parent_id
-            else None
-        )
+        if parent_id:
+            parent_obj = get_object_or_404(
+                QuotationItem, pk=parent_id, quotation=quotation
+            )
+        else:
+            tree_rows = build_quotation_item_tree_rows(quotation)
+            if tree_rows:
+                last_item = tree_rows[-1].item
+                parent_obj = (
+                    last_item
+                    if last_item.item_type == DocumentItemType.HEADING
+                    else last_item.parent
+                )
+            else:
+                parent_obj = None
         try:
             new_row = add_quotation_item_from_catalog(
                 quotation,
@@ -1328,9 +1367,6 @@ class QuotationItemAttachmentsView(_QuotationObjectMixin, View):
                 reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
             )
 
-        back = BackNavigator(request)
-        back.push_current(title=f"行の添付: {row.name}", keys=["page"])
-
         attachment_rows = [
             {
                 "attachment": att,
@@ -1341,6 +1377,9 @@ class QuotationItemAttachmentsView(_QuotationObjectMixin, View):
         can_upload = can_edit_quotation(
             request.user, quotation
         ) and request.user.has_perm("attachments.add_attachment")
+
+        back = BackNavigator(request)
+        back.push_current(title=f"行の添付: {row.name}", keys=["page"])
 
         return render(
             request,

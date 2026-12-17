@@ -4,48 +4,952 @@
 {% block title %}品目カテゴリー一覧 — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="max-width: 880px; margin-left: 0; margin-right: auto; width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 16px;">
+<style>
+  .category-row-highlight {
+    background-color: #dbeafe !important;
+    transition: background-color 1.5s ease;
+  }
+  .category-row-saved {
+    background-color: #dcfce7 !important;
+    transition: background-color 1s ease;
+  }
+  .category-row-reordered {
+    background-color: #fef9c3 !important;
+    transition: background-color 1.2s ease;
+  }
+  .category-row-dragging {
+    background-color: #f8fafc !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+    opacity: 0.92;
+  }
+  .category-row-enter {
+    animation: categoryRowSlideIn 0.25s ease forwards;
+  }
+  .category-row-leaving {
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  @keyframes categoryRowSlideIn {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .category-row-enter,
+    .category-child-anim {
+      animation: none !important;
+    }
+    .category-row-leaving,
+    .category-row-highlight,
+    .category-row-saved,
+    .category-row-reordered,
+    #item-category-tbody tr {
+      transition: none !important;
+    }
+  }
+  .js-inline-error {
+    color: var(--app-text, #1e293b);
+    background-color: #f1f5f9;
+    border-left: 3px solid #334155;
+    padding: 6px 10px;
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 4px;
+  }
+  .category-icon-btn {
+    background: transparent;
+    border: none;
+    color: #0f172a;
+    width: 38px;
+    height: 38px;
+    border-radius: 6px;
+    font-size: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    text-decoration: none;
+  }
+  .category-icon-btn--success {
+    color: #15803d;
+  }
+  .category-icon-btn:hover:not(:disabled) {
+    background-color: #f1f5f9;
+  }
+  .category-icon-btn:disabled,
+  .category-icon-btn--success:disabled {
+    color: #94a3b8;
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .category-actions-grid {
+    display: grid;
+    grid-template-columns: 38px 38px 38px;
+    gap: 8px;
+    justify-content: end;
+    align-items: center;
+  }
+  .category-icon-slot {
+    display: inline-block;
+    width: 38px;
+    height: 38px;
+  }
+  .category-name-btn {
+    background: none;
+    border: none;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+  }
+  .category-name-btn:hover,
+  .category-name-btn:focus-visible {
+    background-color: #f1f5f9;
+    text-decoration: underline;
+  }
+  .category-toggle-btn {
+    background: transparent;
+    border: none;
+    color: var(--app-text, #1e293b);
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+  }
+  .category-toggle-btn:hover,
+  .category-toggle-btn:focus-visible {
+    background-color: #f1f5f9;
+  }
+  .category-toggle-spacer {
+    display: inline-block;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .category-child-hidden {
+    display: none !important;
+  }
+  .category-child-anim {
+    animation: categoryChildReveal 0.15s ease forwards;
+  }
+  @keyframes categoryChildReveal {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+</style>
+<div style="max-width: 980px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 12px;">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">品目カテゴリー一覧</h1>
     </div>
     <div style="display: flex; align-items: center; gap: 8px;">
-      {% url 'quotations:item_category_create' as create_url %}
-      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規カテゴリー</a>
       {% back_link back %}
     </div>
   </div>
 
+  <div style="margin-bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+    {% if show_inactive %}
+      <a href="{% url 'quotations:item_category_list' %}" class="app-btn app-btn--sm">無効を隠す ▲</a>
+    {% else %}
+      <a href="{% url 'quotations:item_category_list' %}?show_inactive=1" class="app-btn app-btn--sm">無効を表示 ▼</a>
+    {% endif %}
+    <button type="button" id="toggle-all-children-btn" class="app-btn app-btn--sm">すべて閉じる</button>
+  </div>
+
   <section class="app-card" style="padding: 16px;">
-    <table class="app-table" style="width: 100%;">
+    <input type="hidden" id="item-category-csrf" value="{{ csrf_token }}">
+    <table
+      class="app-table"
+      style="width: 100%;"
+      id="item-category-table"
+      data-reorder-url="{% url 'quotations:item_category_reorder' %}"
+      data-inline-create-url="{% url 'quotations:item_category_inline_create' %}"
+      data-show-inactive="{% if show_inactive %}1{% else %}0{% endif %}"
+    >
       <thead>
         <tr>
-          <th>カテゴリー名</th>
-          <th style="width: 100px; text-align: right;">並び順</th>
-          <th style="width: 100px;">状態</th>
-          <th style="width: 100px;">操作</th>
+          <th style="width: 36px;" aria-label="並び替え"></th>
+          <th style="padding-left: 12px;">カテゴリー名</th>
+          <th style="width: 160px; text-align: right;">操作</th>
         </tr>
       </thead>
-      <tbody>
-        {% for cat in categories %}
-          <tr>
-            <td>{{ cat.name }}</td>
-            <td style="text-align: right;">{{ cat.sort_order }}</td>
-            <td>{% if cat.is_active %}有効{% else %}無効{% endif %}</td>
-            <td>
-              {% url 'quotations:item_category_edit' pk=cat.pk as edit_url %}
-              <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--sm">編集</a>
-            </td>
-          </tr>
-        {% empty %}
-          <tr>
-            <td colspan="4" style="text-align: center; color: var(--app-muted, #64748b);">
-              カテゴリーはまだ登録されていません。
-            </td>
-          </tr>
-        {% endfor %}
+      <tbody id="item-category-tbody">
+        {% include "quotations/masters/_item_category_rows.html" %}
       </tbody>
+      <tfoot>
+        <tr id="top-category-add-row">
+          <td></td>
+          <td style="padding-left: 12px;">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <span class="category-toggle-spacer" aria-hidden="true"></span>
+              <i class="bi bi-folder-fill" aria-hidden="true" style="color: var(--app-muted, #64748b); flex-shrink: 0;"></i>
+              <input
+                type="text"
+                id="top-category-add-input"
+                class="app-input"
+                placeholder="新しいカテゴリー名"
+                aria-label="新しいカテゴリー名"
+                style="width: 100%; max-width: 280px;"
+              >
+              <button
+                type="button"
+                id="top-category-add-btn"
+                class="category-icon-btn category-icon-btn--success"
+                title="確定"
+                aria-label="新しいカテゴリーの追加を確定"
+                disabled
+              >
+                <i class="bi bi-check-lg" aria-hidden="true"></i>
+              </button>
+              <button
+                type="button"
+                id="top-category-add-cancel-btn"
+                class="category-icon-btn"
+                title="取りやめ"
+                aria-label="新しいカテゴリーの入力を取りやめ"
+              >
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div id="top-category-add-error" class="js-inline-error" hidden></div>
+          </td>
+          <td></td>
+        </tr>
+      </tfoot>
     </table>
   </section>
 </div>
+<script>
+(function () {
+  const table = document.getElementById("item-category-table");
+  const tbody = document.getElementById("item-category-tbody");
+  const csrfEl = document.getElementById("item-category-csrf");
+  const topAddInput = document.getElementById("top-category-add-input");
+  const topAddBtn = document.getElementById("top-category-add-btn");
+  const topAddCancelBtn = document.getElementById("top-category-add-cancel-btn");
+  const topAddError = document.getElementById("top-category-add-error");
+  if (!table || !tbody) return;
+
+  const reorderUrl = table.dataset.reorderUrl;
+  const inlineCreateUrl = table.dataset.inlineCreateUrl;
+  const showInactive = table.dataset.showInactive === "1";
+  const toggleAllBtn = document.getElementById("toggle-all-children-btn");
+  const COLLAPSE_STORAGE_KEY = "fg2_item_category_collapsed_parents";
+  let draggedRow = null;
+  let initialOrderIds = null;
+  let didDrop = false;
+  let isFlipping = false;
+  let openChildAddParentId = null;
+
+  function loadCollapsedParents() {
+    try {
+      const raw = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function saveCollapsedParents(setObj) {
+    try {
+      window.localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify(Array.from(setObj)));
+    } catch (e) {}
+  }
+
+  const collapsedParents = loadCollapsedParents();
+
+  function updateToggleAllButton() {
+    if (!toggleAllBtn) return;
+    const btns = Array.from(tbody.querySelectorAll(".js-toggle-children-btn"));
+    if (btns.length === 0) {
+      toggleAllBtn.hidden = true;
+      return;
+    }
+    toggleAllBtn.hidden = false;
+    const allCollapsed = btns.every(function (btn) {
+      return collapsedParents.has(btn.dataset.parentId);
+    });
+    toggleAllBtn.textContent = allCollapsed ? "すべて開く" : "すべて閉じる";
+  }
+
+  function applyCollapseState(animateParentId, isExpanding) {
+    const toggleBtns = tbody.querySelectorAll(".js-toggle-children-btn");
+    toggleBtns.forEach(function (btn) {
+      const pid = btn.dataset.parentId;
+      const name = btn.dataset.categoryName || "";
+      const isCollapsed = collapsedParents.has(pid);
+      btn.textContent = isCollapsed ? "▶" : "▼";
+      btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+      btn.setAttribute("aria-label", name + "の子カテゴリを" + (isCollapsed ? "開く" : "閉じる"));
+      btn.title = isCollapsed ? "子カテゴリを開く" : "子カテゴリを閉じる";
+
+      const children = tbody.querySelectorAll('tr[data-parent-id="' + pid + '"]');
+      children.forEach(function (childRow) {
+        if (isCollapsed) {
+          childRow.classList.add("category-child-hidden");
+          childRow.setAttribute("aria-hidden", "true");
+        } else {
+          childRow.classList.remove("category-child-hidden");
+          childRow.removeAttribute("aria-hidden");
+          if (animateParentId === pid && isExpanding && !prefersReducedMotion()) {
+            flashClass(childRow, "category-child-anim", 160);
+          }
+        }
+      });
+    });
+    updateToggleAllButton();
+  }
+
+  function expandParent(parentId) {
+    if (!parentId) return;
+    if (collapsedParents.has(parentId)) {
+      collapsedParents.delete(parentId);
+      saveCollapsedParents(collapsedParents);
+      applyCollapseState(parentId, true);
+    }
+  }
+
+  function extractRowIdsFromHtml(html) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    return Array.from(tpl.content.querySelectorAll("tr[data-category-id]")).map(function (r) {
+      return r.dataset.categoryId;
+    });
+  }
+
+  function getCurrentDomRowIds() {
+    return Array.from(tbody.querySelectorAll("tr[data-category-id]")).map(function (r) {
+      return r.dataset.categoryId;
+    });
+  }
+
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function animateFlip(rows, mutateDom) {
+    if (prefersReducedMotion()) {
+      mutateDom();
+      return;
+    }
+    isFlipping = true;
+    const beforeRects = new Map();
+    rows.forEach(function (r) {
+      beforeRects.set(r, r.getBoundingClientRect().top);
+    });
+    mutateDom();
+    rows.forEach(function (r) {
+      const prevTop = beforeRects.get(r);
+      if (prevTop === undefined) return;
+      const deltaY = prevTop - r.getBoundingClientRect().top;
+      if (Math.abs(deltaY) < 1) return;
+      r.style.transition = "none";
+      r.style.transform = "translateY(" + deltaY + "px)";
+      r.getBoundingClientRect();
+      r.style.transition = "transform 0.25s ease";
+      r.style.transform = "";
+    });
+    setTimeout(function () {
+      isFlipping = false;
+    }, 260);
+  }
+
+  function flashClass(rowOrRows, className, durationMs) {
+    const list = Array.isArray(rowOrRows) ? rowOrRows : [rowOrRows];
+    list.forEach(function (r) {
+      if (r) r.classList.add(className);
+    });
+    setTimeout(function () {
+      list.forEach(function (r) {
+        if (r) r.classList.remove(className);
+      });
+    }, durationMs);
+  }
+
+  function getCsrfToken() {
+    return csrfEl ? csrfEl.value : "";
+  }
+
+  function showInlineError(el, msg) {
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.hidden = false;
+    } else {
+      el.textContent = "";
+      el.hidden = true;
+    }
+  }
+
+  function getGroupRows(row) {
+    const rows = [row];
+    if (row.dataset.isChild === "0") {
+      const parentId = row.dataset.categoryId;
+      let next = row.nextElementSibling;
+      while (next && next.dataset.parentId === parentId) {
+        rows.push(next);
+        next = next.nextElementSibling;
+      }
+    }
+    return rows;
+  }
+
+  function highlightRow(categoryId, className, durationMs, withEnterAnim) {
+    if (!categoryId) return;
+    const row = tbody.querySelector('tr[data-category-id="' + categoryId + '"]');
+    if (!row) return;
+    if (withEnterAnim && !prefersReducedMotion()) {
+      flashClass(row, "category-row-enter", 300);
+    }
+    flashClass(row, className || "category-row-highlight", durationMs || 1800);
+  }
+
+  function buildChildAddRow(parentId) {
+    const tr = document.createElement("tr");
+    tr.id = "child-category-add-row";
+    tr.dataset.addParentId = parentId;
+    tr.innerHTML =
+      '<td></td>' +
+      '<td style="padding-left: 36px;">' +
+        '<div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">' +
+          '<i class="bi bi-arrow-return-right" aria-hidden="true" style="color: var(--app-muted, #64748b); flex-shrink: 0;"></i>' +
+          '<input type="text" class="app-input js-child-add-input" placeholder="子カテゴリー名" aria-label="子カテゴリー名" style="width: auto; min-width: 180px; max-width: 260px;">' +
+          '<button type="button" class="category-icon-btn category-icon-btn--success js-child-add-submit" title="確定" aria-label="子カテゴリーの追加を確定" disabled>' +
+            '<i class="bi bi-check-lg" aria-hidden="true"></i>' +
+          '</button>' +
+          '<button type="button" class="category-icon-btn js-child-add-cancel" title="取りやめ" aria-label="子カテゴリーの追加を取りやめ">' +
+            '<i class="bi bi-x-lg" aria-hidden="true"></i>' +
+          '</button>' +
+        '</div>' +
+        '<div class="js-child-add-error js-inline-error" hidden></div>' +
+      '</td>' +
+      '<td></td>';
+    return tr;
+  }
+
+  function openChildAddRow(parentId, focusInput) {
+    const existing = document.getElementById("child-category-add-row");
+    if (existing) existing.remove();
+    const parentRow = tbody.querySelector('tr[data-category-id="' + parentId + '"]');
+    if (!parentRow) {
+      openChildAddParentId = null;
+      return;
+    }
+    openChildAddParentId = parentId;
+    const group = getGroupRows(parentRow);
+    const lastRow = group[group.length - 1];
+    const addRow = buildChildAddRow(parentId);
+    tbody.insertBefore(addRow, lastRow.nextElementSibling);
+    if (focusInput) {
+      const inp = addRow.querySelector(".js-child-add-input");
+      if (inp) inp.focus();
+    }
+  }
+
+  function closeChildAddRow() {
+    const existing = document.getElementById("child-category-add-row");
+    if (existing) existing.remove();
+    openChildAddParentId = null;
+  }
+
+  function captureOpenRenameState() {
+    const openRow = tbody.querySelector("tr.is-renaming");
+    if (!openRow) return null;
+    const inp = openRow.querySelector(".js-rename-input");
+    const sel = openRow.querySelector(".js-rename-parent");
+    return {
+      categoryId: openRow.dataset.categoryId,
+      value: inp ? inp.value : "",
+      parentValue: sel ? sel.value : null,
+    };
+  }
+
+  function startRename(tr) {
+    const display = tr.querySelector(".js-name-display");
+    const box = tr.querySelector(".js-rename-box");
+    const inp = tr.querySelector(".js-rename-input");
+    const err = tr.querySelector(".js-row-error");
+    if (!display || !box || !inp) return;
+    tr.classList.add("is-renaming");
+    display.hidden = true;
+    display.style.display = "none";
+    box.hidden = false;
+    box.style.display = "flex";
+    showInlineError(err, "");
+    inp.focus();
+    inp.select();
+  }
+
+  function cancelRename(tr) {
+    const display = tr.querySelector(".js-name-display");
+    const box = tr.querySelector(".js-rename-box");
+    const inp = tr.querySelector(".js-rename-input");
+    const sel = tr.querySelector(".js-rename-parent");
+    const nameBtn = tr.querySelector(".js-category-name-btn");
+    const err = tr.querySelector(".js-row-error");
+    if (!display || !box || !inp) return;
+    tr.classList.remove("is-renaming");
+    if (nameBtn) inp.value = nameBtn.textContent.trim();
+    if (sel) sel.value = tr.dataset.parentId || "";
+    box.hidden = true;
+    box.style.display = "none";
+    display.hidden = false;
+    display.style.display = "flex";
+    showInlineError(err, "");
+  }
+
+  function applyRowsHtml(rowsHtml, options) {
+    const opts = options || {};
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
+    const renameState = opts.skipRestoreRename ? null : captureOpenRenameState();
+    const prevChildParentId = openChildAddParentId;
+
+    tbody.innerHTML = rowsHtml;
+    applyCollapseState(null, false);
+
+    if (prevChildParentId) {
+      openChildAddRow(prevChildParentId, Boolean(opts.focusChildAdd));
+    }
+    if (renameState) {
+      const rRow = tbody.querySelector('tr[data-category-id="' + renameState.categoryId + '"]');
+      if (rRow) {
+        startRename(rRow);
+        const inp = rRow.querySelector(".js-rename-input");
+        const sel = rRow.querySelector(".js-rename-parent");
+        if (inp) inp.value = renameState.value;
+        if (sel && renameState.parentValue !== null) sel.value = renameState.parentValue;
+      }
+    }
+    if (opts.highlightId) {
+      highlightRow(opts.highlightId, opts.highlightClass, opts.highlightDuration, opts.enterAnim);
+    }
+    if (opts.reorderedIds && opts.reorderedIds.length) {
+      const movedRows = opts.reorderedIds.map(function (id) {
+        return tbody.querySelector('tr[data-category-id="' + id + '"]');
+      }).filter(Boolean);
+      const delayMs = prefersReducedMotion() ? 0 : 300;
+      setTimeout(function () {
+        flashClass(movedRows, "category-row-reordered", 1200);
+      }, delayMs);
+    }
+    window.scrollTo(scrollX, scrollY);
+  }
+
+  async function submitInlineCreate(name, parentId, errorEl, onSuccess) {
+    showInlineError(errorEl, "");
+    const resp = await fetch(inlineCreateUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCsrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify({
+        name: name,
+        parent_id: parentId || null,
+        show_inactive: showInactive,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showInlineError(errorEl, data.error || "追加に失敗しました。");
+      return;
+    }
+    onSuccess(data);
+  }
+
+  if (topAddBtn && topAddInput) {
+    const syncTopAddBtn = function () {
+      topAddBtn.disabled = topAddInput.value.trim().length === 0;
+    };
+    const clearTopAdd = function () {
+      topAddInput.value = "";
+      syncTopAddBtn();
+      showInlineError(topAddError, "");
+    };
+    const handleTopAdd = function () {
+      if (topAddInput.value.trim().length === 0) return;
+      submitInlineCreate(topAddInput.value, null, topAddError, function (data) {
+        topAddInput.value = "";
+        syncTopAddBtn();
+        applyRowsHtml(data.rows_html, {
+          highlightId: data.category_id,
+          highlightClass: "category-row-highlight",
+          highlightDuration: 1500,
+          enterAnim: true,
+        });
+        topAddInput.focus();
+      });
+    };
+    syncTopAddBtn();
+    topAddInput.addEventListener("input", syncTopAddBtn);
+    topAddBtn.addEventListener("click", handleTopAdd);
+    if (topAddCancelBtn) {
+      topAddCancelBtn.addEventListener("click", function () {
+        clearTopAdd();
+        topAddInput.focus();
+      });
+    }
+    topAddInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleTopAdd();
+      } else if (e.key === "Escape") {
+        clearTopAdd();
+      }
+    });
+  }
+
+  tbody.addEventListener("input", function (e) {
+    const childInput = e.target.closest(".js-child-add-input");
+    if (!childInput) return;
+    const addRow = childInput.closest("#child-category-add-row");
+    const submitBtn = addRow ? addRow.querySelector(".js-child-add-submit") : null;
+    if (submitBtn) {
+      submitBtn.disabled = childInput.value.trim().length === 0;
+    }
+  });
+
+  if (toggleAllBtn) {
+    toggleAllBtn.addEventListener("click", function () {
+      const btns = Array.from(tbody.querySelectorAll(".js-toggle-children-btn"));
+      const allCollapsed = btns.length > 0 && btns.every(function (btn) {
+        return collapsedParents.has(btn.dataset.parentId);
+      });
+      if (allCollapsed) {
+        collapsedParents.clear();
+      } else {
+        btns.forEach(function (btn) {
+          collapsedParents.add(btn.dataset.parentId);
+        });
+      }
+      saveCollapsedParents(collapsedParents);
+      applyCollapseState(null, false);
+    });
+  }
+
+  tbody.addEventListener("click", async function (e) {
+    const toggleChildrenBtn = e.target.closest(".js-toggle-children-btn");
+    if (toggleChildrenBtn) {
+      const pid = toggleChildrenBtn.dataset.parentId;
+      const willExpand = collapsedParents.has(pid);
+      if (willExpand) {
+        collapsedParents.delete(pid);
+      } else {
+        collapsedParents.add(pid);
+      }
+      saveCollapsedParents(collapsedParents);
+      applyCollapseState(pid, willExpand);
+      return;
+    }
+
+    const nameBtn = e.target.closest(".js-category-name-btn");
+    if (nameBtn) {
+      const tr = e.target.closest("tr[data-category-id]");
+      if (tr) startRename(tr);
+      return;
+    }
+
+    const renameCancel = e.target.closest(".js-rename-cancel");
+    if (renameCancel) {
+      const tr = e.target.closest("tr[data-category-id]");
+      if (tr) cancelRename(tr);
+      return;
+    }
+
+    const renameSave = e.target.closest(".js-rename-save");
+    if (renameSave) {
+      const tr = e.target.closest("tr[data-category-id]");
+      if (tr) await saveRename(tr);
+      return;
+    }
+
+    const childAddBtn = e.target.closest(".js-child-add-btn");
+    if (childAddBtn) {
+      e.preventDefault();
+      expandParent(childAddBtn.dataset.parentId);
+      openChildAddRow(childAddBtn.dataset.parentId, true);
+      return;
+    }
+
+    const childAddCancel = e.target.closest(".js-child-add-cancel");
+    if (childAddCancel) {
+      closeChildAddRow();
+      return;
+    }
+
+    const childAddSubmit = e.target.closest(".js-child-add-submit");
+    if (childAddSubmit) {
+      const addRow = document.getElementById("child-category-add-row");
+      if (!addRow) return;
+      const inp = addRow.querySelector(".js-child-add-input");
+      if (!inp || inp.value.trim().length === 0) return;
+      const err = addRow.querySelector(".js-child-add-error");
+      const parentId = addRow.dataset.addParentId;
+      await submitInlineCreate(inp.value, parentId, err, function (data) {
+        expandParent(parentId);
+        applyRowsHtml(data.rows_html, {
+          highlightId: data.category_id,
+          highlightClass: "category-row-highlight",
+          highlightDuration: 1500,
+          enterAnim: true,
+          focusChildAdd: true,
+        });
+      });
+    }
+  });
+
+  async function saveRename(tr) {
+    const inp = tr.querySelector(".js-rename-input");
+    const sel = tr.querySelector(".js-rename-parent");
+    const err = tr.querySelector(".js-row-error");
+    const categoryId = tr.dataset.categoryId;
+    const renameUrl = "/quotations/item-categories/" + categoryId + "/inline-rename/";
+    const payload = {
+      name: inp ? inp.value : "",
+      show_inactive: showInactive,
+    };
+    if (sel) {
+      payload.parent_id = sel.value || null;
+    }
+    showInlineError(err, "");
+    const resp = await fetch(renameUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCsrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showInlineError(err, data.error || "保存に失敗しました。");
+      if (inp) inp.focus();
+      return;
+    }
+    tr.classList.remove("is-renaming");
+    applyRowsHtml(data.rows_html, {
+      highlightId: data.category_id,
+      highlightClass: "category-row-saved",
+      highlightDuration: 1000,
+      skipRestoreRename: true,
+    });
+  }
+
+  tbody.addEventListener("keydown", async function (e) {
+    const renameInput = e.target.closest(".js-rename-input");
+    const renameSelect = e.target.closest(".js-rename-parent");
+    if (renameInput || renameSelect) {
+      const tr = e.target.closest("tr[data-category-id]");
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (tr) await saveRename(tr);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        if (tr) cancelRename(tr);
+      }
+      return;
+    }
+
+    const childInput = e.target.closest(".js-child-add-input");
+    if (childInput) {
+      const addRow = document.getElementById("child-category-add-row");
+      if (!addRow) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (childInput.value.trim().length === 0) return;
+        const err = addRow.querySelector(".js-child-add-error");
+        const parentId = addRow.dataset.addParentId;
+        await submitInlineCreate(childInput.value, parentId, err, function (data) {
+          expandParent(parentId);
+          applyRowsHtml(data.rows_html, {
+            highlightId: data.category_id,
+            highlightClass: "category-row-highlight",
+            highlightDuration: 1500,
+            enterAnim: true,
+            focusChildAdd: true,
+          });
+        });
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeChildAddRow();
+      }
+    }
+  });
+
+  tbody.addEventListener("submit", async function (e) {
+    const toggleForm = e.target.closest(".js-toggle-active-form");
+    if (!toggleForm) return;
+    e.preventDefault();
+    const tr = toggleForm.closest("tr[data-category-id]");
+    const err = tr ? tr.querySelector(".js-row-error") : null;
+    const resp = await fetch(toggleForm.action, {
+      method: "POST",
+      headers: {
+        "X-CSRFToken": getCsrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: new FormData(toggleForm),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showInlineError(err, data.error || "更新に失敗しました。");
+      return;
+    }
+    if (tr && !showInactive && data.is_active === false && !prefersReducedMotion()) {
+      const leavingRows = getGroupRows(tr);
+      leavingRows.forEach(function (r) { r.classList.add("category-row-leaving"); });
+      setTimeout(function () {
+        applyRowsHtml(data.rows_html, {});
+      }, 200);
+      return;
+    }
+    applyRowsHtml(data.rows_html, {});
+  });
+
+  function resolveTargetRow(targetRow) {
+    if (!draggedRow || !targetRow) return null;
+    if (draggedRow.dataset.isChild === "0") {
+      if (targetRow.dataset.isChild === "1") {
+        return tbody.querySelector('tr[data-category-id="' + targetRow.dataset.parentId + '"]');
+      }
+      return targetRow;
+    }
+    if (targetRow.dataset.parentId !== draggedRow.dataset.parentId) {
+      return null;
+    }
+    return targetRow;
+  }
+
+  tbody.addEventListener("dragstart", function (e) {
+    const handle = e.target.closest(".js-drag-handle");
+    if (!handle) return;
+    const tr = handle.closest("tr[data-category-id]");
+    if (!tr || tr.classList.contains("is-renaming")) return;
+    draggedRow = tr;
+    didDrop = false;
+    initialOrderIds = Array.from(tbody.querySelectorAll("tr[data-category-id]")).map(function (r) {
+      return r.dataset.categoryId;
+    });
+    getGroupRows(tr).forEach(function (r) { r.classList.add("category-row-dragging"); });
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", tr.dataset.categoryId);
+    if (e.dataTransfer.setDragImage) {
+      e.dataTransfer.setDragImage(tr, 20, 20);
+    }
+  });
+
+  tbody.addEventListener("dragover", function (e) {
+    if (!draggedRow || isFlipping) return;
+    const rawTarget = e.target.closest("tr[data-category-id]");
+    const target = resolveTargetRow(rawTarget);
+    if (!target || target === draggedRow) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const allRows = Array.from(tbody.querySelectorAll("tr[data-category-id]:not(.category-child-hidden)"));
+    const draggedIndex = allRows.indexOf(draggedRow);
+    const targetIndex = allRows.indexOf(target);
+    const movingRows = getGroupRows(draggedRow);
+    const targetGroup = getGroupRows(target);
+    const anchor = draggedIndex < targetIndex
+      ? targetGroup[targetGroup.length - 1].nextElementSibling
+      : target;
+    animateFlip(allRows, function () {
+      movingRows.forEach(function (r) {
+        tbody.insertBefore(r, anchor);
+      });
+    });
+  });
+
+  tbody.addEventListener("drop", function (e) {
+    if (!draggedRow) return;
+    e.preventDefault();
+    didDrop = true;
+    const movingRows = getGroupRows(draggedRow);
+    const movedIds = movingRows.map(function (r) { return r.dataset.categoryId; });
+    movingRows.forEach(function (r) { r.classList.remove("category-row-dragging"); });
+
+    const parentId = draggedRow.dataset.parentId || null;
+    const siblingSelector = parentId
+      ? 'tr[data-parent-id="' + parentId + '"]'
+      : 'tr[data-is-child="0"]';
+    const orderedIds = Array.from(tbody.querySelectorAll(siblingSelector)).map(function (r) {
+      return r.dataset.categoryId;
+    });
+    draggedRow = null;
+    initialOrderIds = null;
+
+    fetch(reorderUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCsrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify({
+        parent_id: parentId || null,
+        ordered_ids: orderedIds,
+        show_inactive: showInactive,
+      }),
+    }).then(function (resp) {
+      return resp.json();
+    }).then(function (data) {
+      if (data && data.ok && data.rows_html) {
+        const currentIds = getCurrentDomRowIds();
+        const serverIds = extractRowIdsFromHtml(data.rows_html);
+        if (currentIds.join(",") === serverIds.join(",")) {
+          const delayMs = prefersReducedMotion() ? 0 : 300;
+          setTimeout(function () {
+            flashClass(movingRows, "category-row-reordered", 1200);
+          }, delayMs);
+        } else {
+          applyRowsHtml(data.rows_html, { reorderedIds: movedIds });
+        }
+      }
+    });
+  });
+
+  applyCollapseState(null, false);
+
+  tbody.addEventListener("dragend", function () {
+    tbody.querySelectorAll("tr.category-row-dragging").forEach(function (r) {
+      r.classList.remove("category-row-dragging");
+    });
+    if (!didDrop && initialOrderIds) {
+      initialOrderIds.forEach(function (id) {
+        const r = tbody.querySelector('tr[data-category-id="' + id + '"]');
+        if (r) tbody.appendChild(r);
+      });
+    }
+    draggedRow = null;
+    initialOrderIds = null;
+    didDrop = false;
+  });
+})();
+</script>
 {% endblock %}

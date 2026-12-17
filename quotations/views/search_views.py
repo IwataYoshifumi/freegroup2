@@ -1,4 +1,4 @@
-"""会社・パーソン・案件・見積書の共通検索画面（ウィザード・編集・活動連携用）。"""
+"""会社・パーソン・案件・見積書の共通検索画面（ウィザード・編集用）。"""
 
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -140,6 +140,7 @@ class PersonPickerView(_BasePickerSearchView):
     search_placeholder = "氏名・会社名・メールアドレスで検索"
     default_param_name = "person_id"
     table_headers = ("氏名", "所属会社", "部署・役職")
+    back_keys = ["q", "next", "param", "company_id", "page"]
 
     def test_func(self):
         u = self.request.user
@@ -154,10 +155,42 @@ class PersonPickerView(_BasePickerSearchView):
             or u.has_perm("quotations.change_invoice")
         )
 
+    def _get_filter_company(self) -> Company | None:
+        raw_id = (self.request.GET.get("company_id") or "").strip()
+        if not raw_id:
+            return None
+        comp = Company.objects.filter(pk=raw_id).first()
+        if comp is None:
+            return None
+        surv = comp.get_surviving_company()
+        if surv.status != Company.Status.ACTIVE:
+            return None
+        return surv
+
+    def _get_merged_company_ids(self, root_company: Company) -> list:
+        """統合元会社も含め、最終的に root_company に帰属する会社 ID 一覧を返す。"""
+        ids = {root_company.pk}
+        frontier = [root_company.pk]
+        while frontier:
+            children = list(
+                Company.objects.filter(
+                    status=Company.Status.MERGED,
+                    merged_into_id__in=frontier,
+                ).values_list("pk", flat=True)
+            )
+            new_ids = [cid for cid in children if cid not in ids]
+            ids.update(new_ids)
+            frontier = new_ids
+        return list(ids)
+
     def get_queryset(self):
         qs = Person.objects.filter(status=Person.Status.ACTIVE).select_related(
             "primary_contact__company"
         )
+        filter_company = self._get_filter_company()
+        if filter_company is not None:
+            company_ids = self._get_merged_company_ids(filter_company)
+            qs = qs.filter(primary_contact__company_id__in=company_ids)
         q = (self.request.GET.get("q") or "").strip()
         if q:
             qs = qs.filter(
@@ -169,6 +202,26 @@ class PersonPickerView(_BasePickerSearchView):
                 | Q(primary_contact__email__icontains=q)
             ).distinct()
         return qs.order_by("primary_contact__last_name", "primary_contact__first_name", "id")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        filter_company = self._get_filter_company()
+        context["filter_company"] = filter_company
+        if filter_company is not None:
+            context["extra_hidden_params"] = list(context["extra_hidden_params"]) + [
+                ("company_id", str(filter_company.pk))
+            ]
+            clear_params = [
+                (k, v)
+                for k, v in self.request.GET.items()
+                if k not in ("company_id", "page") and v != ""
+            ]
+            clear_query = urlencode(clear_params)
+            base_url = reverse("quotations:search_persons")
+            context["clear_company_filter_url"] = (
+                f"{base_url}?{clear_query}" if clear_query else base_url
+            )
+        return context
 
     def build_row_dict(self, obj: Person, next_url: str, param_name: str) -> dict:
         c = obj.primary_contact
@@ -240,7 +293,7 @@ class DealPickerView(_BasePickerSearchView):
 
 
 class QuotationPickerView(_BasePickerSearchView):
-    """見積書検索画面（活動の関連見積書等の選択用、visible_quotations_for 準拠）。"""
+    """見積書検索画面（請求書作成時の参照見積書選択用、visible_quotations_for 準拠）。"""
 
     page_title = "見積書を検索して選択"
     search_placeholder = "見積番号・件名・会社名・案件名で検索"
@@ -254,8 +307,6 @@ class QuotationPickerView(_BasePickerSearchView):
             is_document_admin(u)
             or u.has_perm("quotations.view_quotation")
             or u.has_perm("quotations.add_invoice")
-            or u.has_perm("activities.add_activity")
-            or u.has_perm("activities.change_activity")
         )
 
     def get_queryset(self):

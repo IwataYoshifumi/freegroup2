@@ -63,10 +63,8 @@ class Invoice(models.Model):
     issued_on = models.DateField("請求日")
     transaction_on = models.DateField("取引日")
     due_on = models.DateField("支払期限")
-    bank_account = models.ForeignKey(
+    bank_accounts = models.ManyToManyField(
         "quotations.BankAccount",
-        on_delete=models.SET_NULL,
-        null=True,
         blank=True,
         related_name="invoices",
         verbose_name="振込先口座",
@@ -82,6 +80,7 @@ class Invoice(models.Model):
         choices=InvoiceStatus.choices,
         default=InvoiceStatus.DRAFT,
     )
+    is_archived = models.BooleanField("アーカイブ済み", default=False)
     paid_on = models.DateField("入金日", null=True, blank=True)
     cancel_reason = models.CharField("取消理由", max_length=255, blank=True, default="")
     amount_rounding = models.CharField(
@@ -150,6 +149,19 @@ class Invoice(models.Model):
         permissions = [
             ("finalize_invoice", "請求書を確定できる"),
         ]
+
+    @property
+    def status_badge_style(self) -> str:
+        """一覧・詳細用の視認性の高い状態バッジスタイルを返す。"""
+        base = "font-size: 13px; font-weight: 700; padding: 3px 9px;"
+        styles = {
+            InvoiceStatus.DRAFT: "background: #e2e8f0; color: #1e293b;",
+            InvoiceStatus.FINALIZED: "background: #dbeafe; color: #1e40af;",
+            InvoiceStatus.ISSUED: "background: #dbeafe; color: #1e40af;",
+            InvoiceStatus.PAID: "background: #dcfce7; color: #166534;",
+            InvoiceStatus.CANCELLED: "background: #e2e8f0; color: #334155; text-decoration: line-through;",
+        }
+        return base + " " + styles.get(self.status, "background: #e2e8f0; color: #1e293b;")
 
     @property
     def display_number(self) -> str:

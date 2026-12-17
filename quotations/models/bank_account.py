@@ -29,13 +29,6 @@ class BankAccount(models.Model):
         ordering = ["sort_order", "id"]
         verbose_name = "自社口座"
         verbose_name_plural = "自社口座"
-        constraints = [
-            models.UniqueConstraint(
-                fields=["is_default"],
-                condition=models.Q(is_default=True, is_active=True),
-                name="unique_active_default_bank_account",
-            ),
-        ]
 
     def format_transfer_text(self) -> str:
         """請求書確定時に書き写す振込先文字列を組み立てる。"""

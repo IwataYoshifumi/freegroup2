@@ -711,3 +711,155 @@ class QuotationPdfTests(TestCase):
             res_pdf_missing = self.client.get(rev_pdf_url, follow=True)
         self.assertEqual(res_pdf_missing.status_code, 200)
         self.assertContains(res_pdf_missing, "確定済みの見積書PDFが見つかりません")
+
+    def test_pagination_keeps_terms_totals_and_headings_together(self):
+        """改ページ制御：空の条件行を省略し、条件表の分断・見出し行の孤立を防ぐこと。"""
+        # 1. 明細が多く2ページ以上にわたり、かつ有効期限と備考のみ値があるケース
+        q1 = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            title="改ページ条件表テスト",
+            valid_until=date(2027, 1, 15),
+            delivery_term="",
+            payment_terms="",
+            note="社外向け備考1行目\n社外向け備考2行目",
+        )
+        # 1ページ目の末尾付近に見出し行が来るよう調整しつつ2ページ以上にわたる明細を追加
+        for idx in range(1, 19):
+            add_quotation_item(
+                q1,
+                self.sales_a,
+                item_type=DocumentItemType.DETAIL,
+                name=f"通常明細_{idx:02d}",
+                quantity=Decimal("1"),
+                unit="式",
+                unit_price=Decimal("10000"),
+                tax_category=self.tax10,
+            )
+        heading_boundary = add_quotation_item(
+            q1,
+            self.sales_a,
+            item_type=DocumentItemType.HEADING,
+            name="【境界見出し】",
+        )
+        add_quotation_item(
+            q1,
+            self.sales_a,
+            parent=heading_boundary,
+            item_type=DocumentItemType.DETAIL,
+            name="境界直後明細",
+            quantity=Decimal("1"),
+            unit="式",
+            unit_price=Decimal("5000"),
+            tax_category=self.tax10,
+        )
+        for idx in range(1, 12):
+            add_quotation_item(
+                q1,
+                self.sales_a,
+                parent=heading_boundary,
+                item_type=DocumentItemType.DETAIL,
+                name=f"後半明細_{idx:02d}",
+                quantity=Decimal("1"),
+                unit="式",
+                unit_price=Decimal("2000"),
+                tax_category=self.tax10,
+            )
+
+        pdf_bytes = generate_quotation_pdf_bytes(q1)
+        pages = extract_pdf_text_per_page(pdf_bytes)
+        self.assertGreaterEqual(len(pages), 2)
+        all_text = "\n".join(pages)
+
+        # 空の条件項目が出力されないこと
+        self.assertNotIn("納期", all_text)
+        self.assertNotIn("支払条件", all_text)
+
+        # 値のある条件項目がすべて同じ1つのページにまとまっていること
+        terms_pages = [
+            i
+            for i, p in enumerate(pages)
+            if "有効期限" in p and "2027年1月15日" in p and "備考" in p and "社外向け備考1行目" in p
+        ]
+        self.assertEqual(len(terms_pages), 1, f"条件表が1ページにまとまっていません: {pages}")
+
+        # 見出し行がページの最後の行にならず、直後の明細と同じページにあること
+        heading_pages = [i for i, p in enumerate(pages) if "【境界見出し】" in p]
+        self.assertEqual(len(heading_pages), 1)
+        self.assertIn("境界直後明細", pages[heading_pages[0]])
+
+        # 2. 全条件項目が空の場合は条件表のラベルを一切出力しないこと
+        q2 = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            title="全条件空テスト",
+            valid_until=None,
+            delivery_term="",
+            payment_terms="",
+            note="",
+        )
+        add_quotation_item(
+            q2,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="単体明細",
+            quantity=Decimal("1"),
+            unit="式",
+            unit_price=Decimal("1000"),
+            tax_category=self.tax10,
+        )
+        q2_text = "\n".join(extract_pdf_text_per_page(generate_quotation_pdf_bytes(q2)))
+        for lbl in ("有効期限", "納期", "支払条件", "備考"):
+            self.assertNotIn(lbl, q2_text)
+
+    def test_order_form_pdf_return_address_order_and_omits_empty_fields(self):
+        from quotations.services.pdf import generate_order_form_pdf_bytes
+
+        profile = CompanyProfile.load()
+        profile.company_name = "株式会社テスト自社"
+        profile.postal_code = "460-0001"
+        profile.address = "名古屋市中区1-2-3"
+        profile.phone = "052-111-2222"
+        profile.fax = "052-333-4444"
+        profile.email = "order@example.com"
+        profile.save()
+
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            title="発注書返送先テスト",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit="台",
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+
+        pdf_bytes = generate_order_form_pdf_bytes(q)
+        text = "\n".join(extract_pdf_text_per_page(pdf_bytes))
+        idx_company = text.index("宛先：株式会社テスト自社")
+        idx_addr = text.index("住所：〒460-0001 名古屋市中区1-2-3")
+        idx_tel = text.index("TEL：052-111-2222")
+        idx_fax = text.index("FAX：052-333-4444")
+        idx_email = text.index("メール：order@example.com")
+        self.assertLess(idx_company, idx_addr)
+        self.assertLess(idx_addr, idx_tel)
+        self.assertLess(idx_tel, idx_fax)
+        self.assertLess(idx_fax, idx_email)
+
+        # 未登録項目（FAX・メール）は「-」ではなく行ごと出力しない
+        profile.fax = ""
+        profile.email = ""
+        profile.save()
+        text_omitted = "\n".join(extract_pdf_text_per_page(generate_order_form_pdf_bytes(q)))
+        self.assertIn("TEL：052-111-2222", text_omitted)
+        self.assertNotIn("FAX：", text_omitted)
+        self.assertNotIn("メール：", text_omitted)

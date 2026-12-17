@@ -4,98 +4,687 @@
 {% block title %}自社口座一覧 — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="max-width: 960px; margin-left: 0; margin-right: auto; width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 16px;">
+<style>
+  .bank-row-highlight {
+    background-color: #dbeafe !important;
+    transition: background-color 1.5s ease;
+  }
+  .bank-row-saved {
+    background-color: #dcfce7 !important;
+    transition: background-color 1s ease;
+  }
+  .bank-row-reordered {
+    background-color: #fef9c3 !important;
+    transition: background-color 1.2s ease;
+  }
+  .bank-row-dragging {
+    background-color: #f8fafc !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+    opacity: 0.92;
+  }
+  .bank-row-enter {
+    animation: bankRowSlideIn 0.25s ease forwards;
+  }
+  .bank-row-leaving {
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  @keyframes bankRowSlideIn {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bank-row-enter {
+      animation: none !important;
+    }
+    .bank-row-leaving,
+    .bank-row-highlight,
+    .bank-row-saved,
+    .bank-row-reordered,
+    #bank-account-tbody tr {
+      transition: none !important;
+    }
+  }
+  .js-inline-error {
+    color: var(--app-text, #1e293b);
+    background-color: #f1f5f9;
+    border-left: 3px solid #334155;
+    padding: 6px 10px;
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 4px;
+  }
+  .bank-icon-btn {
+    background: transparent;
+    border: none;
+    color: #0f172a;
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    font-size: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    text-decoration: none;
+  }
+  .bank-icon-btn--success {
+    color: #15803d;
+  }
+  .bank-icon-btn:hover:not(:disabled) {
+    background-color: #f1f5f9;
+  }
+  .bank-icon-btn:disabled,
+  .bank-icon-btn--success:disabled {
+    color: #94a3b8;
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .bank-name-btn {
+    background: none;
+    border: none;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+  }
+  .bank-name-btn:hover,
+  .bank-name-btn:focus-visible {
+    background-color: #f1f5f9;
+    text-decoration: underline;
+  }
+  #open-bank-add-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+</style>
+<div style="max-width: 1080px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 12px;">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">自社口座一覧</h1>
       <p style="font-size: 13px; color: var(--app-muted, #64748b); margin: 4px 0 0;">
-        請求書の確定・PDF 印字で使用する振込先口座を管理します（使用中の請求書が参照するため削除は行わず、不要な口座は無効化します）。
+        銀行名を押して編集、星のアイコンで既定を切り替え、ドラッグで並べ替えられます（使用中の請求書が参照するため削除は行わず、不要な口座は無効にします）。
       </p>
     </div>
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-      {% url 'quotations:bank_account_create' as create_url %}
-      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">口座を追加</a>
       {% back_all_link back %}
       {% back_link back %}
     </div>
   </div>
 
-  {% if not has_active_account %}
-    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
-      有効な振込先口座が 1 件もありません。請求書を確定する前に口座を追加または有効化してください。
-    </div>
-  {% endif %}
+  <div style="margin-bottom: 12px;">
+    <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--app-text, #1e293b); cursor: pointer;">
+      <input
+        type="checkbox"
+        id="toggle-show-inactive"
+        {% if show_inactive %}checked{% endif %}
+        data-base-url="{% url 'quotations:bank_account_list' %}"
+      >
+      <span>無効の口座も表示する</span>
+    </label>
+  </div>
+
+  <div
+    id="no-active-account-warning"
+    class="app-alert app-alert--warning"
+    role="alert"
+    style="margin-bottom: 16px;"
+    {% if has_active_account %}hidden{% endif %}
+  >
+    有効な振込先口座が 1 件もありません。請求書を確定する前に口座を追加または有効化してください。
+  </div>
 
   <section class="app-card" style="padding: 16px;">
+    <input type="hidden" id="bank-account-csrf" value="{{ csrf_token }}">
     <div class="app-table-wrapper">
-      <table class="app-table" style="width: 100%; font-size: 13px;">
+      <table
+        class="app-table"
+        style="width: 100%; font-size: 14px;"
+        id="bank-account-table"
+        data-reorder-url="{% url 'quotations:bank_account_reorder' %}"
+        data-inline-create-url="{% url 'quotations:bank_account_inline_create' %}"
+        data-show-inactive="{% if show_inactive %}1{% else %}0{% endif %}"
+      >
         <thead>
           <tr>
+            <th style="width: 36px;" aria-label="並び替え"></th>
             <th>銀行名</th>
             <th>支店名</th>
-            <th>種別</th>
-            <th>口座番号</th>
+            <th style="white-space: nowrap; min-width: 90px;">種別</th>
+            <th style="white-space: nowrap;">口座番号</th>
             <th>口座名義</th>
-            <th>既定</th>
-            <th>状態</th>
-            <th style="text-align: right;">並び順</th>
-            <th>操作</th>
+            <th style="white-space: nowrap; text-align: center; width: 64px;">既定</th>
+            <th style="white-space: nowrap; text-align: right; width: 96px;">操作</th>
           </tr>
         </thead>
-        <tbody>
-          {% for acc in accounts %}
-            <tr>
-              <td>{{ acc.bank_name }}</td>
-              <td>{{ acc.branch_name }}</td>
-              <td>{{ acc.get_account_type_display }}</td>
-              <td>{{ acc.account_number }}</td>
-              <td>{{ acc.account_holder }}</td>
-              <td>
-                {% if acc.is_default %}
-                  <span class="app-badge app-badge--info">既定</span>
-                {% else %}
-                  -
-                {% endif %}
-              </td>
-              <td>
-                {% if acc.is_active %}
-                  <span class="app-badge app-badge--neutral">有効</span>
-                {% else %}
-                  <span class="app-badge app-badge--danger">無効</span>
-                {% endif %}
-              </td>
-              <td style="text-align: right;">{{ acc.sort_order }}</td>
-              <td>
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  {% url 'quotations:bank_account_edit' pk=acc.pk as edit_url %}
-                  <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--sm">編集</a>
-                  {% if acc.is_active and not acc.is_default %}
-                    <form method="post" action="{% url 'quotations:bank_account_set_default' pk=acc.pk %}" style="margin: 0;">
-                      {% csrf_token %}
-                      <button type="submit" class="app-btn app-btn--secondary app-btn--sm">既定にする</button>
-                    </form>
-                  {% endif %}
-                  <form method="post" action="{% url 'quotations:bank_account_toggle_active' pk=acc.pk %}" style="margin: 0;">
-                    {% csrf_token %}
-                    {% if acc.is_active %}
-                      <button type="submit" class="app-btn app-btn--danger app-btn--sm">無効化</button>
-                    {% else %}
-                      <button type="submit" class="app-btn app-btn--primary app-btn--sm">有効化</button>
-                    {% endif %}
-                  </form>
-                </div>
-              </td>
-            </tr>
-          {% empty %}
-            <tr>
-              <td colspan="9" style="text-align: center; color: var(--app-muted, #64748b);">
-                自社口座はまだ登録されていません。「口座を追加」から登録してください。
-              </td>
-            </tr>
-          {% endfor %}
+        <tbody id="bank-account-tbody">
+          {% include "quotations/masters/_bank_account_rows.html" %}
         </tbody>
+        <tfoot>
+          <tr id="bank-add-row" hidden style="display: none;">
+            <td></td>
+            <td>
+              <input
+                type="text"
+                id="add-bank-name"
+                class="app-input"
+                placeholder="銀行名"
+                aria-label="新しい銀行名"
+                style="width: 100%; min-width: 110px;"
+              >
+              <div id="bank-add-error" class="js-inline-error" hidden></div>
+            </td>
+            <td>
+              <input
+                type="text"
+                id="add-branch-name"
+                class="app-input"
+                placeholder="支店名"
+                aria-label="新しい支店名"
+                style="width: 100%; min-width: 100px;"
+              >
+            </td>
+            <td style="white-space: nowrap;">
+              <select id="add-account-type" class="app-select app-input" aria-label="新しい口座種別" style="min-width: 86px;">
+                {% for val, label in account_type_choices %}
+                  <option value="{{ val }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+            </td>
+            <td style="white-space: nowrap;">
+              <input
+                type="text"
+                id="add-account-number"
+                class="app-input"
+                placeholder="口座番号"
+                aria-label="新しい口座番号"
+                style="width: 100%; min-width: 96px;"
+              >
+            </td>
+            <td>
+              <input
+                type="text"
+                id="add-account-holder"
+                class="app-input"
+                placeholder="口座名義"
+                aria-label="新しい口座名義"
+                style="width: 100%; min-width: 120px;"
+              >
+            </td>
+            <td></td>
+            <td style="text-align: right; white-space: nowrap;">
+              <div style="display: inline-flex; align-items: center; gap: 4px;">
+                <button
+                  type="button"
+                  id="bank-add-btn"
+                  class="bank-icon-btn bank-icon-btn--success"
+                  title="確定"
+                  aria-label="新しい口座の追加を確定"
+                  disabled
+                >
+                  <i class="bi bi-check-lg" aria-hidden="true"></i>
+                </button>
+                <button
+                  type="button"
+                  id="bank-add-cancel-btn"
+                  class="bank-icon-btn"
+                  title="取りやめ"
+                  aria-label="新しい口座の入力を取りやめ"
+                >
+                  <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tfoot>
       </table>
+    </div>
+    <div style="margin-top: 12px;">
+      <button type="button" id="open-bank-add-btn" class="app-btn app-btn--primary">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i> 口座を追加
+      </button>
     </div>
   </section>
 </div>
+<script>
+(function () {
+  const table = document.getElementById("bank-account-table");
+  const tbody = document.getElementById("bank-account-tbody");
+  const csrfEl = document.getElementById("bank-account-csrf");
+  const warningEl = document.getElementById("no-active-account-warning");
+  const showInactiveCb = document.getElementById("toggle-show-inactive");
+
+  const addRow = document.getElementById("bank-add-row");
+  const openAddBtn = document.getElementById("open-bank-add-btn");
+  const addBankName = document.getElementById("add-bank-name");
+  const addBranchName = document.getElementById("add-branch-name");
+  const addAccountType = document.getElementById("add-account-type");
+  const addAccountNumber = document.getElementById("add-account-number");
+  const addAccountHolder = document.getElementById("add-account-holder");
+  const addBtn = document.getElementById("bank-add-btn");
+  const addCancelBtn = document.getElementById("bank-add-cancel-btn");
+  const addError = document.getElementById("bank-add-error");
+  if (!table || !tbody) return;
+
+  const reorderUrl = table.dataset.reorderUrl;
+  const inlineCreateUrl = table.dataset.inlineCreateUrl;
+  const showInactive = table.dataset.showInactive === "1";
+  let draggedRow = null;
+  let initialOrderIds = null;
+  let didDrop = false;
+  let isFlipping = false;
+
+  if (showInactiveCb) {
+    showInactiveCb.addEventListener("change", function () {
+      const base = showInactiveCb.dataset.baseUrl;
+      window.location.href = showInactiveCb.checked ? base + "?show_inactive=1" : base;
+    });
+  }
+
+  function getCsrfToken() {
+    return csrfEl ? csrfEl.value : "";
+  }
+
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function showInlineError(el, msg) {
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.hidden = false;
+    } else {
+      el.textContent = "";
+      el.hidden = true;
+    }
+  }
+
+  function flashClass(rowOrRows, className, durationMs) {
+    const list = Array.isArray(rowOrRows) ? rowOrRows : [rowOrRows];
+    list.forEach(function (r) { if (r) r.classList.add(className); });
+    setTimeout(function () {
+      list.forEach(function (r) { if (r) r.classList.remove(className); });
+    }, durationMs);
+  }
+
+  function extractRowIdsFromHtml(html) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    return Array.from(tpl.content.querySelectorAll("tr[data-account-id]")).map(function (r) {
+      return r.dataset.accountId;
+    });
+  }
+
+  function getCurrentDomRowIds() {
+    return Array.from(tbody.querySelectorAll("tr[data-account-id]")).map(function (r) {
+      return r.dataset.accountId;
+    });
+  }
+
+  function animateFlip(rows, mutateDom) {
+    if (prefersReducedMotion()) {
+      mutateDom();
+      return;
+    }
+    isFlipping = true;
+    const beforeRects = new Map();
+    rows.forEach(function (r) { beforeRects.set(r, r.getBoundingClientRect().top); });
+    mutateDom();
+    rows.forEach(function (r) {
+      const prevTop = beforeRects.get(r);
+      if (prevTop === undefined) return;
+      const deltaY = prevTop - r.getBoundingClientRect().top;
+      if (Math.abs(deltaY) < 1) return;
+      r.style.transition = "none";
+      r.style.transform = "translateY(" + deltaY + "px)";
+      r.getBoundingClientRect();
+      r.style.transition = "transform 0.25s ease";
+      r.style.transform = "";
+    });
+    setTimeout(function () { isFlipping = false; }, 260);
+  }
+
+  function startEdit(tr) {
+    tr.classList.add("is-editing");
+    tr.querySelectorAll(".js-display-cell").forEach(function (el) { el.style.display = "none"; });
+    tr.querySelectorAll(".js-edit-cell").forEach(function (el) {
+      el.hidden = false;
+      el.style.display = "block";
+    });
+    const dispAct = tr.querySelector(".js-row-display-actions");
+    const editAct = tr.querySelector(".js-row-edit-actions");
+    if (dispAct) dispAct.style.display = "none";
+    if (editAct) {
+      editAct.hidden = false;
+      editAct.style.display = "inline-flex";
+    }
+    showInlineError(tr.querySelector(".js-row-error"), "");
+    const inp = tr.querySelector(".js-edit-bank-name");
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
+  }
+
+  function cancelEdit(tr) {
+    tr.classList.remove("is-editing");
+    tr.querySelectorAll(".js-edit-cell").forEach(function (el) {
+      el.hidden = true;
+      el.style.display = "none";
+    });
+    tr.querySelectorAll(".js-display-cell").forEach(function (el) {
+      el.style.display = "";
+    });
+    const dispAct = tr.querySelector(".js-row-display-actions");
+    const editAct = tr.querySelector(".js-row-edit-actions");
+    if (editAct) {
+      editAct.hidden = true;
+      editAct.style.display = "none";
+    }
+    if (dispAct) dispAct.style.display = "inline-flex";
+    showInlineError(tr.querySelector(".js-row-error"), "");
+  }
+
+  function applyRowsHtml(rowsHtml, options) {
+    const opts = options || {};
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
+    tbody.innerHTML = rowsHtml;
+    if (warningEl && typeof opts.hasActiveAccount === "boolean") {
+      warningEl.hidden = opts.hasActiveAccount;
+    }
+    if (opts.highlightId) {
+      const row = tbody.querySelector('tr[data-account-id="' + opts.highlightId + '"]');
+      if (row) {
+        if (opts.enterAnim && !prefersReducedMotion()) {
+          flashClass(row, "bank-row-enter", 300);
+        }
+        flashClass(row, opts.highlightClass || "bank-row-highlight", opts.highlightDuration || 1500);
+      }
+    }
+    window.scrollTo(scrollX, scrollY);
+  }
+
+  const addInputs = [addBankName, addBranchName, addAccountNumber, addAccountHolder];
+  function syncAddBtn() {
+    if (!addBtn) return;
+    const empty = addInputs.some(function (el) { return !el || el.value.trim().length === 0; });
+    addBtn.disabled = empty;
+  }
+  function clearAddRow() {
+    addInputs.forEach(function (el) { if (el) el.value = ""; });
+    syncAddBtn();
+    showInlineError(addError, "");
+  }
+  function openAddRow() {
+    if (!addRow) return;
+    addRow.hidden = false;
+    addRow.style.display = "";
+    if (openAddBtn) openAddBtn.disabled = true;
+    syncAddBtn();
+    if (addBankName) addBankName.focus();
+  }
+  function closeAddRow() {
+    clearAddRow();
+    if (addRow) {
+      addRow.hidden = true;
+      addRow.style.display = "none";
+    }
+    if (openAddBtn) openAddBtn.disabled = false;
+  }
+  async function handleAddSubmit() {
+    if (addInputs.some(function (el) { return !el || el.value.trim().length === 0; })) return;
+    showInlineError(addError, "");
+    const resp = await fetch(inlineCreateUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCsrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify({
+        bank_name: addBankName.value,
+        branch_name: addBranchName.value,
+        account_type: addAccountType ? addAccountType.value : "ordinary",
+        account_number: addAccountNumber.value,
+        account_holder: addAccountHolder.value,
+        show_inactive: showInactive,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showInlineError(addError, data.error || "追加に失敗しました。");
+      return;
+    }
+    closeAddRow();
+    applyRowsHtml(data.rows_html, {
+      highlightId: data.account_id,
+      highlightClass: "bank-row-highlight",
+      highlightDuration: 1500,
+      enterAnim: true,
+      hasActiveAccount: data.has_active_account,
+    });
+  }
+
+  if (openAddBtn) {
+    openAddBtn.addEventListener("click", openAddRow);
+  }
+  if (addBtn) {
+    syncAddBtn();
+    addInputs.forEach(function (el) {
+      if (!el) return;
+      el.addEventListener("input", syncAddBtn);
+      el.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          handleAddSubmit();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeAddRow();
+        }
+      });
+    });
+    addBtn.addEventListener("click", handleAddSubmit);
+  }
+  if (addCancelBtn) {
+    addCancelBtn.addEventListener("click", function () {
+      closeAddRow();
+    });
+  }
+
+  async function saveEdit(tr) {
+    const accId = tr.dataset.accountId;
+    const err = tr.querySelector(".js-row-error");
+    showInlineError(err, "");
+    const resp = await fetch("/quotations/bank-accounts/" + accId + "/inline-edit/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCsrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify({
+        bank_name: tr.querySelector(".js-edit-bank-name").value,
+        branch_name: tr.querySelector(".js-edit-branch-name").value,
+        account_type: tr.querySelector(".js-edit-account-type").value,
+        account_number: tr.querySelector(".js-edit-account-number").value,
+        account_holder: tr.querySelector(".js-edit-account-holder").value,
+        show_inactive: showInactive,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showInlineError(err, data.error || "保存に失敗しました。");
+      return;
+    }
+    tr.classList.remove("is-editing");
+    applyRowsHtml(data.rows_html, {
+      highlightId: data.account_id,
+      highlightClass: "bank-row-saved",
+      highlightDuration: 1000,
+      hasActiveAccount: data.has_active_account,
+    });
+  }
+
+  tbody.addEventListener("click", async function (e) {
+    const nameBtn = e.target.closest(".js-bank-name-btn");
+    if (nameBtn) {
+      const tr = nameBtn.closest("tr[data-account-id]");
+      if (tr) startEdit(tr);
+      return;
+    }
+    const cancelBtn = e.target.closest(".js-edit-cancel");
+    if (cancelBtn) {
+      const tr = cancelBtn.closest("tr[data-account-id]");
+      if (tr) cancelEdit(tr);
+      return;
+    }
+    const saveBtn = e.target.closest(".js-edit-save");
+    if (saveBtn) {
+      const tr = saveBtn.closest("tr[data-account-id]");
+      if (tr) await saveEdit(tr);
+    }
+  });
+
+  tbody.addEventListener("keydown", async function (e) {
+    const tr = e.target.closest("tr[data-account-id].is-editing");
+    if (!tr) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      await saveEdit(tr);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cancelEdit(tr);
+    }
+  });
+
+  tbody.addEventListener("submit", async function (e) {
+    const defaultForm = e.target.closest(".js-set-default-form");
+    const toggleForm = e.target.closest(".js-toggle-active-form");
+    if (!defaultForm && !toggleForm) return;
+    e.preventDefault();
+    const form = defaultForm || toggleForm;
+    const tr = form.closest("tr[data-account-id]");
+    const err = tr ? tr.querySelector(".js-row-error") : null;
+    const resp = await fetch(form.action, {
+      method: "POST",
+      headers: {
+        "X-CSRFToken": getCsrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: new FormData(form),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showInlineError(err, data.error || "更新に失敗しました。");
+      return;
+    }
+    if (toggleForm && tr && !showInactive && data.is_active === false && !prefersReducedMotion()) {
+      tr.classList.add("bank-row-leaving");
+      setTimeout(function () {
+        applyRowsHtml(data.rows_html, { hasActiveAccount: data.has_active_account });
+      }, 200);
+      return;
+    }
+    applyRowsHtml(data.rows_html, { hasActiveAccount: data.has_active_account });
+  });
+
+  tbody.addEventListener("dragstart", function (e) {
+    const handle = e.target.closest(".js-drag-handle");
+    if (!handle) return;
+    const tr = handle.closest("tr[data-account-id]");
+    if (!tr || tr.classList.contains("is-editing")) return;
+    draggedRow = tr;
+    didDrop = false;
+    initialOrderIds = getCurrentDomRowIds();
+    tr.classList.add("bank-row-dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", tr.dataset.accountId);
+    if (e.dataTransfer.setDragImage) {
+      e.dataTransfer.setDragImage(tr, 20, 20);
+    }
+  });
+
+  tbody.addEventListener("dragover", function (e) {
+    if (!draggedRow || isFlipping) return;
+    const target = e.target.closest("tr[data-account-id]");
+    if (!target || target === draggedRow) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const allRows = Array.from(tbody.querySelectorAll("tr[data-account-id]"));
+    const draggedIndex = allRows.indexOf(draggedRow);
+    const targetIndex = allRows.indexOf(target);
+    const anchor = draggedIndex < targetIndex ? target.nextElementSibling : target;
+    animateFlip(allRows, function () {
+      tbody.insertBefore(draggedRow, anchor);
+    });
+  });
+
+  tbody.addEventListener("drop", function (e) {
+    if (!draggedRow) return;
+    e.preventDefault();
+    didDrop = true;
+    const movedRow = draggedRow;
+    movedRow.classList.remove("bank-row-dragging");
+    const orderedIds = getCurrentDomRowIds();
+    draggedRow = null;
+    initialOrderIds = null;
+
+    fetch(reorderUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCsrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify({
+        ordered_ids: orderedIds,
+        show_inactive: showInactive,
+      }),
+    }).then(function (resp) {
+      return resp.json();
+    }).then(function (data) {
+      if (data && data.ok && data.rows_html) {
+        const currentIds = getCurrentDomRowIds();
+        const serverIds = extractRowIdsFromHtml(data.rows_html);
+        if (currentIds.join(",") === serverIds.join(",")) {
+          const delayMs = prefersReducedMotion() ? 0 : 300;
+          setTimeout(function () {
+            flashClass(movedRow, "bank-row-reordered", 1200);
+          }, delayMs);
+        } else {
+          applyRowsHtml(data.rows_html, {});
+        }
+      }
+    });
+  });
+
+  tbody.addEventListener("dragend", function () {
+    tbody.querySelectorAll("tr.bank-row-dragging").forEach(function (r) {
+      r.classList.remove("bank-row-dragging");
+    });
+    if (!didDrop && initialOrderIds) {
+      initialOrderIds.forEach(function (id) {
+        const r = tbody.querySelector('tr[data-account-id="' + id + '"]');
+        if (r) tbody.appendChild(r);
+      });
+    }
+    draggedRow = null;
+    initialOrderIds = null;
+    didDrop = false;
+  });
+})();
+</script>
 {% endblock %}

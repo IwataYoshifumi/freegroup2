@@ -3,12 +3,14 @@
 from django.urls import path
 
 from quotations.views import (
+    InvoiceArchiveToggleView,
     InvoiceCancelPaymentView,
     InvoiceCancelView,
     InvoiceCreateWizardStep1View,
     InvoiceCreateWizardStep2View,
     InvoiceDetailView,
     InvoiceFinalizeView,
+    InvoiceHistoryView,
     InvoiceItemAddView,
     InvoiceItemChangeTypeView,
     InvoiceItemDeleteView,
@@ -49,6 +51,11 @@ urlpatterns = [
         "invoices/<uuid:pk>/",
         InvoiceDetailView.as_view(),
         name="invoice_detail",
+    ),
+    path(
+        "invoices/<uuid:pk>/history/",
+        InvoiceHistoryView.as_view(),
+        name="invoice_history",
     ),
     path(
         "invoices/<uuid:pk>/edit/",
@@ -134,6 +141,11 @@ urlpatterns = [
         "invoices/<uuid:pk>/cancel/",
         InvoiceCancelView.as_view(),
         name="invoice_cancel",
+    ),
+    path(
+        "invoices/<uuid:pk>/archive/",
+        InvoiceArchiveToggleView.as_view(),
+        name="invoice_archive_toggle",
     ),
     path(
         "invoices/<uuid:pk>/reissue/",

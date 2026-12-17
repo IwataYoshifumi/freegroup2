@@ -1,0 +1,38 @@
+{% load back_tags %}
+<section class="app-card" style="padding: 20px;" aria-label="履歴">
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px;">
+    <h2 style="font-size: 16px; margin: 0; color: var(--app-text, #0f172a);">履歴</h2>
+    {% if history_has_more and history_url %}
+      <a class="app-btn app-btn--sm" href="{% append_back_url history_url back %}">すべて見る（全{{ history_total }}件）</a>
+    {% endif %}
+  </div>
+
+  <div class="app-table-wrapper">
+    <table class="app-table" style="width: 100%; font-size: 14px; color: var(--app-text, #0f172a);">
+      <thead>
+        <tr>
+          <th style="white-space: nowrap;">日時</th>
+          <th style="white-space: nowrap;">操作者</th>
+          <th style="white-space: nowrap;">操作の内容</th>
+          <th>補足</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in history_rows %}
+          <tr>
+            <td style="white-space: nowrap;">{{ row.created_at|date:"Y-m-d H:i" }}</td>
+            <td style="white-space: nowrap;">{{ row.actor_display }}</td>
+            <td style="white-space: nowrap; font-weight: 600;">{{ row.action_label }}</td>
+            <td>{{ row.summary|default:"-" }}</td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="4" style="text-align: center; color: var(--app-muted, #475569);">
+              履歴はまだありません。
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

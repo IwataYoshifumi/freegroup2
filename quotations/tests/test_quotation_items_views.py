@@ -1099,3 +1099,343 @@ class QuotationItemsScreenTests(TestCase):
         self.assertIn("失注理由は必須です。", str(cm.exception))
         q.refresh_from_db()
         self.assertEqual(q.status, QuotationStatus.SUBMITTED)
+
+    def test_heading_attachment_same_tab_and_file_icon_preview(self):
+        """見出し行添付：同タブ遷移（back_stack付き）・0/1/2件以上のファイルアイコン・inline/attachment・権限制御を検証。"""
+        import re
+
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            title="見出し添付ファイルアイコンテスト",
+        )
+        heading = add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.HEADING,
+            name="見出し1",
+        )
+        att_url = reverse(
+            "quotations:quotation_item_attachments",
+            kwargs={"pk": q.pk, "item_pk": heading.pk},
+        )
+        upload_url = reverse("attachments:attachment_upload")
+        detail_url = reverse("quotations:quotation_detail", kwargs={"pk": q.pk})
+        items_url = reverse("quotations:quotation_items", kwargs={"pk": q.pk})
+
+        self.client.force_login(self.sales_a)
+
+        # 0. 添付が0件のときはファイルアイコンを出さない
+        for page_url in (detail_url, items_url):
+            res_zero = self.client.get(page_url)
+            self.assertEqual(res_zero.status_code, 200)
+            self.assertNotContains(res_zero, "bi-file-earmark-text-fill")
+
+        self.client.post(
+            upload_url,
+            {
+                "quotation_item_id": str(heading.pk),
+                "files": SimpleUploadedFile("spec.pdf", b"%PDF-1.4"),
+                "next": att_url,
+            },
+        )
+        att_pdf = Attachment.objects.get(
+            quotation_item=heading, original_filename="spec.pdf"
+        )
+        dl_pdf_url = reverse("attachments:attachment_download", kwargs={"pk": att_pdf.pk})
+
+        att_txt = None
+        try:
+            # 1. 添付が1件のとき：同タブ遷移（back_stack付き）かつアイコンのリンクが inline 表示URLを指す
+            for page_url in (detail_url, items_url):
+                res_one = self.client.get(page_url)
+                self.assertEqual(res_one.status_code, 200)
+                html = res_one.content.decode("utf-8")
+                links = re.findall(
+                    rf'<a [^>]*href="{re.escape(att_url)}[^"]*"[^>]*>',
+                    html,
+                )
+                self.assertTrue(links, f"Link not found in {page_url}")
+                for tag in links:
+                    self.assertNotIn('target="_blank"', tag)
+                    self.assertIn("back_stack=", tag)
+                self.assertContains(res_one, "bi-file-earmark-text-fill")
+                self.assertContains(res_one, f'href="{dl_pdf_url}?inline=1"')
+                self.assertContains(res_one, "window.open(")
+                self.assertNotContains(res_one, '<div class="js-heading-att-dropdown"')
+
+            # 2件目を追加
+            self.client.post(
+                upload_url,
+                {
+                    "quotation_item_id": str(heading.pk),
+                    "files": SimpleUploadedFile("notes.txt", b"memo"),
+                    "next": att_url,
+                },
+            )
+            att_txt = Attachment.objects.get(
+                quotation_item=heading, original_filename="notes.txt"
+            )
+            dl_txt_url = reverse(
+                "attachments:attachment_download", kwargs={"pk": att_txt.pk}
+            )
+
+            # 2. 添付が2件以上のとき：全ファイルの経路がドロップダウンリストに入る
+            for page_url in (detail_url, items_url):
+                res_two = self.client.get(page_url)
+                self.assertEqual(res_two.status_code, 200)
+                self.assertContains(res_two, '<div class="js-heading-att-dropdown"')
+                self.assertContains(res_two, f'href="{dl_pdf_url}?inline=1"')
+                self.assertContains(res_two, f'href="{dl_txt_url}?inline=1"')
+                self.assertContains(res_two, "spec.pdf")
+                self.assertContains(res_two, "notes.txt")
+
+            # 3. 添付画面に「明細編集へ戻る」「見積詳細へ」が戻り、「閉じる」がない。一覧左にファイルアイコン
+            res_att = self.client.get(att_url)
+            self.assertEqual(res_att.status_code, 200)
+            self.assertContains(res_att, "明細編集へ戻る")
+            self.assertContains(res_att, "見積詳細へ")
+            self.assertNotContains(res_att, "jsCloseAttachmentTab")
+            self.assertContains(res_att, "bi-file-earmark-text-fill")
+            self.assertContains(res_att, "bi-trash")
+            self.assertNotContains(res_att, "app-btn--danger")
+            self.assertContains(res_att, f'href="{dl_pdf_url}?inline=1"')
+            self.assertContains(res_att, f'href="{dl_txt_url}?inline=1"')
+
+            res_pdf = self.client.get(dl_pdf_url, {"inline": "1"})
+            self.assertEqual(res_pdf.status_code, 200)
+            self.assertTrue(res_pdf["Content-Disposition"].startswith("inline;"))
+            res_pdf.close()
+
+            res_txt = self.client.get(dl_txt_url, {"inline": "1"})
+            self.assertEqual(res_txt.status_code, 200)
+            self.assertTrue(res_txt["Content-Disposition"].startswith("attachment;"))
+            res_txt.close()
+
+            # 4. 権限のないユーザー（営業B）は添付画面ごと拒否され、ダウンロードも拒否される
+            self.client.force_login(self.sales_b)
+            self.assertEqual(self.client.get(att_url).status_code, 403)
+            self.assertEqual(
+                self.client.get(dl_pdf_url, {"inline": "1"}).status_code, 403
+            )
+        finally:
+            for att in (att_pdf, att_txt):
+                if att and att.file and att.file.storage.exists(att.file.name):
+                    att.file.storage.delete(att.file.name)
+
+    def test_parent_inheritance_and_indent_outdent_for_quotation_and_invoice(self):
+        """親の引き継ぎ・新見出し最上位・段下げ/段上げ・請求書共通動作を検証。"""
+        from quotations.models import InvoiceItem
+        from quotations.services import create_invoice
+        from quotations.services.invoice_items import (
+            add_invoice_item,
+            build_invoice_item_tree_rows,
+        )
+        from quotations.services.quotation_items import build_quotation_item_tree_rows
+
+        self.client.force_login(self.sales_a)
+        cat = ItemCategory.objects.create(name="テストカテゴリ")
+        catalog_item = Item.objects.create(
+            name="カタログ品目A",
+            category=cat,
+            unit="式",
+            standard_unit_price=Decimal("3000"),
+            default_tax_category=self.tax10,
+        )
+
+        # --- 見積書 ---
+        q = self._create_draft(title="階層引き継ぎテスト")
+        h1 = add_quotation_item(
+            q, self.sales_a, item_type=DocumentItemType.HEADING, name="見出し1"
+        )
+        add_url = reverse("quotations:quotation_item_add", kwargs={"pk": q.pk})
+        pick_url = reverse("quotations:quotation_item_pick", kwargs={"pk": q.pk})
+        items_url = reverse("quotations:quotation_items", kwargs={"pk": q.pk})
+
+        # 1. 見出し直後に add_after_id で追加 → 見出し1の子になる
+        res_after_h = self._post_json(
+            add_url,
+            {
+                "add_after_id": str(h1.pk),
+                "item_type": "detail",
+                "name": "見出し直後明細",
+                "quantity": "1",
+                "unit": "式",
+                "unit_price": "1000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        self.assertEqual(res_after_h.status_code, 200)
+        d1_id = res_after_h.json()["row"]["id"]
+        self.assertEqual(res_after_h.json()["row"]["parent_id"], str(h1.pk))
+
+        # 2. 子行の直後に add_after_id で追加 → 同じ親（見出し1）になる
+        res_after_c = self._post_json(
+            add_url,
+            {
+                "add_after_id": d1_id,
+                "item_type": "detail",
+                "name": "子直後明細",
+                "quantity": "1",
+                "unit": "式",
+                "unit_price": "2000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        self.assertEqual(res_after_c.status_code, 200)
+        self.assertEqual(res_after_c.json()["row"]["parent_id"], str(h1.pk))
+
+        # 3. 品目から選ぶ（parent_id なし）→ 最終行（見出し1の子）と同じ親になる
+        res_pick = self.client.post(
+            pick_url, {"catalog_item_id": str(catalog_item.pk)}
+        )
+        self.assertEqual(res_pick.status_code, 302)
+        picked = QuotationItem.objects.get(quotation=q, name="カタログ品目A")
+        self.assertEqual(picked.parent_id, h1.pk)
+
+        # 4. 新しい見出しは parent が渡っても最上位（None）になる
+        res_new_h = self._post_json(
+            add_url,
+            {
+                "item_type": "heading",
+                "name": "見出し2",
+                "parent": str(h1.pk),
+            },
+        )
+        self.assertEqual(res_new_h.status_code, 200)
+        self.assertEqual(res_new_h.json()["row"]["parent_id"], "")
+        h2 = QuotationItem.objects.get(pk=res_new_h.json()["row"]["id"])
+        self.assertIsNone(h2.parent_id)
+
+        # 5. 最上位の通常行を追加し、段下げで直前の見出し（見出し2）の子にできること
+        res_top = self._post_json(
+            add_url,
+            {
+                "item_type": "detail",
+                "name": "段下げ対象明細",
+                "quantity": "1",
+                "unit": "式",
+                "unit_price": "4000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        self.assertEqual(res_top.status_code, 200)
+        top_id = res_top.json()["row"]["id"]
+        self.assertEqual(res_top.json()["row"]["parent_id"], "")
+
+        res_page = self.client.get(items_url)
+        self.assertEqual(res_page.status_code, 200)
+        self.assertNotContains(res_page, "子として追加")
+        self.assertContains(res_page, "bi-text-indent-left")
+        self.assertContains(res_page, "bi-text-indent-right")
+        # 見出し行自身は段下げボタンが disabled
+        html = res_page.content.decode("utf-8")
+        import re
+
+        self.assertRegex(
+            html,
+            re.compile(
+                rf'id="row-{h1.pk}".*?class="app-icon-btn js-indent-row"[^>]*disabled',
+                re.DOTALL,
+            ),
+        )
+
+        # 段下げ実行 → 見出し2の子になり、見出し2の小計に含まれる
+        edit_top_url = reverse(
+            "quotations:quotation_item_edit", kwargs={"pk": q.pk, "item_pk": top_id}
+        )
+        res_indent = self._post_json(
+            edit_top_url,
+            {
+                "item_type": "detail",
+                "name": "段下げ対象明細",
+                "quantity": "1",
+                "unit": "式",
+                "unit_price": "4000",
+                "tax_category": str(self.tax10.pk),
+                "parent": str(h2.pk),
+                "edited_field": "parent",
+            },
+        )
+        self.assertEqual(res_indent.status_code, 200)
+        self.assertTrue(res_indent.json()["reload"])
+        self.assertEqual(res_indent.json()["heading_subtotals"][str(h2.pk)], "¥4,000")
+
+        # 6. 段上げ実行 → 親が外れて最上位になり、見出し2の小計は ¥0 に戻る
+        res_outdent = self._post_json(
+            edit_top_url,
+            {
+                "item_type": "detail",
+                "name": "段下げ対象明細",
+                "quantity": "1",
+                "unit": "式",
+                "unit_price": "4000",
+                "tax_category": str(self.tax10.pk),
+                "parent": "",
+                "edited_field": "parent",
+            },
+        )
+        self.assertEqual(res_outdent.status_code, 200)
+        self.assertTrue(res_outdent.json()["reload"])
+        self.assertEqual(res_outdent.json()["heading_subtotals"][str(h2.pk)], "¥0")
+        top_row = QuotationItem.objects.get(pk=top_id)
+        self.assertIsNone(top_row.parent_id)
+        tree_names = [r.item.name for r in build_quotation_item_tree_rows(q)]
+        self.assertEqual(tree_names[-2:], ["見出し2", "段下げ対象明細"])
+
+        # --- 請求書 ---
+        inv = create_invoice(
+            self.sales_a, deal=self.deal_a, company=self.company, title="請求階層テスト"
+        )
+        inv_h1 = add_invoice_item(
+            inv, self.sales_a, item_type=DocumentItemType.HEADING, name="請求見出し1"
+        )
+        inv_add_url = reverse("quotations:invoice_item_add", kwargs={"pk": inv.pk})
+        inv_pick_url = reverse(
+            "quotations:invoice_item_pick", kwargs={"pk": inv.pk}
+        )
+
+        # 見出し直後の追加・品目から選ぶで親が引き継がれること
+        res_inv_add = self._post_json(
+            inv_add_url,
+            {
+                "add_after_id": str(inv_h1.pk),
+                "item_type": "detail",
+                "name": "請求子明細1",
+                "quantity": "1",
+                "unit": "式",
+                "unit_price": "5000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        self.assertEqual(res_inv_add.status_code, 200)
+        self.assertEqual(res_inv_add.json()["row"]["parent_id"], str(inv_h1.pk))
+
+        self.client.post(inv_pick_url, {"catalog_item_id": str(catalog_item.pk)})
+        inv_picked = InvoiceItem.objects.get(invoice=inv, name="カタログ品目A")
+        self.assertEqual(inv_picked.parent_id, inv_h1.pk)
+
+        # 請求書でも段上げで親が外れ、並び順が見出し1の直後に保たれること
+        inv_edit_url = reverse(
+            "quotations:invoice_item_edit",
+            kwargs={"pk": inv.pk, "item_pk": inv_picked.pk},
+        )
+        res_inv_out = self._post_json(
+            inv_edit_url,
+            {
+                "item_type": "detail",
+                "name": "カタログ品目A",
+                "quantity": "1",
+                "unit": "式",
+                "unit_price": "3000",
+                "tax_category": str(self.tax10.pk),
+                "parent": "",
+                "edited_field": "parent",
+            },
+        )
+        self.assertEqual(res_inv_out.status_code, 200)
+        inv_picked.refresh_from_db()
+        self.assertIsNone(inv_picked.parent_id)
+        inv_names = [r.item.name for r in build_invoice_item_tree_rows(inv)]
+        self.assertEqual(inv_names, ["請求見出し1", "請求子明細1", "カタログ品目A"])

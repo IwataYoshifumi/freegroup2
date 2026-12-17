@@ -81,6 +81,8 @@ def _ensure_default_tax_category() -> TaxCategory:
 class QuotationPostgresConcurrencyTests(TransactionTestCase):
     """採番重複・同時確定・改訂枝番競合・ロック順序・atomic 外拒否の並行テスト。"""
 
+    serialized_rollback = True
+
     def setUp(self):
         self.user = User.objects.create_user(username="pg_conc_user", password="pw")
         doc_admin_group, _ = Group.objects.get_or_create(name="document_admin")
@@ -559,7 +561,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
             title="請求同時確定テスト",
             issued_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
-            bank_account=bank,
+            bank_accounts=[bank],
         )
         add_invoice_item(
             inv,
@@ -622,7 +624,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
             title="同時再発行テスト",
             issued_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
-            bank_account=bank,
+            bank_accounts=[bank],
         )
         add_invoice_item(
             inv,
@@ -690,7 +692,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
             title="入金取消競合テスト",
             issued_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
-            bank_account=bank,
+            bank_accounts=[bank],
         )
         add_invoice_item(
             inv,
@@ -772,7 +774,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
             title="メール同時送信テスト",
             issued_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
-            bank_account=bank,
+            bank_accounts=[bank],
         )
         add_invoice_item(
             inv,
@@ -851,7 +853,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
             title="発行取消競合テスト",
             issued_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
-            bank_account=bank,
+            bank_accounts=[bank],
         )
         add_invoice_item(
             inv,

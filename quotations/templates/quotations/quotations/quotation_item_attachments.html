@@ -63,7 +63,14 @@
           {% for row in attachment_rows %}
             <tr>
               <td>
-                <a href="{% url 'attachments:attachment_download' pk=row.attachment.pk %}" target="_blank">
+                <a href="{% url 'attachments:attachment_download' pk=row.attachment.pk %}?inline=1"
+                   onclick="window.open(this.href, '_blank', 'noopener'); return false;"
+                   title="添付ファイルを表示"
+                   aria-label="添付ファイルを表示"
+                   style="color: var(--app-text, #0f172a); text-decoration: none; margin-right: 6px;">
+                  <i class="bi bi-file-earmark-text-fill"></i>
+                </a>
+                <a href="{% url 'attachments:attachment_download' pk=row.attachment.pk %}?inline=1" target="_blank" rel="noopener">
                   {{ row.attachment.original_filename }}
                 </a>
               </td>
@@ -76,7 +83,13 @@
                   <form method="post" action="{{ del_url }}" style="display: inline; margin: 0;">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" class="app-btn app-btn--danger app-btn--sm">削除</button>
+                    <button type="submit"
+                            class="app-icon-btn"
+                            title="削除"
+                            aria-label="削除"
+                            style="color: var(--app-text, #0f172a);">
+                      <i class="bi bi-trash"></i>
+                    </button>
                   </form>
                 {% else %}
                   -

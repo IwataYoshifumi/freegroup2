@@ -73,6 +73,7 @@ class Quotation(models.Model):
         choices=QuotationStatus.choices,
         default=QuotationStatus.DRAFT,
     )
+    is_archived = models.BooleanField("アーカイブ済み", default=False)
     closed_at = models.DateTimeField("受注・失注日時", null=True, blank=True)
     lost_reason = models.CharField("失注理由", max_length=255, blank=True, default="")
     amount_rounding = models.CharField(
@@ -173,6 +174,21 @@ class Quotation(models.Model):
         permissions = [
             ("finalize_quotation", "見積書を確定できる"),
         ]
+
+    @property
+    def status_badge_style(self) -> str:
+        """一覧・詳細用の視認性の高い状態バッジスタイルを返す。"""
+        base = "font-size: 13px; font-weight: 700; padding: 3px 9px;"
+        styles = {
+            QuotationStatus.DRAFT: "background: #e2e8f0; color: #1e293b;",
+            QuotationStatus.FINALIZED: "background: #dbeafe; color: #1e40af;",
+            QuotationStatus.SUBMITTED: "background: #cffafe; color: #155e75;",
+            QuotationStatus.WON: "background: #dcfce7; color: #166534;",
+            QuotationStatus.LOST: "background: #fef3c7; color: #78350f;",
+            QuotationStatus.REVISED: "background: #e2e8f0; color: #334155;",
+            QuotationStatus.CANCELLED: "background: #e2e8f0; color: #334155; text-decoration: line-through;",
+        }
+        return base + " " + styles.get(self.status, "background: #e2e8f0; color: #1e293b;")
 
     @property
     def display_number(self) -> str:
