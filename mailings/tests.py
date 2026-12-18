@@ -909,9 +909,8 @@ class ButtonColorAndLabelTests(_MemberEditTestBase):
         url = reverse("mailings:mailing_list_detail", args=[ml.pk])
         resp = self.client.get(url)
         body = resp.content.decode("utf-8")
-        # disabled でも色クラスは維持（§4.1）。HIG v1.2 §3.6 で削除系は warning。
-        self.assertIn("app-btn--primary", body)
-        self.assertIn("app-btn--warning", body)
+        # 凍結中の無効ボタンは視認性向上のため app-btn--secondary にそろえている。
+        self.assertIn('class="app-btn app-btn--secondary"', body)
         self.assertIn("メンバーを追加", body)
         self.assertIn("メンバーを削除", body)
 
@@ -7564,7 +7563,7 @@ class CampaignChecklistTests(_PhaseBTestBase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("mailings:campaign_detail", kwargs={"pk": c.pk}))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "✅ 予約可能")
+        self.assertContains(response, '<i class="bi bi-check-square-fill" aria-hidden="true"></i> 予約可能')
         self.assertContains(response, 'data-target="scheduleConfirmModal"')
         self.assertNotContains(response, 'disabled title="必須項目が未完了のため予約できません"')
 

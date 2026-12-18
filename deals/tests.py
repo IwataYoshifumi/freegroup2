@@ -712,7 +712,7 @@ class DealViewTests(TestCase):
         )
         self.assertRegex(
             html,
-            r'<a\s+href="[^"]*archive[^"]*"\s+class="app-icon-btn"\s+title="アーカイブ"\s+aria-label="アーカイブ"[^>]*>\s*<i class="bi bi-archive-fill"></i>\s*</a>',
+            r'<button\s+type="button"\s+class="app-icon-btn"\s+title="アーカイブ"\s+aria-label="アーカイブ"\s+data-action="open-modal"\s+data-target="dealArchiveModal"[^>]*>\s*<i class="bi bi-archive-fill"></i>\s*</button>',
         )
 
         # 3. 上部アクション帯からテキストの「担当者変更」ボタンが撤去されていること
