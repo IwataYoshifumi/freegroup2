@@ -1843,3 +1843,56 @@ class QuotationScreenTests(TestCase):
         cancel_quotation(rev_other, self.sales_a)
         src.refresh_from_db()
         self.assertEqual(src.status, QuotationStatus.SUBMITTED)
+
+    def test_archived_deal_quotation_create_and_copy_blocked(self):
+        """アーカイブ済み案件を指定した見積作成・複製は拒否され、通常案件と案件なしでは作れること。"""
+        from deals.services import archive_deal, unarchive_deal
+        from quotations.services.quotation_status import copy_quotation
+
+        q_src = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="複製元見積",
+        )
+
+        archive_deal(self.deal_a, user=self.sales_a)
+        with self.assertRaises(ValidationError) as cm_create:
+            create_quotation(
+                self.sales_a,
+                deal=self.deal_a,
+                company=self.company,
+                person=self.person_a,
+                title="アーカイブ案件見積",
+            )
+        self.assertIn("アーカイブ済みのため、この操作はできません。", str(cm_create.exception))
+
+        with self.assertRaises(ValidationError) as cm_copy:
+            copy_quotation(q_src, self.sales_a, target_deal=self.deal_a)
+        self.assertIn("アーカイブ済みのため、この操作はできません。", str(cm_copy.exception))
+
+        # 案件なしの作成・複製は通る
+        q_no_deal = create_quotation(
+            self.sales_a,
+            deal=None,
+            company=self.company,
+            person=self.person_a,
+            title="案件なし作成",
+        )
+        self.assertIsNone(q_no_deal.deal)
+        q_copy_no_deal = copy_quotation(q_src, self.sales_a, target_deal=None)
+        self.assertIsNone(q_copy_no_deal.deal)
+
+        # アーカイブされていない案件への作成・複製は通る
+        unarchive_deal(self.deal_a, user=self.sales_a)
+        q_active = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="通常案件作成",
+        )
+        self.assertEqual(q_active.deal, self.deal_a)
+        q_copy_active = copy_quotation(q_src, self.sales_a, target_deal=self.deal_a)
+        self.assertEqual(q_copy_active.deal, self.deal_a)

@@ -265,6 +265,8 @@ def create_quotation(
         raise PermissionDenied("見積書を作成する権限がありません。")
     if deal is not None and not (is_document_admin(user) or can_view_deal(user, deal)):
         raise PermissionDenied("指定された案件を閲覧する権限がありません。")
+    if deal is not None and deal.is_archived:
+        raise ValidationError(ARCHIVED_OPERATION_ERROR)
     _validate_selected_company_and_person(company=company, person=person)
 
     profile = CompanyProfile.load()
@@ -924,6 +926,8 @@ def copy_quotation(source_or_id, user, *, target_deal=None) -> Quotation:
         is_document_admin(user) or can_view_deal(user, target_deal)
     ):
         raise PermissionDenied("コピー先の案件を閲覧する権限がありません。")
+    if target_deal is not None and target_deal.is_archived:
+        raise ValidationError(ARCHIVED_OPERATION_ERROR)
 
     src_id = source_or_id.id if isinstance(source_or_id, Quotation) else source_or_id
     profile = CompanyProfile.load()

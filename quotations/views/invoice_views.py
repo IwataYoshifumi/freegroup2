@@ -467,6 +467,21 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                     .first()
                 )
                 if q_obj is not None:
+                    if q_obj.is_archived or (
+                        q_obj.deal is not None and q_obj.deal.is_archived
+                    ):
+                        messages.error(
+                            request,
+                            "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。",
+                        )
+                        return redirect(
+                            BackNavigator(request).append_url(
+                                reverse(
+                                    "quotations:quotation_detail",
+                                    kwargs={"pk": q_obj.pk},
+                                )
+                            )
+                        )
                     state["mode"] = "quotation"
                     state["quotation_id"] = str(q_obj.pk)
                     state["locked_from_quotation"] = True
@@ -531,6 +546,21 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                     .first()
                 )
                 if q_obj is not None:
+                    if q_obj.is_archived or (
+                        q_obj.deal is not None and q_obj.deal.is_archived
+                    ):
+                        messages.error(
+                            request,
+                            "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。",
+                        )
+                        return redirect(
+                            BackNavigator(request).append_url(
+                                reverse(
+                                    "quotations:quotation_detail",
+                                    kwargs={"pk": q_obj.pk},
+                                )
+                            )
+                        )
                     if str(q_obj.pk) != (state.get("quotation_id") or "").strip():
                         state["content_saved"] = False
                         state["title"] = q_obj.title

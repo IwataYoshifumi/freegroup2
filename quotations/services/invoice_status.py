@@ -412,6 +412,8 @@ def create_invoice(
         raise PermissionDenied("請求書を作成する権限がありません。")
     if deal is not None and not (is_document_admin(user) or can_view_deal(user, deal)):
         raise PermissionDenied("指定された案件を閲覧する権限がありません。")
+    if deal is not None and deal.is_archived:
+        raise ValidationError(ARCHIVED_OPERATION_ERROR)
     _validate_selected_company_and_person(company=company, person=person)
 
     eff_banks = (
@@ -503,6 +505,10 @@ def create_invoice_from_quotation(
         ).get(pk=q_id)
         if not can_view_quotation(user, quotation):
             raise PermissionDenied("元の見積書を閲覧する権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
+        elif quotation.deal is not None and quotation.deal.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if quotation.status != QuotationStatus.WON:
             raise ValidationError("請求書を作成できるのは受注済みの見積書だけです。")
 

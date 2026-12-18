@@ -350,6 +350,55 @@ class InvoicePdfTests(_InvoiceStep6bMixin, TestCase):
         self.assertNotIn("様", lines[1])
         self.assertIn("--", lines)
 
+    def test_create_invoice_from_archived_quotation_blocked_and_allowed_after_unarchive(self):
+        """アーカイブ済み見積からの請求書作成は拒否され、解除後は作成できること。"""
+        from quotations.models import DocumentItemType
+        from quotations.services.invoice_status import create_invoice_from_quotation
+        from quotations.services.quotation_items import add_quotation_item
+        from quotations.services.quotation_order import OrderChannel, register_internal_quotation_order
+        from quotations.services.quotation_status import (
+            create_quotation,
+            finalize_quotation,
+            set_quotation_archived,
+        )
+
+        q = create_quotation(
+            self.admin_user,
+            deal=self.deal,
+            company=self.company,
+            person=self.person,
+            title="請求作成元アーカイブ検証",
+        )
+        add_quotation_item(
+            q,
+            self.admin_user,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        q = finalize_quotation(q, self.admin_user)
+        register_internal_quotation_order(q, self.admin_user, order_channel=OrderChannel.EMAIL)
+        set_quotation_archived(q, self.admin_user, archived=True)
+
+        with self.assertRaises(ValidationError) as cm:
+            create_invoice_from_quotation(q, self.admin_user)
+        self.assertIn("アーカイブ済みのため、この操作はできません。", str(cm.exception))
+
+        self.client.force_login(self.admin_user)
+        res_get = self.client.get(
+            reverse("quotations:invoice_create") + f"?quotation_id={q.pk}",
+            follow=True,
+        )
+        self.assertEqual(res_get.status_code, 200)
+        self.assertContains(res_get, "アーカイブ済みのため、この操作はできません。")
+
+        set_quotation_archived(q, self.admin_user, archived=False)
+        inv = create_invoice_from_quotation(q, self.admin_user)
+        self.assertEqual(inv.deal, self.deal)
+        self.assertEqual(inv.title, q.title)
+
     def test_invoice_pdf_view_serves_canonical_saved_pdf_after_finalize(self):
         inv = self._create_sample_invoice(with_reduced=False)
         self.client.force_login(self.admin_user)

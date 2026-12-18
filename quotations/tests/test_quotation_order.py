@@ -374,9 +374,11 @@ class QuotationOrderStep4aTests(TestCase):
             name="アーカイブ案件",
             company=self.company,
             owner=self.sales_a,
-            is_archived=True,
+            is_archived=False,
         )
         q_arch = self._create_finalized_quote(deal=archived_deal)
+        archived_deal.is_archived = True
+        archived_deal.save(update_fields=["is_archived"])
         with self.assertRaises(ValidationError):
             register_web_quotation_order(
                 q_arch,
@@ -831,10 +833,10 @@ class QuotationOrderStep4aTests(TestCase):
         self.assertEqual(open_deal.lost_reason, "予算見送り")
 
         # 4. アーカイブ済み案件ではボタンが出ず「案件がアーカイブされています」のみ出る
-        open_deal.is_archived = True
-        open_deal.save(update_fields=["is_archived"])
         q3 = self._create_finalized_quote(deal=open_deal, title="見積3")
         register_internal_quotation_order(q3, self.sales_a, order_channel=OrderChannel.FAX)
+        open_deal.is_archived = True
+        open_deal.save(update_fields=["is_archived"])
         q3_detail = reverse("quotations:quotation_detail", kwargs={"pk": q3.pk})
         res_arch = self.client.get(q3_detail)
         self.assertContains(res_arch, "案件がアーカイブされています")
