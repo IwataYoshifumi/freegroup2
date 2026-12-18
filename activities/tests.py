@@ -876,11 +876,12 @@ class ActivityViewTests(TestCase):
         self.assertIn('title="関係者を管理・追加"', content)
         self.assertIn('title="同席者を管理・追加"', content)
 
-        # アイコンリンクに back_stack が付与されていること
+        # アイコンリンクに back_stack が付与されていること（アーカイブは共通モーダルへ POST）
         edit_url = reverse("activities:activity_update", kwargs={"pk": self.activity.pk})
         self.assertIn(f'{edit_url}?back_stack=', content)
         archive_url = reverse("activities:activity_archive", kwargs={"pk": self.activity.pk})
-        self.assertIn(f'{archive_url}?back_stack=', content)
+        self.assertIn('data-target="activityArchiveModal"', content)
+        self.assertIn(f'action="{archive_url}"', content)
 
         # 添付ファイルエリアの検証（D&Dゾーン、multiple属性）
         self.assertIn('id="attachment-dropzone"', content)
@@ -1130,7 +1131,7 @@ class ActivityViewTests(TestCase):
         self.client.login(username="act_owner", password="password")
         url = reverse("activities:activity_archive", kwargs={"pk": self.activity.pk})
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 405)
 
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)

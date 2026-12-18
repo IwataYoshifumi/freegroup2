@@ -593,26 +593,16 @@ class ActivityUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView
 
 
 class ActivityArchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
-    """活動アーカイブ画面（仕様書 v1.5 第3章, §7.3）。"""
+    """活動アーカイブエンドポイント（POST 専用、仕様書 v1.5 第3章, §7.3）。"""
 
     permission_required = "activities.change_activity"
+    http_method_names = ["post"]
 
     def dispatch(self, request, *args, **kwargs):
         self.activity = get_object_or_404(Activity, pk=kwargs["pk"])
         if not can_archive_activity(request.user, self.activity):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
-
-    def get(self, request, *args, **kwargs):
-        return render(
-            request,
-            "activities/activity_confirm_archive.html",
-            {
-                "activity": self.activity,
-                "back": BackNavigator(request),
-                "active_menu": "activities:activity_list",
-            },
-        )
 
     def post(self, request, *args, **kwargs):
         archive_activity(self.activity, user=request.user)

@@ -135,22 +135,22 @@
       {% url 'mailings:list_member_remove_by_tag' pk=mailing_list.id as member_remove_by_tag_url %}
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:16px;">
         {% if mailing_list.is_archived %}
-          <span class="app-btn app-btn--primary" style="opacity:0.5; pointer-events:none;" aria-disabled="true"
+          <span class="app-btn app-btn--secondary" style="cursor:not-allowed; pointer-events:none;" aria-disabled="true"
                 title="アーカイブ済みのため編集できません">メンバーを追加</span>
-          <span class="app-btn app-btn--success" style="opacity:0.5; pointer-events:none;" aria-disabled="true"
+          <span class="app-btn app-btn--secondary" style="cursor:not-allowed; pointer-events:none;" aria-disabled="true"
                 title="アーカイブ済みのため編集できません">タグで追加</span>
-          <span class="app-btn app-btn--warning" style="opacity:0.5; pointer-events:none;" aria-disabled="true"
+          <span class="app-btn app-btn--secondary" style="cursor:not-allowed; pointer-events:none;" aria-disabled="true"
                 title="アーカイブ済みのため編集できません">メンバーを削除</span>
-          <span class="app-btn app-btn--warning" style="opacity:0.5; pointer-events:none;" aria-disabled="true"
+          <span class="app-btn app-btn--secondary" style="cursor:not-allowed; pointer-events:none;" aria-disabled="true"
                 title="アーカイブ済みのため編集できません">タグで除外</span>
         {% elif is_frozen %}
-          <span class="app-btn app-btn--primary" style="opacity:0.5; pointer-events:none;" aria-disabled="true"
+          <span class="app-btn app-btn--secondary" style="cursor:not-allowed; pointer-events:none;" aria-disabled="true"
                 title="凍結中のため編集できません">メンバーを追加</span>
-          <span class="app-btn app-btn--success" style="opacity:0.5; pointer-events:none;" aria-disabled="true"
+          <span class="app-btn app-btn--secondary" style="cursor:not-allowed; pointer-events:none;" aria-disabled="true"
                 title="凍結中のため編集できません">タグで追加</span>
-          <span class="app-btn app-btn--warning" style="opacity:0.5; pointer-events:none;" aria-disabled="true"
+          <span class="app-btn app-btn--secondary" style="cursor:not-allowed; pointer-events:none;" aria-disabled="true"
                 title="凍結中のため編集できません">メンバーを削除</span>
-          <span class="app-btn app-btn--warning" style="opacity:0.5; pointer-events:none;" aria-disabled="true"
+          <span class="app-btn app-btn--secondary" style="cursor:not-allowed; pointer-events:none;" aria-disabled="true"
                 title="凍結中のため編集できません">タグで除外</span>
         {% else %}
           <a href="{% append_back_url member_add_url back %}" class="app-btn app-btn--primary">メンバーを追加</a>

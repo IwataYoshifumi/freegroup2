@@ -96,9 +96,9 @@
         {% include "_archive_badge.html" %}
       {% elif campaign.status == 'draft' %}
         {% if campaign.is_ready_to_schedule %}
-          <span class="app-status-badge app-status-badge--success">✅ 予約可能</span>
+          <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 予約可能</span>
         {% else %}
-          <span class="app-status-badge app-status-badge--warning">⬜ 作成途中</span>
+          <span class="app-status-badge app-status-badge--warning"><i class="bi bi-dash-square-fill" aria-hidden="true"></i> 作成途中</span>
         {% endif %}
       {% endif %}
     </div>
@@ -117,7 +117,7 @@
           {# 1. 配信形式 #}
           <tr>
             <td><strong>1. 配信形式</strong></td>
-            <td><span class="app-status-badge app-status-badge--success">✅ 完了</span></td>
+            <td><span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 完了</span></td>
             <td>{{ campaign.get_sender_mode_display }}{% if campaign.sender_mode == 'newsletter' %}（{{ campaign.sender_name }} &lt;{{ campaign.sender_email }}&gt;）{% endif %}</td>
             <td class="app-table__col--action" style="text-align: left;">
               {% if not campaign.is_archived and campaign.status == 'draft' %}
@@ -135,9 +135,9 @@
             <td><strong>2. 宛先リスト</strong></td>
             <td>
               {% if campaign.is_mailing_list_ready %}
-                <span class="app-status-badge app-status-badge--success">✅ 完了</span>
+                <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 完了</span>
               {% else %}
-                <span class="app-status-badge app-status-badge--muted">⬜ 未完了</span>
+                <span class="app-status-badge app-status-badge--muted"><i class="bi bi-dash-square-fill" aria-hidden="true"></i> 未完了</span>
               {% endif %}
             </td>
             <td>
@@ -171,9 +171,9 @@
             <td><strong>3. メール内容</strong></td>
             <td>
               {% if campaign.is_template_ready %}
-                <span class="app-status-badge app-status-badge--success">✅ 完了</span>
+                <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 完了</span>
               {% else %}
-                <span class="app-status-badge app-status-badge--muted">⬜ 未完了</span>
+                <span class="app-status-badge app-status-badge--muted"><i class="bi bi-dash-square-fill" aria-hidden="true"></i> 未完了</span>
               {% endif %}
             </td>
             <td>
@@ -200,9 +200,9 @@
             <td><strong>4. 配信日時</strong></td>
             <td>
               {% if campaign.is_schedule_ready %}
-                <span class="app-status-badge app-status-badge--success">✅ 完了</span>
+                <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 完了</span>
               {% else %}
-                <span class="app-status-badge app-status-badge--muted">⬜ 未完了</span>
+                <span class="app-status-badge app-status-badge--muted"><i class="bi bi-dash-square-fill" aria-hidden="true"></i> 未完了</span>
               {% endif %}
             </td>
             <td>
@@ -247,12 +247,12 @@
             <td>
               {% if campaign.status == 'draft' %}
                 {% if campaign.is_ready_to_schedule %}
-                  <span class="app-status-badge app-status-badge--success">✅ 完了</span>
+                  <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 完了</span>
                 {% else %}
-                  <span class="app-status-badge app-status-badge--muted">⬜ 未完了</span>
+                  <span class="app-status-badge app-status-badge--muted"><i class="bi bi-dash-square-fill" aria-hidden="true"></i> 未完了</span>
                 {% endif %}
               {% elif campaign.status == 'scheduled' %}
-                <span class="app-status-badge app-status-badge--success">✅ 予約済み</span>
+                <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 予約済み</span>
               {% else %}
                 <span class="app-muted">—</span>
               {% endif %}

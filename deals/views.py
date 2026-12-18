@@ -674,28 +674,16 @@ class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
 
 
 class DealArchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
-    """案件アーカイブ画面（仕様書 v1.5 §2.8, §7.1）。"""
+    """案件アーカイブエンドポイント（POST 専用、仕様書 v1.5 §2.8, §7.1）。"""
 
     permission_required = "deals.change_deal"
+    http_method_names = ["post"]
 
     def dispatch(self, request, *args, **kwargs):
         self.deal = get_object_or_404(Deal, pk=kwargs["pk"])
         if not can_archive_deal(request.user, self.deal):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
-
-    def get(self, request, *args, **kwargs):
-        from django.shortcuts import render
-
-        return render(
-            request,
-            "deals/deal_confirm_archive.html",
-            {
-                "deal": self.deal,
-                "back": BackNavigator(request),
-                "active_menu": "deals:deal_list",
-            },
-        )
 
     def post(self, request, *args, **kwargs):
         archive_deal(self.deal, user=request.user)

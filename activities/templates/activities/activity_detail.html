@@ -41,11 +41,10 @@
           {% endif %}
         </div>
         {% if can_archive and not activity.is_archived %}
-          {% url 'activities:activity_archive' pk=activity.id as archive_url %}
           <div style="margin-left:auto;">
-            <a href="{% append_back_url archive_url back %}" class="app-icon-btn" title="アーカイブ" aria-label="アーカイブ" style="color:var(--app-text, #0f172a); text-decoration:none;">
+            <button type="button" class="app-icon-btn" title="アーカイブ" aria-label="アーカイブ" data-action="open-modal" data-target="activityArchiveModal" style="color:var(--app-text, #0f172a); text-decoration:none; background:none; border:none; cursor:pointer;">
               <i class="bi bi-archive-fill"></i>
-            </a>
+            </button>
           </div>
         {% endif %}
       </div>
@@ -687,6 +686,11 @@
   {% url 'activities:activity_unarchive' pk=activity.id as unarchive_url %}
   {% with act_label=activity.title|default:"この活動報告" %}
     {% include "_unarchive_confirm_modal.html" with modal_id="activityUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="活動報告「"|add:act_label|add:"」のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=unarchive_url confirm_label="解除する" back=back %}
+  {% endwith %}
+{% elif not activity.is_archived and can_archive %}
+  {% url 'activities:activity_archive' pk=activity.id as archive_url %}
+  {% with act_label=activity.title|default:"この活動報告" %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="activityArchiveModal" modal_title="アーカイブしますか？" modal_body="活動報告「"|add:act_label|add:"」をアーカイブします。アーカイブ後も一覧のアーカイブ済みから確認でき、紐づく添付ファイルは削除されず保持されます。" form_action=archive_url confirm_label="アーカイブする" confirm_btn_class="app-btn--danger" back=back %}
   {% endwith %}
 {% endif %}
 {% endblock %}

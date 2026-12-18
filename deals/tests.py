@@ -825,7 +825,7 @@ class DealViewTests(TestCase):
         self.client.login(username="deal_owner", password="password")
         url = reverse("deals:deal_archive", kwargs={"pk": self.deal.pk})
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 405)
 
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)

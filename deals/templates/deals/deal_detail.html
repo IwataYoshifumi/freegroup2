@@ -80,11 +80,10 @@
         </div>
 
         {% if can_archive and not deal.is_archived %}
-          {% url 'deals:deal_archive' pk=deal.id as archive_url %}
           <div style="margin-left:auto;">
-            <a href="{% append_back_url archive_url back %}" class="app-icon-btn" title="アーカイブ" aria-label="アーカイブ" style="color:var(--app-text, #0f172a); text-decoration:none;">
+            <button type="button" class="app-icon-btn" title="アーカイブ" aria-label="アーカイブ" data-action="open-modal" data-target="dealArchiveModal" style="color:var(--app-text, #0f172a); text-decoration:none; background:none; border:none; cursor:pointer;">
               <i class="bi bi-archive-fill"></i>
-            </a>
+            </button>
           </div>
         {% endif %}
       </div>
@@ -1084,5 +1083,8 @@
 {% if deal.is_archived and can_archive %}
   {% url 'deals:deal_unarchive' pk=deal.id as unarchive_url %}
   {% include "_unarchive_confirm_modal.html" with modal_id="dealUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="案件「"|add:deal.name|add:"」のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=unarchive_url confirm_label="解除する" back=back %}
+{% elif not deal.is_archived and can_archive %}
+  {% url 'deals:deal_archive' pk=deal.id as archive_url %}
+  {% include "_unarchive_confirm_modal.html" with modal_id="dealArchiveModal" modal_title="アーカイブしますか？" modal_body="案件「"|add:deal.name|add:"」をアーカイブします。アーカイブ後も一覧のアーカイブ済みから確認でき、紐づく活動報告や添付ファイルは削除されず保持されます。" form_action=archive_url confirm_label="アーカイブする" confirm_btn_class="app-btn--danger" back=back %}
 {% endif %}
 {% endblock %}
