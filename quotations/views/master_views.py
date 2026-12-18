@@ -19,7 +19,12 @@ from django.views import View
 from django.views.generic import DetailView, ListView
 
 from back_navigator.back_navigator import BackNavigator
-from quotations.currencies import CURRENCIES, format_currency_amount
+from quotations.currencies import (
+    CURRENCIES,
+    format_currency_amount,
+    get_currency_decimal_places,
+)
+from quotations.forms.quotation_items import format_decimal_for_input
 from quotations.models.choices import BankAccountType
 from quotations.forms import (
     CompanyProfileForm,
@@ -40,6 +45,7 @@ from quotations.permissions import (
     can_edit_invoice,
     can_edit_quotation,
     can_manage_item,
+    can_view_cost,
     can_view_invoice,
     can_view_item_cost,
     can_view_item_list,
@@ -546,6 +552,49 @@ class ItemUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         )
 
 
+def _resolve_item_search_target(request):
+    """品目検索・候補APIの共通対象帳票解決と閲覧権限チェック。"""
+    target_quotation = None
+    target_invoice = None
+    quotation_id = (request.GET.get("quotation_id") or "").strip()
+    invoice_id = (request.GET.get("invoice_id") or "").strip()
+    if quotation_id:
+        target_quotation = get_object_or_404(Quotation, pk=quotation_id)
+        if not can_view_quotation(request.user, target_quotation):
+            raise PermissionDenied
+    elif invoice_id:
+        target_invoice = get_object_or_404(Invoice, pk=invoice_id)
+        if not can_view_invoice(request.user, target_invoice):
+            raise PermissionDenied
+    return target_quotation, target_invoice
+
+
+def _filter_item_search_queryset(request, target_quotation, target_invoice):
+    """品目検索・候補APIの共通クエリセット絞り込み（有効・同通貨・キーワード・カテゴリ）。"""
+    qs = Item.objects.filter(is_active=True).select_related(
+        "category", "category__parent", "default_tax_category"
+    )
+    if target_quotation is not None:
+        qs = qs.filter(currency=target_quotation.currency)
+    elif target_invoice is not None:
+        qs = qs.filter(currency=target_invoice.currency)
+
+    q = (request.GET.get("q") or "").strip()
+    if q:
+        qs = qs.filter(
+            Q(name__icontains=q)
+            | Q(maker_name__icontains=q)
+            | Q(model_number__icontains=q)
+            | Q(category__name__icontains=q)
+        )
+
+    category_id = (request.GET.get("category") or "").strip()
+    if category_id:
+        qs = qs.filter(Q(category_id=category_id) | Q(category__parent_id=category_id))
+
+    return qs.order_by("sort_order", "id")
+
+
 class ItemSearchView(ItemViewPermissionMixin, ListView):
     """明細「品目から選ぶ」用の品目検索画面（有効＋同通貨限定、§7.6 / §16.1 #19-4）。"""
 
@@ -555,43 +604,13 @@ class ItemSearchView(ItemViewPermissionMixin, ListView):
     paginate_by = 30
 
     def dispatch(self, request, *args, **kwargs):
-        self.target_quotation = None
-        self.target_invoice = None
-        quotation_id = (request.GET.get("quotation_id") or "").strip()
-        invoice_id = (request.GET.get("invoice_id") or "").strip()
-        if quotation_id:
-            self.target_quotation = get_object_or_404(Quotation, pk=quotation_id)
-            if not can_view_quotation(request.user, self.target_quotation):
-                raise PermissionDenied
-        elif invoice_id:
-            self.target_invoice = get_object_or_404(Invoice, pk=invoice_id)
-            if not can_view_invoice(request.user, self.target_invoice):
-                raise PermissionDenied
+        self.target_quotation, self.target_invoice = _resolve_item_search_target(request)
         return super().dispatch(request, *args, **kwargs)
 
     def get_queryset(self):
-        qs = Item.objects.filter(is_active=True).select_related(
-            "category", "category__parent", "default_tax_category"
+        return _filter_item_search_queryset(
+            self.request, self.target_quotation, self.target_invoice
         )
-        if self.target_quotation is not None:
-            qs = qs.filter(currency=self.target_quotation.currency)
-        elif self.target_invoice is not None:
-            qs = qs.filter(currency=self.target_invoice.currency)
-
-        q = (self.request.GET.get("q") or "").strip()
-        if q:
-            qs = qs.filter(
-                Q(name__icontains=q)
-                | Q(maker_name__icontains=q)
-                | Q(model_number__icontains=q)
-                | Q(category__name__icontains=q)
-            )
-
-        category_id = (self.request.GET.get("category") or "").strip()
-        if category_id:
-            qs = qs.filter(Q(category_id=category_id) | Q(category__parent_id=category_id))
-
-        return qs.order_by("sort_order", "id")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -660,6 +679,60 @@ class ItemSearchView(ItemViewPermissionMixin, ListView):
         context["current_category"] = (self.request.GET.get("category") or "").strip()
         context["current_parent_id"] = (self.request.GET.get("parent_id") or "").strip()
         return context
+
+
+class ItemSearchSuggestView(ItemViewPermissionMixin, View):
+    """明細編集画面の品名入力サジェスト用 JSON API（有効＋同通貨＋権限配慮、最大10件）。"""
+
+    MAX_RESULTS = 10
+
+    def get(self, request):
+        target_quotation, target_invoice = _resolve_item_search_target(request)
+        q = (request.GET.get("q") or "").strip()
+        category_id = (request.GET.get("category") or "").strip()
+        if not q and not category_id:
+            return JsonResponse({"ok": True, "items": [], "has_more": False})
+
+        qs = _filter_item_search_queryset(request, target_quotation, target_invoice)
+        show_cost = (
+            can_view_item_cost(request.user)
+            and target_invoice is None
+            and (target_quotation is None or can_view_cost(request.user, target_quotation))
+        )
+
+        fetched = list(qs[: self.MAX_RESULTS + 1])
+        has_more = len(fetched) > self.MAX_RESULTS
+        items_payload = []
+        for it in fetched[: self.MAX_RESULTS]:
+            dec_places = get_currency_decimal_places(it.currency)
+            entry = {
+                "id": str(it.pk),
+                "name": it.name,
+                "model_number": it.model_number or "",
+                "maker_name": it.maker_name or "",
+                "unit": it.unit or "",
+                "unit_price": format_decimal_for_input(it.standard_unit_price, dec_places),
+                "unit_price_display": format_currency_amount(
+                    it.standard_unit_price, it.currency
+                ),
+                "tax_category": (
+                    str(it.default_tax_category_id) if it.default_tax_category_id else ""
+                ),
+            }
+            if show_cost:
+                entry["cost_unit_price"] = (
+                    format_decimal_for_input(it.standard_cost_unit_price, dec_places)
+                    if it.standard_cost_unit_price is not None
+                    else ""
+                )
+                entry["cost_unit_price_display"] = (
+                    format_currency_amount(it.standard_cost_unit_price, it.currency)
+                    if it.standard_cost_unit_price is not None
+                    else ""
+                )
+            items_payload.append(entry)
+
+        return JsonResponse({"ok": True, "items": items_payload, "has_more": has_more})
 
 
 class BankAccountListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):

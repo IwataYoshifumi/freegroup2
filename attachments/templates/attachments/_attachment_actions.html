@@ -1,0 +1,24 @@
+{% load back_tags %}
+<div style="display: inline-flex; align-items: center; gap: 10px;">
+  <a href="{% url 'attachments:attachment_download' pk=attachment.pk %}"
+     title="ダウンロード"
+     aria-label="ダウンロード"
+     style="color: var(--app-text, #0f172a); text-decoration: none; font-size: 16px; line-height: 1; display: inline-flex; align-items: center; padding: 2px 4px;">
+    <i class="bi bi-download" aria-hidden="true"></i>
+  </a>
+  {% if can_delete %}
+    <form method="post" action="{% url 'attachments:attachment_delete' pk=attachment.pk %}" style="display: inline; margin: 0;">
+      {% csrf_token %}
+      {% if back %}{% hidden_back_field back %}{% endif %}
+      {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+      <button type="submit"
+              class="app-icon-btn"
+              title="削除"
+              aria-label="削除"
+              onclick="return confirm('この添付ファイルを削除しますか？');"
+              style="color: var(--app-text, #0f172a); font-size: 16px; line-height: 1; padding: 2px 4px; background: none; border: none; cursor: pointer; display: inline-flex; align-items: center;">
+        <i class="bi bi-trash" aria-hidden="true"></i>
+      </button>
+    </form>
+  {% endif %}
+</div>

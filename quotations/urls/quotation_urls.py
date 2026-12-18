@@ -16,6 +16,7 @@ from quotations.views import (
     QuotationItemAddView,
     QuotationItemAttachmentsView,
     QuotationItemBulkMarginView,
+    QuotationItemBulkMoveView,
     QuotationItemChangeTypeView,
     QuotationItemDeleteView,
     QuotationItemEditView,
@@ -23,6 +24,7 @@ from quotations.views import (
     QuotationItemOverheadView,
     QuotationItemPickCatalogView,
     QuotationItemRefreshPriceView,
+    QuotationItemReorderView,
     QuotationItemsView,
     QuotationLinkDealView,
     QuotationListView,
@@ -128,6 +130,16 @@ urlpatterns = [
         "quotations/<uuid:pk>/items/bulk-margin/",
         QuotationItemBulkMarginView.as_view(),
         name="quotation_item_bulk_margin",
+    ),
+    path(
+        "quotations/<uuid:pk>/items/bulk-move/",
+        QuotationItemBulkMoveView.as_view(),
+        name="quotation_item_bulk_move",
+    ),
+    path(
+        "quotations/<uuid:pk>/items/reorder/",
+        QuotationItemReorderView.as_view(),
+        name="quotation_item_reorder",
     ),
     path(
         "quotations/<uuid:pk>/finalize/",

@@ -820,6 +820,36 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                         "cost_unit_price_display": cost_price_disp,
                         "cost_amount_display": cost_amount_disp,
                         "is_negative_margin": is_neg_margin,
+                        "heading_cost_subtotal_display": (
+                            format_currency_amount(row.cost_subtotal, quotation.currency)
+                            if can_view_cost_flag and it.item_type == DocumentItemType.HEADING
+                            else ""
+                        ),
+                        "heading_gross_profit_display": (
+                            format_currency_amount(row.gross_profit, quotation.currency)
+                            if can_view_cost_flag and it.item_type == DocumentItemType.HEADING
+                            else ""
+                        ),
+                        "heading_gross_margin_rate": (
+                            f"{row.gross_margin_rate:.2f}"
+                            if (
+                                can_view_cost_flag
+                                and it.item_type == DocumentItemType.HEADING
+                                and row.gross_margin_rate is not None
+                            )
+                            else None
+                        ),
+                        "heading_is_gross_profit_negative": bool(
+                            can_view_cost_flag
+                            and it.item_type == DocumentItemType.HEADING
+                            and row.gross_profit is not None
+                            and row.gross_profit < Decimal("0")
+                        ),
+                        "heading_has_missing_cost": bool(
+                            can_view_cost_flag
+                            and it.item_type == DocumentItemType.HEADING
+                            and row.has_missing_cost
+                        ),
                         "attachment_count": (
                             heading_attach_counts.get(it.id, 0)
                             if it.item_type == DocumentItemType.HEADING

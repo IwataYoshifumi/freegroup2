@@ -2767,3 +2767,95 @@ ul.app-radio-list li label {
   max-width: 600px;
 }
 
+/* 帳票詳細（見積書・請求書・公開見積）明細テーブル末尾の合計行・補足 */
+.app-table tfoot th.app-doc-totals-label {
+  text-align: right;
+  font-weight: 500;
+  color: var(--app-text, #0f172a);
+}
+.app-table tfoot td.app-doc-totals-value {
+  text-align: right;
+  white-space: nowrap;
+  color: var(--app-text, #0f172a);
+  background: #f8fafc;
+}
+.app-table tfoot tr.app-doc-totals-row--grand th.app-doc-totals-label,
+.app-table tfoot tr.app-doc-totals-row--grand td.app-doc-totals-value {
+  font-weight: 700;
+}
+.app-table tfoot td.app-doc-totals-value--negative {
+  color: #dc2626;
+  font-weight: 700;
+}
+.app-doc-totals-notes {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+  font-size: 13px;
+  color: var(--app-text, #0f172a);
+}
+.app-doc-totals-notes-left {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.app-doc-totals-breakdown {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+/* 見積書詳細・請求書詳細の「備考（社外向け）」「社内メモ」「詳細」専用開閉部品 */
+.qt-detail-collapsible {
+  margin-top: 8px;
+}
+.qt-detail-collapsible .app-collapsible__header {
+  width: auto;
+  background: transparent;
+  border: 0;
+  padding: 2px 2px;
+  margin-bottom: 0;
+  min-height: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--app-text, #0f172a);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.qt-detail-collapsible .app-collapsible__header:hover {
+  background: #f1f5f9;
+}
+.qt-detail-collapsible__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--app-text, #0f172a);
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+.qt-detail-collapsible.is-open .qt-detail-collapsible__icon {
+  transform: rotate(90deg);
+}
+.qt-detail-collapsible .app-collapsible-body {
+  margin-top: 4px;
+}
+.qt-detail-collapsible--indented .app-collapsible-body {
+  padding-left: 26px;
+}
+.qt-detail-collapsible__text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+

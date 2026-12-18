@@ -370,3 +370,93 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
         )
         self.assertContains(res_multi, "最新")
         self.assertContains(res_multi, "旧版")
+
+    def test_attachment_preview_icon_and_delete_confirm_across_screens(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from attachments.models import Attachment
+
+        q = self._create_quotation_with_item()
+        att_pdf = Attachment.objects.create(
+            quotation=q,
+            uploaded_by=self.admin_user,
+            original_filename="sample.pdf",
+            file=SimpleUploadedFile("sample.pdf", b"%PDF-1.4\n", content_type="application/pdf"),
+        )
+        inv = self._create_invoice_with_item()
+        Attachment.objects.create(
+            invoice=inv,
+            uploaded_by=self.admin_user,
+            original_filename="inv.txt",
+            file=SimpleUploadedFile("inv.txt", b"hello", content_type="text/plain"),
+        )
+        att_deal = Attachment.objects.create(
+            deal=self.deal,
+            uploaded_by=self.sales_user,
+            original_filename="deal.png",
+            file=SimpleUploadedFile("deal.png", b"\x89PNG\r\n", content_type="image/png"),
+        )
+
+        self.client.force_login(self.admin_user)
+        for url in (
+            reverse("quotations:quotation_detail", kwargs={"pk": q.pk}),
+            reverse("quotations:invoice_detail", kwargs={"pk": inv.pk}),
+        ):
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200)
+            self.assertNotContains(res, "bi-search")
+            self.assertContains(res, "bi-download")
+            self.assertContains(res, 'title="ダウンロード"')
+            self.assertContains(res, "bi-trash")
+            self.assertContains(res, 'title="削除"')
+            self.assertContains(res, "attachment_preview")
+            self.assertContains(res, "width=900,height=700")
+            self.assertContains(res, "confirm('この添付ファイルを削除しますか？')")
+            html = res.content.decode("utf-8")
+            self.assertLess(html.index("bi-download"), html.index("bi-trash"))
+
+        self.client.force_login(self.sales_user)
+        for url in (
+            reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}),
+            reverse("deals:deal_attachments_manage", kwargs={"pk": self.deal.pk}),
+        ):
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200)
+            self.assertNotContains(res, "bi-search")
+            self.assertContains(res, "bi-download")
+            self.assertContains(res, 'title="ダウンロード"')
+            self.assertContains(res, "bi-trash")
+            self.assertContains(res, 'title="削除"')
+            self.assertContains(res, "attachment_preview")
+            self.assertContains(res, "width=900,height=700")
+            self.assertContains(res, "confirm('この添付ファイルを削除しますか？')")
+            html = res.content.decode("utf-8")
+            self.assertLess(html.index("bi-download"), html.index("bi-trash"))
+
+        # ?inline=1 なら PDF/画像は inline、非 PDF/画像は attachment（ダウンロード）；?inline=1 なしなら PDF もダウンロード
+        self.client.force_login(self.admin_user)
+        res_pdf_dl = self.client.get(
+            reverse("attachments:attachment_download", kwargs={"pk": att_pdf.pk})
+        )
+        self.assertTrue(res_pdf_dl["Content-Disposition"].startswith("attachment;"))
+        res_pdf = self.client.get(
+            reverse("attachments:attachment_download", kwargs={"pk": att_pdf.pk}) + "?inline=1"
+        )
+        self.assertTrue(res_pdf["Content-Disposition"].startswith("inline;"))
+        res_txt = self.client.get(
+            reverse("attachments:attachment_download", kwargs={"pk": inv.attachments.first().pk}) + "?inline=1"
+        )
+        self.assertTrue(res_txt["Content-Disposition"].startswith("attachment;"))
+        self.client.force_login(self.sales_user)
+        res_png = self.client.get(
+            reverse("attachments:attachment_download", kwargs={"pk": att_deal.pk}) + "?inline=1"
+        )
+        self.assertTrue(res_png["Content-Disposition"].startswith("inline;"))
+
+        # 削除不可の行（確定時の自動保存PDFなど）ではダウンロードアイコンのみ表示され、ゴミ箱アイコンは出ない
+        att_pdf.delete()
+        finalize_quotation(q, self.admin_user)
+        self.client.force_login(self.admin_user)
+        res_readonly = self.client.get(reverse("quotations:quotation_detail", kwargs={"pk": q.pk}))
+        self.assertEqual(res_readonly.status_code, 200)
+        self.assertContains(res_readonly, "bi-download")
+        self.assertNotContains(res_readonly, "bi-trash")

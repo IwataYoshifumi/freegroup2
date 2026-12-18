@@ -335,16 +335,17 @@
       </dl>
     {% endif %}
 
-    <div class="app-collapsible" style="margin-top: 8px;">
+    {% include "quotations/_detail_notes_collapsible.html" with note_text=quotation.note memo_text=quotation.memo %}
+
+    <div class="app-collapsible qt-detail-collapsible" style="margin-top: 10px;">
       <button type="button"
               class="app-collapsible__header"
               data-action="toggle-collapsible"
-              aria-expanded="false"
-              style="width: auto; background: transparent; border: 0; padding: 2px 0; min-height: 0; font-size: 12px; color: var(--app-muted, #64748b); display: inline-flex; align-items: center; gap: 4px; cursor: pointer;">
+              aria-expanded="false">
+        <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
         <span>詳細</span>
-        <span class="app-collapsible__icon app-collapsible__icon--inline">▸</span>
       </button>
-      <div class="app-collapsible-body" style="margin-top: 8px;">
+      <div class="app-collapsible-body" style="margin-top: 6px;">
         <dl class="app-detail-grid" style="margin: 0; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 16px;">
           {% if quotation.revised_from_id %}
             <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
@@ -410,14 +411,6 @@
             </div>
           {% endif %}
           <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
-            <dt class="app-detail-label" style="margin: 0;">備考（社外向け）</dt>
-            <dd class="app-detail-value" style="margin: 0; white-space: pre-wrap;">{{ quotation.note|default:"-" }}</dd>
-          </div>
-          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
-            <dt class="app-detail-label" style="margin: 0;">社内メモ</dt>
-            <dd class="app-detail-value" style="margin: 0; white-space: pre-wrap;">{{ quotation.memo|default:"-" }}</dd>
-          </div>
-          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
             <dt class="app-detail-label" style="margin: 0;">作成者・日時</dt>
             <dd class="app-detail-value" style="margin: 0;">{{ quotation.created_by|default:"-" }}（{{ quotation.created_at|date:"Y-m-d H:i" }}）</dd>
           </div>
@@ -470,14 +463,19 @@
             {% endif %}
           </tr>
         </thead>
-        <tbody>
+        <tbody id="quotation-detail-items-tbody">
           {% for row in item_rows %}
-            <tr>
+            <tr data-row-id="{{ row.item.pk }}"
+                data-item-type="{{ row.item.item_type }}"
+                data-parent-id="{{ row.item.parent_id|default:'' }}">
               <td style="white-space: nowrap;">
                 <span class="app-badge app-badge--neutral">{{ row.item.get_item_type_display }}</span>
               </td>
               <td>
                 <div style="padding-left: {{ row.indent_px }}px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                  {% if row.item.item_type == 'heading' %}
+                    {% include "quotations/_heading_collapse_btn.html" %}
+                  {% endif %}
                   <span>{{ row.item.name }}</span>
                   {% if row.item.is_overhead %}
                     <span class="app-badge app-badge--info" style="font-weight: 500;">諸経費</span>
@@ -539,9 +537,25 @@
               <td>{{ row.item.tax_category.name|default:"-" }}</td>
               {% if can_view_cost %}
                 <td style="text-align: right;">{{ row.cost_unit_price_display|default:"-" }}</td>
-                <td style="text-align: right;">{{ row.cost_amount_display|default:"-" }}</td>
-                <td style="text-align: right; {% if row.is_negative_margin %}color: #dc2626; font-weight: 700;{% endif %}">
-                  {% if row.item.margin_rate is not None %}
+                <td style="text-align: right; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                  {% if row.item.item_type == 'heading' %}
+                    {{ row.heading_cost_subtotal_display|default:"-" }}
+                    {% if row.heading_has_missing_cost %}
+                      <span class="app-badge app-badge--warning" style="margin-left: 4px; font-weight: 500;">未入力あり</span>
+                    {% endif %}
+                  {% else %}
+                    {{ row.cost_amount_display|default:"-" }}
+                  {% endif %}
+                </td>
+                <td style="text-align: right; {% if row.is_negative_margin or row.heading_is_gross_profit_negative %}color: #dc2626; font-weight: 700;{% endif %}">
+                  {% if row.item.item_type == 'heading' %}
+                    <div style="font-weight: 700;">
+                      {% if row.heading_gross_margin_rate is not None %}{{ row.heading_gross_margin_rate }}%{% else %}-{% endif %}
+                    </div>
+                    <div style="font-size: 12px; font-weight: 500; {% if row.heading_is_gross_profit_negative %}color: #dc2626;{% else %}color: var(--app-text, #0f172a);{% endif %}">
+                      粗利 {{ row.heading_gross_profit_display }}
+                    </div>
+                  {% elif row.item.margin_rate is not None %}
                     {{ row.item.margin_rate }}%
                     {% if row.is_negative_margin %}（逆ざや）{% endif %}
                   {% else %}-{% endif %}
@@ -556,50 +570,15 @@
             </tr>
           {% endfor %}
         </tbody>
+        {% if can_view_cost %}
+          {% include "quotations/_document_totals_tfoot.html" with label_colspan=5 trailing_colspan=4 subtotal_display=subtotal_display tax_display=tax_display total_display=total_display can_view_cost=can_view_cost cost_info=cost_info %}
+        {% else %}
+          {% include "quotations/_document_totals_tfoot.html" with label_colspan=5 trailing_colspan=1 subtotal_display=subtotal_display tax_display=tax_display total_display=total_display %}
+        {% endif %}
       </table>
     </div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 16px;">
-      <div style="padding: 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 8px;">
-        <h3 style="font-size: 14px; margin: 0 0 8px;">合計・税率別内訳</h3>
-        {% if quotation.status == 'draft' %}
-          <p style="font-size: 12px; color: var(--app-muted, #64748b); margin: 0 0 8px;">※ 下書きのため参考集計です。</p>
-        {% endif %}
-        <dl style="display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0;">
-          <dt>税抜合計</dt><dd style="text-align: right; margin: 0;">{{ subtotal_display }}</dd>
-          <dt>消費税額</dt><dd style="text-align: right; margin: 0;">{{ tax_display }}</dd>
-          <dt style="font-weight: 700;">税込合計</dt><dd style="text-align: right; font-weight: 700; margin: 0;">{{ total_display }}</dd>
-        </dl>
-        {% if tax_breakdown %}
-          <div style="margin-top: 10px; border-top: 1px solid var(--app-border, #e2e8f0); padding-top: 8px; font-size: 12px;">
-            {% for tb in tax_breakdown %}
-              <div style="display: flex; justify-content: space-between;">
-                <span>{{ tb.label }}（対象: {{ tb.taxable_display }}）</span>
-                <span>税: {{ tb.tax_display }}</span>
-              </div>
-            {% endfor %}
-          </div>
-        {% endif %}
-      </div>
-
-      {% if can_view_cost and cost_info %}
-        <div style="padding: 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 8px;">
-          <h3 style="font-size: 14px; margin: 0 0 8px;">原価・見積粗利</h3>
-          <dl style="display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0;">
-            <dt>原価合計</dt><dd style="text-align: right; margin: 0;">{{ cost_info.total_cost_display }}</dd>
-            <dt>見積粗利額</dt>
-            <dd style="text-align: right; margin: 0; {% if cost_info.is_gross_profit_negative %}color: #dc2626; font-weight: 700;{% endif %}">
-              {{ cost_info.gross_profit_display }}
-            </dd>
-            <dt>粗利率</dt>
-            <dd style="text-align: right; margin: 0; {% if cost_info.is_gross_profit_negative %}color: #dc2626; font-weight: 700;{% endif %}">
-              {% if cost_info.gross_margin_rate is not None %}{{ cost_info.gross_margin_rate }}%{% else %}-{% endif %}
-            </dd>
-            <dt>原価未入力の明細（諸経費行除く）</dt><dd style="text-align: right; margin: 0;">{{ cost_info.missing_cost_count }} 行</dd>
-          </dl>
-        </div>
-      {% endif %}
-    </div>
+    {% include "quotations/_document_totals_notes.html" with status=quotation.status tax_breakdown=tax_breakdown can_view_cost=can_view_cost cost_info=cost_info %}
   </section>
 
   {# 添付ファイルセクション（§12.2 / §6.6） #}
@@ -626,9 +605,7 @@
           {% for row in attachment_rows %}
             <tr>
               <td>
-                <a href="{% url 'attachments:attachment_download' pk=row.attachment.id %}" target="_blank">
-                  {{ row.attachment.original_filename }}
-                </a>
+                {% include "attachments/_preview_icon.html" with attachment=row.attachment %}
               </td>
               <td>
                 {% if row.attachment.auto_generated_kind %}
@@ -644,13 +621,7 @@
               <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
               <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
               <td>
-                {% if row.can_delete %}
-                  <form method="post" action="{% url 'attachments:attachment_delete' pk=row.attachment.id %}" style="margin: 0;">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" class="app-btn app-btn--sm app-btn--danger" onclick="return confirm('この添付ファイルを削除しますか？');">削除</button>
-                  </form>
-                {% endif %}
+                {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
               </td>
             </tr>
           {% empty %}
@@ -670,7 +641,7 @@
         <ul style="margin: 0; padding-left: 18px; font-size: 13px;">
           {% for att in source_attachments %}
             <li>
-              <a href="{% url 'attachments:attachment_download' pk=att.id %}" target="_blank">{{ att.original_filename }}</a>
+              {% include "attachments/_preview_icon.html" with attachment=att %}
               {% if att.memo %}（{{ att.memo }}）{% endif %}
             </li>
           {% endfor %}
@@ -766,6 +737,14 @@
         closeAllDetailMoreMenus(null);
       }
     });
+  })();
+</script>
+{% include "quotations/_heading_collapse_script.html" %}
+<script>
+  (function () {
+    if (window.fgInitHeadingCollapse) {
+      window.fgInitHeadingCollapse(document.getElementById('quotation-detail-items-tbody'));
+    }
   })();
 </script>
 {% endblock %}

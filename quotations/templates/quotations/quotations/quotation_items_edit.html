@@ -55,6 +55,20 @@
     text-align: right;
   }
 
+  .misoca-table-card input[type="number"]::-webkit-outer-spin-button,
+  .misoca-table-card input[type="number"]::-webkit-inner-spin-button,
+  #overheadModal input[type="number"]::-webkit-outer-spin-button,
+  #overheadModal input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .misoca-table-card input[type="number"],
+  #overheadModal input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
   .row-action-menu {
     position: relative;
     display: inline-block;
@@ -73,16 +87,25 @@
     position: absolute;
     left: 0;
     top: 100%;
-    z-index: 30;
+    z-index: 60;
     min-width: 190px;
+    max-width: calc(100vw - 32px);
+    max-height: 260px;
+    overflow-y: auto;
     background: #fff;
     border: 1px solid var(--app-border, #cbd5e1);
     border-radius: 8px;
-    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
     padding: 6px;
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+
+  .row-action-popover.is-dropup {
+    top: auto;
+    bottom: 100%;
+    margin-bottom: 4px;
   }
 
   .row-action-popover .app-btn {
@@ -94,21 +117,167 @@
   .misoca-bottom-bar {
     position: sticky;
     bottom: 0;
-    z-index: 20;
-    background: #fff;
-    border: 1px solid var(--app-border, #cbd5e1);
-    border-top: 2px solid var(--app-color-primary, #2563eb);
+    z-index: 30;
+    background: #e8f0fe;
+    border: 1px solid #94a3b8;
+    border-top: 3px solid #1e3a5f;
     border-radius: 8px;
-    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.14);
     padding: 12px 18px;
     margin-top: 16px;
+    color: var(--app-text, #0f172a);
   }
+
+  .misoca-sticky-header {
+    position: sticky;
+    top: var(--app-topbar-height, 56px);
+    z-index: 25;
+    background: #fff;
+    padding: 4px 0 8px;
+    margin: -8px 0 0;
+  }
+
+  .misoca-sticky-title-bar {
+    background: #1e3a5f;
+    color: #ffffff;
+    border-radius: 6px;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .misoca-sticky-title-bar .app-btn--secondary {
+    background: #ffffff;
+    color: #0f172a;
+    border-color: #cbd5e1;
+    font-weight: 700;
+  }
+
+  .misoca-sticky-title-bar .app-btn--secondary:disabled {
+    background: #cbd5e1;
+    color: #334155;
+    opacity: 0.9;
+  }
+
+  #quotation-items-table thead th {
+    position: sticky;
+    top: var(--misoca-thead-top, 110px);
+    z-index: 22;
+    background: #f8fafc;
+    color: var(--app-text, #0f172a);
+    box-shadow: inset 0 -1px 0 var(--app-border, #cbd5e1);
+  }
+
+  .fw-panel {
+    margin-top: 8px;
+    padding: 12px;
+    border: 2px solid #b45309;
+    border-radius: 8px;
+    background: #fffbeb;
+    max-height: min(35vh, 300px);
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-y: auto;
+    color: var(--app-text, #0f172a);
+    font-size: 14px;
+  }
+
+  .fw-tab-btn.is-active,
+  .js-open-fw-tab.is-active {
+    background: var(--app-color-primary, #2563eb) !important;
+    color: #fff !important;
+    border: 2px solid #ffffff !important;
+  }
+
+  .fw-pick-item-btn {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    flex-shrink: 0;
+    text-align: left;
+    padding: 8px 10px;
+    background: #fff;
+    border: 1px solid var(--app-border, #e2e8f0);
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--app-text, #0f172a);
+  }
+
+  .fw-pick-item-btn:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+  }
+
+  .item-suggest-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .item-suggest-menu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 45;
+    max-height: 240px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid var(--app-border, #cbd5e1);
+    border-radius: 6px;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+    margin-top: 2px;
+    padding: 4px 0;
+  }
+
+  .item-suggest-option {
+    padding: 8px 10px;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--app-text, #0f172a);
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .item-suggest-option:last-child {
+    border-bottom: none;
+  }
+
+  .item-suggest-option:hover,
+  .item-suggest-option.is-active {
+    background: #eff6ff;
+  }
+
+  .item-suggest-title {
+    font-weight: 700;
+    color: var(--app-text, #0f172a);
+  }
+
+  .item-suggest-meta {
+    font-size: 13px;
+    color: var(--app-text, #0f172a);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 2px;
+  }
+
+  .misoca-dragging { opacity: 0.45; }
+  .misoca-drag-over-top { box-shadow: inset 0 2px 0 0 #2563eb; }
+  .misoca-drag-over-bottom { box-shadow: inset 0 -2px 0 0 #2563eb; }
+  .misoca-drag-over-into { background: #eff6ff !important; outline: 2px solid #2563eb; }
 </style>
 
 <div style="max-width: 1320px; margin-left: 0; margin-right: auto; width: 100%;">
   <div class="app-page-header" style="margin-bottom: 12px;">
     <div>
-      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">明細の編集（{{ doc.display_number }}）</h1>
+      <h1 style="font-size: 22px; font-weight: 700; margin: 0; color: var(--app-text, #0f172a);">{% if is_invoice %}請求書 明細編集{% else %}見積書 明細編集{% endif %}</h1>
     </div>
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
       {% if can_edit_deal_header %}
@@ -122,9 +291,11 @@
 
   {# 上部帳票ヘッダ情報サマリー #}
   <section class="app-card" style="padding: 14px 18px; margin-bottom: 14px;">
+    <div style="margin-bottom: 8px; font-size: 18px; font-weight: 700; color: var(--app-text, #0f172a); line-height: 1.4; overflow-wrap: anywhere;">
+      {% if doc.title %}{{ doc.title }}（{{ doc.display_number }}）{% else %}{{ doc.display_number }}{% endif %}
+    </div>
     <div
       style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; font-size: 13px;">
-      <div><span style="color: var(--app-muted, #64748b);">件名:</span> <strong>{{ doc.title }}</strong></div>
       <div><span style="color: var(--app-muted, #64748b);">取引先:</span> {{ doc.display_recipient|default:"-" }}
       </div>
       {% if is_invoice %}
@@ -157,44 +328,132 @@
   </div>
   {% endif %}
 
-  <section id="items-editor-card" class="app-card misoca-table-card" style="padding: 16px;"
+  <section id="items-editor-card" class="app-card misoca-table-card" style="padding: 16px; margin-bottom: 20px;"
     data-add-url="{{ item_add_url }}" data-default-tax-id="{{ default_tax_id }}"
+    data-bulk-move-url="{{ bulk_move_url }}"
+    data-reorder-url="{{ reorder_url }}"
+    data-item-suggest-url="{{ item_suggest_url }}"
+    data-max-depth="{{ max_depth }}"
+    data-currency="{{ doc.currency }}"
     data-prev-margin-rate="{{ prev_margin_rate }}" data-decimal-step="{{ decimal_step }}"
     data-can-view-cost="{% if can_view_cost %}1{% else %}0{% endif %}"
     data-can-edit="{% if can_edit_items %}1{% else %}0{% endif %}">
     {% csrf_token %}
 
-    <div
-      style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap;">
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <h2 style="font-size: 16px; margin: 0;">明細一覧</h2>
-        <span id="autosave-status" style="font-size: 12px; color: var(--app-muted, #64748b);"></span>
-      </div>
-      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-        {% if can_edit_items %}
-          <a href="{% append_back_url pick_item_search_url back %}" class="app-btn app-btn--secondary app-btn--sm">品目から選ぶ</a>
-          {% if show_quotation_item_tools %}
-            <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="overheadModal">諸経費計算</button>
-            <form method="post"
-                  action="{% url 'quotations:quotation_item_bulk_margin' pk=quotation.pk %}"
-                  id="bulkMarginForm"
-                  style="display: inline-flex; align-items: center; gap: 6px; margin: 0;">
-              {% csrf_token %}
-              {% hidden_back_field back %}
-              <input type="number" step="0.01" min="0" max="99.99" name="margin_rate" class="app-input" style="width: 110px; padding: 4px 8px; font-size: 12px;" placeholder="粗利率(%)">
-              <button type="submit" class="app-btn app-btn--secondary app-btn--sm">粗利率を一括変更</button>
-            </form>
+    <div id="items-sticky-header" class="misoca-sticky-header">
+      <div class="misoca-sticky-title-bar">
+        <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px;">
+          <h2 style="font-size: 16px; font-weight: 700; margin: 0; color: #ffffff; white-space: nowrap;">明細一覧</h2>
+          {% if doc.title %}
+            <span title="{{ doc.title }}" style="font-size: 15px; font-weight: 700; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px;">{{ doc.title }}</span>
           {% endif %}
-        {% endif %}
-        {% if can_view_cost %}
-        <label
-          style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; user-select: none;">
-          <input type="checkbox" id="toggleCostSwitch" checked>
-          <span>原価を表示</span>
-        </label>
+          <span style="font-size: 14px; color: #e2e8f0; white-space: nowrap;">{{ doc.display_number }}</span>
+          <span id="autosave-status" style="font-size: 13px; font-weight: 700; color: #e2e8f0; white-space: nowrap;"></span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          {% if can_edit_items %}
+            <button type="button" id="btn-bulk-move-open" class="app-btn app-btn--secondary" disabled
+              style="font-size: 14px;">選択した行を移動（<span id="bulk-move-count">0</span>件）</button>
+            <button type="button" class="app-btn app-btn--secondary js-open-fw-tab" data-fw-target="pick"
+              style="font-size: 14px;">品目から選ぶ</button>
+            {% if show_quotation_item_tools %}
+              <button type="button" class="app-btn app-btn--secondary js-open-fw-tab" data-fw-target="overhead"
+                style="font-size: 14px;">諸経費計算</button>
+              <button type="button" class="app-btn app-btn--secondary js-open-fw-tab" data-fw-target="margin"
+                style="font-size: 14px;">粗利率を一括変更</button>
+            {% endif %}
+          {% endif %}
+          {% if can_view_cost %}
+          <label
+            style="display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: #ffffff; cursor: pointer; user-select: none;">
+            <input type="checkbox" id="toggleCostSwitch" checked>
+            <span>原価を表示</span>
+          </label>
+          {% endif %}
+          {% if can_edit_items %}
+            <button type="button" id="btn-toggle-func-window" class="app-btn app-btn--secondary"
+              aria-expanded="false"
+              style="font-size: 14px; font-weight: 700;">機能ウインドウを開く</button>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if can_edit_items %}
+      <div id="functionWindow" class="fw-panel" hidden>
+        <div id="fw-selection-summary"
+             style="margin-bottom: 10px; padding: 6px 10px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; font-size: 14px; color: var(--app-text, #0f172a); display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline;">
+          選択中: 0件（行のチェックボックスで選択できます）
+        </div>
+
+        <div id="fw-panel-pick">
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px;">
+            <select id="fw-item-category-select" class="app-select app-input" aria-label="カテゴリーで絞り込み"
+              style="min-width: 180px; max-width: 240px; font-size: 14px; color: var(--app-text, #0f172a);">
+              <option value="">すべて</option>
+              {% for r in item_categories %}
+                <option value="{{ r.category.pk }}">{% if r.category.parent_id %}　{% endif %}{{ r.category.name }}</option>
+              {% endfor %}
+            </select>
+            <input type="text" id="fw-item-search-input" class="app-input"
+              placeholder="品名・型番・メーカー名で検索して追加..."
+              style="flex: 1; min-width: 240px; font-size: 14px; color: var(--app-text, #0f172a);">
+            <a href="{% append_back_url pick_item_search_url back %}" class="app-btn app-btn--secondary app-btn--sm"
+              style="font-size: 13px; color: var(--app-text, #0f172a);">一覧画面で探す</a>
+          </div>
+          <div id="fw-item-results" style="max-height: 150px; overflow-y: auto; padding: 4px 2px; display: flex; flex-direction: column; gap: 6px;">
+            <div style="font-size: 13px; color: var(--app-text, #0f172a);">カテゴリーまたはキーワードを入力すると候補が出ます。クリックすると選択中の見出し/行の下に追加されます。</div>
+          </div>
+        </div>
+
+        {% if show_quotation_item_tools %}
+        <div id="fw-panel-overhead" hidden>
+          <form method="post" action="{% url 'quotations:quotation_item_overhead' pk=quotation.pk %}"
+            style="display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin: 0;">
+            {% csrf_token %}
+            {% hidden_back_field back %}
+            <div>
+              <label for="id_overhead_rate_percent" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px;">料率 (%)</label>
+              <input type="number" step="0.01" min="0.01" name="rate_percent" id="id_overhead_rate_percent" class="app-input" required placeholder="10" style="width: 110px; font-size: 14px; color: var(--app-text, #0f172a);">
+            </div>
+            <div>
+              <label for="id_overhead_parent" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px;">対象範囲</label>
+              <select name="parent" id="id_overhead_parent" class="app-select app-input" style="font-size: 14px; color: var(--app-text, #0f172a);">
+                <option value="">全体（見積全体を対象）</option>
+                {% for h in heading_choices %}
+                  <option value="{{ h.id }}">{{ h.name }} の配下のみ</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label for="id_overhead_name" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px;">項目名</label>
+              <input type="text" name="name" id="id_overhead_name" class="app-input" value="諸経費" required style="width: 160px; font-size: 14px; color: var(--app-text, #0f172a);">
+            </div>
+            <button type="submit" class="app-btn app-btn--primary" style="font-size: 14px;">諸経費行を追加</button>
+          </form>
+        </div>
+
+        <div id="fw-panel-margin" hidden>
+          <div id="fw-margin-guidance" style="margin-bottom: 8px; font-size: 14px; color: var(--app-text, #0f172a);">
+            下の表で粗利率を変更したい明細行にチェックを入れてください。
+          </div>
+          <form method="post"
+                action="{% url 'quotations:quotation_item_bulk_margin' pk=quotation.pk %}"
+                id="bulkMarginForm"
+                style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0;">
+            {% csrf_token %}
+            {% hidden_back_field back %}
+            <input type="text" inputmode="decimal" name="margin_rate" class="app-input misoca-num js-fmt-percent"
+              style="width: 140px; padding: 6px 10px; font-size: 14px; color: var(--app-text, #0f172a);" placeholder="例: 30.00%">
+            <button type="submit" id="btn-bulk-margin-submit" class="app-btn app-btn--primary" style="font-size: 14px;">チェックした明細の粗利率を変更</button>
+          </form>
+        </div>
         {% endif %}
       </div>
+      {% endif %}
     </div>
+
+    <div id="selection-summary-bar"
+         style="display: none; margin: 10px 0; padding: 8px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; font-size: 14px; color: var(--app-text, #0f172a); flex-wrap: wrap; gap: 6px 16px; align-items: baseline;"></div>
 
     <div class="app-table-wrapper" style="overflow: visible;">
       <table class="app-table" id="quotation-items-table" style="width: 100%; font-size: 13px;">
@@ -228,18 +487,21 @@
                 data-change-type-url="{{ row.change_type_url }}"
                 data-move-url="{{ row.move_url }}"
                 data-delete-url="{{ row.delete_url }}"
+                {% if can_edit_items %}draggable="true"{% endif %}
                 {% if row.is_heading %}style="background: #f8fafc;"{% endif %}>
               {% if can_edit_items %}
                 <td style="vertical-align: top;">
                   <div style="display: flex; align-items: center; gap: 6px;">
-                    {% if row.is_detail and show_quotation_item_tools %}
-                      <input type="checkbox"
-                             form="bulkMarginForm"
-                             name="item_ids"
-                             value="{{ row.item.pk }}"
-                             class="js-bulk-margin-cb"
-                             aria-label="{{ row.item.name }}を選択">
-                    {% endif %}
+                    <span class="js-drag-handle"
+                          title="ドラッグして並べ替え"
+                          aria-label="ドラッグして並べ替え"
+                          style="cursor: grab; color: var(--app-text, #0f172a); font-size: 16px; line-height: 1; padding: 2px; user-select: none; flex-shrink: 0;">⠿</span>
+                    <input type="checkbox"
+                           {% if row.is_detail and show_quotation_item_tools %}form="bulkMarginForm" name="item_ids"{% endif %}
+                           value="{{ row.item.pk }}"
+                           data-row-id="{{ row.item.pk }}"
+                           class="js-row-select-cb{% if row.is_detail and show_quotation_item_tools %} js-bulk-margin-cb{% endif %}"
+                           aria-label="{{ row.item.name }}を選択">
                     <details class="row-action-menu">
                       <summary class="app-btn app-btn--sm" title="行操作メニュー">⋮</summary>
                       <div class="row-action-popover">
@@ -247,13 +509,13 @@
                         {% csrf_token %}
                         {% hidden_back_field back %}
                         <input type="hidden" name="direction" value="up">
-                        <button type="submit" class="app-btn app-btn--sm" {% if not row.can_move_up %}disabled{% endif %}>上へ</button>
+                        <button type="submit" class="app-btn app-btn--sm js-move-up-btn" {% if not row.can_move_up %}disabled{% endif %}>上へ</button>
                       </form>
                       <form method="post" action="{{ row.move_url }}" style="margin: 0;">
                         {% csrf_token %}
                         {% hidden_back_field back %}
                         <input type="hidden" name="direction" value="down">
-                        <button type="submit" class="app-btn app-btn--sm" {% if not row.can_move_down %}disabled{% endif %}>下へ</button>
+                        <button type="submit" class="app-btn app-btn--sm js-move-down-btn" {% if not row.can_move_down %}disabled{% endif %}>下へ</button>
                       </form>
                       <button type="button" class="app-btn app-btn--sm js-insert-after" data-row-id="{{ row.item.pk }}" data-indent-px="{{ row.indent_px }}">この下に追加</button>
                       {% if row.is_heading and can_view_cost and show_quotation_item_tools %}
@@ -315,7 +577,7 @@
                     <input type="hidden" name="item_type" value="heading">
                     <input type="hidden" name="name" value="{{ row.item.name }}">
                     <input type="hidden" name="note" value="{{ row.item.note }}">
-                    <input type="hidden" name="parent" value="">
+                    <input type="hidden" name="parent" value="{{ row.item.parent_id|default:'' }}">
                     <button type="submit" class="app-btn app-btn--sm">見出しにする</button>
                   </form>
                   {% endif %}
@@ -397,6 +659,40 @@
                   {% endif %}
                 </div>
               </details>
+              {% if row.is_editable_row %}
+                {% if row.is_heading %}
+                  <details class="row-action-menu">
+                    <summary class="app-icon-btn"
+                             title="下に明細を追加"
+                             aria-label="下に明細を追加"
+                             style="color: var(--app-text, #0f172a); font-size: 16px; line-height: 1; padding: 2px 4px; display: inline-flex; align-items: center;">
+                      <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                    </summary>
+                    <div class="row-action-popover">
+                      <button type="button"
+                              class="app-btn app-btn--sm js-insert-child-detail"
+                              data-row-id="{{ row.item.pk }}"
+                              data-indent-px="{{ row.indent_px }}">明細を追加</button>
+                      {% if row.can_add_child_heading %}
+                        <button type="button"
+                                class="app-btn app-btn--sm js-insert-child-heading"
+                                data-row-id="{{ row.item.pk }}"
+                                data-indent-px="{{ row.indent_px }}">見出しを追加（子の見出し）</button>
+                      {% endif %}
+                    </div>
+                  </details>
+                {% else %}
+                  <button type="button"
+                          class="app-icon-btn js-quick-add-after"
+                          data-row-id="{{ row.item.pk }}"
+                          data-indent-px="{{ row.indent_px }}"
+                          title="下に明細を追加"
+                          aria-label="下に明細を追加"
+                          style="color: var(--app-text, #0f172a); font-size: 16px; line-height: 1; padding: 2px 4px; display: inline-flex; align-items: center;">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                  </button>
+                {% endif %}
+              {% endif %}
               </div>
             </td>
             {% endif %}
@@ -404,33 +700,28 @@
             <td>
               <div style="padding-left: {{ row.indent_px }}px;">
                 <div style="display: flex; align-items: center; gap: 6px;">
-                  <span class="app-badge app-badge--neutral" style="flex-shrink: 0;">{{ row.item.get_item_type_display }}</span>
+                  {% if row.is_heading %}
+                    {% include "quotations/_heading_collapse_btn.html" %}
+                  {% endif %}
+                  {% if row.is_discount or row.is_note %}
+                    <span class="app-badge app-badge--neutral" style="flex-shrink: 0;">{{ row.item.get_item_type_display }}</span>
+                  {% endif %}
                   {% if row.item.is_overhead %}
                   <span class="app-badge app-badge--info" style="flex-shrink: 0;">諸経費</span>
                   {% endif %}
                   {% if row.is_editable_row %}
+                  {% if row.is_detail %}
+                  <div class="item-suggest-wrap">
+                    <input type="text" class="misoca-cell-input js-cell-input" data-field="name"
+                      data-last-saved="{{ row.item.name }}" value="{{ row.item.name }}"
+                      aria-label="明細 品名" autocomplete="off">
+                  </div>
+                  {% else %}
                   <input type="text" class="misoca-cell-input js-cell-input" data-field="name"
                     data-last-saved="{{ row.item.name }}" value="{{ row.item.name }}"
+                    aria-label="{{ row.item.get_item_type_display }}名"
                     style="flex: 1; {% if row.is_heading %}font-weight: 700;{% endif %}">
-                  <span style="display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0;">
-                    <button type="button"
-                            class="app-icon-btn js-indent-row"
-                            data-target-parent-id="{{ row.indent_target_parent_id }}"
-                            title="段下げ（直前の見出しの子にする）"
-                            aria-label="段下げ"
-                            {% if not row.can_indent %}disabled{% endif %}
-                            style="color: {% if row.can_indent %}var(--app-text, #0f172a){% else %}var(--app-muted, #94a3b8){% endif %}; padding: 2px;">
-                      <i class="bi bi-text-indent-left"></i>
-                    </button>
-                    <button type="button"
-                            class="app-icon-btn js-outdent-row"
-                            title="段上げ（親を外して最上位にする）"
-                            aria-label="段上げ"
-                            {% if not row.can_outdent %}disabled{% endif %}
-                            style="color: {% if row.can_outdent %}var(--app-text, #0f172a){% else %}var(--app-muted, #94a3b8){% endif %}; padding: 2px;">
-                      <i class="bi bi-text-indent-right"></i>
-                    </button>
-                  </span>
+                  {% endif %}
                   {% else %}
                   <span style="{% if row.is_heading %}font-weight: 700;{% endif %}">{{ row.item.name }}</span>
                   {% endif %}
@@ -516,14 +807,14 @@
             <td style="text-align: right;">
               {% if row.is_detail %}
               {% if row.is_editable_row %}
-              <input type="number" step="{{ decimal_step }}" min="0" class="misoca-cell-input misoca-num js-cell-input"
+              <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-currency"
                 data-field="unit_price" data-last-saved="{{ row.unit_price_input }}" value="{{ row.unit_price_input }}">
               {% else %}
               {{ row.unit_price_display|default:"-" }}
               {% endif %}
               {% elif row.is_discount %}
               {% if row.is_editable_row %}
-              <input type="number" step="{{ decimal_step }}" class="misoca-cell-input misoca-num js-cell-input"
+              <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-currency"
                 data-field="amount" data-last-saved="{{ row.unit_price_input }}" value="{{ row.unit_price_input }}">
               {% else %}
               {{ row.amount_display|default:"-" }}
@@ -558,7 +849,7 @@
             <td class="js-cost-col" style="text-align: right;">
               {% if row.is_detail %}
               {% if row.is_editable_row %}
-              <input type="number" step="{{ decimal_step }}" min="0" class="misoca-cell-input misoca-num js-cell-input"
+              <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-currency"
                 data-field="cost_unit_price" data-last-saved="{{ row.cost_unit_input }}"
                 value="{{ row.cost_unit_input }}" placeholder="-">
               {% else %}
@@ -572,7 +863,7 @@
               {% if row.is_detail %}
               {% if row.is_editable_row %}
               <div style="display: flex; align-items: center; gap: 2px; justify-content: flex-end;">
-                <input type="number" step="0.01" class="misoca-cell-input misoca-num js-cell-input"
+                <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-percent"
                   data-field="margin_rate" data-last-saved="{{ row.margin_input }}" value="{{ row.margin_input }}"
                   style="{% if row.is_negative_margin %}color: #dc2626; font-weight: 700;{% endif %}" placeholder="-">
                 <span class="js-neg-badge"
@@ -584,13 +875,29 @@
               {% if row.is_negative_margin %}（逆ざや）{% endif %}
               {% else %}-{% endif %}
               {% endif %}
+              {% elif row.is_heading %}
+              <div data-heading-margin-id="{{ row.item.pk }}" style="color: var(--app-text, #0f172a);">
+                <div class="js-heading-gm-rate" style="font-weight: 700; {% if row.heading_is_gross_profit_negative %}color: #dc2626;{% endif %}">
+                  {% if row.heading_gross_margin_rate is not None %}{{ row.heading_gross_margin_rate }}%{% else %}-{% endif %}
+                </div>
+                <div class="js-heading-gp" style="font-size: 12px; font-weight: 500; {% if row.heading_is_gross_profit_negative %}color: #dc2626;{% else %}color: var(--app-text, #0f172a);{% endif %}">
+                  粗利 {{ row.heading_gross_profit_display }}
+                </div>
+              </div>
               {% else %}-{% endif %}
             </td>
 
             <td class="js-cost-col" style="text-align: right; white-space: nowrap;">
+              {% if row.is_heading %}
+              <span data-heading-cost-subtotal-id="{{ row.item.pk }}" style="font-weight: 700; color: var(--app-text, #0f172a);">
+                <span class="js-heading-cost-val">{{ row.heading_cost_subtotal_display|default:"-" }}</span>
+                <span class="app-badge app-badge--warning js-heading-cost-missing" style="margin-left: 4px; font-weight: 500; {% if not row.heading_has_missing_cost %}display: none;{% endif %}">未入力あり</span>
+              </span>
+              {% else %}
               <span class="js-row-cost-amount">
                 {% if row.is_detail %}{{ row.cost_amount_display|default:"-" }}{% else %}-{% endif %}
               </span>
+              {% endif %}
             </td>
             {% endif %}
           </tr>
@@ -600,89 +907,88 @@
     </div>
 
     {% if can_edit_items %}
-    <div style="margin-top: 12px;">
+    <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap;">
       <button type="button" id="btn-add-bottom-row" class="app-btn app-btn--secondary app-btn--sm">＋ 行の追加</button>
+      <button type="button" id="btn-add-bottom-heading" class="app-btn app-btn--secondary app-btn--sm">＋ 見出しを追加</button>
     </div>
     {% endif %}
   </section>
 
-  {# 画面下部固定バー：税抜小計・消費税・税込合計・税率別内訳・原価サマリー #}
+  {# 画面下部固定バー：税抜小計・消費税・税込合計・税率別内訳・原価サマリー ＋ 戻る・保存ボタン #}
   <div class="misoca-bottom-bar">
     <div
-      style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; font-size: 13px;">
-      <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: baseline;">
-        <div><span style="color: var(--app-muted, #64748b);">税抜小計:</span> <strong id="totals-subtotal">{{ subtotal_display }}</strong></div>
-        <div><span style="color: var(--app-muted, #64748b);">消費税:</span> <strong id="totals-tax">{{ tax_display }}</strong></div>
-        <div style="font-size: 15px;"><span style="color: var(--app-muted, #64748b);">税込合計:</span> <strong id="totals-total">{{ total_display }}</strong></div>
-        <div id="totals-tax-breakdown" style="font-size: 12px; color: var(--app-muted, #64748b);">
-          {% for tb in tax_breakdown %}
-          <span style="margin-right: 10px;">{{ tb.label }}（対象 {{ tb.taxable_display }} / 税 {{ tb.tax_display }}）</span>
-          {% endfor %}
+      style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 16px; font-size: 13px; color: var(--app-text, #0f172a);">
+      <div style="flex: 1 1 540px; display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline;">
+          <div><span>税抜小計:</span> <strong id="totals-subtotal">{{ subtotal_display }}</strong></div>
+          <div><span>消費税:</span> <strong id="totals-tax">{{ tax_display }}</strong></div>
+          <div style="font-size: 15px;"><span>税込合計:</span> <strong id="totals-total">{{ total_display }}</strong></div>
+          <div id="totals-tax-breakdown" style="font-size: 13px; color: var(--app-text, #0f172a);">
+            {% for tb in tax_breakdown %}
+            <span style="margin-right: 10px;">{{ tb.label }}（対象 {{ tb.taxable_display }} / 税 {{ tb.tax_display }}）</span>
+            {% endfor %}
+          </div>
         </div>
+
+        {% if can_view_cost and cost_info %}
+        <div id="cost-summary-box" class="js-cost-col"
+          style="display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--app-text, #0f172a);">
+          <div>原価合計: <strong id="summary-total-cost">{{ cost_info.total_cost_display }}</strong></div>
+          <div>
+            見積粗利額:
+            <strong id="summary-gross-profit"
+              style="{% if cost_info.is_gross_profit_negative %}color: #dc2626;{% endif %}">
+              {{ cost_info.gross_profit_display }}
+            </strong>
+          </div>
+          <div>
+            粗利率:
+            <strong id="summary-gross-margin"
+              style="{% if cost_info.is_gross_profit_negative %}color: #dc2626;{% endif %}">
+              {% if cost_info.gross_margin_rate is not None %}{{ cost_info.gross_margin_rate }}%{% else %}-{% endif %}
+            </strong>
+          </div>
+          <div>原価未入力の明細: <strong id="summary-missing-cost">{{ cost_info.missing_cost_count }}</strong> 行</div>
+        </div>
+        {% endif %}
       </div>
 
-      {% if can_view_cost and cost_info %}
-      <div id="cost-summary-box" class="js-cost-col"
-        style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px;">
-        <div>原価合計: <strong id="summary-total-cost">{{ cost_info.total_cost_display }}</strong></div>
-        <div>
-          見積粗利額:
-          <strong id="summary-gross-profit"
-            style="{% if cost_info.is_gross_profit_negative %}color: #dc2626;{% endif %}">
-            {{ cost_info.gross_profit_display }}
-          </strong>
-        </div>
-        <div>
-          粗利率:
-          <strong id="summary-gross-margin"
-            style="{% if cost_info.is_gross_profit_negative %}color: #dc2626;{% endif %}">
-            {% if cost_info.gross_margin_rate is not None %}{{ cost_info.gross_margin_rate }}%{% else %}-{% endif %}
-          </strong>
-        </div>
-        <div>原価未入力の明細: <strong id="summary-missing-cost">{{ cost_info.missing_cost_count }}</strong> 行</div>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto;">
+        {% back_all_link back %}
+        {% back_link back %}
+        {% if can_edit_items %}
+          <button type="button"
+                  id="btn-save-and-return"
+                  data-return-url="{% append_back_url doc_detail_url back %}"
+                  class="app-btn app-btn--primary"
+                  style="font-size: 14px;">
+            {% if is_invoice %}保存して請求書詳細へ{% else %}保存して見積詳細へ{% endif %}
+          </button>
+        {% else %}
+          <a href="{% append_back_url doc_detail_url back %}" class="app-btn app-btn--primary" style="font-size: 14px;">{{ doc_detail_label }}</a>
+        {% endif %}
       </div>
-      {% endif %}
     </div>
   </div>
 </div>
 
 {% if can_edit_items %}
-  {% if show_quotation_item_tools %}
-  <div class="app-modal" id="overheadModal" hidden role="dialog" aria-modal="true" aria-labelledby="overheadModalTitle">
-    <div class="app-modal__panel" style="width: min(520px, 95vw);">
-      <form method="post" action="{% url 'quotations:quotation_item_overhead' pk=quotation.pk %}" style="margin: 0;">
-        {% csrf_token %}
-        {% hidden_back_field back %}
-        <div class="app-modal__header">
-          <h2 id="overheadModalTitle" style="font-size: 16px; margin: 0;">諸経費計算</h2>
-        </div>
-        <div class="app-modal__body" style="display: flex; flex-direction: column; gap: 12px;">
-          <div class="app-field">
-            <label class="app-field__label" for="id_overhead_rate_percent">料率 (%)</label>
-            <input type="number" step="0.01" min="0.01" name="rate_percent" id="id_overhead_rate_percent" class="app-input" required placeholder="10">
-          </div>
-          <div class="app-field">
-            <label class="app-field__label" for="id_overhead_parent">対象範囲</label>
-            <select name="parent" id="id_overhead_parent" class="app-select app-input">
-              <option value="">全体（見積全体を対象）</option>
-              {% for h in heading_choices %}
-                <option value="{{ h.id }}">{{ h.name }} の配下のみ</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="app-field">
-            <label class="app-field__label" for="id_overhead_name">項目名</label>
-            <input type="text" name="name" id="id_overhead_name" class="app-input" value="諸経費" required>
-          </div>
-        </div>
-        <div class="app-modal__footer" style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px;">
-          <button type="button" class="app-btn" data-action="close-modal">キャンセル</button>
-          <button type="submit" class="app-btn app-btn--primary">諸経費行を追加</button>
-        </div>
-      </form>
+  <div class="app-modal" id="bulkMoveModal" hidden role="dialog" aria-modal="true" aria-labelledby="bulkMoveModalTitle">
+    <div class="app-modal__panel" style="width: min(560px, 95vw);">
+      <div class="app-modal__header">
+        <h2 id="bulkMoveModalTitle" style="font-size: 16px; margin: 0; color: var(--app-text, #0f172a);">選択した行を移動</h2>
+      </div>
+      <div class="app-modal__body" style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="font-size: 14px; color: var(--app-text, #0f172a);">移動先の見出しを選んでください（選んだ行はその見出しの配下末尾に移動します）。</div>
+        <div id="bulk-move-error" class="app-alert app-alert--danger" role="alert" style="display: none; margin: 0;"></div>
+        <div id="bulk-move-dest-list" style="max-height: 320px; overflow-y: auto; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
+      </div>
+      <div class="app-modal__footer" style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px;">
+        <button type="button" class="app-btn" id="btn-bulk-move-cancel">キャンセル</button>
+        <button type="button" class="app-btn app-btn--primary" id="btn-bulk-move-submit">移動する</button>
+      </div>
     </div>
   </div>
-  {% endif %}
 
 <template id="new-row-template">
   <tr data-is-new="1" data-item-type="detail">
@@ -692,9 +998,10 @@
     <td>
       <div class="js-indent-wrap">
         <div style="display: flex; align-items: center; gap: 6px;">
-          <span class="app-badge app-badge--neutral" style="flex-shrink: 0;">明細</span>
-          <input type="text" class="misoca-cell-input js-cell-input" data-field="name" data-last-saved="" value=""
-            placeholder="品名を入力">
+          <div class="item-suggest-wrap">
+            <input type="text" class="misoca-cell-input js-cell-input" data-field="name" data-last-saved="" value=""
+              placeholder="品名を入力" aria-label="明細 品名" autocomplete="off">
+          </div>
         </div>
         <input type="text" class="misoca-note-input js-cell-input" data-field="note" data-last-saved="" value=""
           placeholder="備考（社外向け）">
@@ -710,7 +1017,7 @@
         placeholder="式">
     </td>
     <td style="text-align: right;">
-      <input type="number" step="{{ decimal_step }}" min="0" class="misoca-cell-input misoca-num js-cell-input"
+      <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-currency"
         data-field="unit_price" data-last-saved="0" value="0">
     </td>
     <td>
@@ -726,12 +1033,12 @@
     </td>
     {% if can_view_cost %}
     <td class="js-cost-col" style="text-align: right;">
-      <input type="number" step="{{ decimal_step }}" min="0" class="misoca-cell-input misoca-num js-cell-input"
+      <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-currency"
         data-field="cost_unit_price" data-last-saved="" value="" placeholder="-">
     </td>
     <td class="js-cost-col" style="text-align: right;">
       <div style="display: flex; align-items: center; gap: 2px; justify-content: flex-end;">
-        <input type="number" step="0.01" class="misoca-cell-input misoca-num js-cell-input" data-field="margin_rate"
+        <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-percent" data-field="margin_rate"
           data-last-saved="" value="" placeholder="-">
         <span class="js-neg-badge"
           style="color: #dc2626; font-size: 11px; font-weight: 700; white-space: nowrap;"></span>
@@ -743,19 +1050,385 @@
     {% endif %}
   </tr>
 </template>
+
+<template id="new-heading-row-template">
+  <tr data-is-new="1" data-item-type="heading" style="background: #f8fafc;">
+    <td>
+      <button type="button" class="app-btn app-btn--danger app-btn--sm js-remove-unsaved">取消</button>
+    </td>
+    <td>
+      <div class="js-indent-wrap">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          {% include "quotations/_heading_collapse_btn.html" %}
+          <input type="text" class="misoca-cell-input js-cell-input" data-field="name" data-last-saved="" value=""
+            placeholder="見出しを入力" aria-label="見出し名" style="flex: 1; font-weight: 700;">
+        </div>
+        <input type="text" class="misoca-note-input js-cell-input" data-field="note" data-last-saved="" value=""
+          placeholder="備考（社外向け）">
+        <div class="js-row-error" style="color: #dc2626; font-size: 12px; display: none; margin-top: 2px;"></div>
+      </div>
+    </td>
+    <td style="text-align: right;">-</td>
+    <td>-</td>
+    <td style="text-align: right;">-</td>
+    <td>-</td>
+    <td style="text-align: right; white-space: nowrap;">
+      <span class="js-row-amount" style="font-weight: 700;">小計: -</span>
+    </td>
+    {% if can_view_cost %}
+    <td class="js-cost-col" style="text-align: right;">-</td>
+    <td class="js-cost-col" style="text-align: right;">
+      <div class="js-heading-margin-wrap" style="color: var(--app-text, #0f172a);">
+        <div class="js-heading-gm-rate" style="font-weight: 700;">-</div>
+        <div class="js-heading-gp" style="font-size: 12px; font-weight: 500;">粗利 -</div>
+      </div>
+    </td>
+    <td class="js-cost-col" style="text-align: right; white-space: nowrap;">
+      <span class="js-heading-cost-wrap" style="font-weight: 700; color: var(--app-text, #0f172a);">
+        <span class="js-heading-cost-val">-</span>
+        <span class="app-badge app-badge--warning js-heading-cost-missing" style="margin-left: 4px; font-weight: 500; display: none;">未入力あり</span>
+      </span>
+    </td>
+    {% endif %}
+  </tr>
+</template>
 {% endif %}
 
+{% include "quotations/_heading_collapse_script.html" %}
 <script>
   (function () {
     var card = document.getElementById('items-editor-card');
     if (!card) return;
 
     var tbody = document.getElementById('quotation-items-tbody');
+    var headingCollapse = window.fgInitHeadingCollapse ? window.fgInitHeadingCollapse(tbody) : null;
     var statusEl = document.getElementById('autosave-status');
     var costSwitch = document.getElementById('toggleCostSwitch');
     var summaryBox = document.getElementById('cost-summary-box');
     var addBottomBtn = document.getElementById('btn-add-bottom-row');
+    var addHeadingBtn = document.getElementById('btn-add-bottom-heading');
+    var bulkMoveUrl = card.getAttribute('data-bulk-move-url') || '';
+    var reorderUrl = card.getAttribute('data-reorder-url') || '';
+    var showQuotationItemTools = {% if show_quotation_item_tools %}true{% else %}false{% endif %};
+    var docCurrency = (card.getAttribute('data-currency') || 'JPY').toUpperCase();
+    var CURRENCY_SPECS = {
+      JPY: { symbol: '¥', decimals: 0 },
+      USD: { symbol: '$', decimals: 2 },
+      EUR: { symbol: '€', decimals: 2 },
+      GBP: { symbol: '£', decimals: 2 }
+    };
+    var currSpec = CURRENCY_SPECS[docCurrency] || { symbol: '', decimals: 2 };
+
+    function parseRawNumeric(val) {
+      return String(val == null ? '' : val).trim().replace(/[¥$€£,%\s]/g, '');
+    }
+
+    function formatCurrencyDisplay(rawVal) {
+      var raw = parseRawNumeric(rawVal);
+      if (raw === '') return '';
+      var num = Number(raw);
+      if (!isFinite(num)) return raw;
+      var isNeg = num < 0;
+      var absStr = Math.abs(num).toLocaleString('en-US', {
+        minimumFractionDigits: currSpec.decimals,
+        maximumFractionDigits: currSpec.decimals
+      });
+      return (isNeg ? '-' : '') + currSpec.symbol + absStr;
+    }
+
+    function formatPercentDisplay(rawVal) {
+      var raw = parseRawNumeric(rawVal);
+      if (raw === '') return '';
+      var num = Number(raw);
+      if (!isFinite(num)) return raw;
+      return num.toFixed(2) + '%';
+    }
+
+    function getInputRawValue(inp) {
+      if (!inp) return '';
+      if (inp.classList.contains('js-fmt-currency') || inp.classList.contains('js-fmt-percent')) {
+        return parseRawNumeric(inp.value);
+      }
+      return inp.value;
+    }
+
+    function formatInputElement(inp, rawOverride) {
+      if (!inp) return;
+      var raw = rawOverride !== undefined ? parseRawNumeric(rawOverride) : parseRawNumeric(inp.value);
+      if (document.activeElement === inp) {
+        inp.value = raw;
+        return;
+      }
+      if (inp.classList.contains('js-fmt-currency')) {
+        inp.value = formatCurrencyDisplay(raw);
+      } else if (inp.classList.contains('js-fmt-percent')) {
+        inp.value = formatPercentDisplay(raw);
+      }
+    }
+
+    card.querySelectorAll('.js-fmt-currency, .js-fmt-percent').forEach(function (inp) {
+      formatInputElement(inp);
+    });
+
+    card.addEventListener('focusin', function (ev) {
+      var inp = ev.target.closest('.js-fmt-currency, .js-fmt-percent');
+      if (!inp) return;
+      inp.value = parseRawNumeric(inp.value);
+    });
+
+    card.addEventListener('focusout', function (ev) {
+      var inp = ev.target.closest('.js-fmt-currency, .js-fmt-percent');
+      if (!inp) return;
+      var tr = inp.closest('tr');
+      if (tr && rowHasChanges(tr)) {
+        saveRow(tr, inp.getAttribute('data-field') || '');
+      }
+      setTimeout(function () {
+        if (document.activeElement !== inp) {
+          formatInputElement(inp);
+        }
+      }, 0);
+    });
+
+    var bulkMarginForm = document.getElementById('bulkMarginForm');
+    if (bulkMarginForm) {
+      bulkMarginForm.addEventListener('submit', function (ev) {
+        var checkedDetails = tbody.querySelectorAll('.js-bulk-margin-cb:checked').length;
+        if (checkedDetails === 0) {
+          ev.preventDefault();
+          alert('粗利率を変更する明細行にチェックを入れてください。');
+          return;
+        }
+        if (!confirm(checkedDetails + '件の行の単価が変わります。よろしいですか？')) {
+          ev.preventDefault();
+          return;
+        }
+        var mInp = bulkMarginForm.querySelector('input[name="margin_rate"]');
+        if (mInp) mInp.value = parseRawNumeric(mInp.value);
+      });
+    }
+
+    // 固定タイトル行の高さに合わせて thead の top 位置を調整
+    var stickyHeaderEl = document.getElementById('items-sticky-header');
+    function updateStickyTheadOffset() {
+      if (!stickyHeaderEl) return;
+      var topbar = document.querySelector('.app-topbar');
+      var topbarH = topbar ? topbar.getBoundingClientRect().height : 56;
+      var headerH = stickyHeaderEl.getBoundingClientRect().height;
+      card.style.setProperty('--misoca-thead-top', (topbarH + headerH) + 'px');
+    }
+    updateStickyTheadOffset();
+    window.addEventListener('resize', updateStickyTheadOffset);
+    if (window.ResizeObserver && stickyHeaderEl) {
+      new ResizeObserver(updateStickyTheadOffset).observe(stickyHeaderEl);
+    }
+
+    // 機能ウインドウ（表示・非表示の記憶、タブ切替、品目検索追加）
+    var funcWindow = document.getElementById('functionWindow');
+    var toggleFwBtn = document.getElementById('btn-toggle-func-window');
+    var FW_STORAGE_KEY = 'fg_items_func_window_open';
+    var currentFwTab = 'pick';
+
+    function syncTitleBarTabButtons() {
+      var isOpen = funcWindow && !funcWindow.hidden;
+      document.querySelectorAll('.js-open-fw-tab').forEach(function (b) {
+        b.classList.toggle('is-active', Boolean(isOpen && b.getAttribute('data-fw-target') === currentFwTab));
+      });
+    }
+
+    function setFuncWindowOpen(open) {
+      if (!funcWindow || !toggleFwBtn) return;
+      funcWindow.hidden = !open;
+      toggleFwBtn.textContent = open ? '機能ウインドウを閉じる' : '機能ウインドウを開く';
+      toggleFwBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      try {
+        localStorage.setItem(FW_STORAGE_KEY, open ? '1' : '0');
+      } catch (e) {}
+      syncTitleBarTabButtons();
+      updateStickyTheadOffset();
+    }
+
+    function activateFwTab(tabName) {
+      if (!funcWindow) return;
+      currentFwTab = tabName || 'pick';
+      ['pick', 'overhead', 'margin'].forEach(function (name) {
+        var panel = document.getElementById('fw-panel-' + name);
+        if (panel) panel.hidden = (name !== currentFwTab);
+      });
+      syncTitleBarTabButtons();
+      updateStickyTheadOffset();
+    }
+
+    if (funcWindow && toggleFwBtn) {
+      var savedFwOpen = false;
+      try {
+        savedFwOpen = localStorage.getItem(FW_STORAGE_KEY) === '1';
+      } catch (e) {}
+      activateFwTab('pick');
+      setFuncWindowOpen(savedFwOpen);
+
+      toggleFwBtn.addEventListener('click', function () {
+        setFuncWindowOpen(funcWindow.hidden);
+      });
+
+      document.querySelectorAll('.js-open-fw-tab').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var targetTab = btn.getAttribute('data-fw-target') || 'pick';
+          if (!funcWindow.hidden && currentFwTab === targetTab) {
+            setFuncWindowOpen(false);
+            return;
+          }
+          setFuncWindowOpen(true);
+          activateFwTab(targetTab);
+        });
+      });
+
+      var suggestUrl = card.getAttribute('data-item-suggest-url') || '';
+      var fwCatSel = document.getElementById('fw-item-category-select');
+      var fwSearchInp = document.getElementById('fw-item-search-input');
+      var fwResultsEl = document.getElementById('fw-item-results');
+      var fwTimer = null;
+      var fwSeq = 0;
+
+      function runFwItemSearch(delayMs) {
+        if (!fwSearchInp || !fwResultsEl || !suggestUrl) return;
+        var q = fwSearchInp.value.trim();
+        var catId = fwCatSel ? fwCatSel.value : '';
+        if (fwTimer) clearTimeout(fwTimer);
+        if (!q && !catId) {
+          fwResultsEl.textContent = 'カテゴリーまたはキーワードを入力すると候補が出ます。クリックすると選択中の見出し/行の下に追加されます。';
+          return;
+        }
+        var mySeq = ++fwSeq;
+        fwTimer = setTimeout(function () {
+          var sep = suggestUrl.indexOf('?') >= 0 ? '&' : '?';
+          var reqUrl = suggestUrl + sep + 'q=' + encodeURIComponent(q) + '&category=' + encodeURIComponent(catId);
+          fetch(reqUrl, {
+            headers: {
+              'Accept': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest'
+            }
+          })
+            .then(function (res) {
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              return res.json();
+            })
+            .then(function (data) {
+              if (mySeq !== fwSeq) return;
+              fwResultsEl.textContent = '';
+              if (!data || !data.ok || !Array.isArray(data.items) || !data.items.length) {
+                var emptyMsg = document.createElement('div');
+                emptyMsg.style.fontSize = '13px';
+                emptyMsg.textContent = '該当する品目がありません';
+                fwResultsEl.appendChild(emptyMsg);
+                return;
+              }
+              data.items.forEach(function (item) {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'fw-pick-item-btn';
+
+                var left = document.createElement('div');
+                var title = document.createElement('div');
+                title.style.fontWeight = '700';
+                title.textContent = item.name;
+                left.appendChild(title);
+                var metaParts = [];
+                if (item.model_number) metaParts.push('型番: ' + item.model_number);
+                if (item.maker_name) metaParts.push(item.maker_name);
+                if (item.unit) metaParts.push('単位: ' + item.unit);
+                if (metaParts.length) {
+                  var meta = document.createElement('div');
+                  meta.style.fontSize = '13px';
+                  meta.textContent = metaParts.join(' / ');
+                  left.appendChild(meta);
+                }
+                btn.appendChild(left);
+
+                var right = document.createElement('div');
+                right.style.textAlign = 'right';
+                right.style.whiteSpace = 'nowrap';
+                var priceTxt = '単価: ' + (item.unit_price_display || '-');
+                if (item.cost_unit_price_display) {
+                  priceTxt += ' / 仕入: ' + item.cost_unit_price_display;
+                }
+                right.textContent = priceTxt;
+                btn.appendChild(right);
+
+                btn.addEventListener('click', function () {
+                  var checkedBoxes = Array.from(tbody.querySelectorAll('.js-row-select-cb:checked'));
+                  var refTr = checkedBoxes.length ? checkedBoxes[checkedBoxes.length - 1].closest('tr') : null;
+                  var opts = {};
+                  if (refTr) {
+                    var rid = refTr.getAttribute('data-row-id') || '';
+                    var rIndent = parseInt(refTr.getAttribute('data-indent-px') || '0', 10);
+                    if (refTr.getAttribute('data-item-type') === 'heading' && rid) {
+                      opts = { childId: rid, indentPx: rIndent, refRow: refTr };
+                    } else if (rid) {
+                      opts = { afterId: rid, indentPx: rIndent, refRow: refTr };
+                    }
+                  }
+                  var newTr = insertNewRow(opts);
+                  if (!newTr) return;
+                  var nameInp = newTr.querySelector('[data-field="name"]');
+                  var unitInp = newTr.querySelector('[data-field="unit"]');
+                  var priceInp = newTr.querySelector('[data-field="unit_price"]');
+                  var taxSel = newTr.querySelector('[data-field="tax_category"]');
+                  var costInp = newTr.querySelector('[data-field="cost_unit_price"]');
+                  if (nameInp) nameInp.value = item.name || '';
+                  if (unitInp) unitInp.value = item.unit || '';
+                  if (priceInp) formatInputElement(priceInp, item.unit_price || '');
+                  if (taxSel && item.tax_category) {
+                    var hasOpt = Array.from(taxSel.options).some(function (o) { return o.value === String(item.tax_category); });
+                    if (hasOpt) taxSel.value = String(item.tax_category);
+                  }
+                  if (costInp && item.cost_unit_price !== undefined) {
+                    formatInputElement(costInp, item.cost_unit_price);
+                  }
+                  saveRow(newTr, 'unit_price');
+                });
+
+                fwResultsEl.appendChild(btn);
+              });
+              if (data.has_more) {
+                var moreMsg = document.createElement('div');
+                moreMsg.style.fontSize = '13px';
+                moreMsg.style.fontWeight = '700';
+                moreMsg.style.color = 'var(--app-text, #0f172a)';
+                moreMsg.textContent = '候補が上限に達しています。さらに絞り込んでください。';
+                fwResultsEl.appendChild(moreMsg);
+              }
+              updateStickyTheadOffset();
+            })
+            .catch(function () {
+              if (mySeq !== fwSeq) return;
+              fwResultsEl.textContent = '';
+              var errMsg = document.createElement('div');
+              errMsg.style.fontSize = '13px';
+              errMsg.style.color = '#dc2626';
+              errMsg.textContent = '候補を取得できませんでした';
+              fwResultsEl.appendChild(errMsg);
+              updateStickyTheadOffset();
+            });
+        }, delayMs);
+      }
+
+      if (fwSearchInp && fwResultsEl && suggestUrl) {
+        fwSearchInp.addEventListener('input', function () {
+          runFwItemSearch(200);
+        });
+        if (fwCatSel) {
+          fwCatSel.addEventListener('change', function () {
+            runFwItemSearch(0);
+          });
+        }
+      }
+    }
     var newRowTpl = document.getElementById('new-row-template');
+    var newHeadingRowTpl = document.getElementById('new-heading-row-template');
+    var maxDepth = parseInt(card.getAttribute('data-max-depth') || '5', 10);
+    var backStackInput = card.querySelector('input[name="back_stack"]');
+    var backStackVal = backStackInput ? backStackInput.value : '';
     var csrfInput = card.querySelector('input[name="csrfmiddlewaretoken"]');
     var csrfToken = csrfInput ? csrfInput.value : '';
     var addUrl = card.getAttribute('data-add-url');
@@ -771,18 +1444,55 @@
       applyCostToggle();
     }
 
-    // 他の行操作メニューを閉じる
+    // 他の行操作メニューを閉じる・上向き配置の調整・Escで閉じる
+    document.addEventListener('toggle', function (ev) {
+      var det = ev.target;
+      if (!det || !det.classList || !det.classList.contains('row-action-menu') || !det.open) return;
+      document.querySelectorAll('details.row-action-menu[open]').forEach(function (other) {
+        if (other !== det) other.removeAttribute('open');
+      });
+      var pop = det.querySelector('.row-action-popover');
+      var sum = det.querySelector('summary');
+      if (pop && sum) {
+        pop.classList.remove('is-dropup');
+        var sumRect = sum.getBoundingClientRect();
+        var bottomBar = document.querySelector('.misoca-bottom-bar');
+        var bottomLimit = bottomBar ? bottomBar.getBoundingClientRect().top : window.innerHeight;
+        var spaceBelow = bottomLimit - sumRect.bottom - 8;
+        var popHeight = Math.min(pop.scrollHeight || 220, 260);
+        if (spaceBelow < popHeight && sumRect.top > spaceBelow) {
+          pop.classList.add('is-dropup');
+        }
+      }
+    }, true);
+
     document.addEventListener('click', function (ev) {
       document.querySelectorAll('details.row-action-menu[open]').forEach(function (d) {
         if (!d.contains(ev.target)) d.removeAttribute('open');
       });
     });
 
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        document.querySelectorAll('details.row-action-menu[open]').forEach(function (d) {
+          d.removeAttribute('open');
+        });
+      }
+    });
+
+    // 数値入力欄でマウスホイールによる値変更を防ぐ
+    document.addEventListener('wheel', function (ev) {
+      var target = ev.target;
+      if (target && target.tagName === 'INPUT' && target.type === 'number' && document.activeElement === target) {
+        ev.preventDefault();
+      }
+    }, { passive: false });
+
     {% if can_edit_items %}
     function setStatus(text, isError) {
       if (!statusEl) return;
       statusEl.textContent = text;
-      statusEl.style.color = isError ? '#dc2626' : 'var(--app-muted, #64748b)';
+      statusEl.style.color = isError ? '#fca5a5' : '#e2e8f0';
     }
 
     function updateTotalsUI(data) {
@@ -790,6 +1500,31 @@
         Object.keys(data.heading_subtotals).forEach(function (hid) {
           var el = document.querySelector('[data-heading-subtotal-id="' + hid + '"]');
           if (el) el.textContent = '小計: ' + data.heading_subtotals[hid];
+        });
+      }
+      if (data.heading_cost_summaries) {
+        Object.keys(data.heading_cost_summaries).forEach(function (hid) {
+          var info = data.heading_cost_summaries[hid];
+          var cWrap = document.querySelector('[data-heading-cost-subtotal-id="' + hid + '"]');
+          if (cWrap) {
+            var cVal = cWrap.querySelector('.js-heading-cost-val');
+            var cMiss = cWrap.querySelector('.js-heading-cost-missing');
+            if (cVal) cVal.textContent = info.cost_subtotal_display || '-';
+            if (cMiss) cMiss.style.display = info.has_missing_cost ? '' : 'none';
+          }
+          var mWrap = document.querySelector('[data-heading-margin-id="' + hid + '"]');
+          if (mWrap) {
+            var gmEl = mWrap.querySelector('.js-heading-gm-rate');
+            var gpEl = mWrap.querySelector('.js-heading-gp');
+            if (gmEl) {
+              gmEl.textContent = info.gross_margin_rate !== null ? info.gross_margin_rate + '%' : '-';
+              gmEl.style.color = info.is_gross_profit_negative ? '#dc2626' : '';
+            }
+            if (gpEl) {
+              gpEl.textContent = '粗利 ' + (info.gross_profit_display || '-');
+              gpEl.style.color = info.is_gross_profit_negative ? '#dc2626' : 'var(--app-text, #0f172a)';
+            }
+          }
         });
       }
       if (data.totals) {
@@ -826,6 +1561,9 @@
           negAlert.style.display = (data.cost_info.has_negative_margin || data.cost_info.is_gross_profit_negative) ? '' : 'none';
         }
       }
+      if (typeof updateSelectionSummary === 'function') {
+        updateSelectionSummary();
+      }
     }
 
     var rowSaveStates = new WeakMap();
@@ -840,7 +1578,226 @@
       return st;
     }
 
+    function buildActionForm(actionUrl, fields, label, btnClass) {
+      var form = document.createElement('form');
+      form.method = 'post';
+      form.action = actionUrl;
+      form.style.margin = '0';
+      var csrfInp = document.createElement('input');
+      csrfInp.type = 'hidden';
+      csrfInp.name = 'csrfmiddlewaretoken';
+      csrfInp.value = csrfToken;
+      form.appendChild(csrfInp);
+      if (backStackVal) {
+        var backInp = document.createElement('input');
+        backInp.type = 'hidden';
+        backInp.name = 'back_stack';
+        backInp.value = backStackVal;
+        form.appendChild(backInp);
+      }
+      Object.keys(fields).forEach(function (k) {
+        var h = document.createElement('input');
+        h.type = 'hidden';
+        h.name = k;
+        h.value = fields[k] == null ? '' : String(fields[k]);
+        form.appendChild(h);
+      });
+      var btn = document.createElement('button');
+      btn.type = 'submit';
+      btn.className = btnClass || 'app-btn app-btn--sm';
+      btn.textContent = label;
+      form.appendChild(btn);
+      return form;
+    }
+
+    function ensureSavedRowActionMenu(tr, row) {
+      var firstTd = tr.children[0];
+      if (!firstTd || !firstTd.querySelector('.js-remove-unsaved')) return;
+      firstTd.textContent = '';
+      var wrap = document.createElement('div');
+      wrap.style.display = 'flex';
+      wrap.style.alignItems = 'center';
+      wrap.style.gap = '4px';
+
+      var dragHandle = document.createElement('span');
+      dragHandle.className = 'js-drag-handle';
+      dragHandle.setAttribute('title', 'ドラッグして並べ替え');
+      dragHandle.setAttribute('aria-label', 'ドラッグして並べ替え');
+      dragHandle.style.cursor = 'grab';
+      dragHandle.style.color = 'var(--app-text, #0f172a)';
+      dragHandle.style.fontSize = '16px';
+      dragHandle.style.lineHeight = '1';
+      dragHandle.style.padding = '2px';
+      dragHandle.style.userSelect = 'none';
+      dragHandle.style.flexShrink = '0';
+      dragHandle.textContent = '⠿';
+      wrap.appendChild(dragHandle);
+
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = row.id;
+      cb.setAttribute('data-row-id', row.id);
+      cb.setAttribute('aria-label', (row.name || '') + 'を選択');
+      cb.className = 'js-row-select-cb';
+      if (row.item_type === 'detail' && showQuotationItemTools) {
+        cb.setAttribute('form', 'bulkMarginForm');
+        cb.name = 'item_ids';
+        cb.classList.add('js-bulk-margin-cb');
+      }
+      wrap.appendChild(cb);
+
+      var details = document.createElement('details');
+      details.className = 'row-action-menu';
+      var summary = document.createElement('summary');
+      summary.className = 'app-btn app-btn--sm';
+      summary.setAttribute('title', '行の操作');
+      summary.setAttribute('aria-label', '行の操作');
+      summary.textContent = '⋮';
+      details.appendChild(summary);
+
+      var pop = document.createElement('div');
+      pop.className = 'row-action-popover';
+
+      pop.appendChild(buildActionForm(row.move_url, { direction: 'up' }, '上へ', 'app-btn app-btn--sm js-move-up-btn'));
+      pop.appendChild(buildActionForm(row.move_url, { direction: 'down' }, '下へ', 'app-btn app-btn--sm js-move-down-btn'));
+
+      var insertBtn = document.createElement('button');
+      insertBtn.type = 'button';
+      insertBtn.className = 'app-btn app-btn--sm js-insert-after';
+      insertBtn.setAttribute('data-row-id', row.id);
+      insertBtn.setAttribute('data-indent-px', tr.getAttribute('data-indent-px') || '0');
+      insertBtn.textContent = '下に新しい行を挿入';
+      pop.appendChild(insertBtn);
+
+      var divLine = document.createElement('div');
+      divLine.style.borderTop = '1px solid #e2e8f0';
+      divLine.style.margin = '4px 0';
+      pop.appendChild(divLine);
+      var parentLbl = document.createElement('label');
+      parentLbl.style.fontSize = '11px';
+      parentLbl.style.color = 'var(--app-muted, #64748b)';
+      parentLbl.style.padding = '0 4px';
+      parentLbl.textContent = '親項目';
+      pop.appendChild(parentLbl);
+      var parentSel = document.createElement('select');
+      parentSel.className = 'app-select app-input js-cell-input';
+      parentSel.setAttribute('data-field', 'parent');
+      parentSel.setAttribute('data-last-saved', row.parent_id || '');
+      parentSel.style.fontSize = '12px';
+      parentSel.style.padding = '3px 6px';
+      pop.appendChild(parentSel);
+
+      if (row.item_type !== 'heading') {
+        pop.appendChild(buildActionForm(row.change_type_url, {
+          item_type: 'heading',
+          name: row.name,
+          note: row.note,
+          parent: row.parent_id || ''
+        }, '見出しにする'));
+      }
+      if (row.item_type !== 'detail') {
+        pop.appendChild(buildActionForm(row.change_type_url, {
+          item_type: 'detail',
+          name: row.name,
+          quantity: row.quantity || '1',
+          unit_price: row.unit_price || '0',
+          tax_category: row.tax_category || card.getAttribute('data-default-tax-id') || '',
+          note: row.note,
+          parent: row.parent_id || ''
+        }, '明細にする'));
+      }
+      if (row.item_type !== 'discount') {
+        pop.appendChild(buildActionForm(row.change_type_url, {
+          item_type: 'discount',
+          name: row.name,
+          amount: '-1000',
+          tax_category: row.tax_category || card.getAttribute('data-default-tax-id') || '',
+          note: row.note,
+          parent: row.parent_id || ''
+        }, '値引きにする'));
+      }
+      if (row.item_type !== 'note') {
+        pop.appendChild(buildActionForm(row.change_type_url, {
+          item_type: 'note',
+          name: row.name,
+          note: row.note,
+          parent: row.parent_id || ''
+        }, 'メモにする'));
+      }
+      pop.appendChild(buildActionForm(row.delete_url, {}, '削除', 'app-btn app-btn--danger app-btn--sm'));
+
+      details.appendChild(pop);
+      wrap.appendChild(details);
+
+      var rowIndentPx = parseInt(tr.getAttribute('data-indent-px') || '0', 10);
+      var rowDepth = Math.round(rowIndentPx / 20) + 1;
+      if (row.item_type === 'heading') {
+        var plusDetails = document.createElement('details');
+        plusDetails.className = 'row-action-menu';
+        var plusSummary = document.createElement('summary');
+        plusSummary.className = 'app-icon-btn';
+        plusSummary.setAttribute('title', '下に明細を追加');
+        plusSummary.setAttribute('aria-label', '下に明細を追加');
+        plusSummary.style.color = 'var(--app-text, #0f172a)';
+        plusSummary.style.fontSize = '16px';
+        plusSummary.style.lineHeight = '1';
+        plusSummary.style.padding = '2px 4px';
+        plusSummary.style.display = 'inline-flex';
+        plusSummary.style.alignItems = 'center';
+        var plusIcon = document.createElement('i');
+        plusIcon.className = 'bi bi-plus-lg';
+        plusIcon.setAttribute('aria-hidden', 'true');
+        plusSummary.appendChild(plusIcon);
+        plusDetails.appendChild(plusSummary);
+
+        var plusPop = document.createElement('div');
+        plusPop.className = 'row-action-popover';
+
+        var childDetailBtn = document.createElement('button');
+        childDetailBtn.type = 'button';
+        childDetailBtn.className = 'app-btn app-btn--sm js-insert-child-detail';
+        childDetailBtn.setAttribute('data-row-id', row.id);
+        childDetailBtn.setAttribute('data-indent-px', String(rowIndentPx));
+        childDetailBtn.textContent = '明細を追加';
+        plusPop.appendChild(childDetailBtn);
+
+        if (rowDepth < maxDepth - 1) {
+          var childHeadingBtn = document.createElement('button');
+          childHeadingBtn.type = 'button';
+          childHeadingBtn.className = 'app-btn app-btn--sm js-insert-child-heading';
+          childHeadingBtn.setAttribute('data-row-id', row.id);
+          childHeadingBtn.setAttribute('data-indent-px', String(rowIndentPx));
+          childHeadingBtn.textContent = '見出しを追加（子の見出し）';
+          plusPop.appendChild(childHeadingBtn);
+        }
+        plusDetails.appendChild(plusPop);
+        wrap.appendChild(plusDetails);
+      } else {
+        var quickBtn = document.createElement('button');
+        quickBtn.type = 'button';
+        quickBtn.className = 'app-icon-btn js-quick-add-after';
+        quickBtn.setAttribute('data-row-id', row.id);
+        quickBtn.setAttribute('data-indent-px', String(rowIndentPx));
+        quickBtn.setAttribute('title', '下に明細を追加');
+        quickBtn.setAttribute('aria-label', '下に明細を追加');
+        quickBtn.style.color = 'var(--app-text, #0f172a)';
+        quickBtn.style.fontSize = '16px';
+        quickBtn.style.lineHeight = '1';
+        quickBtn.style.padding = '2px 4px';
+        quickBtn.style.display = 'inline-flex';
+        quickBtn.style.alignItems = 'center';
+        var qIcon = document.createElement('i');
+        qIcon.className = 'bi bi-plus-lg';
+        qIcon.setAttribute('aria-hidden', 'true');
+        quickBtn.appendChild(qIcon);
+        wrap.appendChild(quickBtn);
+      }
+
+      firstTd.appendChild(wrap);
+    }
+
     function syncRowIdentity(tr, row) {
+      var wasNew = tr.getAttribute('data-is-new') === '1';
       tr.setAttribute('data-row-id', row.id);
       tr.setAttribute('id', 'row-' + row.id);
       tr.setAttribute('data-parent-id', row.parent_id || '');
@@ -851,10 +1808,102 @@
       tr.setAttribute('data-change-type-url', row.change_type_url);
       tr.setAttribute('data-move-url', row.move_url);
       tr.setAttribute('data-delete-url', row.delete_url);
+      tr.setAttribute('draggable', 'true');
+      if (wasNew) {
+        ensureSavedRowActionMenu(tr, row);
+        var hmWrap = tr.querySelector('.js-heading-margin-wrap');
+        if (hmWrap) hmWrap.setAttribute('data-heading-margin-id', row.id);
+        var hcWrap = tr.querySelector('.js-heading-cost-wrap');
+        if (hcWrap) hcWrap.setAttribute('data-heading-cost-subtotal-id', row.id);
+      }
+      if (headingCollapse) {
+        headingCollapse.refresh();
+      }
+    }
+
+    function syncHeadingChoicesInUI() {
+      var headings = [];
+      tbody.querySelectorAll('tr[data-item-type="heading"][data-row-id]').forEach(function (hTr) {
+        var hId = hTr.getAttribute('data-row-id') || '';
+        if (!hId) return;
+        var nameInp = hTr.querySelector('[data-field="name"]');
+        var hName = nameInp ? nameInp.value : '';
+        headings.push({ id: hId, name: hName });
+      });
+
+      tbody.querySelectorAll('tr').forEach(function (rTr) {
+        var sel = rTr.querySelector('select[data-field="parent"]');
+        if (!sel) return;
+        var ownId = rTr.getAttribute('data-row-id') || '';
+        var currentVal = sel.value || rTr.getAttribute('data-parent-id') || '';
+        sel.textContent = '';
+
+        var topOpt = document.createElement('option');
+        topOpt.value = '';
+        topOpt.textContent = '（最上位 / 親なし）';
+        sel.appendChild(topOpt);
+
+        headings.forEach(function (h) {
+          if (ownId && h.id === ownId) return;
+          var opt = document.createElement('option');
+          opt.value = h.id;
+          opt.textContent = h.name;
+          sel.appendChild(opt);
+        });
+
+        var hasCurrent = Array.from(sel.options).some(function (o) { return o.value === currentVal; });
+        sel.value = hasCurrent ? currentVal : '';
+      });
+
+      var ohSel = document.getElementById('id_overhead_parent');
+      if (ohSel) {
+        var ohCur = ohSel.value || '';
+        ohSel.textContent = '';
+        var ohTop = document.createElement('option');
+        ohTop.value = '';
+        ohTop.textContent = '全体（見積全体を対象）';
+        ohSel.appendChild(ohTop);
+        headings.forEach(function (h) {
+          var opt = document.createElement('option');
+          opt.value = h.id;
+          opt.textContent = h.name + ' の配下のみ';
+          ohSel.appendChild(opt);
+        });
+        var ohHas = Array.from(ohSel.options).some(function (o) { return o.value === ohCur; });
+        ohSel.value = ohHas ? ohCur : '';
+      }
+    }
+
+    function syncMoveButtonsInUI() {
+      var groups = {};
+      tbody.querySelectorAll('tr[data-row-id]').forEach(function (rTr) {
+        var pid = rTr.getAttribute('data-parent-id') || '';
+        if (!groups[pid]) groups[pid] = [];
+        groups[pid].push(rTr);
+      });
+      Object.keys(groups).forEach(function (pid) {
+        var sibs = groups[pid];
+        var lastIdx = sibs.length - 1;
+        sibs.forEach(function (sTr, idx) {
+          var upBtn = sTr.querySelector('.js-move-up-btn');
+          var downBtn = sTr.querySelector('.js-move-down-btn');
+          if (upBtn) upBtn.disabled = (idx === 0);
+          if (downBtn) downBtn.disabled = (idx === lastIdx);
+        });
+      });
     }
 
     function applyRowResponse(tr, row, sentPayload, isLatest) {
+      var wasNew = tr.getAttribute('data-is-new') === '1';
       syncRowIdentity(tr, row);
+
+      tr.querySelectorAll('.row-action-popover input[name="name"]').forEach(function (hNameInp) {
+        hNameInp.value = row.name || '';
+      });
+      if (row.item_type === 'heading' || wasNew) {
+        syncHeadingChoicesInUI();
+      }
+      syncMoveButtonsInUI();
 
       var amtEl = tr.querySelector('.js-row-amount');
       if (amtEl) {
@@ -881,11 +1930,15 @@
         var f = inp.getAttribute('data-field');
         if (!f || fieldMap[f] === undefined) return;
         var serverVal = fieldMap[f];
-        var sentVal = sentPayload && sentPayload[f] !== undefined ? String(sentPayload[f]) : inp.value;
-        var touchedSinceSend = (inp.value !== sentVal);
+        var sentVal = sentPayload && sentPayload[f] !== undefined ? String(sentPayload[f]) : getInputRawValue(inp);
+        var touchedSinceSend = (getInputRawValue(inp) !== sentVal);
         inp.setAttribute('data-last-saved', serverVal);
         if (!touchedSinceSend) {
-          inp.value = serverVal;
+          if (inp.classList.contains('js-fmt-currency') || inp.classList.contains('js-fmt-percent')) {
+            formatInputElement(inp, serverVal);
+          } else {
+            inp.value = serverVal;
+          }
         }
       });
 
@@ -911,7 +1964,7 @@
 
       tr.querySelectorAll('.js-cell-input').forEach(function (inp) {
         var f = inp.getAttribute('data-field');
-        if (f) payload[f] = inp.value;
+        if (f) payload[f] = getInputRawValue(inp);
       });
       return payload;
     }
@@ -937,7 +1990,7 @@
       tr.querySelectorAll('.js-cell-input').forEach(function (inp) {
         var prev = inp.getAttribute('data-last-saved');
         if (prev === null) prev = '';
-        if (inp.value !== prev) changed = true;
+        if (getInputRawValue(inp) !== prev) changed = true;
       });
       return changed;
     }
@@ -1056,14 +2109,23 @@
     }
 
     function insertNewRow(opts) {
-      if (!newRowTpl || !tbody) return null;
-      var frag = newRowTpl.content.cloneNode(true);
+      var isHeading = opts && opts.itemType === 'heading';
+      var tpl = isHeading ? newHeadingRowTpl : newRowTpl;
+      if (!tpl || !tbody) return null;
+      var frag = tpl.content.cloneNode(true);
       var tr = frag.querySelector('tr');
       var refRow = opts && opts.refRow;
       var parentId = '';
       var indentPx = 0;
 
-      if (opts && opts.afterId) {
+      if (isHeading && opts && opts.childId) {
+        tr.setAttribute('data-add-child-id', opts.childId);
+        parentId = opts.childId;
+        indentPx = (opts.indentPx || 0) + 20;
+      } else if (isHeading) {
+        parentId = '';
+        indentPx = 0;
+      } else if (opts && opts.afterId) {
         tr.setAttribute('data-add-after-id', opts.afterId);
         if (refRow) {
           parentId = refRow.getAttribute('data-parent-id') || '';
@@ -1104,6 +2166,15 @@
         tbody.appendChild(tr);
       }
       var nameInp = tr.querySelector('[data-field="name"]');
+      if (headingCollapse) {
+        if (parentId) {
+          headingCollapse.expandAncestors(parentId);
+        }
+        headingCollapse.refresh();
+      }
+      tr.querySelectorAll('.js-fmt-currency, .js-fmt-percent').forEach(function (inp) {
+        formatInputElement(inp);
+      });
       if (nameInp) nameInp.focus();
       return tr;
     }
@@ -1157,7 +2228,7 @@
     });
 
     tbody.addEventListener('click', function (ev) {
-      var afterBtn = ev.target.closest('.js-insert-after');
+      var afterBtn = ev.target.closest('.js-insert-after, .js-quick-add-after');
       if (afterBtn) {
         var tr = afterBtn.closest('tr');
         var det = afterBtn.closest('details');
@@ -1179,39 +2250,776 @@
         }
         return;
       }
-      var indentBtn = ev.target.closest('.js-indent-row');
-      if (indentBtn) {
-        if (indentBtn.disabled) return;
-        var trIndent = indentBtn.closest('tr');
-        var targetPid = indentBtn.getAttribute('data-target-parent-id') || '';
-        if (!trIndent || !targetPid) return;
-        trIndent.setAttribute('data-parent-id', targetPid);
-        var pSel1 = trIndent.querySelector('[data-field="parent"]');
-        if (pSel1) pSel1.value = targetPid;
-        saveRow(trIndent, 'parent');
+      var childDetailBtn = ev.target.closest('.js-insert-child-detail');
+      if (childDetailBtn) {
+        var trCD = childDetailBtn.closest('tr');
+        var detCD = childDetailBtn.closest('details');
+        if (detCD) detCD.removeAttribute('open');
+        insertNewRow({
+          childId: childDetailBtn.getAttribute('data-row-id'),
+          indentPx: parseInt(childDetailBtn.getAttribute('data-indent-px') || '0', 10),
+          refRow: trCD
+        });
         return;
       }
-      var outdentBtn = ev.target.closest('.js-outdent-row');
-      if (outdentBtn) {
-        if (outdentBtn.disabled) return;
-        var trOutdent = outdentBtn.closest('tr');
-        if (!trOutdent) return;
-        trOutdent.setAttribute('data-parent-id', '');
-        var pSel2 = trOutdent.querySelector('[data-field="parent"]');
-        if (pSel2) pSel2.value = '';
-        saveRow(trOutdent, 'parent');
+      var childHeadingBtn = ev.target.closest('.js-insert-child-heading');
+      if (childHeadingBtn) {
+        var trCH = childHeadingBtn.closest('tr');
+        var detCH = childHeadingBtn.closest('details');
+        if (detCH) detCH.removeAttribute('open');
+        insertNewRow({
+          itemType: 'heading',
+          childId: childHeadingBtn.getAttribute('data-row-id'),
+          indentPx: parseInt(childHeadingBtn.getAttribute('data-indent-px') || '0', 10),
+          refRow: trCH
+        });
         return;
       }
       var cancelBtn = ev.target.closest('.js-remove-unsaved');
       if (cancelBtn) {
         var tr3 = cancelBtn.closest('tr');
-        if (tr3 && tr3.getAttribute('data-is-new') === '1') tr3.remove();
+        if (tr3 && tr3.getAttribute('data-is-new') === '1') {
+          tr3.remove();
+          if (headingCollapse) headingCollapse.refresh();
+        }
       }
     });
+
+    // まとめて見出し配下へ移動
+    var bulkMoveOpenBtn = document.getElementById('btn-bulk-move-open');
+    var bulkMoveCountEl = document.getElementById('bulk-move-count');
+    var bulkMoveModal = document.getElementById('bulkMoveModal');
+    var bulkMoveDestList = document.getElementById('bulk-move-dest-list');
+    var bulkMoveErrEl = document.getElementById('bulk-move-error');
+    var bulkMoveCancelBtn = document.getElementById('btn-bulk-move-cancel');
+    var bulkMoveSubmitBtn = document.getElementById('btn-bulk-move-submit');
+
+    var selectionSummaryBar = document.getElementById('selection-summary-bar');
+    var canViewCostFlag = card.getAttribute('data-can-view-cost') === '1';
+
+    function getSelectedRowIds() {
+      var ids = [];
+      tbody.querySelectorAll('.js-row-select-cb:checked').forEach(function (cb) {
+        var rid = cb.getAttribute('data-row-id') || cb.value || '';
+        if (rid) ids.push(rid);
+      });
+      return ids;
+    }
+
+    function syncAllHeadingCheckboxStates() {
+      var rows = Array.from(tbody.querySelectorAll('tr[data-row-id]'));
+      var childrenMap = {};
+      rows.forEach(function (r) {
+        var pid = r.getAttribute('data-parent-id') || '';
+        if (!childrenMap[pid]) childrenMap[pid] = [];
+        childrenMap[pid].push(r);
+      });
+      // 最深の見出しから上に向かって状態を確定する
+      var headingRows = rows.filter(function (r) {
+        return r.getAttribute('data-item-type') === 'heading';
+      }).sort(function (a, b) {
+        var da = parseInt(a.getAttribute('data-indent-px') || '0', 10);
+        var db = parseInt(b.getAttribute('data-indent-px') || '0', 10);
+        return db - da;
+      });
+      headingRows.forEach(function (hTr) {
+        var hid = hTr.getAttribute('data-row-id') || '';
+        var hCb = hTr.querySelector('.js-row-select-cb');
+        var children = childrenMap[hid] || [];
+        if (!hCb || !children.length) {
+          if (hCb) hCb.indeterminate = false;
+          return;
+        }
+        var allChecked = true;
+        var anySelected = false;
+        children.forEach(function (cTr) {
+          var cCb = cTr.querySelector('.js-row-select-cb');
+          if (!cCb) return;
+          if (cCb.checked && !cCb.indeterminate) {
+            anySelected = true;
+          } else if (cCb.indeterminate) {
+            anySelected = true;
+            allChecked = false;
+          } else {
+            allChecked = false;
+          }
+        });
+        if (allChecked) {
+          hCb.checked = true;
+          hCb.indeterminate = false;
+        } else if (anySelected) {
+          hCb.checked = false;
+          hCb.indeterminate = true;
+        } else {
+          hCb.checked = false;
+          hCb.indeterminate = false;
+        }
+      });
+    }
+
+    function setDescendantCheckboxes(headingId, checked) {
+      tbody.querySelectorAll('tr[data-parent-id="' + headingId + '"]').forEach(function (cTr) {
+        var cCb = cTr.querySelector('.js-row-select-cb');
+        if (cCb) {
+          cCb.checked = checked;
+          cCb.indeterminate = false;
+        }
+        if (cTr.getAttribute('data-item-type') === 'heading') {
+          var cid = cTr.getAttribute('data-row-id') || '';
+          if (cid) setDescendantCheckboxes(cid, checked);
+        }
+      });
+    }
+
+    function updateSelectionSummary() {
+      if (!selectionSummaryBar) return;
+      var count = 0;
+      var sellTotal = 0;
+      var costTotal = 0;
+      var hasMissingCost = false;
+
+      tbody.querySelectorAll('tr[data-row-id]').forEach(function (rTr) {
+        var cb = rTr.querySelector('.js-row-select-cb');
+        if (!cb || !cb.checked) return;
+        var itype = rTr.getAttribute('data-item-type') || '';
+        if (itype === 'heading') return;
+        count += 1;
+
+        if (itype === 'detail' || itype === 'discount') {
+          var amtEl = rTr.querySelector('.js-row-amount');
+          var rawAmt = amtEl ? parseRawNumeric(amtEl.textContent) : '';
+          var numAmt = Number(rawAmt);
+          if (isFinite(numAmt) && rawAmt !== '') sellTotal += numAmt;
+        }
+        if (canViewCostFlag && itype === 'detail') {
+          var caEl = rTr.querySelector('.js-row-cost-amount');
+          var rawCost = caEl ? parseRawNumeric(caEl.textContent) : '';
+          if (rawCost === '' || rawCost === '-') {
+            if (rTr.getAttribute('data-is-overhead') !== '1') {
+              hasMissingCost = true;
+            }
+          } else {
+            var numCost = Number(rawCost);
+            if (isFinite(numCost)) costTotal += numCost;
+          }
+        }
+      });
+
+      if (count === 0) {
+        selectionSummaryBar.style.display = 'none';
+        selectionSummaryBar.textContent = '';
+        var fwSumZero = document.getElementById('fw-selection-summary');
+        if (fwSumZero) {
+          fwSumZero.textContent = '選択中: 0件（行のチェックボックスで選択できます）';
+        }
+        var fwMarginGuideZero = document.getElementById('fw-margin-guidance');
+        if (fwMarginGuideZero) {
+          fwMarginGuideZero.textContent = '下の表で粗利率を変更したい明細行にチェックを入れてください。';
+        }
+        return;
+      }
+      var checkedDetailCount = tbody.querySelectorAll('.js-bulk-margin-cb:checked').length;
+      var fwMarginGuide = document.getElementById('fw-margin-guidance');
+      if (fwMarginGuide) {
+        fwMarginGuide.textContent = checkedDetailCount > 0
+          ? ('選択中の明細 ' + checkedDetailCount + '件 の粗利率を一括変更します。')
+          : '下の表で粗利率を変更したい明細行にチェックを入れてください。';
+      }
+
+      selectionSummaryBar.textContent = '';
+      var items = [
+        '選択中: ' + count + '件',
+        '売値 ' + formatCurrencyDisplay(sellTotal)
+      ];
+      if (canViewCostFlag) {
+        items.push('原価 ' + formatCurrencyDisplay(costTotal) + (hasMissingCost ? '（未入力あり）' : ''));
+        var gp = sellTotal - costTotal;
+        var gm = sellTotal > 0 ? ((gp / sellTotal) * 100).toFixed(2) + '%' : '-';
+        items.push('粗利額 ' + formatCurrencyDisplay(gp));
+        items.push('粗利率 ' + gm);
+      }
+      items.forEach(function (txt, idx) {
+        var sp = document.createElement('span');
+        if (idx === 0) sp.style.fontWeight = '700';
+        sp.textContent = txt;
+        selectionSummaryBar.appendChild(sp);
+      });
+      selectionSummaryBar.style.display = 'flex';
+      var fwSum = document.getElementById('fw-selection-summary');
+      if (fwSum) {
+        fwSum.textContent = items.join('　');
+      }
+    }
+
+    function updateBulkMoveButton() {
+      var ids = getSelectedRowIds();
+      if (bulkMoveCountEl) bulkMoveCountEl.textContent = String(ids.length);
+      if (bulkMoveOpenBtn) bulkMoveOpenBtn.disabled = (ids.length === 0);
+      updateSelectionSummary();
+    }
+
+    tbody.addEventListener('change', function (ev) {
+      if (ev.target && ev.target.classList.contains('js-row-select-cb')) {
+        var tr = ev.target.closest('tr');
+        if (tr && tr.getAttribute('data-item-type') === 'heading') {
+          var hid = tr.getAttribute('data-row-id') || '';
+          if (hid) setDescendantCheckboxes(hid, ev.target.checked);
+        }
+        syncAllHeadingCheckboxStates();
+        updateBulkMoveButton();
+      }
+    });
+    updateBulkMoveButton();
+
+    if (bulkMoveOpenBtn && bulkMoveModal && bulkMoveDestList) {
+      bulkMoveOpenBtn.addEventListener('click', function () {
+        var selectedIds = getSelectedRowIds();
+        if (!selectedIds.length) return;
+        var selectedSet = new Set(selectedIds);
+        var rows = Array.from(tbody.querySelectorAll('tr[data-row-id]'));
+        var byId = {};
+        var childrenMap = {};
+        rows.forEach(function (r) {
+          var rid = r.getAttribute('data-row-id') || '';
+          var pid = r.getAttribute('data-parent-id') || '';
+          byId[rid] = r;
+          if (!childrenMap[pid]) childrenMap[pid] = [];
+          childrenMap[pid].push(rid);
+        });
+
+        function hasSelectedAncestor(rid) {
+          var cur = byId[rid] ? (byId[rid].getAttribute('data-parent-id') || '') : '';
+          var guard = 0;
+          while (cur && guard < 30) {
+            guard += 1;
+            if (selectedSet.has(cur)) return true;
+            cur = byId[cur] ? (byId[cur].getAttribute('data-parent-id') || '') : '';
+          }
+          return false;
+        }
+
+        var roots = selectedIds.filter(function (rid) { return !hasSelectedAncestor(rid); });
+        var excludedIds = new Set();
+        function markSubtree(rid) {
+          excludedIds.add(rid);
+          (childrenMap[rid] || []).forEach(markSubtree);
+        }
+        roots.forEach(markSubtree);
+
+        function subtreeMaxRelDepth(rid) {
+          var cids = childrenMap[rid] || [];
+          if (!cids.length) return 1;
+          return 1 + Math.max.apply(null, cids.map(subtreeMaxRelDepth));
+        }
+        var maxRel = Math.max.apply(null, roots.map(subtreeMaxRelDepth));
+
+        bulkMoveDestList.textContent = '';
+        if (bulkMoveErrEl) {
+          bulkMoveErrEl.textContent = '';
+          bulkMoveErrEl.style.display = 'none';
+        }
+
+        function addDestOption(val, labelText, indentPx, disabledReason, checked) {
+          var lbl = document.createElement('label');
+          lbl.style.display = 'flex';
+          lbl.style.alignItems = 'center';
+          lbl.style.gap = '8px';
+          lbl.style.padding = '6px 8px';
+          lbl.style.paddingLeft = String(8 + indentPx) + 'px';
+          lbl.style.fontSize = '14px';
+          lbl.style.color = disabledReason ? 'var(--app-muted, #64748b)' : 'var(--app-text, #0f172a)';
+          lbl.style.cursor = disabledReason ? 'not-allowed' : 'pointer';
+          lbl.style.borderRadius = '4px';
+
+          var radio = document.createElement('input');
+          radio.type = 'radio';
+          radio.name = 'bulk_move_dest';
+          radio.value = val;
+          if (disabledReason) radio.disabled = true;
+          if (checked && !disabledReason) radio.checked = true;
+          lbl.appendChild(radio);
+
+          var span = document.createElement('span');
+          span.textContent = disabledReason ? (labelText + '（' + disabledReason + '）') : labelText;
+          lbl.appendChild(span);
+          bulkMoveDestList.appendChild(lbl);
+        }
+
+        addDestOption('', '見出しなし（最上位）', 0, '', true);
+        rows.forEach(function (r) {
+          if (r.getAttribute('data-item-type') !== 'heading') return;
+          var hid = r.getAttribute('data-row-id') || '';
+          if (!hid || excludedIds.has(hid)) return;
+          var indentPx = parseInt(r.getAttribute('data-indent-px') || '0', 10);
+          var destDepth = Math.round(indentPx / 20) + 1;
+          var nameInp = r.querySelector('[data-field="name"]');
+          var hName = nameInp ? nameInp.value : r.textContent.trim();
+          var reason = (destDepth + maxRel > maxDepth) ? (maxDepth + '段を超えるため') : '';
+          addDestOption(hid, hName, indentPx, reason, false);
+        });
+
+        bulkMoveModal.hidden = false;
+      });
+    }
+
+    if (bulkMoveCancelBtn && bulkMoveModal) {
+      bulkMoveCancelBtn.addEventListener('click', function () {
+        bulkMoveModal.hidden = true;
+      });
+    }
+
+    if (bulkMoveSubmitBtn && bulkMoveModal) {
+      bulkMoveSubmitBtn.addEventListener('click', function () {
+        if (!bulkMoveUrl) return;
+        var selectedIds = getSelectedRowIds();
+        var checkedRadio = bulkMoveModal.querySelector('input[name="bulk_move_dest"]:checked');
+        var targetParentId = checkedRadio ? checkedRadio.value : '';
+        bulkMoveSubmitBtn.disabled = true;
+        fetch(bulkMoveUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRFToken': csrfToken
+          },
+          body: JSON.stringify({
+            item_ids: selectedIds,
+            target_parent_id: targetParentId
+          })
+        })
+          .then(function (res) {
+            return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+          })
+          .then(function (result) {
+            bulkMoveSubmitBtn.disabled = false;
+            if (!result.ok || !result.json.ok) {
+              if (bulkMoveErrEl) {
+                bulkMoveErrEl.textContent = (result.json && result.json.error) || '移動に失敗しました。';
+                bulkMoveErrEl.style.display = 'block';
+              }
+              return;
+            }
+            window.location.reload();
+          })
+          .catch(function () {
+            bulkMoveSubmitBtn.disabled = false;
+            if (bulkMoveErrEl) {
+              bulkMoveErrEl.textContent = '通信エラーにより移動できませんでした。';
+              bulkMoveErrEl.style.display = 'block';
+            }
+          });
+      });
+    }
+
+    // 下部の「保存して詳細へ」ボタン
+    var saveReturnBtn = document.getElementById('btn-save-and-return');
+    if (saveReturnBtn) {
+      saveReturnBtn.addEventListener('click', function () {
+        var returnUrl = saveReturnBtn.getAttribute('data-return-url') || '';
+        if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('js-cell-input')) {
+          document.activeElement.blur();
+        }
+        tbody.querySelectorAll('tr').forEach(function (rTr) {
+          if (rowHasChanges(rTr)) {
+            saveRow(rTr, '');
+          }
+        });
+        saveReturnBtn.disabled = true;
+        saveQueue.then(function () {
+          if (returnUrl) window.location.href = returnUrl;
+        }, function () {
+          saveReturnBtn.disabled = false;
+        });
+      });
+    }
+
+    // ドラッグ＆ドロップで行を並べ替え（見出しは配下ごと、別見出し配下への移動も対応）
+    if (reorderUrl) {
+      var armedRow = null;
+      var dragTr = null;
+      var dragSubtreeRows = [];
+      var dragSubtreeIds = new Set();
+      var dragMaxRelDepth = 1;
+      var dropTargetTr = null;
+      var dropMode = '';
+
+      function clearDropMarkers() {
+        tbody.querySelectorAll('tr').forEach(function (r) {
+          r.classList.remove('misoca-drag-over-top', 'misoca-drag-over-bottom', 'misoca-drag-over-into');
+        });
+      }
+
+      function computeSubtreeRows(rootTr) {
+        var list = [rootTr];
+        var last = findSubtreeLastRow(rootTr);
+        var cur = rootTr.nextElementSibling;
+        while (cur && rootTr !== last) {
+          list.push(cur);
+          if (cur === last) break;
+          cur = cur.nextElementSibling;
+        }
+        return list;
+      }
+
+      function computeMaxRelDepth(rootId) {
+        var maxD = 1;
+        function walk(pid, d) {
+          if (d > maxD) maxD = d;
+          tbody.querySelectorAll('tr[data-parent-id="' + pid + '"]').forEach(function (c) {
+            var cid = c.getAttribute('data-row-id') || '';
+            if (cid) walk(cid, d + 1);
+          });
+        }
+        walk(rootId, 1);
+        return maxD;
+      }
+
+      function getRowDepth(tr) {
+        var indentPx = parseInt(tr.getAttribute('data-indent-px') || '0', 10);
+        return Math.round(indentPx / 20) + 1;
+      }
+
+      tbody.addEventListener('mousedown', function (ev) {
+        var handle = ev.target.closest('.js-drag-handle');
+        armedRow = handle ? handle.closest('tr') : null;
+      });
+      document.addEventListener('mouseup', function () {
+        armedRow = null;
+      });
+
+      tbody.addEventListener('dragstart', function (ev) {
+        var tr = ev.target.closest('tr[data-row-id]');
+        if (!tr || tr.hidden || armedRow !== tr) {
+          ev.preventDefault();
+          return;
+        }
+        dragTr = tr;
+        dragSubtreeRows = computeSubtreeRows(tr);
+        dragSubtreeIds = new Set(dragSubtreeRows.map(function (r) { return r.getAttribute('data-row-id') || ''; }));
+        dragMaxRelDepth = computeMaxRelDepth(tr.getAttribute('data-row-id') || '');
+        tr.classList.add('misoca-dragging');
+        if (ev.dataTransfer) {
+          ev.dataTransfer.effectAllowed = 'move';
+          ev.dataTransfer.setData('text/plain', tr.getAttribute('data-row-id') || '');
+        }
+      });
+
+      tbody.addEventListener('dragover', function (ev) {
+        if (!dragTr) return;
+        var targetTr = ev.target.closest('tr[data-row-id]');
+        clearDropMarkers();
+        dropTargetTr = null;
+        dropMode = '';
+        if (!targetTr || targetTr.hidden) return;
+        var targetId = targetTr.getAttribute('data-row-id') || '';
+        if (!targetId || dragSubtreeIds.has(targetId)) return;
+
+        var dragParentId = dragTr.getAttribute('data-parent-id') || '';
+        var targetParentId = targetTr.getAttribute('data-parent-id') || '';
+        var isTargetHeading = targetTr.getAttribute('data-item-type') === 'heading';
+        var newParentId = targetParentId;
+        var destDepth = 0;
+
+        if (isTargetHeading && targetId !== dragParentId) {
+          dropMode = 'into';
+          newParentId = targetId;
+          destDepth = getRowDepth(targetTr);
+        } else {
+          newParentId = targetParentId;
+          if (newParentId) {
+            var pTr = tbody.querySelector('tr[data-row-id="' + newParentId + '"]');
+            destDepth = pTr ? getRowDepth(pTr) : 1;
+          }
+          var rect = targetTr.getBoundingClientRect();
+          dropMode = (ev.clientY < rect.top + rect.height / 2) ? 'before' : 'after';
+        }
+
+        if (destDepth + dragMaxRelDepth > maxDepth) {
+          if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'none';
+          setStatus('最大 ' + maxDepth + ' 段を超えるため移動できません', true);
+          return;
+        }
+
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+        dropTargetTr = targetTr;
+        if (dropMode === 'into') {
+          targetTr.classList.add('misoca-drag-over-into');
+        } else if (dropMode === 'before') {
+          targetTr.classList.add('misoca-drag-over-top');
+        } else {
+          targetTr.classList.add('misoca-drag-over-bottom');
+        }
+      });
+
+      tbody.addEventListener('drop', function (ev) {
+        if (!dragTr || !dropTargetTr || !dropMode) return;
+        ev.preventDefault();
+        var dragId = dragTr.getAttribute('data-row-id') || '';
+        var dragParentId = dragTr.getAttribute('data-parent-id') || '';
+        var targetId = dropTargetTr.getAttribute('data-row-id') || '';
+        var newParentId = (dropMode === 'into') ? targetId : (dropTargetTr.getAttribute('data-parent-id') || '');
+        var sameParent = (newParentId === dragParentId);
+
+        var siblings = Array.from(tbody.querySelectorAll('tr[data-row-id]')).filter(function (r) {
+          var rid = r.getAttribute('data-row-id') || '';
+          return (r.getAttribute('data-parent-id') || '') === newParentId && rid !== dragId;
+        }).map(function (r) { return r.getAttribute('data-row-id') || ''; });
+
+        var orderedIds = [];
+        if (dropMode === 'into') {
+          orderedIds = siblings.concat([dragId]);
+        } else {
+          siblings.forEach(function (sid) {
+            if (sid === targetId && dropMode === 'before') orderedIds.push(dragId);
+            orderedIds.push(sid);
+            if (sid === targetId && dropMode === 'after') orderedIds.push(dragId);
+          });
+          if (orderedIds.indexOf(dragId) === -1) orderedIds.push(dragId);
+        }
+
+        if (sameParent) {
+          var refNode = (dropMode === 'before') ? dropTargetTr : findSubtreeLastRow(dropTargetTr).nextSibling;
+          dragSubtreeRows.forEach(function (r) {
+            tbody.insertBefore(r, refNode);
+          });
+          syncMoveButtonsInUI();
+          if (headingCollapse) headingCollapse.refresh();
+        }
+
+        clearDropMarkers();
+        setStatus('並び順を保存中...', false);
+        fetch(reorderUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRFToken': csrfToken
+          },
+          body: JSON.stringify({
+            parent_id: newParentId,
+            ordered_ids: orderedIds
+          })
+        })
+          .then(function (res) {
+            return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+          })
+          .then(function (result) {
+            if (!result.ok || !result.json.ok) {
+              setStatus((result.json && result.json.error) || '並び順の更新に失敗しました', true);
+              window.location.reload();
+              return;
+            }
+            if (!sameParent) {
+              window.location.reload();
+            } else {
+              setStatus('並び順を保存しました', false);
+            }
+          })
+          .catch(function () {
+            setStatus('通信エラーにより並び順を保存できませんでした', true);
+          });
+      });
+
+      tbody.addEventListener('dragend', function () {
+        if (dragTr) dragTr.classList.remove('misoca-dragging');
+        clearDropMarkers();
+        armedRow = null;
+        dragTr = null;
+        dragSubtreeRows = [];
+        dragSubtreeIds = new Set();
+        dropTargetTr = null;
+        dropMode = '';
+      });
+    }
 
     if (addBottomBtn) {
       addBottomBtn.addEventListener('click', function () {
         insertNewRow({});
+      });
+    }
+    if (addHeadingBtn) {
+      addHeadingBtn.addEventListener('click', function () {
+        insertNewRow({ itemType: 'heading' });
+      });
+    }
+
+    if (suggestUrl) {
+      var suggestMenu = null;
+      var suggestWrap = null;
+      var suggestTr = null;
+      var suggestItems = [];
+      var suggestIdx = -1;
+      var suggestTimer = null;
+      var suggestSeq = 0;
+
+      function closeSuggestMenu() {
+        if (suggestTimer) {
+          clearTimeout(suggestTimer);
+          suggestTimer = null;
+        }
+        if (suggestMenu && suggestMenu.parentNode) {
+          suggestMenu.parentNode.removeChild(suggestMenu);
+        }
+        suggestMenu = null;
+        suggestWrap = null;
+        suggestTr = null;
+        suggestItems = [];
+        suggestIdx = -1;
+      }
+
+      function highlightSuggestOption(idx) {
+        if (!suggestMenu) return;
+        var opts = suggestMenu.querySelectorAll('.item-suggest-option');
+        opts.forEach(function (el, i) {
+          el.classList.toggle('is-active', i === idx);
+        });
+        if (idx >= 0 && opts[idx]) {
+          opts[idx].scrollIntoView({ block: 'nearest' });
+        }
+      }
+
+      function applySuggestItem(tr, item) {
+        if (!tr || !item) return;
+        var nameInp = tr.querySelector('[data-field="name"]');
+        var unitInp = tr.querySelector('[data-field="unit"]');
+        var priceInp = tr.querySelector('[data-field="unit_price"]');
+        var taxSel = tr.querySelector('[data-field="tax_category"]');
+        var costInp = tr.querySelector('[data-field="cost_unit_price"]');
+
+        if (nameInp) nameInp.value = item.name || '';
+        if (unitInp) unitInp.value = item.unit || '';
+        if (priceInp) formatInputElement(priceInp, item.unit_price || '');
+        if (taxSel && item.tax_category) {
+          var hasOpt = Array.from(taxSel.options).some(function (o) {
+            return o.value === String(item.tax_category);
+          });
+          if (hasOpt) taxSel.value = String(item.tax_category);
+        }
+        if (costInp && item.cost_unit_price !== undefined) {
+          formatInputElement(costInp, item.cost_unit_price);
+        }
+        closeSuggestMenu();
+        saveRow(tr, 'unit_price');
+      }
+
+      function renderSuggestMenu(wrap, tr, items) {
+        closeSuggestMenu();
+        if (!items || !items.length) return;
+        var menu = document.createElement('div');
+        menu.className = 'item-suggest-menu';
+        menu.setAttribute('role', 'listbox');
+
+        items.forEach(function (item) {
+          var opt = document.createElement('div');
+          opt.className = 'item-suggest-option';
+          opt.setAttribute('role', 'option');
+
+          var title = document.createElement('div');
+          title.className = 'item-suggest-title';
+          title.textContent = item.name;
+          opt.appendChild(title);
+
+          var meta = document.createElement('div');
+          meta.className = 'item-suggest-meta';
+          var parts = [];
+          if (item.model_number) parts.push('型番: ' + item.model_number);
+          if (item.maker_name) parts.push(item.maker_name);
+          if (item.unit_price_display) parts.push('単価: ' + item.unit_price_display);
+          if (item.unit) parts.push('単位: ' + item.unit);
+          if (item.cost_unit_price_display) parts.push('仕入: ' + item.cost_unit_price_display);
+          parts.forEach(function (p) {
+            var sp = document.createElement('span');
+            sp.textContent = p;
+            meta.appendChild(sp);
+          });
+          opt.appendChild(meta);
+
+          opt.addEventListener('mousedown', function (ev) {
+            ev.preventDefault();
+            applySuggestItem(tr, item);
+          });
+          menu.appendChild(opt);
+        });
+
+        wrap.appendChild(menu);
+        suggestMenu = menu;
+        suggestWrap = wrap;
+        suggestTr = tr;
+        suggestItems = items;
+        suggestIdx = -1;
+      }
+
+      tbody.addEventListener('input', function (ev) {
+        var inp = ev.target.closest('[data-field="name"]');
+        if (!inp) return;
+        var tr = inp.closest('tr');
+        if (!tr || tr.getAttribute('data-item-type') !== 'detail') {
+          closeSuggestMenu();
+          return;
+        }
+        var wrap = inp.closest('.item-suggest-wrap');
+        if (!wrap) return;
+        var q = inp.value.trim();
+        if (!q) {
+          closeSuggestMenu();
+          return;
+        }
+        if (suggestTimer) clearTimeout(suggestTimer);
+        var mySeq = ++suggestSeq;
+        suggestTimer = setTimeout(function () {
+          var sep = suggestUrl.indexOf('?') >= 0 ? '&' : '?';
+          fetch(suggestUrl + sep + 'q=' + encodeURIComponent(q), {
+            headers: {
+              'Accept': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest'
+            }
+          })
+            .then(function (res) { return res.ok ? res.json() : null; })
+            .then(function (data) {
+              if (mySeq !== suggestSeq) return;
+              if (!data || !data.ok || !Array.isArray(data.items) || document.activeElement !== inp) {
+                closeSuggestMenu();
+                return;
+              }
+              renderSuggestMenu(wrap, tr, data.items);
+            })
+            .catch(function () {
+              if (mySeq === suggestSeq) closeSuggestMenu();
+            });
+        }, 220);
+      });
+
+      tbody.addEventListener('keydown', function (ev) {
+        if (!suggestMenu || !suggestItems.length) return;
+        var inp = ev.target.closest('[data-field="name"]');
+        if (!inp || !suggestWrap || !suggestWrap.contains(inp)) return;
+
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          suggestIdx = (suggestIdx + 1) % suggestItems.length;
+          highlightSuggestOption(suggestIdx);
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          suggestIdx = suggestIdx <= 0 ? suggestItems.length - 1 : suggestIdx - 1;
+          highlightSuggestOption(suggestIdx);
+        } else if (ev.key === 'Enter' && suggestIdx >= 0) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          applySuggestItem(suggestTr, suggestItems[suggestIdx]);
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeSuggestMenu();
+        }
+      }, true);
+
+      document.addEventListener('click', function (ev) {
+        if (suggestWrap && !suggestWrap.contains(ev.target)) {
+          closeSuggestMenu();
+        }
       });
     }
     {% endif %}

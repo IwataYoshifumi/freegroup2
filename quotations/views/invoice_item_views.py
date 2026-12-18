@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.views import View
 
 from back_navigator.back_navigator import BackNavigator
+from quotations.checks import get_document_item_max_depth
 from quotations.currencies import format_currency_amount, get_currency_decimal_places
 from quotations.forms.invoice_items import InvoiceItemForm
 from quotations.forms.quotation_items import (
@@ -25,11 +26,12 @@ from quotations.models import (
     Item,
     TaxCategory,
 )
-from quotations.permissions import can_edit_invoice
+from quotations.permissions import can_edit_invoice, can_view_item_list
 from quotations.services import (
     add_invoice_item,
     add_invoice_item_from_catalog,
     build_invoice_item_tree_rows,
+    build_item_category_tree_rows,
     calculate_document_totals,
     delete_invoice_item,
     has_invoice_item_price_changed,
@@ -39,9 +41,15 @@ from quotations.services import (
 )
 from quotations.views.invoice_views import _InvoiceObjectMixin
 from quotations.views.quotation_item_views import (
+    _bulk_move_document_items,
+    _compute_indent_state,
+    _extract_bulk_move_payload,
     _extract_post_data,
+    _extract_reorder_payload,
     _format_form_errors_text,
     _is_ajax_request,
+    _reorder_document_items,
+    _resolve_add_target_parent,
 )
 
 
@@ -186,11 +194,17 @@ def _build_invoice_items_editor_context(request, invoice, *, back: BackNavigator
     for tr in tree_rows:
         children_map.setdefault(tr.item.parent_id, []).append(tr.item.id)
 
-    def _descendant_count(node_id) -> int:
+    def _descendant_info(node_id) -> tuple[int, int]:
         desc_count = 0
+        max_rel_depth = 1
         for cid in children_map.get(node_id, []):
-            desc_count += 1 + _descendant_count(cid)
-        return desc_count
+            c_desc, c_rel_depth = _descendant_info(cid)
+            desc_count += 1 + c_desc
+            if 1 + c_rel_depth > max_rel_depth:
+                max_rel_depth = 1 + c_rel_depth
+        return desc_count, max_rel_depth
+
+    max_depth = get_document_item_max_depth()
 
     calc_error = None
     totals = None
@@ -211,6 +225,7 @@ def _build_invoice_items_editor_context(request, invoice, *, back: BackNavigator
 
     rows = []
     prev_heading = None
+    prev_heading_depth = 0
     for tr in tree_rows:
         it = tr.item
         is_heading = it.item_type == DocumentItemType.HEADING
@@ -233,17 +248,21 @@ def _build_invoice_items_editor_context(request, invoice, *, back: BackNavigator
             unit_price_disp = format_currency_amount(it.unit_price, invoice.currency)
 
         can_up, can_down = move_flags.get(it.id, (False, False))
-        desc_cnt = _descendant_count(it.id)
-        can_indent = bool(
-            can_edit_items
-            and not is_heading
-            and prev_heading is not None
-            and it.parent_id != prev_heading.id
+        desc_cnt, subtree_max_rel_depth = _descendant_info(it.id)
+        can_indent, indent_target_parent_id, indent_disabled_reason = _compute_indent_state(
+            is_editable=can_edit_items,
+            is_heading=is_heading,
+            item=it,
+            prev_heading=prev_heading,
+            prev_heading_depth=prev_heading_depth,
+            subtree_max_rel_depth=subtree_max_rel_depth,
+            max_depth=max_depth,
         )
-        indent_target_parent_id = str(prev_heading.id) if can_indent else ""
         can_outdent = bool(can_edit_items and it.parent_id is not None)
+        can_add_child_heading = bool(can_edit_items and is_heading and tr.depth < max_depth - 1)
         if is_heading:
             prev_heading = it
+            prev_heading_depth = tr.depth
 
         rows.append(
             {
@@ -255,6 +274,8 @@ def _build_invoice_items_editor_context(request, invoice, *, back: BackNavigator
                 "is_discount": is_discount,
                 "is_note": is_note,
                 "is_editable_row": can_edit_items,
+                "can_add_child_heading": can_add_child_heading,
+                "indent_disabled_reason": indent_disabled_reason,
                 "quantity_input": format_decimal_for_input(it.quantity),
                 "unit_price_input": (
                     format_decimal_for_input(it.unit_price, dec_places)
@@ -324,6 +345,13 @@ def _build_invoice_items_editor_context(request, invoice, *, back: BackNavigator
     pick_item_search_url = (
         reverse("quotations:item_search") + "?" + urlencode({"invoice_id": str(invoice.pk)})
     )
+    item_suggest_url = (
+        reverse("quotations:item_search_suggest")
+        + "?"
+        + urlencode({"invoice_id": str(invoice.pk)})
+        if can_view_item_list(request.user)
+        else ""
+    )
 
     return {
         "doc": invoice,
@@ -334,16 +362,21 @@ def _build_invoice_items_editor_context(request, invoice, *, back: BackNavigator
         "doc_detail_url": reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk}),
         "doc_detail_label": "請求詳細へ戻る",
         "item_add_url": reverse("quotations:invoice_item_add", kwargs={"pk": invoice.pk}),
+        "bulk_move_url": reverse("quotations:invoice_item_bulk_move", kwargs={"pk": invoice.pk}),
+        "reorder_url": reverse("quotations:invoice_item_reorder", kwargs={"pk": invoice.pk}),
         "pick_item_search_url": pick_item_search_url,
+        "item_suggest_url": item_suggest_url,
         "show_quotation_item_tools": False,
         "rows": rows,
         "can_edit_items": can_edit_items,
         "can_view_cost": False,
         "can_edit_deal_header": can_edit_invoice(request.user, invoice) and can_edit_items,
         "active_taxes": active_taxes,
+        "item_categories": build_item_category_tree_rows(active_only=True),
         "default_tax_id": str(default_tax.pk) if default_tax is not None else "",
         "heading_choices": heading_choices,
         "decimal_step": "1" if dec_places <= 0 else "0.01",
+        "max_depth": max_depth,
         "calc_error": calc_error,
         "subtotal_display": subtotal_disp,
         "tax_display": tax_disp,
@@ -496,18 +529,9 @@ class InvoiceItemAddView(_InvoiceObjectMixin, View):
         form = InvoiceItemForm(data, invoice=invoice)
         if form.is_valid():
             cd = form.cleaned_data
-            if cd["item_type"] == DocumentItemType.HEADING:
-                target_parent = None
-            elif child_parent is not None:
-                target_parent = child_parent
-            elif after_item is not None:
-                target_parent = (
-                    after_item
-                    if after_item.item_type == DocumentItemType.HEADING
-                    else after_item.parent
-                )
-            else:
-                target_parent = cd.get("parent")
+            target_parent = _resolve_add_target_parent(
+                cd, child_parent=child_parent, after_item=after_item
+            )
             try:
                 with transaction.atomic():
                     new_row = add_invoice_item(
@@ -911,3 +935,67 @@ class InvoiceItemRefreshPriceView(_InvoiceObjectMixin, View):
         except ValidationError as exc:
             messages.error(request, " / ".join(exc.messages))
         return redirect(_build_invoice_items_url(request, invoice, anchor_item_id=row.pk))
+
+
+class InvoiceItemBulkMoveView(_InvoiceObjectMixin, View):
+    """請求明細で複数行を選択し、指定見出し（または最上位）の配下末尾へまとめて移動する。"""
+
+    required_permission_func = staticmethod(can_edit_invoice)
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.status != InvoiceStatus.DRAFT:
+            return JsonResponse(
+                {"ok": False, "error": "確定済みの請求書の明細は変更できません。"},
+                status=400,
+            )
+        raw_ids, target_parent_id = _extract_bulk_move_payload(request)
+        tree_rows = build_invoice_item_tree_rows(invoice)
+        try:
+            _bulk_move_document_items(
+                invoice,
+                doc_filter_kwargs={"invoice": invoice},
+                item_model=InvoiceItem,
+                tree_rows=tree_rows,
+                reorder_fn=reorder_invoice_items,
+                user=request.user,
+                raw_item_ids=raw_ids,
+                raw_target_parent_id=target_parent_id,
+            )
+            return JsonResponse({"ok": True, "message": "選択した行を移動しました。"})
+        except ValidationError as exc:
+            return JsonResponse(
+                {"ok": False, "error": " / ".join(exc.messages)},
+                status=400,
+            )
+
+
+class InvoiceItemReorderView(_InvoiceObjectMixin, View):
+    """ドラッグ＆ドロップによる請求明細の並べ替え（同一階層・親変更両対応）。"""
+
+    required_permission_func = staticmethod(can_edit_invoice)
+
+    def post(self, request, pk):
+        invoice = self.get_invoice(pk)
+        if invoice.status != InvoiceStatus.DRAFT:
+            return JsonResponse(
+                {"ok": False, "error": "確定済みの請求書の明細は変更できません。"},
+                status=400,
+            )
+        raw_parent_id, raw_ordered_ids = _extract_reorder_payload(request)
+        tree_rows = build_invoice_item_tree_rows(invoice)
+        try:
+            _reorder_document_items(
+                invoice,
+                tree_rows=tree_rows,
+                reorder_fn=reorder_invoice_items,
+                user=request.user,
+                raw_parent_id=raw_parent_id,
+                raw_ordered_ids=raw_ordered_ids,
+            )
+            return JsonResponse({"ok": True, "message": "並び順を更新しました。"})
+        except ValidationError as exc:
+            return JsonResponse(
+                {"ok": False, "error": " / ".join(exc.messages)},
+                status=400,
+            )

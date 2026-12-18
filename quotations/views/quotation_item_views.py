@@ -16,6 +16,7 @@ from django.views import View
 from attachments.models import Attachment
 from attachments.permissions import can_delete_attachment
 from back_navigator.back_navigator import BackNavigator
+from quotations.checks import get_document_item_max_depth
 from quotations.currencies import format_currency_amount, get_currency_decimal_places
 from quotations.forms.quotation_items import (
     QuotationBulkMarginForm,
@@ -31,11 +32,12 @@ from quotations.models import (
     QuotationStatus,
     TaxCategory,
 )
-from quotations.permissions import can_edit_quotation, can_view_cost
+from quotations.permissions import can_edit_quotation, can_view_cost, can_view_item_list
 from quotations.services import (
     add_overhead_item,
     add_quotation_item,
     add_quotation_item_from_catalog,
+    build_item_category_tree_rows,
     build_quotation_item_tree_rows,
     bulk_update_margin_rate,
     calc_cost_amount,
@@ -128,6 +130,143 @@ def _get_subtree_ids(quotation, root_item_id) -> list:
     return result
 
 
+def _compute_indent_state(
+    *,
+    is_editable: bool,
+    is_heading: bool,
+    item,
+    prev_heading,
+    prev_heading_depth: int,
+    subtree_max_rel_depth: int,
+    max_depth: int,
+) -> tuple[bool, str, str]:
+    """段下げ可否・親見出しID・無効理由ツールチップを返す（§5.5）。"""
+    if not is_editable or prev_heading is None or item.parent_id == prev_heading.id:
+        return False, "", ""
+    new_self_depth = prev_heading_depth + 1
+    new_deepest_depth = prev_heading_depth + subtree_max_rel_depth
+    if is_heading and new_self_depth >= max_depth:
+        return False, "", f"見出しは{max_depth - 1}段目までです"
+    if new_deepest_depth > max_depth:
+        return False, "", f"階層は最大{max_depth}段までです"
+    return True, str(prev_heading.id), ""
+
+
+def _resolve_add_target_parent(cd: dict, *, child_parent, after_item):
+    """行追加時の親項目を解決する（見出し行でも親指定を許可、§5.5）。"""
+    if child_parent is not None:
+        return child_parent
+    if after_item is not None:
+        return (
+            after_item
+            if after_item.item_type == DocumentItemType.HEADING
+            else after_item.parent
+        )
+    return cd.get("parent")
+
+
+def _bulk_move_document_items(
+    doc,
+    *,
+    doc_filter_kwargs: dict,
+    item_model,
+    tree_rows: list,
+    reorder_fn,
+    user,
+    raw_item_ids,
+    raw_target_parent_id: str,
+) -> None:
+    """複数行を選択し、指定見出し（または最上位）の配下末尾へまとめて移動する。"""
+    if not isinstance(raw_item_ids, list) or not raw_item_ids:
+        raise ValidationError("移動する行を 1 行以上選択してください。")
+
+    items_by_id = {str(tr.item.pk): tr.item for tr in tree_rows}
+    selected_ids = []
+    seen_ids = set()
+    for raw_id in raw_item_ids:
+        sid = str(raw_id or "").strip()
+        if sid and sid not in seen_ids:
+            if sid not in items_by_id:
+                raise ValidationError("この帳票に含まれない行が指定されています。")
+            seen_ids.add(sid)
+            selected_ids.append(sid)
+    if not selected_ids:
+        raise ValidationError("移動する行を 1 行以上選択してください。")
+
+    target_parent = None
+    target_parent_pk = None
+    target_depth = 0
+    if raw_target_parent_id:
+        if raw_target_parent_id not in items_by_id:
+            raise ValidationError("移動先の見出しがこの帳票内に存在しません。")
+        target_parent = items_by_id[raw_target_parent_id]
+        if target_parent.item_type != DocumentItemType.HEADING:
+            raise ValidationError("移動先に指定できるのは見出し行だけです。")
+        target_parent_pk = target_parent.pk
+        target_depth = target_parent.get_depth()
+
+    children_map: dict = {}
+    for tr in tree_rows:
+        children_map.setdefault(tr.item.parent_id, []).append(tr.item)
+
+    def _has_selected_ancestor(item) -> bool:
+        pid = item.parent_id
+        guard = 0
+        while pid is not None and guard < 30:
+            guard += 1
+            if str(pid) in seen_ids:
+                return True
+            parent_obj = items_by_id.get(str(pid))
+            pid = parent_obj.parent_id if parent_obj is not None else None
+        return False
+
+    roots_to_move = [
+        tr.item
+        for tr in tree_rows
+        if str(tr.item.pk) in seen_ids and not _has_selected_ancestor(tr.item)
+    ]
+    root_pks = {r.pk for r in roots_to_move}
+
+    def _collect_subtree_ids(root_pk) -> set:
+        found = {root_pk}
+        stack = [root_pk]
+        while stack:
+            cur = stack.pop()
+            for child in children_map.get(cur, []):
+                if child.pk not in found:
+                    found.add(child.pk)
+                    stack.append(child.pk)
+        return found
+
+    if target_parent_pk is not None:
+        for r in roots_to_move:
+            if target_parent_pk in _collect_subtree_ids(r.pk):
+                raise ValidationError("自分自身または配下の見出しへは移動できません。")
+
+    def _subtree_max_rel_depth(node_pk) -> int:
+        children = children_map.get(node_pk, [])
+        if not children:
+            return 1
+        return 1 + max(_subtree_max_rel_depth(c.pk) for c in children)
+
+    max_depth = get_document_item_max_depth()
+    max_rel = max(_subtree_max_rel_depth(r.pk) for r in roots_to_move)
+    if target_depth + max_rel > max_depth:
+        raise ValidationError(f"明細の階層は最大 {max_depth} 段までです。")
+
+    existing_target_children = list(
+        item_model.objects.filter(parent_id=target_parent_pk, **doc_filter_kwargs)
+        .exclude(pk__in=root_pks)
+        .order_by("sort_order", "id")
+    )
+    new_order = existing_target_children + roots_to_move
+    updates = [
+        {"id": obj.pk, "parent_id": target_parent_pk, "sort_order": idx}
+        for idx, obj in enumerate(new_order, start=1)
+    ]
+    reorder_fn(doc, user, updates)
+
+
 def _serialize_summary_payload(quotation, *, can_view_cost_flag: bool) -> dict:
     """見積書の階層小計・画面下部合計・原価サマリーを JSON 向けに集計して返す。"""
     tree_rows = build_quotation_item_tree_rows(quotation)
@@ -158,7 +297,27 @@ def _serialize_summary_payload(quotation, *, can_view_cost_flag: bool) -> dict:
     }
 
     cost_payload = None
+    heading_cost_summaries = {}
     if can_view_cost_flag:
+        for tr in tree_rows:
+            if tr.item.item_type == DocumentItemType.HEADING:
+                heading_cost_summaries[str(tr.item.pk)] = {
+                    "cost_subtotal_display": format_currency_amount(
+                        tr.cost_subtotal, quotation.currency
+                    ),
+                    "gross_profit_display": format_currency_amount(
+                        tr.gross_profit, quotation.currency
+                    ),
+                    "gross_margin_rate": (
+                        f"{tr.gross_margin_rate:.2f}"
+                        if tr.gross_margin_rate is not None
+                        else None
+                    ),
+                    "is_gross_profit_negative": bool(
+                        tr.gross_profit is not None and tr.gross_profit < Decimal("0")
+                    ),
+                    "has_missing_cost": tr.has_missing_cost,
+                }
         summary = quotation.cost_summary()
         has_neg_margin = any(
             tr.item.item_type == DocumentItemType.DETAIL
@@ -187,6 +346,7 @@ def _serialize_summary_payload(quotation, *, can_view_cost_flag: bool) -> dict:
         "tree_rows": tree_rows,
         "totals": totals,
         "heading_subtotals": heading_subtotals,
+        "heading_cost_summaries": heading_cost_summaries,
         "totals_payload": totals_payload,
         "cost_payload": cost_payload,
     }
@@ -317,11 +477,16 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
     def _descendant_info(node_id):
         desc_count = 0
         total_att = direct_attach_counts.get(node_id, 0)
+        max_rel_depth = 1
         for cid in children_map.get(node_id, []):
-            c_desc, c_att = _descendant_info(cid)
+            c_desc, c_att, c_rel_depth = _descendant_info(cid)
             desc_count += 1 + c_desc
             total_att += c_att
-        return desc_count, total_att
+            if 1 + c_rel_depth > max_rel_depth:
+                max_rel_depth = 1 + c_rel_depth
+        return desc_count, total_att, max_rel_depth
+
+    max_depth = get_document_item_max_depth()
 
     calc_error = None
     totals = None
@@ -343,6 +508,7 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
     rows = []
     has_negative_margin = False
     prev_heading = None
+    prev_heading_depth = 0
     for tr in tree_rows:
         it = tr.item
         is_heading = it.item_type == DocumentItemType.HEADING
@@ -369,6 +535,27 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
         cost_unit_input = ""
         margin_input = ""
         is_neg_margin = False
+        heading_cost_subtotal_disp = ""
+        heading_gross_profit_disp = ""
+        heading_gross_margin_rate = None
+        heading_is_gross_profit_neg = False
+        heading_has_missing_cost = False
+        if can_view_cost_flag and is_heading:
+            heading_cost_subtotal_disp = format_currency_amount(
+                tr.cost_subtotal, quotation.currency
+            )
+            heading_gross_profit_disp = format_currency_amount(
+                tr.gross_profit, quotation.currency
+            )
+            heading_gross_margin_rate = (
+                f"{tr.gross_margin_rate:.2f}"
+                if tr.gross_margin_rate is not None
+                else None
+            )
+            heading_is_gross_profit_neg = bool(
+                tr.gross_profit is not None and tr.gross_profit < Decimal("0")
+            )
+            heading_has_missing_cost = tr.has_missing_cost
         if can_view_cost_flag and is_detail:
             if it.cost_unit_price is not None:
                 cost_unit_input = format_decimal_for_input(it.cost_unit_price, dec_places)
@@ -386,19 +573,23 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
                     has_negative_margin = True
 
         can_up, can_down = move_flags.get(it.id, (False, False))
-        desc_cnt, subtree_att_cnt = _descendant_info(it.id)
+        desc_cnt, subtree_att_cnt, subtree_max_rel_depth = _descendant_info(it.id)
         direct_att_cnt = direct_attach_counts.get(it.id, 0)
         is_editable = can_edit_items and not it.is_overhead
-        can_indent = bool(
-            is_editable
-            and not is_heading
-            and prev_heading is not None
-            and it.parent_id != prev_heading.id
+        can_indent, indent_target_parent_id, indent_disabled_reason = _compute_indent_state(
+            is_editable=is_editable,
+            is_heading=is_heading,
+            item=it,
+            prev_heading=prev_heading,
+            prev_heading_depth=prev_heading_depth,
+            subtree_max_rel_depth=subtree_max_rel_depth,
+            max_depth=max_depth,
         )
-        indent_target_parent_id = str(prev_heading.id) if can_indent else ""
         can_outdent = bool(is_editable and it.parent_id is not None)
+        can_add_child_heading = bool(is_editable and is_heading and tr.depth < max_depth - 1)
         if is_heading:
             prev_heading = it
+            prev_heading_depth = tr.depth
 
         rows.append(
             {
@@ -410,6 +601,8 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
                 "is_discount": is_discount,
                 "is_note": is_note,
                 "is_editable_row": can_edit_items and not it.is_overhead,
+                "can_add_child_heading": can_add_child_heading,
+                "indent_disabled_reason": indent_disabled_reason,
                 "quantity_input": format_decimal_for_input(it.quantity),
                 "unit_price_input": (
                     format_decimal_for_input(it.unit_price, dec_places)
@@ -427,6 +620,11 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
                 "cost_unit_price_display": cost_unit_disp,
                 "cost_amount_display": cost_amount_disp,
                 "is_negative_margin": is_neg_margin,
+                "heading_cost_subtotal_display": heading_cost_subtotal_disp,
+                "heading_gross_profit_display": heading_gross_profit_disp,
+                "heading_gross_margin_rate": heading_gross_margin_rate,
+                "heading_is_gross_profit_negative": heading_is_gross_profit_neg,
+                "heading_has_missing_cost": heading_has_missing_cost,
                 "can_move_up": can_edit_items and can_up,
                 "can_move_down": can_edit_items and can_down,
                 "can_add_child": can_edit_items and is_heading,
@@ -501,6 +699,13 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
     pick_item_search_url = (
         reverse("quotations:item_search") + "?" + urlencode({"quotation_id": str(quotation.pk)})
     )
+    item_suggest_url = (
+        reverse("quotations:item_search_suggest")
+        + "?"
+        + urlencode({"quotation_id": str(quotation.pk)})
+        if can_view_item_list(request.user)
+        else ""
+    )
 
     return {
         "doc": quotation,
@@ -511,16 +716,21 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
         "doc_detail_url": reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk}),
         "doc_detail_label": "見積詳細へ戻る",
         "item_add_url": reverse("quotations:quotation_item_add", kwargs={"pk": quotation.pk}),
+        "bulk_move_url": reverse("quotations:quotation_item_bulk_move", kwargs={"pk": quotation.pk}),
+        "reorder_url": reverse("quotations:quotation_item_reorder", kwargs={"pk": quotation.pk}),
         "pick_item_search_url": pick_item_search_url,
+        "item_suggest_url": item_suggest_url,
         "show_quotation_item_tools": True,
         "rows": rows,
         "can_edit_items": can_edit_items,
         "can_view_cost": can_view_cost_flag,
         "can_edit_deal_header": can_edit_quotation(request.user, quotation) and can_edit_items,
         "active_taxes": active_taxes,
+        "item_categories": build_item_category_tree_rows(active_only=True),
         "default_tax_id": str(default_tax.pk) if default_tax is not None else "",
         "heading_choices": heading_choices,
         "decimal_step": "1" if dec_places <= 0 else "0.01",
+        "max_depth": max_depth,
         "calc_error": calc_error,
         "subtotal_display": subtotal_disp,
         "tax_display": tax_disp,
@@ -702,18 +912,9 @@ class QuotationItemAddView(_QuotationObjectMixin, View):
         )
         if form.is_valid():
             cd = form.cleaned_data
-            if cd["item_type"] == DocumentItemType.HEADING:
-                target_parent = None
-            elif child_parent is not None:
-                target_parent = child_parent
-            elif after_item is not None:
-                target_parent = (
-                    after_item
-                    if after_item.item_type == DocumentItemType.HEADING
-                    else after_item.parent
-                )
-            else:
-                target_parent = cd.get("parent")
+            target_parent = _resolve_add_target_parent(
+                cd, child_parent=child_parent, after_item=after_item
+            )
             recalc_from_margin = form.compute_recalc_from_margin()
             add_unit_price = None if recalc_from_margin else cd.get("unit_price")
             try:
@@ -782,6 +983,7 @@ class QuotationItemAddView(_QuotationObjectMixin, View):
                     }
                     if can_view_cost_flag:
                         resp["cost_info"] = summary_data["cost_payload"]
+                        resp["heading_cost_summaries"] = summary_data["heading_cost_summaries"]
                     return JsonResponse(resp)
 
                 messages.success(request, f"明細行「{new_row.name}」を追加しました。")
@@ -894,6 +1096,7 @@ class QuotationItemEditView(_QuotationObjectMixin, View):
                         }
                         if can_view_cost_flag:
                             resp["cost_info"] = summary_data["cost_payload"]
+                            resp["heading_cost_summaries"] = summary_data["heading_cost_summaries"]
                         return JsonResponse(resp)
 
                     messages.success(
@@ -1394,3 +1597,136 @@ class QuotationItemAttachmentsView(_QuotationObjectMixin, View):
                 "active_menu": "quotations:quotation_list",
             },
         )
+
+
+def _extract_reorder_payload(request) -> tuple[str, list]:
+    """ドラッグ並べ替え用の JSON ペイロードから (parent_id, ordered_ids) を取り出す。"""
+    if (request.content_type or "").startswith("application/json"):
+        try:
+            raw = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            raw = {}
+        if isinstance(raw, dict):
+            parent_id = str(raw.get("parent_id") or "").strip()
+            ordered_ids = raw.get("ordered_ids") or []
+            return parent_id, ordered_ids
+    parent_id = str(request.POST.get("parent_id") or "").strip()
+    ordered_ids = request.POST.getlist("ordered_ids")
+    return parent_id, ordered_ids
+
+
+def _reorder_document_items(
+    doc,
+    *,
+    tree_rows: list,
+    reorder_fn,
+    user,
+    raw_parent_id: str,
+    raw_ordered_ids,
+) -> None:
+    """同一階層（または親変更を伴う）並び順を検証して保存する。"""
+    if not isinstance(raw_ordered_ids, list) or not raw_ordered_ids:
+        raise ValidationError("並び替え対象の行が指定されていません。")
+    items_by_id = {str(tr.item.pk): tr.item for tr in tree_rows}
+    parent_pk = None
+    if raw_parent_id:
+        if raw_parent_id not in items_by_id:
+            raise ValidationError("親項目がこの帳票内に存在しません。")
+        parent_obj = items_by_id[raw_parent_id]
+        if parent_obj.item_type != DocumentItemType.HEADING:
+            raise ValidationError("親項目に指定できるのは見出し行だけです。")
+        parent_pk = parent_obj.pk
+
+    updates = []
+    seen = set()
+    for idx, raw_id in enumerate(raw_ordered_ids, start=1):
+        sid = str(raw_id or "").strip()
+        if not sid or sid in seen:
+            continue
+        if sid not in items_by_id:
+            raise ValidationError("この帳票に含まれない行が指定されています。")
+        seen.add(sid)
+        updates.append({"id": items_by_id[sid].pk, "parent_id": parent_pk, "sort_order": idx})
+    if not updates:
+        raise ValidationError("並び替え対象の行が指定されていません。")
+    reorder_fn(doc, user, updates)
+
+
+def _extract_bulk_move_payload(request) -> tuple[list, str]:
+    """まとめて移動用の JSON / POST ペイロードから (item_ids, target_parent_id) を取り出す。"""
+    if (request.content_type or "").startswith("application/json"):
+        try:
+            raw = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            raw = {}
+        if isinstance(raw, dict):
+            raw_ids = raw.get("item_ids") or []
+            target_parent_id = str(raw.get("target_parent_id") or "").strip()
+            return raw_ids, target_parent_id
+    raw_ids = request.POST.getlist("item_ids")
+    target_parent_id = str(request.POST.get("target_parent_id") or "").strip()
+    return raw_ids, target_parent_id
+
+
+class QuotationItemBulkMoveView(_QuotationObjectMixin, View):
+    """複数行を選択し、指定見出し（または最上位）の配下末尾へまとめて移動する。"""
+
+    required_permission_func = staticmethod(can_edit_quotation)
+
+    def post(self, request, pk):
+        quotation = self.get_quotation(pk)
+        if quotation.status != QuotationStatus.DRAFT:
+            return JsonResponse(
+                {"ok": False, "error": "確定済みの見積書の明細は変更できません。"},
+                status=400,
+            )
+        raw_ids, target_parent_id = _extract_bulk_move_payload(request)
+        tree_rows = build_quotation_item_tree_rows(quotation)
+        try:
+            _bulk_move_document_items(
+                quotation,
+                doc_filter_kwargs={"quotation": quotation},
+                item_model=QuotationItem,
+                tree_rows=tree_rows,
+                reorder_fn=reorder_quotation_items,
+                user=request.user,
+                raw_item_ids=raw_ids,
+                raw_target_parent_id=target_parent_id,
+            )
+            return JsonResponse({"ok": True, "message": "選択した行を移動しました。"})
+        except ValidationError as exc:
+            return JsonResponse(
+                {"ok": False, "error": " / ".join(exc.messages)},
+                status=400,
+            )
+
+
+class QuotationItemReorderView(_QuotationObjectMixin, View):
+    """ドラッグ＆ドロップによる明細の並べ替え（同一階層・親変更両対応）。"""
+
+    required_permission_func = staticmethod(can_edit_quotation)
+
+    def post(self, request, pk):
+        quotation = self.get_quotation(pk)
+        if quotation.status != QuotationStatus.DRAFT:
+            return JsonResponse(
+                {"ok": False, "error": "確定済みの見積書の明細は変更できません。"},
+                status=400,
+            )
+        raw_parent_id, raw_ordered_ids = _extract_reorder_payload(request)
+        tree_rows = build_quotation_item_tree_rows(quotation)
+        try:
+            _reorder_document_items(
+                quotation,
+                tree_rows=tree_rows,
+                reorder_fn=reorder_quotation_items,
+                user=request.user,
+                raw_parent_id=raw_parent_id,
+                raw_ordered_ids=raw_ordered_ids,
+            )
+            return JsonResponse({"ok": True, "message": "並び順を更新しました。"})
+        except ValidationError as exc:
+            return JsonResponse(
+                {"ok": False, "error": " / ".join(exc.messages)},
+                status=400,
+            )

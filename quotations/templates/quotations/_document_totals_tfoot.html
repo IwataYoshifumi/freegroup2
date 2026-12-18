@@ -1,0 +1,31 @@
+<tfoot>
+  <tr>
+    <th colspan="{{ label_colspan }}" scope="row" class="app-doc-totals-label">税抜合計</th>
+    <td class="app-doc-totals-value">{{ subtotal_display }}</td>
+    <td colspan="{{ trailing_colspan }}" class="app-doc-totals-value"></td>
+  </tr>
+  <tr>
+    <th colspan="{{ label_colspan }}" scope="row" class="app-doc-totals-label">消費税額</th>
+    <td class="app-doc-totals-value">{{ tax_display }}</td>
+    <td colspan="{{ trailing_colspan }}" class="app-doc-totals-value"></td>
+  </tr>
+  <tr class="app-doc-totals-row--grand">
+    <th colspan="{{ label_colspan }}" scope="row" class="app-doc-totals-label">税込合計</th>
+    <td class="app-doc-totals-value">{{ total_display }}</td>
+    <td colspan="{{ trailing_colspan }}" class="app-doc-totals-value"></td>
+  </tr>
+  {% if can_view_cost and cost_info %}
+    <tr>
+      <th colspan="{{ label_colspan }}" scope="row" class="app-doc-totals-label">見積粗利額</th>
+      <td class="app-doc-totals-value {% if cost_info.is_gross_profit_negative %}app-doc-totals-value--negative{% endif %}">
+        {{ cost_info.gross_profit_display }}
+      </td>
+      <td class="app-doc-totals-value"></td>
+      <th scope="row" class="app-doc-totals-label">原価合計</th>
+      <td class="app-doc-totals-value">{{ cost_info.total_cost_display }}</td>
+      <td class="app-doc-totals-value {% if cost_info.is_gross_profit_negative %}app-doc-totals-value--negative{% endif %}">
+        {% if cost_info.gross_margin_rate is not None %}{{ cost_info.gross_margin_rate }}%{% else %}-{% endif %}
+      </td>
+    </tr>
+  {% endif %}
+</tfoot>

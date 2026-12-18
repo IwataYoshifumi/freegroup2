@@ -112,6 +112,66 @@ class QuotationItemServiceTests(TestCase):
         self.assertGreaterEqual(deleted, 2)
         self.assertFalse(q.items.filter(pk=d5.id).exists())
 
+    def test_heading_cost_subtotal_gross_profit_margin_and_missing_flag(self):
+        """見出しごとの仕入れ小計・粗利額・粗利率（入れ子・原価未入力・諸経費除外）を検証。"""
+        q = self._new_draft()
+        h1 = add_quotation_item(q, self.user, item_type=DocumentItemType.HEADING, name="親見出し")
+        h2 = add_quotation_item(q, self.user, parent=h1, item_type=DocumentItemType.HEADING, name="子見出し")
+
+        # 親直下: 売価 100,000 / 仕入 60,000
+        add_quotation_item(
+            q,
+            self.user,
+            parent=h1,
+            item_type=DocumentItemType.DETAIL,
+            name="親直下明細",
+            quantity=Decimal("2"),
+            unit_price=Decimal("50000"),
+            cost_unit_price=Decimal("30000"),
+            tax_category=self.tax_10,
+        )
+        # 親直下の諸経費（仕入未入力だが has_missing_cost には含めない）
+        add_quotation_item(
+            q,
+            self.user,
+            parent=h1,
+            item_type=DocumentItemType.DETAIL,
+            name="諸経費",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax_10,
+            is_overhead=True,
+        )
+        # 子見出し配下: 売価 50,000 / 仕入未入力（0扱い + has_missing_cost=True）
+        add_quotation_item(
+            q,
+            self.user,
+            parent=h2,
+            item_type=DocumentItemType.DETAIL,
+            name="子未入力明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("50000"),
+            tax_category=self.tax_10,
+        )
+
+        by_id = {r.item.id: r for r in build_quotation_item_tree_rows(q)}
+
+        # 子見出し: 売 50,000 / 仕 0 / 粗利 50,000 / 粗利率 100.00% / 未入力あり
+        r_h2 = by_id[h2.id]
+        self.assertEqual(r_h2.subtotal, Decimal("50000"))
+        self.assertEqual(r_h2.cost_subtotal, Decimal("0"))
+        self.assertEqual(r_h2.gross_profit, Decimal("50000"))
+        self.assertEqual(r_h2.gross_margin_rate, Decimal("100.00"))
+        self.assertTrue(r_h2.has_missing_cost)
+
+        # 親見出し（子見出し＋諸経費含む）: 売 160,000 / 仕 60,000 / 粗利 100,000 / 粗利率 62.50% / 未入力あり
+        r_h1 = by_id[h1.id]
+        self.assertEqual(r_h1.subtotal, Decimal("160000"))
+        self.assertEqual(r_h1.cost_subtotal, Decimal("60000"))
+        self.assertEqual(r_h1.gross_profit, Decimal("100000"))
+        self.assertEqual(r_h1.gross_margin_rate, Decimal("62.50"))
+        self.assertTrue(r_h1.has_missing_cost)
+
     def test_locked_after_finalize(self):
         q = self._new_draft()
         row = add_quotation_item(

@@ -157,7 +157,7 @@ class QuotationItemsScreenTests(TestCase):
         self.assertNotContains(res_edit, "廃止旧税率5%")
 
         # 5. 確定後は入力欄・追加ボタンが出ず、fetch POST も 400 で拒否
-        finalize_quotation(q, self.sales_a)
+        q = finalize_quotation(q, self.sales_a)
         res_after = self.client.get(items_url)
         self.assertEqual(res_after.status_code, 200)
         self.assertContains(res_after, "明細は表示のみです")
@@ -635,7 +635,7 @@ class QuotationItemsScreenTests(TestCase):
         # さらに価格変更しても確定後は出ず、POST も拒否
         cat_item.standard_unit_price = Decimal("70000")
         cat_item.save()
-        finalize_quotation(q, self.sales_a)
+        q = finalize_quotation(q, self.sales_a)
         self.assertNotContains(self.client.get(items_url), "品目の単価が変わっています")
         self.client.post(refresh_url)
         row.refresh_from_db()
@@ -792,7 +792,7 @@ class QuotationItemsScreenTests(TestCase):
         )
 
         # 4. 改訂・コピーで添付は複製されない
-        finalize_quotation(q, self.sales_a)
+        q = finalize_quotation(q, self.sales_a)
         rev = revise_quotation(q, self.sales_a)
         copied = copy_quotation(q, self.sales_a, target_deal=self.deal_a)
         self.assertEqual(
@@ -1082,7 +1082,7 @@ class QuotationItemsScreenTests(TestCase):
             unit_price=Decimal("10000"),
             tax_category=self.tax10,
         )
-        finalize_quotation(q, self.sales_a)
+        q = finalize_quotation(q, self.sales_a)
         mark_quotation_submitted(q, self.sales_a)
 
         lose_url = reverse("quotations:quotation_lose", kwargs={"pk": q.pk})
@@ -1439,3 +1439,269 @@ class QuotationItemsScreenTests(TestCase):
         self.assertIsNone(inv_picked.parent_id)
         inv_names = [r.item.name for r in build_invoice_item_tree_rows(inv)]
         self.assertEqual(inv_names, ["請求見出し1", "請求子明細1", "カタログ品目A"])
+
+    def test_nested_heading_add_change_type_indent_and_depth_limit(self):
+        """入れ子見出しの追加・種別変更での親保持・段下げ上限・サーバー拒否を検証。"""
+        from quotations.services import finalize_quotation
+
+        self.client.force_login(self.sales_a)
+        q = self._create_draft(title="5段階層テスト")
+        add_url = reverse("quotations:quotation_item_add", kwargs={"pk": q.pk})
+        items_url = reverse("quotations:quotation_items", kwargs={"pk": q.pk})
+
+        # 1段目〜4段目の見出しを作成（add_child_id で子の見出しを直接追加できる）
+        h1 = add_quotation_item(q, self.sales_a, item_type=DocumentItemType.HEADING, name="見出し1")
+        res_h2 = self._post_json(
+            add_url,
+            {"item_type": "heading", "name": "見出し2", "add_child_id": str(h1.pk)},
+        )
+        self.assertEqual(res_h2.status_code, 200)
+        h2 = QuotationItem.objects.get(pk=res_h2.json()["row"]["id"])
+        self.assertEqual(h2.parent_id, h1.pk)
+
+        h3 = add_quotation_item(q, self.sales_a, parent=h2, item_type=DocumentItemType.HEADING, name="見出し3")
+        h4 = add_quotation_item(q, self.sales_a, parent=h3, item_type=DocumentItemType.HEADING, name="見出し4")
+
+        # 5段目明細を h4 の下に作成し、「見出しにする」でも parent が保持される（h4 は 4段目なので明細のまま確認後、h2 配下の子明細を見出しへ変換して確認）
+        d_under_h2 = add_quotation_item(
+            q,
+            self.sales_a,
+            parent=h2,
+            item_type=DocumentItemType.DETAIL,
+            name="h2子明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("1000"),
+            tax_category=self.tax10,
+        )
+        ct_url = reverse(
+            "quotations:quotation_item_change_type",
+            kwargs={"pk": q.pk, "item_pk": d_under_h2.pk},
+        )
+        res_ct = self.client.post(
+            ct_url,
+            {"item_type": "heading", "name": "h2子見出し", "note": "", "parent": str(h2.pk)},
+        )
+        self.assertEqual(res_ct.status_code, 302)
+        d_under_h2.refresh_from_db()
+        self.assertEqual(d_under_h2.item_type, DocumentItemType.HEADING)
+        self.assertEqual(d_under_h2.parent_id, h2.pk)
+        d_under_h2.delete()
+
+        # 5段目明細を追加した上で、さらにその下（6段目）はサーバー側で拒否される
+        h5 = add_quotation_item(q, self.sales_a, parent=h4, item_type=DocumentItemType.HEADING, name="見出し5")
+        res_over = self._post_json(
+            add_url,
+            {
+                "item_type": "detail",
+                "name": "6段目明細",
+                "quantity": "1",
+                "unit_price": "100",
+                "tax_category": str(self.tax10.pk),
+                "add_child_id": str(h5.pk),
+            },
+        )
+        self.assertEqual(res_over.status_code, 400)
+        self.assertIn("最大 5 段まで", res_over.json()["error"])
+
+        # 編集画面コンテキスト：4段目見出しは子見出し追加不可・見出しの段下げ上限ツールチップが出る
+        h_top = add_quotation_item(q, self.sales_a, item_type=DocumentItemType.HEADING, name="末尾見出し")
+        # 末尾見出しの直前見出しが h5（5段目）なので段下げ不可＆理由あり、h4 は can_add_child_heading=False
+        res_page = self.client.get(items_url)
+        self.assertEqual(res_page.status_code, 200)
+        rows_by_id = {r["item"].pk: r for r in res_page.context["rows"]}
+        self.assertTrue(rows_by_id[h2.pk]["can_add_child_heading"])
+        self.assertFalse(rows_by_id[h4.pk]["can_add_child_heading"])
+        self.assertFalse(rows_by_id[h_top.pk]["can_indent"])
+        self.assertEqual(rows_by_id[h_top.pk]["indent_disabled_reason"], "見出しは4段目までです")
+
+        # 公開見積ページの字下げクラスが 1〜5段で qpub-indent-0 〜 qpub-indent-4 になる
+        h5.delete()
+        add_quotation_item(
+            q,
+            self.sales_a,
+            parent=h4,
+            item_type=DocumentItemType.DETAIL,
+            name="5段目明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("5000"),
+            tax_category=self.tax10,
+        )
+        q = finalize_quotation(q, self.sales_a)
+        res_pub = self.client.get(
+            reverse("quotations:public_quotation_detail", kwargs={"token": q.order_token})
+        )
+        self.assertEqual(res_pub.status_code, 200)
+        self.assertContains(res_pub, "qpub-indent-0")
+        self.assertContains(res_pub, "qpub-indent-1")
+        self.assertContains(res_pub, "qpub-indent-2")
+        self.assertContains(res_pub, "qpub-indent-3")
+        self.assertContains(res_pub, "qpub-indent-4")
+
+    def test_bulk_move_to_heading_subtree_parent_child_and_limits(self):
+        """まとめて見出し配下へ移動するサーバー側APIの挙動と上限拒否を検証。"""
+        from quotations.services import create_invoice
+        from quotations.services.invoice_items import (
+            add_invoice_item,
+            build_invoice_item_tree_rows,
+        )
+        from quotations.services.quotation_items import build_quotation_item_tree_rows
+
+        self.client.force_login(self.sales_a)
+        q = self._create_draft(title="まとめて移動テスト")
+        h_dest = add_quotation_item(q, self.sales_a, item_type=DocumentItemType.HEADING, name="移動先見出し")
+        d_existing = add_quotation_item(
+            q,
+            self.sales_a,
+            parent=h_dest,
+            item_type=DocumentItemType.DETAIL,
+            name="既存子明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("1000"),
+            tax_category=self.tax10,
+        )
+        h_src = add_quotation_item(q, self.sales_a, item_type=DocumentItemType.HEADING, name="移動元見出し")
+        d_src_child = add_quotation_item(
+            q,
+            self.sales_a,
+            parent=h_src,
+            item_type=DocumentItemType.DETAIL,
+            name="移動元子明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("2000"),
+            tax_category=self.tax10,
+        )
+        d_free = add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="単独明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("3000"),
+            tax_category=self.tax10,
+        )
+
+        bulk_url = reverse("quotations:quotation_item_bulk_move", kwargs={"pk": q.pk})
+
+        # 自分自身への移動は拒否
+        res_self = self._post_json(
+            bulk_url,
+            {"item_ids": [str(h_src.pk)], "target_parent_id": str(h_src.pk)},
+        )
+        self.assertEqual(res_self.status_code, 400)
+        self.assertIn("移動できません", res_self.json()["error"])
+
+        # 親子を両方選んでも親だけが移動し、移動先配下の末尾に並び順を保って入る
+        res_ok = self._post_json(
+            bulk_url,
+            {
+                "item_ids": [str(h_src.pk), str(d_src_child.pk), str(d_free.pk)],
+                "target_parent_id": str(h_dest.pk),
+            },
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertTrue(res_ok.json()["ok"])
+        names = [r.item.name for r in build_quotation_item_tree_rows(q)]
+        self.assertEqual(
+            names,
+            ["移動先見出し", "既存子明細", "移動元見出し", "移動元子明細", "単独明細"],
+        )
+        d_src_child.refresh_from_db()
+        self.assertEqual(d_src_child.parent_id, h_src.pk)
+
+        # 上限（5段）を超える移動は拒否
+        h3 = add_quotation_item(q, self.sales_a, parent=h_src, item_type=DocumentItemType.HEADING, name="h3")
+        h4 = add_quotation_item(q, self.sales_a, parent=h3, item_type=DocumentItemType.HEADING, name="h4")
+        h5 = add_quotation_item(q, self.sales_a, parent=h4, item_type=DocumentItemType.HEADING, name="h5")
+        d_top = add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="最上位明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("500"),
+            tax_category=self.tax10,
+        )
+        res_over = self._post_json(
+            bulk_url,
+            {"item_ids": [str(d_top.pk)], "target_parent_id": str(h5.pk)},
+        )
+        self.assertEqual(res_over.status_code, 400)
+        self.assertIn("最大 5 段まで", res_over.json()["error"])
+
+        # 請求書でも同様にまとめて移動できる
+        inv = create_invoice(self.sales_a, title="請求まとめて移動", deal=self.deal_a, company=self.company)
+        ih1 = add_invoice_item(inv, self.sales_a, item_type=DocumentItemType.HEADING, name="請求見出し")
+        id1 = add_invoice_item(
+            inv,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="請求明細",
+            quantity=Decimal("1"),
+            unit_price=Decimal("1000"),
+            tax_category=self.tax10,
+        )
+        inv_bulk_url = reverse("quotations:invoice_item_bulk_move", kwargs={"pk": inv.pk})
+        res_inv = self._post_json(
+            inv_bulk_url,
+            {"item_ids": [str(id1.pk)], "target_parent_id": str(ih1.pk)},
+        )
+        self.assertEqual(res_inv.status_code, 200)
+        id1.refresh_from_db()
+        self.assertEqual(id1.parent_id, ih1.pk)
+        self.assertEqual([r.item.name for r in build_invoice_item_tree_rows(inv)], ["請求見出し", "請求明細"])
+
+    def test_drag_reorder_same_level_and_cross_heading_with_limit(self):
+        """ドラッグ並べ替え窓口（同一階層並べ替え・別見出し配下への移動・上限拒否）を検証。"""
+        from quotations.services.quotation_items import build_quotation_item_tree_rows
+
+        self.client.force_login(self.sales_a)
+        q = self._create_draft(title="ドラッグ並べ替えテスト")
+        h1 = add_quotation_item(q, self.sales_a, item_type=DocumentItemType.HEADING, name="見出し1")
+        d1 = add_quotation_item(
+            q, self.sales_a, parent=h1, item_type=DocumentItemType.DETAIL,
+            name="明細1", quantity=Decimal("1"), unit_price=Decimal("1000"), tax_category=self.tax10,
+        )
+        d2 = add_quotation_item(
+            q, self.sales_a, parent=h1, item_type=DocumentItemType.DETAIL,
+            name="明細2", quantity=Decimal("1"), unit_price=Decimal("2000"), tax_category=self.tax10,
+        )
+        h2 = add_quotation_item(q, self.sales_a, item_type=DocumentItemType.HEADING, name="見出し2")
+
+        reorder_url = reverse("quotations:quotation_item_reorder", kwargs={"pk": q.pk})
+
+        # 同一階層（見出し1の配下）の並べ替え
+        res_same = self._post_json(
+            reorder_url,
+            {"parent_id": str(h1.pk), "ordered_ids": [str(d2.pk), str(d1.pk)]},
+        )
+        self.assertEqual(res_same.status_code, 200)
+        self.assertTrue(res_same.json()["ok"])
+        self.assertEqual(
+            [r.item.name for r in build_quotation_item_tree_rows(q)],
+            ["見出し1", "明細2", "明細1", "見出し2"],
+        )
+
+        # 別見出し（見出し2）配下への移動
+        res_cross = self._post_json(
+            reorder_url,
+            {"parent_id": str(h2.pk), "ordered_ids": [str(d1.pk)]},
+        )
+        self.assertEqual(res_cross.status_code, 200)
+        d1.refresh_from_db()
+        self.assertEqual(d1.parent_id, h2.pk)
+        self.assertEqual(
+            [r.item.name for r in build_quotation_item_tree_rows(q)],
+            ["見出し1", "明細2", "見出し2", "明細1"],
+        )
+
+        # 5段を超える親への移動は拒否
+        h3 = add_quotation_item(q, self.sales_a, parent=h2, item_type=DocumentItemType.HEADING, name="h3")
+        h4 = add_quotation_item(q, self.sales_a, parent=h3, item_type=DocumentItemType.HEADING, name="h4")
+        h5 = add_quotation_item(q, self.sales_a, parent=h4, item_type=DocumentItemType.HEADING, name="h5")
+        h6 = add_quotation_item(q, self.sales_a, parent=h5, item_type=DocumentItemType.HEADING, name="h6") if False else None
+        res_over = self._post_json(
+            reorder_url,
+            {"parent_id": str(h5.pk), "ordered_ids": [str(h1.pk)]},
+        )
+        self.assertEqual(res_over.status_code, 400)
+        self.assertIn("最大 5 段まで", res_over.json()["error"])

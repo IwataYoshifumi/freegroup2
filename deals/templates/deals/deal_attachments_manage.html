@@ -43,9 +43,7 @@
           {% for att in attachments %}
             <tr>
               <td>
-                <a href="{% url 'attachments:attachment_download' pk=att.id %}" target="_blank">
-                  {{ att.original_filename }}
-                </a>
+                {% include "attachments/_preview_icon.html" with attachment=att %}
               </td>
               <td class="attachment-memo-cell" data-attachment-id="{{ att.id }}" data-update-url="{% url 'attachments:attachment_update_memo' pk=att.id %}">
                 <div class="memo-view-mode" style="display:flex; align-items:center; gap:6px;">
@@ -68,12 +66,9 @@
               <td>{{ att.created_at|date:"Y-m-d H:i" }}</td>
               <td>
                 {% if perms.attachments.delete_attachment %}
-                  <form method="post" action="{% url 'attachments:attachment_delete' pk=att.id %}" style="margin:0;">
-                    {% csrf_token %}
-                    {% hidden_back_field back %}
-                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" class="app-btn app-btn--ghost app-btn--sm" style="color:var(--app-color-danger, #ef4444);" onclick="return confirm('この添付ファイルを削除しますか？');">削除</button>
-                  </form>
+                  {% include "attachments/_attachment_actions.html" with attachment=att can_delete=True back=back next_url=request.get_full_path %}
+                {% else %}
+                  {% include "attachments/_attachment_actions.html" with attachment=att can_delete=False %}
                 {% endif %}
               </td>
             </tr>

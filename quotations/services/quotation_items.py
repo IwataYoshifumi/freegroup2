@@ -20,6 +20,7 @@ from quotations.models import (
 from quotations.permissions import can_edit_quotation
 from quotations.services.calculation import (
     apply_rounding,
+    calc_cost_amount,
     calc_item_amount,
     calculate_document_totals,
 )
@@ -59,11 +60,15 @@ def _delete_attachments_for_items(item_ids: list) -> int:
 
 @dataclass(frozen=True)
 class QuotationTreeRow:
-    """表示・PDF 用の階層付き見積項目（見出し行の小計付き）。"""
+    """表示・PDF 用の階層付き見積項目（見出し行の小計・原価集計付き）。"""
 
     item: QuotationItem
     depth: int
     subtotal: Decimal | None
+    cost_subtotal: Decimal | None = None
+    gross_profit: Decimal | None = None
+    gross_margin_rate: Decimal | None = None
+    has_missing_cost: bool = False
 
 
 def _compute_margin_rate(
@@ -168,25 +173,60 @@ def build_quotation_item_tree_rows(quotation: Quotation) -> list[QuotationTreeRo
     for row in items:
         children_map.setdefault(row.parent_id, []).append(row)
 
-    def _subtree_sum(node_id) -> Decimal:
-        total_sub = Decimal("0")
+    def _subtree_summary(node_id) -> tuple[Decimal, Decimal, bool]:
+        total_sell = Decimal("0")
+        total_cost = Decimal("0")
+        has_missing = False
         for child in children_map.get(node_id, []):
             if child.item_type == DocumentItemType.HEADING:
-                total_sub += _subtree_sum(child.id)
+                c_sell, c_cost, c_miss = _subtree_summary(child.id)
+                total_sell += c_sell
+                total_cost += c_cost
+                if c_miss:
+                    has_missing = True
             elif child.item_type in (DocumentItemType.DETAIL, DocumentItemType.DISCOUNT):
-                total_sub += totals.line_amounts.get(child.id, Decimal("0"))
-        return total_sub
+                total_sell += totals.line_amounts.get(child.id, Decimal("0"))
+                if child.item_type == DocumentItemType.DETAIL:
+                    c_amt = calc_cost_amount(
+                        child, quotation.amount_rounding, quotation.currency
+                    )
+                    if c_amt is None:
+                        if not getattr(child, "is_overhead", False):
+                            has_missing = True
+                    else:
+                        total_cost += c_amt
+        return total_sell, total_cost, has_missing
 
     result: list[QuotationTreeRow] = []
 
     def _walk(parent_id, depth: int):
         for child in children_map.get(parent_id, []):
-            sub = (
-                _subtree_sum(child.id)
-                if child.item_type == DocumentItemType.HEADING
-                else None
+            if child.item_type == DocumentItemType.HEADING:
+                sub, cost_sub, has_missing = _subtree_summary(child.id)
+                gp = sub - cost_sub
+                if sub > Decimal("0"):
+                    gm = ((gp / sub) * Decimal("100")).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                else:
+                    gm = None
+            else:
+                sub = None
+                cost_sub = None
+                gp = None
+                gm = None
+                has_missing = False
+            result.append(
+                QuotationTreeRow(
+                    item=child,
+                    depth=depth,
+                    subtotal=sub,
+                    cost_subtotal=cost_sub,
+                    gross_profit=gp,
+                    gross_margin_rate=gm,
+                    has_missing_cost=has_missing,
+                )
             )
-            result.append(QuotationTreeRow(item=child, depth=depth, subtotal=sub))
             _walk(child.id, depth + 1)
 
     _walk(None, 1)

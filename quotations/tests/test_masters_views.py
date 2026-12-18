@@ -553,3 +553,114 @@ class MasterViewsTests(TestCase):
         self.assertTrue(
             ActionLog.objects.filter(action="item_category_deleted", object_repr="LED照明").exists()
         )
+
+    def test_item_search_suggest_permissions_and_cost_hiding(self):
+        from quotations.models import TaxCategory
+        from quotations.services.masters import save_item
+
+        tax10 = TaxCategory.objects.filter(is_active=True, kind="taxable").first() or TaxCategory.objects.create(
+            name="標準税率10%", kind="taxable", rate="10.00", is_active=True
+        )
+        save_item(
+            Item(
+                name="防犯カメラ本体",
+                model_number="CAM-2026",
+                maker_name="東海電子",
+                unit="台",
+                currency="JPY",
+                standard_unit_price="50000",
+                standard_cost_unit_price="30000",
+                default_tax_category=tax10,
+                is_active=True,
+            ),
+            self.manager,
+        )
+        save_item(
+            Item(
+                name="無効カメラ",
+                model_number="CAM-OLD",
+                currency="JPY",
+                standard_unit_price="10000",
+                standard_cost_unit_price="5000",
+                is_active=False,
+            ),
+            self.manager,
+        )
+
+        url = reverse("quotations:item_search_suggest")
+        # 権限なしは 403
+        self.client.force_login(self.no_perm_user)
+        self.assertEqual(self.client.get(url, {"q": "CAM"}).status_code, 403)
+
+        # 原価権限なし（invoice_viewer）は仕入れ単価を含まない
+        self.client.force_login(self.invoice_viewer)
+        res_no_cost = self.client.get(url, {"q": "CAM-2026"})
+        self.assertEqual(res_no_cost.status_code, 200)
+        body_no_cost = res_no_cost.json()
+        self.assertTrue(body_no_cost["ok"])
+        self.assertEqual(len(body_no_cost["items"]), 1)
+        row_no_cost = body_no_cost["items"][0]
+        self.assertEqual(row_no_cost["name"], "防犯カメラ本体")
+        self.assertEqual(row_no_cost["unit"], "台")
+        self.assertEqual(row_no_cost["unit_price"], "50000")
+        self.assertEqual(row_no_cost["tax_category"], str(tax10.pk))
+        self.assertNotIn("cost_unit_price", row_no_cost)
+        self.assertNotIn("cost_unit_price_display", row_no_cost)
+
+        # 原価権限あり（manager）は仕入れ単価を含み、無効品目は出ない
+        self.client.force_login(self.manager)
+        res_with_cost = self.client.get(url, {"q": "CAM"})
+        self.assertEqual(res_with_cost.status_code, 200)
+        body_with_cost = res_with_cost.json()
+        self.assertEqual(len(body_with_cost["items"]), 1)
+        self.assertEqual(body_with_cost["items"][0]["cost_unit_price"], "30000")
+
+    def test_item_search_suggest_category_hierarchy_and_permissions(self):
+        from quotations.services.masters import save_item
+
+        parent_cat = save_item_category(ItemCategory(name="ネットワーク機器", is_active=True), self.manager)
+        child_cat = save_item_category(
+            ItemCategory(name="スイッチ", parent=parent_cat, is_active=True),
+            self.manager,
+        )
+        other_cat = save_item_category(ItemCategory(name="配線部材", is_active=True), self.manager)
+
+        save_item(
+            Item(
+                name="L2スイッチ",
+                category=child_cat,
+                currency="JPY",
+                standard_unit_price="20000",
+                standard_cost_unit_price="12000",
+                is_active=True,
+            ),
+            self.manager,
+        )
+        save_item(
+            Item(
+                name="LANケーブル",
+                category=other_cat,
+                currency="JPY",
+                standard_unit_price="1000",
+                standard_cost_unit_price="500",
+                is_active=True,
+            ),
+            self.manager,
+        )
+
+        url = reverse("quotations:item_search_suggest")
+
+        # キーワード空でも親カテゴリー指定で子カテゴリー配下の品目が出る（原価権限なしは仕入れ単価非露出）
+        self.client.force_login(self.invoice_viewer)
+        res_cat = self.client.get(url, {"category": str(parent_cat.pk)})
+        self.assertEqual(res_cat.status_code, 200)
+        body_cat = res_cat.json()
+        self.assertEqual([it["name"] for it in body_cat["items"]], ["L2スイッチ"])
+        self.assertFalse(body_cat["has_more"])
+        self.assertNotIn("cost_unit_price", body_cat["items"][0])
+
+        # 原価権限ありでは仕入れ単価を含む
+        self.client.force_login(self.manager)
+        res_mgr = self.client.get(url, {"category": str(parent_cat.pk), "q": "スイッチ"})
+        self.assertEqual(res_mgr.status_code, 200)
+        self.assertEqual(res_mgr.json()["items"][0]["cost_unit_price"], "12000")

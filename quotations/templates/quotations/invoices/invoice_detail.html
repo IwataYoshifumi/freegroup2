@@ -229,16 +229,17 @@
         .inv-detail-wide-item { grid-column: span 1; }
       }
     </style>
-    <div class="app-collapsible" style="margin-top: 8px;">
+    {% include "quotations/_detail_notes_collapsible.html" with note_text=invoice.note memo_text=invoice.memo %}
+
+    <div class="app-collapsible qt-detail-collapsible" style="margin-top: 10px;">
       <button type="button"
               class="app-collapsible__header"
               data-action="toggle-collapsible"
-              aria-expanded="false"
-              style="width: auto; background: transparent; border: 0; padding: 2px 0; min-height: 0; font-size: 12px; color: var(--app-muted, #64748b); display: inline-flex; align-items: center; gap: 4px; cursor: pointer;">
+              aria-expanded="false">
+        <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
         <span>詳細</span>
-        <span class="app-collapsible__icon app-collapsible__icon--inline">▸</span>
       </button>
-      <div class="app-collapsible-body" style="margin-top: 8px;">
+      <div class="app-collapsible-body" style="margin-top: 6px;">
         <dl class="app-detail-grid" style="margin: 0; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 16px;">
           <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
             <dt class="app-detail-label" style="margin: 0;">取引日</dt>
@@ -311,14 +312,6 @@
               <dd class="app-detail-value" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;">{{ invoice.cancel_reason }}</dd>
             </div>
           {% endif %}
-          <div class="app-detail-item inv-detail-wide-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
-            <dt class="app-detail-label" style="margin: 0;">備考（社外向け）</dt>
-            <dd class="app-detail-value" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;">{{ invoice.note|default:"-" }}</dd>
-          </div>
-          <div class="app-detail-item inv-detail-wide-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
-            <dt class="app-detail-label" style="margin: 0;">社内メモ</dt>
-            <dd class="app-detail-value" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;">{{ invoice.memo|default:"-" }}</dd>
-          </div>
           <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
             <dt class="app-detail-label" style="margin: 0;">作成者・日時</dt>
             <dd class="app-detail-value" style="margin: 0;">{{ invoice.created_by|default:"-" }}（{{ invoice.created_at|date:"Y-m-d H:i" }}）</dd>
@@ -359,15 +352,20 @@
             <th>税区分</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="invoice-detail-items-tbody">
           {% for row in item_rows %}
-            <tr>
+            <tr data-row-id="{{ row.item.pk }}"
+                data-item-type="{{ row.item.item_type }}"
+                data-parent-id="{{ row.item.parent_id|default:'' }}">
               <td style="white-space: nowrap;">
                 <span class="app-badge app-badge--neutral">{{ row.item.get_item_type_display }}</span>
               </td>
               <td>
-                <div style="padding-left: {{ row.indent_px }}px; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
-                  {{ row.item.name }}
+                <div style="padding-left: {{ row.indent_px }}px; display: flex; align-items: center; gap: 6px; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                  {% if row.item.item_type == 'heading' %}
+                    {% include "quotations/_heading_collapse_btn.html" %}
+                  {% endif %}
+                  <span>{{ row.item.name }}</span>
                 </div>
                 {% if row.item.note %}
                   <div style="padding-left: {{ row.indent_px }}px; font-size: 12px; color: var(--app-muted, #64748b);">{{ row.item.note }}</div>
@@ -393,32 +391,11 @@
             </tr>
           {% endfor %}
         </tbody>
+        {% include "quotations/_document_totals_tfoot.html" with label_colspan=5 trailing_colspan=1 subtotal_display=subtotal_display tax_display=tax_display total_display=total_display %}
       </table>
     </div>
 
-    <div style="margin-top: 16px; max-width: 360px;">
-      <div style="padding: 12px; border: 1px solid var(--app-border, #e2e8f0); border-radius: 8px;">
-        <h3 style="font-size: 14px; margin: 0 0 8px;">合計・税率別内訳</h3>
-        {% if invoice.status == 'draft' %}
-          <p style="font-size: 12px; color: var(--app-muted, #64748b); margin: 0 0 8px;">※ 下書きのため参考集計です。</p>
-        {% endif %}
-        <dl style="display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0;">
-          <dt>税抜合計</dt><dd style="text-align: right; margin: 0;">{{ subtotal_display }}</dd>
-          <dt>消費税額</dt><dd style="text-align: right; margin: 0;">{{ tax_display }}</dd>
-          <dt style="font-weight: 700;">税込合計</dt><dd style="text-align: right; font-weight: 700; margin: 0;">{{ total_display }}</dd>
-        </dl>
-        {% if tax_breakdown %}
-          <div style="margin-top: 10px; border-top: 1px solid var(--app-border, #e2e8f0); padding-top: 8px; font-size: 12px;">
-            {% for tb in tax_breakdown %}
-              <div style="display: flex; justify-content: space-between;">
-                <span>{{ tb.label }}（対象: {{ tb.taxable_display }}）</span>
-                <span>税: {{ tb.tax_display }}</span>
-              </div>
-            {% endfor %}
-          </div>
-        {% endif %}
-      </div>
-    </div>
+    {% include "quotations/_document_totals_notes.html" with status=invoice.status tax_breakdown=tax_breakdown %}
   </section>
 
   {# 添付ファイルセクション（§12.2） #}
@@ -445,9 +422,7 @@
           {% for row in attachment_rows %}
             <tr>
               <td>
-                <a href="{% url 'attachments:attachment_download' pk=row.attachment.id %}" target="_blank">
-                  {{ row.attachment.original_filename }}
-                </a>
+                {% include "attachments/_preview_icon.html" with attachment=row.attachment %}
               </td>
               <td>
                 {% if row.attachment.auto_generated_kind %}
@@ -463,13 +438,7 @@
               <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
               <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
               <td>
-                {% if row.can_delete %}
-                  <form method="post" action="{% url 'attachments:attachment_delete' pk=row.attachment.id %}" style="margin: 0;">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" class="app-btn app-btn--sm app-btn--danger" onclick="return confirm('この添付ファイルを削除しますか？');">削除</button>
-                  </form>
-                {% endif %}
+                {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
               </td>
             </tr>
           {% empty %}
@@ -544,6 +513,14 @@
         closeAllDetailMoreMenus(null);
       }
     });
+  })();
+</script>
+{% include "quotations/_heading_collapse_script.html" %}
+<script>
+  (function () {
+    if (window.fgInitHeadingCollapse) {
+      window.fgInitHeadingCollapse(document.getElementById('invoice-detail-items-tbody'));
+    }
   })();
 </script>
 {% endblock %}
