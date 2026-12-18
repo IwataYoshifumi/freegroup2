@@ -2811,21 +2811,24 @@ ul.app-radio-list li label {
 
 /* 見積書詳細・請求書詳細の「備考（社外向け）」「社内メモ」「詳細」専用開閉部品 */
 .qt-detail-collapsible {
-  margin-top: 8px;
+  margin-top: 4px;
 }
 .qt-detail-collapsible .app-collapsible__header {
-  width: auto;
+  width: 100%;
   background: transparent;
   border: 0;
-  padding: 2px 2px;
+  border-radius: 6px;
+  padding: 3px 4px;
   margin-bottom: 0;
   min-height: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.4;
   color: var(--app-text, #0f172a);
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: flex-start;
+  text-align: left;
   gap: 6px;
   cursor: pointer;
 }
@@ -2848,14 +2851,77 @@ ul.app-radio-list li label {
   transform: rotate(90deg);
 }
 .qt-detail-collapsible .app-collapsible-body {
-  margin-top: 4px;
+  margin-top: 2px;
 }
 .qt-detail-collapsible--indented .app-collapsible-body {
-  padding-left: 26px;
+  padding-left: 28px;
 }
 .qt-detail-collapsible__text {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* 見積書詳細・請求書詳細 基本情報カード右上のアイコンボタン（40px以上・枠なし） */
+.qt-detail-card-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+  font-size: 18px;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+}
+.qt-detail-card-icon-btn:hover {
+  background: #f1f5f9;
+  color: var(--app-text, #0f172a);
+}
+
+/* 見積書詳細・請求書詳細ほか アーカイブ済み案内帯（濃い灰色・白文字） */
+.qt-archive-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  background: #475569;
+  border: 0;
+  border-radius: 8px;
+  color: #ffffff;
+}
+.qt-archive-banner__msg {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.qt-archive-banner__msg .bi {
+  font-size: 18px;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.qt-archive-banner__btn {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  font-weight: 700;
+}
+.qt-archive-banner__btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
 }
 
