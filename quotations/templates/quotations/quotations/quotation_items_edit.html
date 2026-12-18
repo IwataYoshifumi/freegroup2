@@ -96,10 +96,10 @@
     border: 1px solid var(--app-border, #cbd5e1);
     border-radius: 8px;
     box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
-    padding: 6px;
+    padding: 4px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
   }
 
   .row-action-popover.is-dropup {
@@ -112,6 +112,20 @@
     width: 100%;
     justify-content: flex-start;
     text-align: left;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 4px 10px;
+    min-height: 30px;
+    line-height: 1.3;
+  }
+
+  .row-action-popover .app-btn:not(.app-btn--danger) {
+    color: var(--app-text, #0f172a);
+  }
+
+  .row-action-popover .app-btn:disabled {
+    color: #94a3b8;
+    opacity: 0.7;
   }
 
   .misoca-bottom-bar {
@@ -517,56 +531,9 @@
                         <input type="hidden" name="direction" value="down">
                         <button type="submit" class="app-btn app-btn--sm js-move-down-btn" {% if not row.can_move_down %}disabled{% endif %}>下へ</button>
                       </form>
-                      <button type="button" class="app-btn app-btn--sm js-insert-after" data-row-id="{{ row.item.pk }}" data-indent-px="{{ row.indent_px }}">この下に追加</button>
-                      {% if row.is_heading and can_view_cost and show_quotation_item_tools %}
-                        {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as row_att_url %}
-                        <a href="{% append_back_url row_att_url back %}" class="app-btn app-btn--sm">添付（{{ row.attachment_count }}件）</a>
-                    {% if row.attachment_count == 1 %}
-                      {% with att=row.attachments.0 %}
-                        <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
-                           onclick="window.open(this.href, '_blank', 'noopener'); return false;"
-                           title="添付ファイルを表示"
-                           aria-label="添付ファイルを表示"
-                           style="color: var(--app-text, #0f172a); text-decoration: none; display: inline-flex; align-items: center; margin-left: 4px; vertical-align: middle;">
-                          <i class="bi bi-file-earmark-text-fill"></i>
-                        </a>
-                      {% endwith %}
-                    {% elif row.attachment_count > 1 %}
-                      <span class="js-heading-att-menu-wrap" style="position: relative; display: inline-block; margin-left: 4px; vertical-align: middle;">
-                        <button type="button"
-                                class="app-icon-btn js-heading-att-toggle"
-                                title="添付ファイルを表示"
-                                aria-label="添付ファイルを表示"
-                                aria-expanded="false"
-                                style="color: var(--app-text, #0f172a); padding: 2px;">
-                          <i class="bi bi-file-earmark-text-fill"></i>
-                        </button>
-                        <div class="js-heading-att-dropdown"
-                             hidden
-                             style="position: absolute; top: 100%; right: 0; z-index: 50; min-width: 220px; max-width: 320px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left; font-weight: 400;">
-                          {% for att in row.attachments %}
-                            <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
-                               onclick="window.open(this.href, '_blank', 'noopener'); return false;"
-                               style="display: block; padding: 6px 12px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                              {{ att.original_filename }}
-                            </a>
-                          {% endfor %}
-                        </div>
-                      </span>
-                    {% endif %}
-                      {% endif %}
 
                       {% if not row.item.is_overhead %}
-                        <div style="border-top: 1px solid #e2e8f0; margin: 4px 0;"></div>
-                        <label style="font-size: 11px; color: var(--app-muted, #64748b); padding: 0 4px;">親項目</label>
-                        <select class="app-select app-input js-cell-input" data-field="parent" data-last-saved="{{ row.item.parent_id|default:'' }}" style="font-size: 12px; padding: 3px 6px;">
-                          <option value="">（最上位 / 親なし）</option>
-                          {% for h in heading_choices %}
-                            {% if h.id != row.item.pk|stringformat:"s" %}
-                              <option value="{{ h.id }}" {% if row.item.parent_id|stringformat:"s" == h.id %}selected{% endif %}>{{ h.name }}</option>
-                            {% endif %}
-                          {% endfor %}
-                        </select>
+                        <div style="border-top: 1px solid #e2e8f0; margin: 2px 0;"></div>
 
                   {% for t_val, t_label in row.item.item_type.field.choices|default:"" %}{% endfor %}
                   {% if row.item.item_type != 'heading' %}
@@ -644,7 +611,7 @@
                   {% endif %}
                   {% endif %}
 
-                  <div style="border-top: 1px solid #e2e8f0; margin: 4px 0;"></div>
+                  <div style="border-top: 1px solid #e2e8f0; margin: 2px 0;"></div>
                   {% if row.subtree_attachment_count > 0 and show_quotation_item_tools %}
                   <a href="{% append_back_url row.delete_url back %}"
                     class="app-btn app-btn--danger app-btn--sm">削除</a>
@@ -1660,31 +1627,10 @@
       pop.appendChild(buildActionForm(row.move_url, { direction: 'up' }, '上へ', 'app-btn app-btn--sm js-move-up-btn'));
       pop.appendChild(buildActionForm(row.move_url, { direction: 'down' }, '下へ', 'app-btn app-btn--sm js-move-down-btn'));
 
-      var insertBtn = document.createElement('button');
-      insertBtn.type = 'button';
-      insertBtn.className = 'app-btn app-btn--sm js-insert-after';
-      insertBtn.setAttribute('data-row-id', row.id);
-      insertBtn.setAttribute('data-indent-px', tr.getAttribute('data-indent-px') || '0');
-      insertBtn.textContent = '下に新しい行を挿入';
-      pop.appendChild(insertBtn);
-
       var divLine = document.createElement('div');
       divLine.style.borderTop = '1px solid #e2e8f0';
-      divLine.style.margin = '4px 0';
+      divLine.style.margin = '2px 0';
       pop.appendChild(divLine);
-      var parentLbl = document.createElement('label');
-      parentLbl.style.fontSize = '11px';
-      parentLbl.style.color = 'var(--app-muted, #64748b)';
-      parentLbl.style.padding = '0 4px';
-      parentLbl.textContent = '親項目';
-      pop.appendChild(parentLbl);
-      var parentSel = document.createElement('select');
-      parentSel.className = 'app-select app-input js-cell-input';
-      parentSel.setAttribute('data-field', 'parent');
-      parentSel.setAttribute('data-last-saved', row.parent_id || '');
-      parentSel.style.fontSize = '12px';
-      parentSel.style.padding = '3px 6px';
-      pop.appendChild(parentSel);
 
       if (row.item_type !== 'heading') {
         pop.appendChild(buildActionForm(row.change_type_url, {
@@ -1723,6 +1669,10 @@
           parent: row.parent_id || ''
         }, 'メモにする'));
       }
+      var divLineDel = document.createElement('div');
+      divLineDel.style.borderTop = '1px solid #e2e8f0';
+      divLineDel.style.margin = '2px 0';
+      pop.appendChild(divLineDel);
       pop.appendChild(buildActionForm(row.delete_url, {}, '削除', 'app-btn app-btn--danger app-btn--sm'));
 
       details.appendChild(pop);

@@ -143,27 +143,24 @@
 
       {% include "quotations/_document_totals_notes.html" with tax_breakdown=tax_breakdown %}
     </section>
-
-    <div class="qpub-powered">
-      {% if freegroup_homepage_url %}
-        <a href="{{ freegroup_homepage_url }}"
-           target="_blank"
-           rel="noopener noreferrer"
-           class="qpub-powered-link">
-          <img src="{% static 'images/app_favicon_32x32.png' %}" alt="FreeGroup2" class="qpub-powered__logo">
-          <span>FreeGroup2</span>
-        </a>
-      {% else %}
-        <img src="{% static 'images/app_favicon_32x32.png' %}" alt="FreeGroup2" class="qpub-powered__logo">
-        <span>FreeGroup2</span>
-      {% endif %}
-    </div>
   {% endif %}
 {% endblock %}
 
 {% block floating_bars %}
   <div id="qpub-top-bar" class="qpub-top-bar" aria-hidden="true">
     <div class="qpub-top-bar__inner">
+      <div class="qpub-top-bar__fg">
+        <a href="{{ freegroup_homepage_url|default:'https://v2.freegroup.work/' }}"
+           target="_blank"
+           rel="noopener noreferrer"
+           class="qpub-fg-link qpub-fg-link--topbar">
+          <img src="{% static 'images/app_favicon_180x180.png' %}" alt="FreeGroup2" class="qpub-fg-logo qpub-fg-logo--topbar">
+          <span class="qpub-fg-text qpub-top-bar__fg-text">
+            <span class="qpub-fg-name">FreeGroup2</span>
+            <span class="qpub-fg-desc">営業支援システム</span>
+          </span>
+        </a>
+      </div>
       <div class="qpub-top-bar__left">
         <div class="qpub-top-bar__brand">
           {% if company_profile.website %}
@@ -176,7 +173,7 @@
                      alt="{{ company_profile.name }}"
                      class="qpub-top-bar__logo">
               {% endif %}
-              <span>{{ company_profile.name }}</span>
+              <span class="qpub-top-bar__brand-name">{{ company_profile.name }}</span>
             </a>
           {% else %}
             {% if company_profile.has_logo %}
@@ -184,7 +181,7 @@
                    alt="{{ company_profile.name }}"
                    class="qpub-top-bar__logo">
             {% endif %}
-            <span>{{ company_profile.name }}</span>
+            <span class="qpub-top-bar__brand-name">{{ company_profile.name }}</span>
           {% endif %}
         </div>
         <div class="qpub-top-bar__title">御見積書 {{ quote.display_number }} {{ quote.title }}</div>

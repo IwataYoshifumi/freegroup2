@@ -1,6 +1,7 @@
 /* 公開発注確認ページ専用スタイル（インライン style 禁止 / CSP style-src 'self' 対応） */
 
 .qpub-body {
+  position: relative;
   background-color: #f8fafc;
   color: #0f172a;
   margin: 0;
@@ -24,6 +25,70 @@
   gap: 16px;
   flex-wrap: wrap;
   margin-bottom: 16px;
+}
+
+.qpub-fg-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  flex-shrink: 0;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+}
+
+a.qpub-fg-link:hover .qpub-fg-name {
+  text-decoration: underline;
+}
+
+.qpub-fg-logo {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.qpub-fg-logo--topbar {
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 4px;
+}
+
+.qpub-fg-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  white-space: nowrap;
+}
+
+.qpub-fg-name {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.qpub-fg-desc {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  margin-top: 2px;
+}
+
+.qpub-fg-link--topbar {
+  color: #ffffff;
+  height: 100%;
+  padding: 0 10px 0 6px;
+  box-sizing: border-box;
+}
+
+a.qpub-fg-link--topbar:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.qpub-fg-link--topbar .qpub-fg-desc {
+  color: #cbd5e1;
 }
 
 .qpub-brand {
@@ -294,37 +359,6 @@
   transform: rotate(90deg);
 }
 
-.qpub-powered {
-  margin-top: 20px;
-  margin-bottom: 16px;
-  padding: 8px 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #334155;
-}
-
-.qpub-powered-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.qpub-powered-link:hover {
-  text-decoration: underline;
-}
-
-.qpub-powered__logo {
-  width: 20px;
-  height: 20px;
-  object-fit: contain;
-}
-
 .qpub-top-bar {
   position: fixed;
   top: 0;
@@ -355,17 +389,27 @@
   width: 100%;
   max-width: 960px;
   margin: 0 auto;
-  padding: 12px 0;
+  padding: 10px 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px 16px;
+  gap: 8px 14px;
   box-sizing: border-box;
 }
 
+.qpub-top-bar__fg {
+  position: absolute;
+  left: 16px;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: stretch;
+  z-index: 2;
+}
+
 .qpub-top-bar__left {
-  flex: 1 1 260px;
+  flex: 1 1 160px;
   min-width: 0;
 }
 
@@ -373,6 +417,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 13px;
   font-weight: 600;
   color: #e2e8f0;
@@ -383,11 +429,20 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   color: #ffffff;
   text-decoration: none;
 }
 
-.qpub-top-bar__brand-link:hover {
+.qpub-top-bar__brand-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.qpub-top-bar__brand-link:hover .qpub-top-bar__brand-name {
   text-decoration: underline;
 }
 
@@ -400,6 +455,7 @@
   background: #ffffff;
   border-radius: 3px;
   padding: 1px 4px;
+  flex-shrink: 0;
 }
 
 .qpub-top-bar__title {
@@ -415,8 +471,9 @@
 .qpub-top-bar__right {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 8px 12px;
   margin-left: auto;
 }
 
@@ -547,11 +604,29 @@
   display: none;
 }
 
+@media (max-width: 1360px) {
+  .qpub-top-bar {
+    padding-left: 192px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .qpub-top-bar {
+    padding-left: 76px;
+  }
+  .qpub-fg-text {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
   .qpub-body {
     padding-bottom: 168px;
   }
-  .qpub-top-bar,
+  .qpub-top-bar {
+    padding: 0 12px 0 60px;
+    min-height: 72px;
+  }
   .qpub-bottom-bar {
     padding: 0 12px;
     min-height: 72px;
@@ -561,6 +636,15 @@
     padding: 10px 0;
     gap: 6px 10px;
   }
+  .qpub-top-bar__fg {
+    left: 12px;
+  }
+  .qpub-fg-logo {
+    width: 38px;
+    height: 38px;
+    padding: 3px;
+  }
+  .qpub-top-bar__fg-text,
   .qpub-top-bar__brand,
   .qpub-top-bar__actions,
   .qpub-top-bar__total-label {
