@@ -832,6 +832,48 @@ class DealViewTests(TestCase):
         self.deal.refresh_from_db()
         self.assertTrue(self.deal.is_archived)
 
+    def test_deal_unarchive_view_and_permissions(self):
+        """アーカイブ済み案件の解除（権限拒否・ステージ維持・ActionLog・詳細画面の案内帯）を検証。"""
+        from actionlogs.models import ActionLog
+        from deals.services import archive_deal
+
+        self.deal.stage = Deal.Stage.NEGOTIATION
+        self.deal.save(update_fields=["stage"])
+        archive_deal(self.deal, user=self.owner)
+
+        unarchive_url = reverse("deals:deal_unarchive", kwargs={"pk": self.deal.pk})
+        detail_url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
+
+        # 権限のないユーザー（member）は 403
+        self.client.login(username="deal_member", password="password")
+        res_denied = self.client.post(unarchive_url)
+        self.assertEqual(res_denied.status_code, 403)
+        self.deal.refresh_from_db()
+        self.assertTrue(self.deal.is_archived)
+
+        # アーカイブ済み詳細では業務ボタンが隠れ、案内帯と解除モーダルが出ること
+        self.client.login(username="deal_owner", password="password")
+        res_arch_det = self.client.get(detail_url)
+        self.assertContains(res_arch_det, "qt-archive-banner")
+        self.assertContains(res_arch_det, "dealUnarchiveModal")
+        self.assertNotContains(res_arch_det, "クローズ（受注/失注）")
+        self.assertNotContains(res_arch_det, "活動報告を書く")
+        self.assertNotContains(res_arch_det, "新規見積作成")
+        self.assertNotContains(res_arch_det, "請求書を作成")
+
+        # 権限のあるユーザー（owner）で解除 → 未アーカイブに戻り元のステージが維持される
+        res_ok = self.client.post(unarchive_url, follow=True)
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertRedirects(res_ok, detail_url)
+        self.deal.refresh_from_db()
+        self.assertFalse(self.deal.is_archived)
+        self.assertEqual(self.deal.stage, Deal.Stage.NEGOTIATION)
+        self.assertTrue(
+            ActionLog.objects.filter(
+                action="deal_unarchived", object_id=str(self.deal.pk)
+            ).exists()
+        )
+
     def test_deal_form_does_not_contain_related_persons_ui_or_context(self):
         """案件新規・編集画面に関係者（同席・関連）UIやモーダル、相手方主担当、および関連コンテキストが存在しないことを検証。"""
         self.client.login(username="deal_owner", password="password")

@@ -519,6 +519,43 @@ class CompanyViewTests(TestCase):
         self.company.refresh_from_db()
         self.assertEqual(self.company.status, Company.Status.ARCHIVED)
 
+    def test_company_unarchive_view_and_permissions(self):
+        """アーカイブ済み会社の解除（権限拒否・有効復帰・ActionLog・詳細画面）を検証。"""
+        from actionlogs.models import ActionLog
+
+        self.company.status = Company.Status.ARCHIVED
+        self.company.save(update_fields=["status"])
+
+        unarchive_url = reverse(
+            "companies:company_unarchive", kwargs={"pk": self.company.pk}
+        )
+        detail_url = reverse(
+            "companies:company_detail", kwargs={"pk": self.company.pk}
+        )
+
+        # 権限なしユーザーは 403
+        no_perm_user = get_user_model().objects.create_user(
+            username="comp_no_perm", password="password"
+        )
+        self.client.login(username="comp_no_perm", password="password")
+        res_denied = self.client.post(unarchive_url)
+        self.assertEqual(res_denied.status_code, 403)
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.status, Company.Status.ARCHIVED)
+
+        # 権限ありユーザーで解除 → ACTIVE に戻り、操作ログ記録・詳細へ戻る
+        self.client.login(username="comp_user", password="password")
+        res_ok = self.client.post(unarchive_url, follow=True)
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertRedirects(res_ok, detail_url)
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.status, Company.Status.ACTIVE)
+        self.assertTrue(
+            ActionLog.objects.filter(
+                action="company_unarchived", object_id=str(self.company.id)
+            ).exists()
+        )
+
     def test_company_duplicate_candidate_list_and_permissions(self):
         # 権限なしユーザー
         no_perm_user = get_user_model().objects.create_user(

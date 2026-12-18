@@ -282,6 +282,27 @@ def archive_deal(deal: Deal, user) -> Deal:
         return deal
 
 
+def unarchive_deal(deal: Deal, user) -> Deal:
+    """案件のアーカイブを解除する（archive_deal と対）。"""
+    with transaction.atomic():
+        deal.is_archived = False
+        update_fields = ["is_archived", "updated_by", "updated_at"]
+        if not deal.stage:
+            deal.stage = Deal.Stage.LEAD
+            update_fields.append("stage")
+        deal.updated_by = user
+        deal.save(update_fields=update_fields)
+
+        ActionLog.record(
+            user=user,
+            action="deal_unarchived",
+            content_object=deal,
+            object_repr=deal.name,
+            data={"deal_id": str(deal.id)},
+        )
+        return deal
+
+
 def change_deal_stage(deal: Deal, stage: str, user) -> Deal:
     """オープンなステージ間で案件ステージを変更する（見積書DB仕様書 §11.1 / 付録A.7）。"""
     open_stage_values = {s for s, _label in Deal.Stage.active_choices()}

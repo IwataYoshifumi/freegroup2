@@ -7,6 +7,7 @@ from companies.views import (
     CompanyListView,
     CompanyMarkDifferentView,
     CompanyMergeView,
+    CompanyUnarchiveView,
     CompanyUpdateView,
 )
 
@@ -17,6 +18,7 @@ urlpatterns = [
     path("<uuid:pk>/", CompanyDetailView.as_view(), name="company_detail"),
     path("<uuid:pk>/edit/", CompanyUpdateView.as_view(), name="company_update"),
     path("<uuid:pk>/archive/", CompanyArchiveView.as_view(), name="company_archive"),
+    path("<uuid:pk>/unarchive/", CompanyUnarchiveView.as_view(), name="company_unarchive"),
     path(
         "candidates/",
         CompanyDuplicateCandidateListView.as_view(),

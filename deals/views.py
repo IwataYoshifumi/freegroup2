@@ -50,6 +50,7 @@ from deals.services import (
     group_persons_for_display,
     reassign_deal_owner,
     reassign_deal_primary_person,
+    unarchive_deal,
 )
 from persons.models import Person
 
@@ -243,7 +244,7 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["deal_persons"] = group_persons_for_display(raw_deal_persons)
         context["deal_users"] = deal.deal_users.select_related("user").all()
         context["attachments"] = deal.attachments.select_related("uploaded_by").all()
-        context["can_edit"] = can_edit_deal(self.request.user, deal)
+        context["can_edit"] = can_edit_deal(self.request.user, deal) and not deal.is_archived
         context["can_archive"] = can_archive_deal(self.request.user, deal)
         context["can_reassign_owner"] = can_reassign_deal_owner(self.request.user, deal)
         context["can_reassign_primary_person"] = can_reassign_deal_primary_person(
@@ -263,17 +264,21 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         ) or is_document_admin(self.request.user)
         can_view_cost_flag = can_view_deal_cost(self.request.user, deal)
 
-        context["can_create_quotation"] = can_view_deal(
-            self.request.user, deal
-        ) and (
-            self.request.user.has_perm("quotations.add_quotation")
-            or is_document_admin(self.request.user)
+        context["can_create_quotation"] = (
+            not deal.is_archived
+            and can_view_deal(self.request.user, deal)
+            and (
+                self.request.user.has_perm("quotations.add_quotation")
+                or is_document_admin(self.request.user)
+            )
         )
-        context["can_create_invoice"] = can_view_deal(
-            self.request.user, deal
-        ) and (
-            self.request.user.has_perm("quotations.add_invoice")
-            or is_document_admin(self.request.user)
+        context["can_create_invoice"] = (
+            not deal.is_archived
+            and can_view_deal(self.request.user, deal)
+            and (
+                self.request.user.has_perm("quotations.add_invoice")
+                or is_document_admin(self.request.user)
+            )
         )
         context["can_edit_deal"] = can_edit_deal(self.request.user, deal)
         context["can_view_quotations"] = can_view_quotations
@@ -695,9 +700,25 @@ class DealArchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         archive_deal(self.deal, user=request.user)
         messages.success(request, f"案件「{self.deal.name}」をアーカイブしました。")
-        url = reverse("deals:deal_list")
-        back = BackNavigator(request)
-        return redirect(back.append_url(url))
+        return redirect(_get_safe_deal_redirect_url(request, self.deal))
+
+
+class DealUnarchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """案件アーカイブ解除エンドポイント（POST 専用）。"""
+
+    permission_required = "deals.change_deal"
+    http_method_names = ["post"]
+
+    def dispatch(self, request, *args, **kwargs):
+        self.deal = get_object_or_404(Deal, pk=kwargs["pk"])
+        if not can_archive_deal(request.user, self.deal):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        unarchive_deal(self.deal, user=request.user)
+        messages.success(request, f"案件「{self.deal.name}」のアーカイブを解除しました。")
+        return redirect(_get_safe_deal_redirect_url(request, self.deal))
 
 
 class DealAddPersonView(LoginRequiredMixin, View):
