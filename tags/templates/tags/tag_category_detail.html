@@ -46,11 +46,19 @@
   </div>
 
   {% if messages %}
-    <section class="app-card" style="max-width:1100px;">
+    {% if category.is_archived %}
+    {% include "_archive_banner.html" with banner_message="このタグカテゴリーはアーカイブ済みです。" banner_style="max-width:1100px;" modal_id="tagCategoryUnarchiveModal" can_unarchive=True %}
+  {% endif %}
+
+  <section class="app-card" style="max-width:1100px;">
       {% for message in messages %}
         <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
       {% endfor %}
     </section>
+  {% endif %}
+
+  {% if category.is_archived %}
+    {% include "_archive_banner.html" with banner_message="このタグカテゴリーはアーカイブ済みです。" banner_style="max-width:1100px;" modal_id="tagCategoryUnarchiveModal" can_unarchive=True %}
   {% endif %}
 
   <section class="app-card" style="max-width:1100px;">
@@ -59,7 +67,9 @@
       <div>
         <h2 style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 6px;">
           <span>{{ category.name }}</span>
-          {% if not category.is_archived %}
+          {% if category.is_archived %}
+            {% include "_archive_badge.html" %}
+          {% else %}
             <a href="{% append_back_url update_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="編集" aria-label="編集">
               <i class="bi bi-pencil-fill"></i>
             </a>
@@ -69,23 +79,13 @@
       </div>
 
       <div>
-        {% if category.is_archived %}
-          <form method="post" action="{% url 'tags:tag_category_unarchive' pk=category.id %}" style="display:inline;"
-                onsubmit="return confirm('「{{ category.name }}」を非アーカイブ化します（配下のタグも連動して非アーカイブ化されます）。よろしいですか？');">
-            {% csrf_token %}
-            {{ back.hidden_fields }}
-            <button type="submit" class="app-btn app-btn--warning">
-              <i class="bi bi-archive-fill"></i> 非アーカイブ化
-            </button>
-          </form>
-        {% else %}
-          <form method="post" action="{% url 'tags:tag_category_delete' pk=category.id %}" style="display:inline;"
-                onsubmit="return confirm('「{{ category.name }}」をアーカイブ化します（配下のタグも連動してアーカイブ化されます）。よろしいですか？');">
-            {% csrf_token %}
-            <button type="submit" class="app-btn app-btn--warning">
-              <i class="bi bi-archive-fill"></i> アーカイブ化
-            </button>
-          </form>
+        {% if not category.is_archived %}
+          <button type="button"
+                  class="app-btn app-btn--warning"
+                  data-action="open-modal"
+                  data-target="tagCategoryArchiveModal">
+            <i class="bi bi-archive-fill"></i> アーカイブ化
+          </button>
         {% endif %}
       </div>
     </div>
@@ -187,4 +187,11 @@
       }
     })();
   </script>
+  {% if category.is_archived %}
+    {% url 'tags:tag_category_unarchive' pk=category.id as unarchive_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="tagCategoryUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="タグカテゴリー「"|add:category.name|add:"」のアーカイブを解除します（配下のタグも連動して解除されます）。" form_action=unarchive_url confirm_label="解除する" back=back back_mode="raw" %}
+  {% else %}
+    {% url 'tags:tag_category_delete' pk=category.id as archive_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="tagCategoryArchiveModal" modal_title="アーカイブしますか？" modal_body="タグカテゴリー「"|add:category.name|add:"」をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。配下のタグも、まとめてアーカイブされます。" form_action=archive_url confirm_label="アーカイブする" %}
+  {% endif %}
 {% endblock %}

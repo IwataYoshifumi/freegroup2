@@ -24,17 +24,7 @@
   </div>
 
   {% if campaign.is_archived %}
-    <div class="qt-archive-banner" role="status" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
-      <div class="qt-archive-banner__msg">
-        <i class="bi bi-archive-fill" aria-hidden="true"></i>
-        <span>このキャンペーンはアーカイブ済みです。一覧の初期表示には出ません。</span>
-      </div>
-      <form method="post" action="{% url 'mailings:campaign_unarchive' pk=campaign.pk %}" style="margin:0;" onsubmit="return confirm('このキャンペーンを復元（非アーカイブ化）しますか？');">
-        {% csrf_token %}
-        {{ back.hidden_fields }}
-        <button type="submit" class="app-btn qt-archive-banner__btn">アーカイブを解除</button>
-      </form>
-    </div>
+    {% include "_archive_banner.html" with banner_message="このキャンペーンはアーカイブ済みです。一覧の初期表示には出ません。" banner_style="max-width: 1100px; margin-left: 0; margin-right: auto;" modal_id="campaignUnarchiveModal" can_unarchive=True %}
   {% endif %}
 
   {% if messages %}
@@ -61,7 +51,7 @@
           {% endif %}
           {% status_badge campaign %}
           {% if campaign.is_archived %}
-            <span class="app-status-badge app-status-badge--muted">📦 アーカイブ済み</span>
+            {% include "_archive_badge.html" %}
           {% endif %}
         </div>
       </div>
@@ -74,17 +64,13 @@
           </form>
         {% endif %}
         {% if not campaign.is_archived and campaign.status != 'sending' %}
-          <form method="post" action="{% url 'mailings:campaign_archive' pk=campaign.pk %}" style="margin:0;" onsubmit="return confirm('「{{ campaign.name }}」をアーカイブします。紐づくメール本文も同時にアーカイブ扱いになります。よろしいですか？');">
-            {% csrf_token %}
-            {% hidden_back_field back %}
-            <button type="submit" class="app-icon-btn" style="color:var(--app-text);" title="アーカイブ" aria-label="アーカイブ"><i class="bi bi-archive-fill"></i></button>
-          </form>
-        {% elif campaign.is_archived %}
-          <form method="post" action="{% url 'mailings:campaign_unarchive' pk=campaign.pk %}" style="margin:0;" onsubmit="return confirm('このキャンペーンを復元（非アーカイブ化）しますか？');">
-            {% csrf_token %}
-            {{ back.hidden_fields }}
-            <button type="submit" class="app-icon-btn" style="color:var(--app-text);" title="非アーカイブ化（復元）" aria-label="非アーカイブ化（復元）"><i class="bi bi-archive-fill"></i></button>
-          </form>
+          <button type="button"
+                  class="app-icon-btn"
+                  style="color:var(--app-text);"
+                  data-action="open-modal"
+                  data-target="campaignArchiveModal"
+                  title="アーカイブ"
+                  aria-label="アーカイブ"><i class="bi bi-archive-fill"></i></button>
         {% endif %}
       </div>
     </div>
@@ -107,7 +93,7 @@
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
       <h2 style="margin:0;">作成進捗チェックリスト</h2>
       {% if campaign.is_archived %}
-        <span class="app-status-badge app-status-badge--muted">📦 アーカイブ済み（閲覧専用）</span>
+        {% include "_archive_badge.html" %}
       {% elif campaign.status == 'draft' %}
         {% if campaign.is_ready_to_schedule %}
           <span class="app-status-badge app-status-badge--success">✅ 予約可能</span>
@@ -597,4 +583,11 @@
       };
     }
   </script>
+  {% if campaign.is_archived %}
+    {% url 'mailings:campaign_unarchive' pk=campaign.pk as unarchive_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="campaignUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="キャンペーン「"|add:campaign.name|add:"」のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=unarchive_url confirm_label="解除する" back=back back_mode="raw" %}
+  {% elif campaign.status != 'sending' %}
+    {% url 'mailings:campaign_archive' pk=campaign.pk as archive_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="campaignArchiveModal" modal_title="アーカイブしますか？" modal_body="キャンペーン「"|add:campaign.name|add:"」をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。" form_action=archive_url confirm_label="アーカイブする" back=back %}
+  {% endif %}
 {% endblock %}

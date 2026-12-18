@@ -35,19 +35,11 @@
   </div>
 
   {% if mailing_list.is_archived %}
-    <div class="qt-archive-banner" role="status">
-      <div class="qt-archive-banner__msg">
-        <i class="bi bi-archive-fill" aria-hidden="true"></i>
-        <span>このメーリングリストはアーカイブ済みです。一覧の初期表示には出ません。</span>
-      </div>
-      {% if not select_for_campaign and not is_export_mode %}
-        <form method="post" action="{% url 'mailings:mailing_list_unarchive' pk=mailing_list.id %}" style="margin:0;" onsubmit="return confirm('「{{ mailing_list.name }}」を非アーカイブ化します。よろしいですか？');">
-          {% csrf_token %}
-          {{ back.hidden_fields }}
-          <button type="submit" class="app-btn qt-archive-banner__btn">アーカイブを解除</button>
-        </form>
-      {% endif %}
-    </div>
+    {% if not select_for_campaign and not is_export_mode %}
+      {% include "_archive_banner.html" with banner_message="このメーリングリストはアーカイブ済みです。一覧の初期表示には出ません。" modal_id="mailingListUnarchiveModal" can_unarchive=True %}
+    {% else %}
+      {% include "_archive_banner.html" with banner_message="このメーリングリストはアーカイブ済みです。一覧の初期表示には出ません。" %}
+    {% endif %}
   {% endif %}
 
   {% if messages %}
@@ -80,26 +72,16 @@
             </button>
           </h2>
           {% if mailing_list.is_archived %}
-            <span class="app-status-badge app-status-badge--muted">アーカイブ済み</span>
+            {% include "_archive_badge.html" %}
           {% endif %}
         </div>
 
-        <!-- 右側: アーカイブ / 非アーカイブ化ボタン -->
+        <!-- 右側: アーカイブボタン -->
         <div>
-          {% if not select_for_campaign and not is_export_mode %}
-            {% if mailing_list.is_archived %}
-              <form method="post" action="{% url 'mailings:mailing_list_unarchive' pk=mailing_list.id %}" style="margin:0; display:inline-flex;" onsubmit="return confirm('「{{ mailing_list.name }}」を非アーカイブ化します。よろしいですか？');">
-                {% csrf_token %}
-                {{ back.hidden_fields }}
-                <button type="submit" class="app-icon-btn" style="color: var(--app-text);" title="非アーカイブ化" aria-label="非アーカイブ化">
-                  <i class="bi bi-archive-fill"></i>
-                </button>
-              </form>
-            {% else %}
-              <a href="{% append_back_url delete_url back %}" class="app-icon-btn" style="color: var(--app-text);" title="アーカイブ化" aria-label="アーカイブ化">
-                <i class="bi bi-archive-fill"></i>
-              </a>
-            {% endif %}
+          {% if not select_for_campaign and not is_export_mode and not mailing_list.is_archived %}
+            <a href="{% append_back_url delete_url back %}" class="app-icon-btn" style="color: var(--app-text);" title="アーカイブ化" aria-label="アーカイブ化">
+              <i class="bi bi-archive-fill"></i>
+            </a>
           {% endif %}
         </div>
       </div>
@@ -283,4 +265,8 @@
       }
     })();
   </script>
+  {% if mailing_list.is_archived and not select_for_campaign and not is_export_mode %}
+    {% url 'mailings:mailing_list_unarchive' pk=mailing_list.id as unarchive_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="mailingListUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="メーリングリスト「"|add:mailing_list.name|add:"」のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=unarchive_url confirm_label="解除する" back=back back_mode="raw" %}
+  {% endif %}
 {% endblock %}

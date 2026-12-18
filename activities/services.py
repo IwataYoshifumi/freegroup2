@@ -109,3 +109,19 @@ def archive_activity(activity: Activity, user) -> Activity:
             data={"activity_id": str(activity.id)},
         )
         return activity
+
+
+def unarchive_activity(activity: Activity, user) -> Activity:
+    """活動記録のアーカイブを解除する（archive_activity と対）。"""
+    with transaction.atomic():
+        activity.is_archived = False
+        activity.save(update_fields=["is_archived", "updated_at"])
+
+        ActionLog.record(
+            user=user,
+            action="activity_unarchived",
+            content_object=activity,
+            object_repr=str(activity),
+            data={"activity_id": str(activity.id)},
+        )
+        return activity

@@ -552,6 +552,24 @@ class ItemUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         )
 
 
+class ItemActivateView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """無効な品目を詳細画面から有効化する POST エンドポイント。"""
+
+    permission_required = "quotations.manage_item"
+
+    def post(self, request, pk):
+        item = get_object_or_404(Item, pk=pk)
+        if not item.is_active:
+            item.is_active = True
+            save_item(item, request.user)
+            messages.success(request, f"品目「{item.name}」を有効にしました。")
+        detail_url = reverse("quotations:item_detail", kwargs={"pk": item.pk})
+        back_param = (request.POST.get("back_stack") or "").strip()
+        if back_param:
+            return redirect(f"{detail_url}?back_stack={back_param}")
+        return redirect(detail_url)
+
+
 def _resolve_item_search_target(request):
     """品目検索・候補APIの共通対象帳票解決と閲覧権限チェック。"""
     target_quotation = None

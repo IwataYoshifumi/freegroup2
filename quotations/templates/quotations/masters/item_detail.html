@@ -6,8 +6,11 @@
 {% block content %}
 <div style="max-width: 800px; margin-left: 0; margin-right: auto; width: 100%;">
   <div class="app-page-header" style="margin-bottom: 16px;">
-    <div>
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">品目詳細</h1>
+      {% if not item.is_active %}
+        {% include "_archive_badge.html" with badge_label="無効" %}
+      {% endif %}
     </div>
     <div style="display: flex; align-items: center; gap: 8px;">
       {% if can_manage_item %}
@@ -18,6 +21,10 @@
       {% back_link back %}
     </div>
   </div>
+
+  {% if not item.is_active %}
+    {% include "_archive_banner.html" with banner_message="この品目は無効です。見積の品目検索には出ません。" modal_id="itemActivateModal" can_unarchive=can_manage_item button_label="有効にする" %}
+  {% endif %}
 
   <section class="app-card" style="padding: 20px;">
     <dl style="display: grid; grid-template-columns: 180px 1fr; gap: 10px 16px; margin: 0;">
@@ -39,5 +46,9 @@
       {% endif %}
     </dl>
   </section>
+  {% if not item.is_active and can_manage_item %}
+    {% url 'quotations:item_activate' pk=item.pk as activate_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="itemActivateModal" modal_title="有効にしますか？" modal_body="品目 "|add:item.name|add:" を有効にします。" form_action=activate_url confirm_label="有効にする" back=back %}
+  {% endif %}
 </div>
 {% endblock %}

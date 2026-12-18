@@ -24,6 +24,7 @@ from quotations.views import (
     ItemSearchView,
     ItemUpdateView,
 )
+from quotations.views.master_views import ItemActivateView
 
 urlpatterns = [
     path(
@@ -95,6 +96,11 @@ urlpatterns = [
         "quotations/items/<uuid:pk>/edit/",
         ItemUpdateView.as_view(),
         name="item_edit",
+    ),
+    path(
+        "quotations/items/<uuid:pk>/activate/",
+        ItemActivateView.as_view(),
+        name="item_activate",
     ),
     path(
         "quotations/item-categories/",

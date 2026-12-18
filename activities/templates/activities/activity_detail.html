@@ -7,13 +7,20 @@
 <div class="activity-detail-container" style="max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;">
   {# 画面上部: アクションエリア #}
   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
-    <div>
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
       <h1 class="app-title" style="margin: 0; font-size: 20px; font-weight: 700; color: var(--app-text, #0f172a);">活動報告詳細</h1>
+      {% if activity.is_archived %}
+        {% include "_archive_badge.html" %}
+      {% endif %}
     </div>
     <div style="margin-left:auto;">
       {% back_all_link back %}{% back_link back %}
     </div>
   </div>
+
+  {% if activity.is_archived %}
+    {% include "_archive_banner.html" with banner_message="この活動報告はアーカイブ済みです。一覧の初期表示には出ません。" modal_id="activityUnarchiveModal" can_unarchive=can_archive %}
+  {% endif %}
 
   {# 基本情報カード（幅 100% = 1040px、統合1枚カード） #}
   <section class="app-card" style="padding:16px 20px; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
@@ -33,11 +40,11 @@
             </a>
           {% endif %}
         </div>
-        {% if can_archive %}
+        {% if can_archive and not activity.is_archived %}
           {% url 'activities:activity_archive' pk=activity.id as archive_url %}
           <div style="margin-left:auto;">
-            <a href="{% append_back_url archive_url back %}" class="app-icon-btn" title="活動報告を削除" aria-label="活動報告を削除" style="color:var(--app-text, #0f172a); text-decoration:none;">
-              <i class="bi bi-trash-fill"></i>
+            <a href="{% append_back_url archive_url back %}" class="app-icon-btn" title="アーカイブ" aria-label="アーカイブ" style="color:var(--app-text, #0f172a); text-decoration:none;">
+              <i class="bi bi-archive-fill"></i>
             </a>
           </div>
         {% endif %}
@@ -676,4 +683,10 @@
     }
   })();
 </script>
+{% if activity.is_archived and can_archive %}
+  {% url 'activities:activity_unarchive' pk=activity.id as unarchive_url %}
+  {% with act_label=activity.title|default:"この活動報告" %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="activityUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="活動報告「"|add:act_label|add:"」のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=unarchive_url confirm_label="解除する" back=back %}
+  {% endwith %}
+{% endif %}
 {% endblock %}

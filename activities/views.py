@@ -31,6 +31,7 @@ from activities.services import (
     get_activity_person_row,
     get_unfollowed_campaign_persons,
     group_persons_for_display,
+    unarchive_activity,
 )
 from back_navigator.back_navigator import BackNavigator
 from companies.models import Company
@@ -371,7 +372,9 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
         context["activity_persons"] = group_persons_for_display(raw_activity_persons)
         context["activity_users"] = activity.activity_users.select_related("user").all()
         context["attachments"] = activity.attachments.select_related("uploaded_by").all()
-        context["can_edit"] = can_edit_activity(self.request.user, activity)
+        context["can_edit"] = (
+            can_edit_activity(self.request.user, activity) and not activity.is_archived
+        )
         context["can_archive"] = can_archive_activity(self.request.user, activity)
         context["activity_person_form"] = ActivityPersonForm()
         context["activity_user_form"] = ActivityUserForm()
@@ -613,8 +616,34 @@ class ActivityArchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, *args, **kwargs):
         archive_activity(self.activity, user=request.user)
-        messages.success(request, "活動をアーカイブしました。")
-        return redirect("activities:activity_list")
+        messages.success(request, "活動報告をアーカイブしました。")
+        detail_url = reverse("activities:activity_detail", kwargs={"pk": self.activity.pk})
+        back_param = (request.POST.get("back_stack") or "").strip()
+        if back_param:
+            return redirect(f"{detail_url}?back_stack={back_param}")
+        return redirect(detail_url)
+
+
+class ActivityUnarchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """活動報告アーカイブ解除エンドポイント（POST 専用）。"""
+
+    permission_required = "activities.change_activity"
+    http_method_names = ["post"]
+
+    def dispatch(self, request, *args, **kwargs):
+        self.activity = get_object_or_404(Activity, pk=kwargs["pk"])
+        if not can_archive_activity(request.user, self.activity):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        unarchive_activity(self.activity, user=request.user)
+        messages.success(request, "活動報告のアーカイブを解除しました。")
+        detail_url = reverse("activities:activity_detail", kwargs={"pk": self.activity.pk})
+        back_param = (request.POST.get("back_stack") or "").strip()
+        if back_param:
+            return redirect(f"{detail_url}?back_stack={back_param}")
+        return redirect(detail_url)
 
 
 class CampaignUnfollowedListView(LoginRequiredMixin, ListView):

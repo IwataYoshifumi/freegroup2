@@ -1137,6 +1137,39 @@ class ActivityViewTests(TestCase):
         self.activity.refresh_from_db()
         self.assertTrue(self.activity.is_archived)
 
+    def test_activity_unarchive_view_and_permissions(self):
+        """アーカイブ済み活動報告の解除（詳細へ戻る・ActionLog・権限拒否）を検証。"""
+        from actionlogs.models import ActionLog
+        from activities.services import archive_activity
+
+        archive_activity(self.activity, user=self.user)
+        unarchive_url = reverse(
+            "activities:activity_unarchive", kwargs={"pk": self.activity.pk}
+        )
+        detail_url = reverse(
+            "activities:activity_detail", kwargs={"pk": self.activity.pk}
+        )
+
+        # 権限のないユーザー（同席者・部外者）は 403 で拒否される
+        self.client.login(username="act_attendee", password="password")
+        res_att = self.client.post(unarchive_url)
+        self.assertEqual(res_att.status_code, 403)
+        self.activity.refresh_from_db()
+        self.assertTrue(self.activity.is_archived)
+
+        # 権限のあるユーザー（owner）で解除 → 未アーカイブに戻り詳細画面へ遷移・操作ログ記録
+        self.client.login(username="act_owner", password="password")
+        res_ok = self.client.post(unarchive_url, follow=True)
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertRedirects(res_ok, detail_url)
+        self.activity.refresh_from_db()
+        self.assertFalse(self.activity.is_archived)
+        self.assertTrue(
+            ActionLog.objects.filter(
+                action="activity_unarchived", object_id=str(self.activity.pk)
+            ).exists()
+        )
+
     def test_campaign_unfollowed_list_view(self):
         self.client.login(username="act_owner", password="password")
         template = EmailTemplate.objects.create(name="Template", subject="Sub", body="Body", created_by=self.user)

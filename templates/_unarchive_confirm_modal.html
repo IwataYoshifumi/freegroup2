@@ -1,0 +1,18 @@
+{% load back_tags %}
+<div class="app-modal" id="{{ modal_id }}" hidden role="dialog" aria-modal="true" aria-labelledby="{{ modal_id }}Title">
+  <div class="app-modal__panel" style="width: min(460px, 95vw);">
+    <div class="app-modal__header">
+      <h2 id="{{ modal_id }}Title">{{ modal_title }}</h2>
+      <button type="button" class="app-btn app-btn--sm" data-action="close-modal" aria-label="閉じる">閉じる</button>
+    </div>
+    <div class="app-modal__body">
+      <p style="margin: 0 0 16px; color: var(--app-text, #0f172a); line-height: 1.6;">{{ modal_body }}</p>
+      <form method="post" action="{{ form_action }}" style="display: flex; justify-content: flex-end; gap: 8px; margin: 0;">
+        {% csrf_token %}
+        {% if back_mode == 'raw' %}{{ back.hidden_fields }}{% elif back %}{% hidden_back_field back %}{% endif %}
+        <button type="button" class="app-btn app-btn--outline-secondary" data-action="close-modal">キャンセル</button>
+        <button type="submit" class="app-btn app-btn--primary">{{ confirm_label|default:"解除する" }}</button>
+      </form>
+    </div>
+  </div>
+</div>

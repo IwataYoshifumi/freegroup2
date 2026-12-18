@@ -1,0 +1,20 @@
+<div class="qt-archive-banner" role="status"{% if banner_style %} style="{{ banner_style }}"{% endif %}>
+  <div class="qt-archive-banner__msg">
+    <i class="bi bi-archive-fill" aria-hidden="true"></i>
+    <span>{{ banner_message }}</span>
+  </div>
+  {% if modal_id and can_unarchive %}
+    {% if unarchive_disabled_reason %}
+      <button type="button"
+              class="app-btn qt-archive-banner__btn"
+              disabled
+              title="{{ unarchive_disabled_reason }}"
+              style="opacity: 0.6; cursor: not-allowed;">{{ button_label|default:"アーカイブを解除" }}</button>
+    {% else %}
+      <button type="button"
+              class="app-btn qt-archive-banner__btn"
+              data-action="open-modal"
+              data-target="{{ modal_id }}">{{ button_label|default:"アーカイブを解除" }}</button>
+    {% endif %}
+  {% endif %}
+</div>
