@@ -110,7 +110,7 @@
             <span style="word-break:break-word; font-size:13px; font-weight:500; color:var(--app-text, #0f172a);">
               {{ deal.owner.display_name|default:"-" }}
             </span>
-            {% if can_reassign_owner %}
+            {% if can_reassign_owner and not deal.is_archived %}
               {% url 'deals:deal_reassign_owner' pk=deal.id as reassign_owner_url %}
               <details class="owner-reassign-details" style="display:inline-flex; align-items:center; margin-left:2px;">
                 <summary style="cursor:pointer; list-style:none; outline:none; background:none; border:none; padding:0 2px; color:var(--app-muted, #64748b); display:inline-flex; align-items:center;" title="担当者を変更">
@@ -455,7 +455,7 @@
                     <span>
                       {% if quotation_summary.won_totals|length > 1 %}{{ wt.currency_display }} {% endif %}受注見積の合計
                     </span>
-                    {% if can_edit_deal and forloop.first %}
+                    {% if can_edit_deal and not deal.is_archived and forloop.first %}
                       <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
                         {% csrf_token %}
                         <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -481,7 +481,7 @@
                 <td colspan="{% if can_view_deal_cost %}6{% else %}5{% endif %}">
                   <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
                     <span>受注見積の合計（受注した見積はありません）</span>
-                    {% if can_edit_deal %}
+                    {% if can_edit_deal and not deal.is_archived %}
                       <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
                         {% csrf_token %}
                         <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -495,7 +495,7 @@
           </tfoot>
         </table>
       </div>
-      {% if has_non_jpy_won_quotations and can_edit_deal %}
+      {% if has_non_jpy_won_quotations and can_edit_deal and not deal.is_archived %}
         <p style="font-size: 12px; color: var(--app-muted, #64748b); margin: 0 0 8px;">
           ※ 円以外の見積があるため、金額反映は日本円（JPY）の受注見積のみ合計します。
         </p>
@@ -585,7 +585,7 @@
             </table>
           </div>
 
-          {% if not can_view_quotations and can_edit_deal %}
+          {% if not can_view_quotations and can_edit_deal and not deal.is_archived %}
             <div style="margin-top: 12px;">
               <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
                 {% csrf_token %}
@@ -597,7 +597,7 @@
         </div>
       {% endif %}
     </section>
-  {% elif can_edit_deal %}
+  {% elif can_edit_deal and not deal.is_archived %}
     <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
       <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
         {% csrf_token %}
@@ -611,7 +611,7 @@
   <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
       <h2 style="font-size:16px; margin:0;">活動報告</h2>
-      {% if perms.activities.add_activity %}
+      {% if perms.activities.add_activity and not deal.is_archived %}
         {% url 'activities:activity_create' as create_act_base_url %}
         {% with deal_id=deal.id|stringformat:"s" %}
         {% with act_url=create_act_base_url|add:"?deal_id="|add:deal_id %}
@@ -711,7 +711,7 @@
               <td>{{ att.uploaded_by|default:"-" }}</td>
               <td>{{ att.created_at|date:"Y-m-d H:i" }}</td>
               <td>
-                {% if perms.attachments.delete_attachment %}
+                {% if perms.attachments.delete_attachment and not deal.is_archived %}
                   {% if att.uploaded_by_id == request.user.id or deal.owner_id == request.user.id or perms.deals.edit_all_deals %}
                     {% include "attachments/_attachment_actions.html" with attachment=att can_delete=True back=back %}
                   {% else %}
