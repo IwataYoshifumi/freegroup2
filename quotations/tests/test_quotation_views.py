@@ -358,8 +358,11 @@ class QuotationScreenTests(TestCase):
         self.client.force_login(self.viewer_u)
         res_viewer = self.client.get(detail_url)
         self.assertEqual(res_viewer.status_code, 200)
-        self.assertContains(res_viewer, "原価・見積粗利")
+        self.assertContains(res_viewer, "見積粗利額")
+        self.assertContains(res_viewer, "原価合計")
         self.assertContains(res_viewer, "¥60,000")
+        self.assertContains(res_viewer, "¥40,000")
+        self.assertContains(res_viewer, "40.00%")
         self.assertContains(res_viewer, reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk}))
         self.assertNotContains(res_viewer, "基本情報を編集")
         self.assertNotContains(

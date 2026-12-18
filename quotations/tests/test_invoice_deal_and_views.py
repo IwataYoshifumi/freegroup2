@@ -287,7 +287,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         self.assertEqual(resp_items.status_code, 200)
         self.assertNotContains(resp_items, "仕入れ単価")
         self.assertNotContains(resp_items, "諸経費計算")
-        self.assertNotContains(resp_items, "粗利率を一括変更")
+        self.assertNotContains(resp_items, 'data-fw-target="margin"')
 
         add_json_resp = self.client.post(
             reverse("quotations:invoice_item_add", kwargs={"pk": inv.pk}),

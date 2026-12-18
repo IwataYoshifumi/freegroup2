@@ -164,7 +164,7 @@ class QuotationItemsScreenTests(TestCase):
         self.assertNotContains(res_after, "＋ 行の追加")
         self.assertNotContains(res_after, "ヘッダ編集")
         self.assertNotContains(res_after, 'class="misoca-cell-input')
-        self.assertNotContains(res_after, 'data-field="name"')
+        self.assertNotContains(res_after, 'class="misoca-cell-input js-cell-input" data-field="name"')
 
         res_fin_edit = self._post_json(
             reverse("quotations:quotation_item_edit", kwargs={"pk": q.pk, "item_pk": item.pk}),
@@ -1225,7 +1225,7 @@ class QuotationItemsScreenTests(TestCase):
                     att.file.storage.delete(att.file.name)
 
     def test_parent_inheritance_and_indent_outdent_for_quotation_and_invoice(self):
-        """親の引き継ぎ・新見出し最上位・段下げ/段上げ・請求書共通動作を検証。"""
+        """親の引き継ぎ・入れ子見出しの親指定と5段目見出し拒否・移動操作・請求書共通動作を検証。"""
         from quotations.models import InvoiceItem
         from quotations.services import create_invoice
         from quotations.services.invoice_items import (
@@ -1294,7 +1294,7 @@ class QuotationItemsScreenTests(TestCase):
         picked = QuotationItem.objects.get(quotation=q, name="カタログ品目A")
         self.assertEqual(picked.parent_id, h1.pk)
 
-        # 4. 新しい見出しは parent が渡っても最上位（None）になる
+        # 4. 見出しに parent を渡すとその見出しの子になり、最大5段を超える追加は拒否される
         res_new_h = self._post_json(
             add_url,
             {
@@ -1304,11 +1304,40 @@ class QuotationItemsScreenTests(TestCase):
             },
         )
         self.assertEqual(res_new_h.status_code, 200)
-        self.assertEqual(res_new_h.json()["row"]["parent_id"], "")
+        self.assertEqual(res_new_h.json()["row"]["parent_id"], str(h1.pk))
         h2 = QuotationItem.objects.get(pk=res_new_h.json()["row"]["id"])
-        self.assertIsNone(h2.parent_id)
+        self.assertEqual(h2.parent_id, h1.pk)
 
-        # 5. 最上位の通常行を追加し、段下げで直前の見出し（見出し2）の子にできること
+        res_h3 = self._post_json(
+            add_url,
+            {"item_type": "heading", "name": "見出し3", "parent": str(h2.pk)},
+        )
+        self.assertEqual(res_h3.status_code, 200)
+        h3_id = res_h3.json()["row"]["id"]
+
+        res_h4 = self._post_json(
+            add_url,
+            {"item_type": "heading", "name": "見出し4", "parent": h3_id},
+        )
+        self.assertEqual(res_h4.status_code, 200)
+        h4_id = res_h4.json()["row"]["id"]
+
+        res_h5 = self._post_json(
+            add_url,
+            {"item_type": "heading", "name": "見出し5", "parent": h4_id},
+        )
+        self.assertEqual(res_h5.status_code, 200)
+        h5_id = res_h5.json()["row"]["id"]
+
+        res_over = self._post_json(
+            add_url,
+            {"item_type": "heading", "name": "見出し6", "parent": h5_id},
+        )
+        self.assertEqual(res_over.status_code, 400)
+        self.assertFalse(res_over.json()["ok"])
+        self.assertIn("明細の階層は最大 5 段までです。", res_over.json()["error"])
+
+        # 5. 最上位の通常行を追加し、現在のUI要素（「＋」ボタン・見出しにする・選択移動）と親変更を検証
         res_top = self._post_json(
             add_url,
             {
@@ -1318,6 +1347,7 @@ class QuotationItemsScreenTests(TestCase):
                 "unit": "式",
                 "unit_price": "4000",
                 "tax_category": str(self.tax10.pk),
+                "parent": "",
             },
         )
         self.assertEqual(res_top.status_code, 200)
@@ -1326,22 +1356,13 @@ class QuotationItemsScreenTests(TestCase):
 
         res_page = self.client.get(items_url)
         self.assertEqual(res_page.status_code, 200)
-        self.assertNotContains(res_page, "子として追加")
-        self.assertContains(res_page, "bi-text-indent-left")
-        self.assertContains(res_page, "bi-text-indent-right")
-        # 見出し行自身は段下げボタンが disabled
-        html = res_page.content.decode("utf-8")
-        import re
+        self.assertNotContains(res_page, "js-indent-row")
+        self.assertContains(res_page, "js-quick-add-after")
+        self.assertContains(res_page, "見出しにする")
+        self.assertContains(res_page, "btn-bulk-move-open")
+        self.assertContains(res_page, "選択した行を移動")
 
-        self.assertRegex(
-            html,
-            re.compile(
-                rf'id="row-{h1.pk}".*?class="app-icon-btn js-indent-row"[^>]*disabled',
-                re.DOTALL,
-            ),
-        )
-
-        # 段下げ実行 → 見出し2の子になり、見出し2の小計に含まれる
+        # 見出し2の子へ移動 → 見出し2の小計に含まれる
         edit_top_url = reverse(
             "quotations:quotation_item_edit", kwargs={"pk": q.pk, "item_pk": top_id}
         )
@@ -1362,7 +1383,7 @@ class QuotationItemsScreenTests(TestCase):
         self.assertTrue(res_indent.json()["reload"])
         self.assertEqual(res_indent.json()["heading_subtotals"][str(h2.pk)], "¥4,000")
 
-        # 6. 段上げ実行 → 親が外れて最上位になり、見出し2の小計は ¥0 に戻る
+        # 6. 親を外して最上位に戻す → 見出し2の小計は ¥0 に戻る
         res_outdent = self._post_json(
             edit_top_url,
             {
@@ -1382,7 +1403,8 @@ class QuotationItemsScreenTests(TestCase):
         top_row = QuotationItem.objects.get(pk=top_id)
         self.assertIsNone(top_row.parent_id)
         tree_names = [r.item.name for r in build_quotation_item_tree_rows(q)]
-        self.assertEqual(tree_names[-2:], ["見出し2", "段下げ対象明細"])
+        self.assertIn("見出し2", tree_names)
+        self.assertEqual(tree_names[-1], "段下げ対象明細")
 
         # --- 請求書 ---
         inv = create_invoice(
