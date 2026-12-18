@@ -485,3 +485,8 @@ ENABLED_CURRENCIES = [
     if c.strip()
 ]
 
+# FreeGroup2 公式ホームページ URL（公開ページ等のリンク先）
+FREEGROUP_HOMEPAGE_URL = os.getenv(
+    "FREEGROUP_HOMEPAGE_URL", "https://v2.freegroup.work/"
+).strip()
+

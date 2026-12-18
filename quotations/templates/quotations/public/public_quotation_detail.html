@@ -1,4 +1,5 @@
 {% extends "quotations/public/public_base.html" %}
+{% load static %}
 
 {% block title %}{{ quote.display_number }} {{ quote.title }} — 発注確認ページ{% endblock %}
 
@@ -6,12 +7,26 @@
   <header class="qpub-header">
     <div>
       <div class="qpub-brand">
-        {% if company_profile.has_logo %}
-          <img src="{% url 'quotations:public_quotation_logo' token=token %}"
-               alt="{{ company_profile.name }}"
-               class="qpub-brand__logo">
+        {% if company_profile.website %}
+          <a href="{{ company_profile.website }}"
+             target="_blank"
+             rel="noopener noreferrer"
+             class="qpub-brand-link">
+            {% if company_profile.has_logo %}
+              <img src="{% url 'quotations:public_quotation_logo' token=token %}"
+                   alt="{{ company_profile.name }}"
+                   class="qpub-brand__logo">
+            {% endif %}
+            <span class="qpub-brand__name">{{ company_profile.name }}</span>
+          </a>
+        {% else %}
+          {% if company_profile.has_logo %}
+            <img src="{% url 'quotations:public_quotation_logo' token=token %}"
+                 alt="{{ company_profile.name }}"
+                 class="qpub-brand__logo">
+          {% endif %}
+          <span class="qpub-brand__name">{{ company_profile.name }}</span>
         {% endif %}
-        <span class="qpub-brand__name">{{ company_profile.name }}</span>
       </div>
       <h1 class="qpub-title">御見積書 {{ quote.display_number }} {{ quote.title }}</h1>
     </div>
@@ -56,6 +71,11 @@
             <div class="qpub-muted">{{ quote.recipient_address }}</div>
           {% endif %}
         </dd>
+        <dt>お見積金額（税込）</dt>
+        <dd>
+          <div class="qpub-summary-total">{{ quote.total_display }}</div>
+          <div class="qpub-summary-sub">税抜合計: {{ quote.subtotal_display }} / 消費税額: {{ quote.tax_display }}</div>
+        </dd>
         <dt>見積番号</dt><dd>{{ quote.display_number }}</dd>
         <dt>件名</dt><dd>{{ quote.title }}</dd>
         <dt>見積日</dt><dd>{{ quote.issued_on_display }}</dd>
@@ -67,7 +87,13 @@
     </section>
 
     <section class="app-card qpub-card">
-      <h2 class="qpub-section-title">明細・合計</h2>
+      <div class="qpub-section-header">
+        <h2 class="qpub-section-title">明細・合計</h2>
+        <div class="qpub-collapse-controls">
+          <button type="button" id="qpub-expand-all" class="app-btn app-btn--secondary app-btn--sm">すべて開く</button>
+          <button type="button" id="qpub-collapse-all" class="app-btn app-btn--secondary app-btn--sm">すべて閉じる</button>
+        </div>
+      </div>
       <div class="app-table-wrapper">
         <table class="app-table qpub-table">
           <thead>
@@ -80,11 +106,19 @@
               <th>税区分</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody id="qpub-items-tbody">
             {% for row in item_rows %}
-              <tr class="{% if row.item_type == 'heading' %}qpub-row-heading{% endif %}">
+              <tr class="{% if row.item_type == 'heading' %}qpub-row-heading{% endif %}"
+                  data-row-id="{{ row.id }}"
+                  data-item-type="{{ row.item_type }}"
+                  data-parent-id="{{ row.parent_id }}">
                 <td>
                   <div class="qpub-item-name qpub-indent-{{ row.depth_clamped }}">
+                    {% if row.item_type == 'heading' %}
+                      <button type="button" class="app-icon-btn qpub-collapse-btn is-open" aria-expanded="true" title="閉じる" aria-label="閉じる" hidden>
+                        <span class="qpub-collapse-icon" aria-hidden="true">▶</span>
+                      </button>
+                    {% endif %}
                     <span>{{ row.name }}</span>
                   </div>
                   {% if row.note %}
@@ -103,27 +137,119 @@
               </tr>
             {% endfor %}
           </tbody>
+          {% include "quotations/_document_totals_tfoot.html" with label_colspan=4 trailing_colspan=1 subtotal_display=quote.subtotal_display tax_display=quote.tax_display total_display=quote.total_display %}
         </table>
       </div>
 
-      <div class="qpub-totals-box">
-        <h3 class="qpub-sub-title">合計・税率別内訳</h3>
-        <dl class="qpub-dl qpub-dl--compact">
-          <dt>税抜合計</dt><dd class="qpub-dd-right">{{ quote.subtotal_display }}</dd>
-          <dt>消費税額</dt><dd class="qpub-dd-right">{{ quote.tax_display }}</dd>
-          <dt class="qpub-dd-total">税込合計</dt><dd class="qpub-dd-right qpub-dd-total">{{ quote.total_display }}</dd>
-        </dl>
-        {% if tax_breakdown %}
-          <div class="qpub-breakdown">
-            {% for tb in tax_breakdown %}
-              <div class="qpub-breakdown__row">
-                <span>{{ tb.label }}（対象: {{ tb.taxable_display }}）</span>
-                <span>税: {{ tb.tax_display }}</span>
-              </div>
-            {% endfor %}
+      {% include "quotations/_document_totals_notes.html" with tax_breakdown=tax_breakdown %}
+    </section>
+
+    <div class="qpub-powered">
+      {% if freegroup_homepage_url %}
+        <a href="{{ freegroup_homepage_url }}"
+           target="_blank"
+           rel="noopener noreferrer"
+           class="qpub-powered-link">
+          <img src="{% static 'images/app_favicon_32x32.png' %}" alt="FreeGroup2" class="qpub-powered__logo">
+          <span>FreeGroup2</span>
+        </a>
+      {% else %}
+        <img src="{% static 'images/app_favicon_32x32.png' %}" alt="FreeGroup2" class="qpub-powered__logo">
+        <span>FreeGroup2</span>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block floating_bars %}
+  <div id="qpub-top-bar" class="qpub-top-bar" aria-hidden="true">
+    <div class="qpub-top-bar__inner">
+      <div class="qpub-top-bar__left">
+        <div class="qpub-top-bar__brand">
+          {% if company_profile.website %}
+            <a href="{{ company_profile.website }}"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="qpub-top-bar__brand-link">
+              {% if company_profile.has_logo %}
+                <img src="{% url 'quotations:public_quotation_logo' token=token %}"
+                     alt="{{ company_profile.name }}"
+                     class="qpub-top-bar__logo">
+              {% endif %}
+              <span>{{ company_profile.name }}</span>
+            </a>
+          {% else %}
+            {% if company_profile.has_logo %}
+              <img src="{% url 'quotations:public_quotation_logo' token=token %}"
+                   alt="{{ company_profile.name }}"
+                   class="qpub-top-bar__logo">
+            {% endif %}
+            <span>{{ company_profile.name }}</span>
+          {% endif %}
+        </div>
+        <div class="qpub-top-bar__title">御見積書 {{ quote.display_number }} {{ quote.title }}</div>
+      </div>
+      <div class="qpub-top-bar__right">
+        <div class="qpub-top-bar__total">
+          <span class="qpub-top-bar__total-label">お見積金額（税込）:</span>
+          <strong class="qpub-top-bar__total-value">{{ quote.total_display }}</strong>
+        </div>
+        {% if state.allow_quotation_pdf or state.allow_order_form_pdf or state.allow_order_button %}
+          <div class="qpub-top-bar__actions">
+            {% if state.allow_quotation_pdf %}
+              <a href="{% url 'quotations:public_quotation_pdf' token=token %}"
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 class="app-btn qpub-top-bar__btn">見積書 PDF</a>
+            {% endif %}
+            {% if state.allow_order_form_pdf %}
+              <a href="{% url 'quotations:public_quotation_order_form_pdf' token=token %}"
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 class="app-btn qpub-top-bar__btn">印刷用発注書 PDF</a>
+            {% endif %}
+            {% if state.allow_order_button %}
+              <a href="{% url 'quotations:public_quotation_order' token=token %}"
+                 class="app-btn app-btn--primary">Web で発注する</a>
+            {% endif %}
           </div>
         {% endif %}
       </div>
-    </section>
+    </div>
+  </div>
+
+  {% if state.show_content %}
+    <div class="qpub-bottom-bar">
+      <div class="qpub-bottom-bar__inner">
+        <div class="qpub-bottom-bar__totals">
+          <span class="qpub-bottom-bar__sub">税抜合計: <strong>{{ quote.subtotal_display }}</strong></span>
+          <span class="qpub-bottom-bar__sub">消費税額: <strong>{{ quote.tax_display }}</strong></span>
+          <span class="qpub-bottom-bar__grand">
+            <span class="qpub-bottom-bar__grand-label">税込合計:</span>
+            <strong class="qpub-bottom-bar__grand-value">{{ quote.total_display }}</strong>
+          </span>
+        </div>
+        {% if state.allow_quotation_pdf or state.allow_order_form_pdf or state.allow_order_button %}
+          <div class="qpub-bottom-bar__actions">
+            {% if state.allow_quotation_pdf %}
+              <a href="{% url 'quotations:public_quotation_pdf' token=token %}"
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 class="app-btn qpub-bottom-bar__pdf-btn">見積書 PDF</a>
+            {% endif %}
+            {% if state.allow_order_form_pdf %}
+              <a href="{% url 'quotations:public_quotation_order_form_pdf' token=token %}"
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 class="app-btn qpub-bottom-bar__pdf-btn">印刷用発注書 PDF</a>
+            {% endif %}
+            {% if state.allow_order_button %}
+              <a href="{% url 'quotations:public_quotation_order' token=token %}"
+                 class="app-btn app-btn--primary">Web で発注する</a>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
   {% endif %}
 {% endblock %}

@@ -5,8 +5,9 @@
 
 from decimal import Decimal
 import mimetypes
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import redirect, render
@@ -186,6 +187,19 @@ def _format_quantity(value: Decimal | None) -> str:
     return text or "0"
 
 
+def _normalize_external_url(raw_url: str) -> str:
+    """外部リンク用 URL を正規化する（スキームなしは https:// を補完、http/https 以外は拒否）。"""
+    val = (raw_url or "").strip()
+    if not val:
+        return ""
+    if "://" in val:
+        scheme = urlsplit(val).scheme.lower()
+        return val if scheme in ("http", "https") else ""
+    if ":" in val.split("/", 1)[0]:
+        return ""
+    return f"https://{val.lstrip('/')}"
+
+
 def _build_public_context(quotation: Quotation) -> dict:
     """公開テンプレート用に原価・社内メモ・社内担当者を一切含まない表示辞書を構築する（§8.2 / §14）。"""
     profile = CompanyProfile.load()
@@ -194,9 +208,11 @@ def _build_public_context(quotation: Quotation) -> dict:
         and getattr(profile.logo, "name", "")
         and profile.logo.storage.exists(profile.logo.name)
     )
+    website_url = _normalize_external_url(profile.website)
     company_profile = {
         "name": (profile.company_name or "").strip() or "FreeGroup2",
         "has_logo": has_logo,
+        "website": website_url,
     }
 
     if quotation.total is not None and quotation.subtotal is not None and quotation.tax_amount is not None:
@@ -263,7 +279,7 @@ def _build_public_context(quotation: Quotation) -> dict:
     item_rows = []
     for trow in tree_rows:
         it = trow.item
-        depth_clamped = min(max(trow.depth, 0), 4)
+        depth_clamped = max(0, min(trow.depth - 1, 4))
         if it.item_type == DocumentItemType.HEADING:
             qty_disp = "-"
             unit_disp = "-"
@@ -308,6 +324,8 @@ def _build_public_context(quotation: Quotation) -> dict:
 
         item_rows.append(
             {
+                "id": str(it.pk),
+                "parent_id": str(it.parent_id) if it.parent_id else "",
                 "item_type": it.item_type,
                 "depth_clamped": depth_clamped,
                 "name": it.name,
@@ -326,6 +344,9 @@ def _build_public_context(quotation: Quotation) -> dict:
         "item_rows": item_rows,
         "tax_breakdown": tax_breakdown,
         "company_profile": company_profile,
+        "freegroup_homepage_url": _normalize_external_url(
+            getattr(settings, "FREEGROUP_HOMEPAGE_URL", "")
+        ),
     }
 
 
