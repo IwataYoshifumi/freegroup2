@@ -49,6 +49,7 @@ from quotations.services import (
     reorder_quotation_items,
     update_quotation_item,
 )
+from quotations.services.quotation_items import normalize_document_item_unit
 from quotations.views.quotation_views import _QuotationObjectMixin
 
 
@@ -767,7 +768,9 @@ def _row_matches_submitted(row: QuotationItem, cd: dict, edited_field: str) -> b
         new_tax_id = tax_obj.id if tax_obj is not None else None
         return (
             row.quantity == cd.get("quantity")
-            and (row.unit or "") == (cd.get("unit") or "")
+            and (row.unit or "") == normalize_document_item_unit(
+                DocumentItemType.DETAIL, cd.get("unit")
+            )
             and row.unit_price == cd.get("unit_price")
             and row.tax_category_id == new_tax_id
             and row.cost_unit_price == cd.get("cost_unit_price")

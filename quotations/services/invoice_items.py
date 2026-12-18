@@ -17,6 +17,7 @@ from quotations.models import (
 )
 from quotations.permissions import can_edit_invoice
 from quotations.services.calculation import calc_item_amount, calculate_document_totals
+from quotations.services.quotation_items import normalize_document_item_unit
 
 _UNSET = object()
 
@@ -46,7 +47,8 @@ def _touch_invoice(invoice: Invoice, user) -> None:
 
 
 def _sync_invoice_detail_fields(row: InvoiceItem, invoice: Invoice) -> None:
-    """行種別に応じて金額・税率を整合させる（請求項目は原価を持たない）。"""
+    """行種別に応じて金額・税率・単位を整合させる（請求項目は原価を持たない）。"""
+    row.unit = normalize_document_item_unit(row.item_type, row.unit)
     if row.item_type != DocumentItemType.DETAIL:
         if row.item_type in (DocumentItemType.HEADING, DocumentItemType.NOTE):
             row.amount = None

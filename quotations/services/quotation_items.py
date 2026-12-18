@@ -117,6 +117,17 @@ def _touch_quotation(quotation: Quotation, user) -> None:
     quotation.save(update_fields=["updated_by", "updated_at"])
 
 
+DEFAULT_DETAIL_UNIT = "式"
+
+
+def normalize_document_item_unit(item_type: str, unit: str | None) -> str:
+    """通常の明細行（DETAIL）で単位が空/空白のみのとき既定値「式」を返す。"""
+    if item_type == DocumentItemType.DETAIL:
+        trimmed = (unit or "").strip()
+        return trimmed or DEFAULT_DETAIL_UNIT
+    return ""
+
+
 def _sync_detail_computed_fields(
     row: QuotationItem,
     quotation: Quotation,
@@ -124,7 +135,8 @@ def _sync_detail_computed_fields(
     margin_rate_input: Decimal | None = None,
     recalculate_from_margin: bool = False,
 ) -> None:
-    """明細行の単価・金額・粗利率を仕様（§5.6・§7.2）に沿って整合させる。"""
+    """明細行の単価・金額・粗利率・単位を仕様（§5.6・§7.2）に沿って整合させる。"""
+    row.unit = normalize_document_item_unit(row.item_type, row.unit)
     if row.item_type != DocumentItemType.DETAIL:
         row.margin_rate = None
         row.cost_unit_price = None

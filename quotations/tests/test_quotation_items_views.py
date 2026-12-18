@@ -1727,3 +1727,150 @@ class QuotationItemsScreenTests(TestCase):
         )
         self.assertEqual(res_over.status_code, 400)
         self.assertIn("最大 5 段まで", res_over.json()["error"])
+
+    def test_empty_unit_defaults_to_shiki_for_detail_only_on_quotation_and_invoice(self):
+        """通常明細の空単位は「式」で保存・更新され、見出し/値引き/メモは空のまま（見積・請求共通）。"""
+        from quotations.models import InvoiceItem
+        from quotations.services import create_invoice
+        from quotations.services.invoice_items import add_invoice_item_from_catalog
+        from quotations.services.quotation_items import add_quotation_item_from_catalog
+
+        self.client.force_login(self.sales_a)
+        empty_unit_item = Item.objects.create(
+            name="単位空カタログ品目",
+            unit="",
+            standard_unit_price=Decimal("1000"),
+            default_tax_category=self.tax10,
+        )
+
+        # --- 見積書 ---
+        q = self._create_draft(title="単位既定値テスト")
+        q_add_url = reverse("quotations:quotation_item_add", kwargs={"pk": q.pk})
+
+        # 1. 通常明細を単位なしで追加 → 「式」
+        res_q_det = self._post_json(
+            q_add_url,
+            {
+                "item_type": "detail",
+                "name": "単位空明細",
+                "quantity": "1",
+                "unit": "",
+                "unit_price": "1000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        self.assertEqual(res_q_det.status_code, 200)
+        self.assertEqual(res_q_det.json()["row"]["unit"], "式")
+        q_det = QuotationItem.objects.get(pk=res_q_det.json()["row"]["id"])
+        self.assertEqual(q_det.unit, "式")
+
+        # カタログ品目の単位が空でも「式」
+        q_cat = add_quotation_item_from_catalog(q, self.sales_a, empty_unit_item)
+        self.assertEqual(q_cat.unit, "式")
+
+        # 2. 見出し・値引き・メモは単位が空のまま
+        for itype, extra in (
+            ("heading", {"name": "見出し行"}),
+            ("discount", {"name": "値引き行", "amount": "-100", "tax_category": str(self.tax10.pk)}),
+            ("note", {"name": "メモ行"}),
+        ):
+            payload = {"item_type": itype, "unit": "", **extra}
+            res_non = self._post_json(q_add_url, payload)
+            self.assertEqual(res_non.status_code, 200)
+            self.assertEqual(res_non.json()["row"]["unit"], "")
+
+        # 3. 通常明細の単位を「台」から空にして更新 → 「式」になる
+        q_edit_url = reverse(
+            "quotations:quotation_item_edit", kwargs={"pk": q.pk, "item_pk": q_det.pk}
+        )
+        self._post_json(
+            q_edit_url,
+            {
+                "item_type": "detail",
+                "name": "単位空明細",
+                "quantity": "1",
+                "unit": "台",
+                "unit_price": "1000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        res_q_clear = self._post_json(
+            q_edit_url,
+            {
+                "item_type": "detail",
+                "name": "単位空明細",
+                "quantity": "1",
+                "unit": "   ",
+                "unit_price": "1000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        self.assertEqual(res_q_clear.status_code, 200)
+        self.assertEqual(res_q_clear.json()["row"]["unit"], "式")
+        q_det.refresh_from_db()
+        self.assertEqual(q_det.unit, "式")
+
+        # --- 請求書 ---
+        inv = create_invoice(
+            self.sales_a, deal=self.deal_a, company=self.company, title="請求単位テスト"
+        )
+        inv_add_url = reverse("quotations:invoice_item_add", kwargs={"pk": inv.pk})
+
+        res_inv_det = self._post_json(
+            inv_add_url,
+            {
+                "item_type": "detail",
+                "name": "請求単位空明細",
+                "quantity": "1",
+                "unit": "",
+                "unit_price": "2000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        self.assertEqual(res_inv_det.status_code, 200)
+        self.assertEqual(res_inv_det.json()["row"]["unit"], "式")
+        inv_det = InvoiceItem.objects.get(pk=res_inv_det.json()["row"]["id"])
+        self.assertEqual(inv_det.unit, "式")
+
+        inv_cat = add_invoice_item_from_catalog(inv, self.sales_a, empty_unit_item)
+        self.assertEqual(inv_cat.unit, "式")
+
+        for itype, extra in (
+            ("heading", {"name": "請求見出し"}),
+            ("discount", {"name": "請求値引き", "amount": "-200", "tax_category": str(self.tax10.pk)}),
+            ("note", {"name": "請求メモ"}),
+        ):
+            payload = {"item_type": itype, "unit": "", **extra}
+            res_inv_non = self._post_json(inv_add_url, payload)
+            self.assertEqual(res_inv_non.status_code, 200)
+            self.assertEqual(res_inv_non.json()["row"]["unit"], "")
+
+        inv_edit_url = reverse(
+            "quotations:invoice_item_edit", kwargs={"pk": inv.pk, "item_pk": inv_det.pk}
+        )
+        self._post_json(
+            inv_edit_url,
+            {
+                "item_type": "detail",
+                "name": "請求単位空明細",
+                "quantity": "1",
+                "unit": "台",
+                "unit_price": "2000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        res_inv_clear = self._post_json(
+            inv_edit_url,
+            {
+                "item_type": "detail",
+                "name": "請求単位空明細",
+                "quantity": "1",
+                "unit": "",
+                "unit_price": "2000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        self.assertEqual(res_inv_clear.status_code, 200)
+        self.assertEqual(res_inv_clear.json()["row"]["unit"], "式")
+        inv_det.refresh_from_db()
+        self.assertEqual(inv_det.unit, "式")

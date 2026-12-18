@@ -797,7 +797,7 @@
               {% if row.is_detail %}
               {% if row.is_editable_row %}
               <input type="text" class="misoca-cell-input js-cell-input" data-field="unit"
-                data-last-saved="{{ row.item.unit }}" value="{{ row.item.unit }}" placeholder="式">
+                data-last-saved="{{ row.item.unit }}" value="{{ row.item.unit }}">
               {% else %}
               {{ row.item.unit|default:"-" }}
               {% endif %}
@@ -1013,8 +1013,7 @@
         data-last-saved="1" value="1">
     </td>
     <td>
-      <input type="text" class="misoca-cell-input js-cell-input" data-field="unit" data-last-saved="" value=""
-        placeholder="式">
+      <input type="text" class="misoca-cell-input js-cell-input" data-field="unit" data-last-saved="式" value="式">
     </td>
     <td style="text-align: right;">
       <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-currency"
@@ -1376,7 +1375,7 @@
                   var taxSel = newTr.querySelector('[data-field="tax_category"]');
                   var costInp = newTr.querySelector('[data-field="cost_unit_price"]');
                   if (nameInp) nameInp.value = item.name || '';
-                  if (unitInp) unitInp.value = item.unit || '';
+                  if (unitInp) unitInp.value = (item.unit || '').trim() || '式';
                   if (priceInp) formatInputElement(priceInp, item.unit_price || '');
                   if (taxSel && item.tax_category) {
                     var hasOpt = Array.from(taxSel.options).some(function (o) { return o.value === String(item.tax_category); });
@@ -2890,7 +2889,7 @@
         var costInp = tr.querySelector('[data-field="cost_unit_price"]');
 
         if (nameInp) nameInp.value = item.name || '';
-        if (unitInp) unitInp.value = item.unit || '';
+        if (unitInp) unitInp.value = (item.unit || '').trim() || '式';
         if (priceInp) formatInputElement(priceInp, item.unit_price || '');
         if (taxSel && item.tax_category) {
           var hasOpt = Array.from(taxSel.options).some(function (o) {

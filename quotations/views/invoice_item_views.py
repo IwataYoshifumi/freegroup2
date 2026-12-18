@@ -39,6 +39,7 @@ from quotations.services import (
     reorder_invoice_items,
     update_invoice_item,
 )
+from quotations.services.quotation_items import normalize_document_item_unit
 from quotations.views.invoice_views import _InvoiceObjectMixin
 from quotations.views.quotation_item_views import (
     _bulk_move_document_items,
@@ -407,7 +408,9 @@ def _invoice_row_matches_submitted(row: InvoiceItem, cd: dict) -> bool:
         new_tax_id = tax_obj.id if tax_obj is not None else None
         return (
             row.quantity == cd.get("quantity")
-            and (row.unit or "") == (cd.get("unit") or "")
+            and (row.unit or "") == normalize_document_item_unit(
+                DocumentItemType.DETAIL, cd.get("unit")
+            )
             and row.unit_price == cd.get("unit_price")
             and row.tax_category_id == new_tax_id
         )
