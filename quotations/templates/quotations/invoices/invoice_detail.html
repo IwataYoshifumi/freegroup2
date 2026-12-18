@@ -27,18 +27,7 @@
     </div>
 
     {% if invoice.is_archived %}
-      <div class="qt-archive-banner" role="status">
-        <div class="qt-archive-banner__msg">
-          <i class="bi bi-archive-fill" aria-hidden="true"></i>
-          <span>この請求書はアーカイブ済みです。一覧の初期表示には出ません。</span>
-        </div>
-        {% if actions.archive %}
-          <button type="button"
-                  class="app-btn qt-archive-banner__btn"
-                  data-action="open-modal"
-                  data-target="archiveConfirmModal">アーカイブを解除</button>
-        {% endif %}
-      </div>
+      {% include "_archive_banner.html" with banner_message="この請求書はアーカイブ済みです。一覧の初期表示には出ません。" modal_id="archiveConfirmModal" can_unarchive=actions.archive %}
     {% endif %}
 
     {# 状態の流れ #}
@@ -63,25 +52,27 @@
 
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
       {# 1. 状態ごとの主ボタン（1つだけ・青） #}
-      {% if invoice.status == 'draft' and actions.finalize %}
-        {% if finalize_blocker %}
-          <button type="button"
-                  class="app-btn"
-                  disabled
-                  style="background: #e2e8f0; border-color: #cbd5e1; color: #334155; font-size: 14px; font-weight: 700; cursor: not-allowed; opacity: 1;">確定</button>
-          {% if finalize_blocker != "明細行が 1 行以上必要です。" %}
-            <span style="font-size: 13px; color: #334155; font-weight: 600;">{{ finalize_blocker }}</span>
+      {% if not invoice.is_archived %}
+        {% if invoice.status == 'draft' and actions.finalize %}
+          {% if finalize_blocker %}
+            <button type="button"
+                    class="app-btn"
+                    disabled
+                    style="background: #e2e8f0; border-color: #cbd5e1; color: #334155; font-size: 14px; font-weight: 700; cursor: not-allowed; opacity: 1;">確定</button>
+            {% if finalize_blocker != "明細行が 1 行以上必要です。" %}
+              <span style="font-size: 13px; color: #334155; font-weight: 600;">{{ finalize_blocker }}</span>
+            {% endif %}
+          {% else %}
+            {% url 'quotations:invoice_finalize' pk=invoice.pk as finalize_url %}
+            <a href="{% append_back_url finalize_url back %}" class="app-btn app-btn--success">確定</a>
           {% endif %}
-        {% else %}
-          {% url 'quotations:invoice_finalize' pk=invoice.pk as finalize_url %}
-          <a href="{% append_back_url finalize_url back %}" class="app-btn app-btn--success">確定</a>
+        {% elif invoice.status == 'finalized' and actions.mark_issued %}
+          {% url 'quotations:invoice_mark_issued' pk=invoice.pk as mark_issued_url %}
+          <a href="{% append_back_url mark_issued_url back %}" class="app-btn app-btn--success">発行済にする</a>
+        {% elif invoice.status == 'issued' and actions.mark_paid %}
+          {% url 'quotations:invoice_mark_paid' pk=invoice.pk as mark_paid_url %}
+          <a href="{% append_back_url mark_paid_url back %}" class="app-btn app-btn--success">入金済にする</a>
         {% endif %}
-      {% elif invoice.status == 'finalized' and actions.mark_issued %}
-        {% url 'quotations:invoice_mark_issued' pk=invoice.pk as mark_issued_url %}
-        <a href="{% append_back_url mark_issued_url back %}" class="app-btn app-btn--success">発行済にする</a>
-      {% elif invoice.status == 'issued' and actions.mark_paid %}
-        {% url 'quotations:invoice_mark_paid' pk=invoice.pk as mark_paid_url %}
-        <a href="{% append_back_url mark_paid_url back %}" class="app-btn app-btn--success">入金済にする</a>
       {% endif %}
 
       {# 2. PDFを見る #}
@@ -90,52 +81,54 @@
       {% endif %}
 
       {# 3. その他メニュー #}
-      {% if actions.edit_header or actions.reassign_deal or actions.link_deal or actions.reissue or actions.unfinalize or actions.cancel_payment or actions.cancel or actions.send_mail and invoice.status == 'finalized' or actions.send_mail and invoice.status == 'issued' %}
-        <div class="js-detail-more-wrap" style="position: relative; display: inline-block;">
-          <button type="button"
-                  class="app-btn app-btn--outline-secondary js-detail-more-toggle"
-                  aria-expanded="false">その他 ▾</button>
-          <div class="js-detail-more-dropdown"
-               hidden
-               style="position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 210px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left;">
-            {% if actions.edit_header %}
-              {% url 'quotations:invoice_edit' pk=invoice.pk as edit_url %}
-              <a href="{% append_back_url edit_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">ヘッダ編集</a>
-            {% endif %}
-            {% if actions.reassign_deal %}
-              {% url 'quotations:invoice_reassign_deal' pk=invoice.pk as reassign_url %}
-              <a href="{% append_back_url reassign_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件変更</a>
-            {% endif %}
-            {% if actions.link_deal %}
-              {% url 'quotations:invoice_link_deal' pk=invoice.pk as link_deal_url %}
-              <a href="{% append_back_url link_deal_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件紐づけ</a>
-            {% endif %}
-            {% if actions.send_mail and invoice.status == 'finalized' %}
-              {% url 'quotations:invoice_send' pk=invoice.pk as send_url %}
-              <a href="{% append_back_url send_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付</a>
-            {% elif actions.send_mail and invoice.status == 'issued' %}
-              {% url 'quotations:invoice_send' pk=invoice.pk as send_url %}
-              <a href="{% append_back_url send_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付（再送）</a>
-            {% endif %}
-            {% if actions.reissue %}
-              {% url 'quotations:invoice_reissue' pk=invoice.pk as reissue_url %}
-              <a href="{% append_back_url reissue_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">訂正して再発行</a>
-            {% endif %}
-            {% if actions.unfinalize %}
-              {% url 'quotations:invoice_unfinalize' pk=invoice.pk as unfinalize_url %}
-              <a href="{% append_back_url unfinalize_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">確定を戻す</a>
-            {% endif %}
-            {% if actions.cancel_payment %}
-              {% url 'quotations:invoice_cancel_payment' pk=invoice.pk as cancel_payment_url %}
-              <a href="{% append_back_url cancel_payment_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">入金の取り消し</a>
-            {% endif %}
-            {% if actions.cancel %}
-              <div style="border-top: 1px solid var(--app-border, #cbd5e1); margin: 4px 0;"></div>
-              {% url 'quotations:invoice_cancel' pk=invoice.pk as cancel_url %}
-              <a href="{% append_back_url cancel_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; font-weight: 600; color: #dc2626; text-decoration: none; white-space: nowrap;">請求書を取消</a>
-            {% endif %}
+      {% if not invoice.is_archived %}
+        {% if actions.edit_header or actions.reassign_deal or actions.link_deal or actions.reissue or actions.unfinalize or actions.cancel_payment or actions.cancel or actions.send_mail and invoice.status == 'finalized' or actions.send_mail and invoice.status == 'issued' %}
+          <div class="js-detail-more-wrap" style="position: relative; display: inline-block;">
+            <button type="button"
+                    class="app-btn app-btn--outline-secondary js-detail-more-toggle"
+                    aria-expanded="false">その他 ▾</button>
+            <div class="js-detail-more-dropdown"
+                 hidden
+                 style="position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 210px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left;">
+              {% if actions.edit_header %}
+                {% url 'quotations:invoice_edit' pk=invoice.pk as edit_url %}
+                <a href="{% append_back_url edit_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">ヘッダ編集</a>
+              {% endif %}
+              {% if actions.reassign_deal %}
+                {% url 'quotations:invoice_reassign_deal' pk=invoice.pk as reassign_url %}
+                <a href="{% append_back_url reassign_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件変更</a>
+              {% endif %}
+              {% if actions.link_deal %}
+                {% url 'quotations:invoice_link_deal' pk=invoice.pk as link_deal_url %}
+                <a href="{% append_back_url link_deal_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件紐づけ</a>
+              {% endif %}
+              {% if actions.send_mail and invoice.status == 'finalized' %}
+                {% url 'quotations:invoice_send' pk=invoice.pk as send_url %}
+                <a href="{% append_back_url send_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付</a>
+              {% elif actions.send_mail and invoice.status == 'issued' %}
+                {% url 'quotations:invoice_send' pk=invoice.pk as send_url %}
+                <a href="{% append_back_url send_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付（再送）</a>
+              {% endif %}
+              {% if actions.reissue %}
+                {% url 'quotations:invoice_reissue' pk=invoice.pk as reissue_url %}
+                <a href="{% append_back_url reissue_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">訂正して再発行</a>
+              {% endif %}
+              {% if actions.unfinalize %}
+                {% url 'quotations:invoice_unfinalize' pk=invoice.pk as unfinalize_url %}
+                <a href="{% append_back_url unfinalize_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">確定を戻す</a>
+              {% endif %}
+              {% if actions.cancel_payment %}
+                {% url 'quotations:invoice_cancel_payment' pk=invoice.pk as cancel_payment_url %}
+                <a href="{% append_back_url cancel_payment_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">入金の取り消し</a>
+              {% endif %}
+              {% if actions.cancel %}
+                <div style="border-top: 1px solid var(--app-border, #cbd5e1); margin: 4px 0;"></div>
+                {% url 'quotations:invoice_cancel' pk=invoice.pk as cancel_url %}
+                <a href="{% append_back_url cancel_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; font-weight: 600; color: #dc2626; text-decoration: none; white-space: nowrap;">請求書を取消</a>
+              {% endif %}
+            </div>
           </div>
-        </div>
+        {% endif %}
       {% endif %}
     </div>
   </div>
@@ -149,7 +142,7 @@
   <section class="app-card" style="padding: 12px 20px; margin-bottom: 16px;">
     <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
       <h2 style="font-size: 16px; margin: 0;">基本情報</h2>
-      {% if actions.edit_header %}
+      {% if actions.edit_header and not invoice.is_archived %}
         {% url 'quotations:invoice_edit' pk=invoice.pk as edit_url %}
         <a href="{% append_back_url edit_url back %}"
            class="app-icon-btn"
@@ -329,7 +322,7 @@
   <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px;">
       <h2 style="font-size: 16px; margin: 0;">明細</h2>
-      {% if actions.edit_items %}
+      {% if actions.edit_items and not invoice.is_archived %}
         {% url 'quotations:invoice_items' pk=invoice.pk as items_edit_url %}
         <a href="{% append_back_url items_edit_url back %}" class="app-btn app-btn--success app-btn--sm">明細を編集</a>
       {% endif %}
@@ -402,7 +395,7 @@
   <section class="app-card" style="padding: 20px;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
       <h2 style="font-size: 16px; margin: 0;">添付ファイル</h2>
-      {% if can_edit and perms.attachments.add_attachment %}
+      {% if can_edit and not invoice.is_archived and perms.attachments.add_attachment %}
         <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="attachmentUploadModal">ファイルをアップロード</button>
       {% endif %}
     </div>
@@ -438,7 +431,11 @@
               <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
               <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
               <td>
-                {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
+                {% if invoice.is_archived %}
+                  {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=False next_url=request.get_full_path %}
+                {% else %}
+                  {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
+                {% endif %}
               </td>
             </tr>
           {% empty %}
@@ -524,29 +521,11 @@
   })();
 </script>
 {% if actions.archive %}
-  <div class="app-modal" id="archiveConfirmModal" hidden role="dialog" aria-modal="true" aria-labelledby="archiveConfirmModalTitle">
-    <div class="app-modal__panel" style="width: min(460px, 95vw);">
-      <div class="app-modal__header">
-        <h2 id="archiveConfirmModalTitle">{% if invoice.is_archived %}アーカイブを解除しますか？{% else %}アーカイブしますか？{% endif %}</h2>
-        <button type="button" class="app-btn app-btn--sm" data-action="close-modal" aria-label="閉じる">閉じる</button>
-      </div>
-      <div class="app-modal__body">
-        <p style="margin: 0 0 16px; color: var(--app-text, #0f172a); line-height: 1.6;">
-          {% if invoice.is_archived %}
-            請求書 {{ invoice.number }} のアーカイブを解除します。一覧の初期表示に戻ります。
-          {% else %}
-            請求書 {{ invoice.number }} をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。
-          {% endif %}
-        </p>
-        <form method="post" action="{% url 'quotations:invoice_archive_toggle' pk=invoice.pk %}" style="display: flex; justify-content: flex-end; gap: 8px; margin: 0;">
-          {% csrf_token %}
-          {% hidden_back_field back %}
-          <input type="hidden" name="archived" value="{% if invoice.is_archived %}0{% else %}1{% endif %}">
-          <button type="button" class="app-btn app-btn--outline-secondary" data-action="close-modal">キャンセル</button>
-          <button type="submit" class="app-btn app-btn--primary">{% if invoice.is_archived %}解除する{% else %}アーカイブする{% endif %}</button>
-        </form>
-      </div>
-    </div>
-  </div>
+  {% url 'quotations:invoice_archive_toggle' pk=invoice.pk as archive_toggle_url %}
+  {% if invoice.is_archived %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="archiveConfirmModal" modal_title="アーカイブを解除しますか？" modal_body="請求書 "|add:invoice.number|add:" のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=archive_toggle_url confirm_label="解除する" extra_hidden_name="archived" extra_hidden_value="0" back=back %}
+  {% else %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="archiveConfirmModal" modal_title="アーカイブしますか？" modal_body="請求書 "|add:invoice.number|add:" をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。" form_action=archive_toggle_url confirm_label="アーカイブする" confirm_btn_class="app-btn--danger" extra_hidden_name="archived" extra_hidden_value="1" back=back %}
+  {% endif %}
 {% endif %}
 {% endblock %}

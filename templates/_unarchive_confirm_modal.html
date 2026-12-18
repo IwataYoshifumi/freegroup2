@@ -10,6 +10,7 @@
       <form method="post" action="{{ form_action }}" style="display: flex; justify-content: flex-end; gap: 8px; margin: 0;">
         {% csrf_token %}
         {% if back_mode == 'raw' %}{{ back.hidden_fields }}{% elif back %}{% hidden_back_field back %}{% endif %}
+        {% if extra_hidden_name %}<input type="hidden" name="{{ extra_hidden_name }}" value="{{ extra_hidden_value }}">{% endif %}
         <button type="button" class="app-btn app-btn--outline-secondary" data-action="close-modal">キャンセル</button>
         <button type="submit" class="app-btn {{ confirm_btn_class|default:'app-btn--primary' }}">{{ confirm_label|default:"解除する" }}</button>
       </form>

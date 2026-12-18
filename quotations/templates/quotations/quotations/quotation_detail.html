@@ -27,18 +27,7 @@
     </div>
 
     {% if quotation.is_archived %}
-      <div class="qt-archive-banner" role="status">
-        <div class="qt-archive-banner__msg">
-          <i class="bi bi-archive-fill" aria-hidden="true"></i>
-          <span>この見積書はアーカイブ済みです。一覧の初期表示には出ません。</span>
-        </div>
-        {% if actions.archive %}
-          <button type="button"
-                  class="app-btn qt-archive-banner__btn"
-                  data-action="open-modal"
-                  data-target="archiveConfirmModal">アーカイブを解除</button>
-        {% endif %}
-      </div>
+      {% include "_archive_banner.html" with banner_message="この見積書はアーカイブ済みです。一覧の初期表示には出ません。" modal_id="archiveConfirmModal" can_unarchive=actions.archive %}
     {% endif %}
 
     {# 状態の流れ #}
@@ -71,32 +60,34 @@
 
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
       {# 1. 状態ごとの主ボタン（1つだけ・青） #}
-      {% if quotation.status == 'draft' and actions.finalize %}
-        {% if finalize_blocker %}
-          <button type="button"
-                  class="app-btn"
-                  disabled
-                  style="background: #e2e8f0; border-color: #cbd5e1; color: #334155; font-size: 14px; font-weight: 700; cursor: not-allowed; opacity: 1;">確定</button>
-          {% if finalize_blocker != "明細行が 1 行以上必要です。" %}
-            <span style="font-size: 13px; color: #334155; font-weight: 600;">{{ finalize_blocker }}</span>
+      {% if not quotation.is_archived %}
+        {% if quotation.status == 'draft' and actions.finalize %}
+          {% if finalize_blocker %}
+            <button type="button"
+                    class="app-btn"
+                    disabled
+                    style="background: #e2e8f0; border-color: #cbd5e1; color: #334155; font-size: 14px; font-weight: 700; cursor: not-allowed; opacity: 1;">確定</button>
+            {% if finalize_blocker != "明細行が 1 行以上必要です。" %}
+              <span style="font-size: 13px; color: #334155; font-weight: 600;">{{ finalize_blocker }}</span>
+            {% endif %}
+          {% else %}
+            {% url 'quotations:quotation_finalize' pk=quotation.pk as finalize_url %}
+            <a href="{% append_back_url finalize_url back %}" class="app-btn app-btn--success">確定</a>
           {% endif %}
-        {% else %}
-          {% url 'quotations:quotation_finalize' pk=quotation.pk as finalize_url %}
-          <a href="{% append_back_url finalize_url back %}" class="app-btn app-btn--success">確定</a>
-        {% endif %}
-      {% elif quotation.status == 'finalized' and actions.mark_submitted %}
-        {% url 'quotations:quotation_mark_submitted' pk=quotation.pk as submitted_url %}
-        <a href="{% append_back_url submitted_url back %}" class="app-btn app-btn--success">提出済にする</a>
-      {% elif quotation.status == 'submitted' and actions.register_order or quotation.status == 'submitted' and actions.lose %}
-        {% url 'quotations:quotation_register_order' pk=quotation.pk as register_order_url %}
-        <a href="{% append_back_url register_order_url back %}" class="app-btn app-btn--success">受注・失注を登録</a>
-      {% elif quotation.status == 'won' and actions.create_invoice %}
-        {% url 'quotations:invoice_create' as inv_create_url %}
-        {% with q_id_str=quotation.pk|stringformat:"s" %}
-          {% with inv_from_q_url=inv_create_url|add:"?quotation_id="|add:q_id_str %}
-            <a href="{% append_back_url inv_from_q_url back %}" class="app-btn app-btn--primary">請求書を作成</a>
+        {% elif quotation.status == 'finalized' and actions.mark_submitted %}
+          {% url 'quotations:quotation_mark_submitted' pk=quotation.pk as submitted_url %}
+          <a href="{% append_back_url submitted_url back %}" class="app-btn app-btn--success">提出済にする</a>
+        {% elif quotation.status == 'submitted' and actions.register_order or quotation.status == 'submitted' and actions.lose %}
+          {% url 'quotations:quotation_register_order' pk=quotation.pk as register_order_url %}
+          <a href="{% append_back_url register_order_url back %}" class="app-btn app-btn--success">受注・失注を登録</a>
+        {% elif quotation.status == 'won' and actions.create_invoice %}
+          {% url 'quotations:invoice_create' as inv_create_url %}
+          {% with q_id_str=quotation.pk|stringformat:"s" %}
+            {% with inv_from_q_url=inv_create_url|add:"?quotation_id="|add:q_id_str %}
+              <a href="{% append_back_url inv_from_q_url back %}" class="app-btn app-btn--primary">請求書を作成</a>
+            {% endwith %}
           {% endwith %}
-        {% endwith %}
+        {% endif %}
       {% endif %}
 
       {# 2. PDFを見る #}
@@ -109,7 +100,7 @@
       {% endif %}
 
       {# 3. その他メニュー #}
-      {% if actions.reassign_deal or actions.link_deal or actions.copy or actions.revise or actions.unfinalize or actions.regenerate_order_receipt or actions.cancel_order or actions.cancel or actions.send_mail and quotation.status == 'finalized' or actions.send_mail and quotation.status == 'submitted' or quotation.status == 'finalized' and actions.register_order or quotation.status == 'finalized' and actions.lose %}
+      {% if actions.copy or not quotation.is_archived and actions.reassign_deal or not quotation.is_archived and actions.link_deal or not quotation.is_archived and actions.revise or not quotation.is_archived and actions.unfinalize or not quotation.is_archived and actions.regenerate_order_receipt or not quotation.is_archived and actions.cancel_order or not quotation.is_archived and actions.cancel or not quotation.is_archived and actions.send_mail and quotation.status == 'finalized' or not quotation.is_archived and actions.send_mail and quotation.status == 'submitted' or not quotation.is_archived and quotation.status == 'finalized' and actions.register_order or not quotation.is_archived and quotation.status == 'finalized' and actions.lose %}
         <div class="js-detail-more-wrap" style="position: relative; display: inline-block;">
           <button type="button"
                   class="app-btn app-btn--outline-secondary js-detail-more-toggle"
@@ -117,11 +108,11 @@
           <div class="js-detail-more-dropdown"
                hidden
                style="position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 210px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left;">
-            {% if actions.reassign_deal %}
+            {% if not quotation.is_archived and actions.reassign_deal %}
               {% url 'quotations:quotation_reassign_deal' pk=quotation.pk as reassign_url %}
               <a href="{% append_back_url reassign_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件変更</a>
             {% endif %}
-            {% if actions.link_deal %}
+            {% if not quotation.is_archived and actions.link_deal %}
               {% url 'quotations:quotation_link_deal' pk=quotation.pk as link_deal_url %}
               <a href="{% append_back_url link_deal_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件紐づけ</a>
             {% endif %}
@@ -129,36 +120,36 @@
               {% url 'quotations:quotation_copy' pk=quotation.pk as copy_url %}
               <a href="{% append_back_url copy_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">複製</a>
             {% endif %}
-            {% if actions.send_mail and quotation.status == 'finalized' %}
+            {% if not quotation.is_archived and actions.send_mail and quotation.status == 'finalized' %}
               {% url 'quotations:quotation_send' pk=quotation.pk as send_mail_url %}
               <a href="{% append_back_url send_mail_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付</a>
-            {% elif actions.send_mail and quotation.status == 'submitted' %}
+            {% elif not quotation.is_archived and actions.send_mail and quotation.status == 'submitted' %}
               {% url 'quotations:quotation_send' pk=quotation.pk as send_mail_url %}
               <a href="{% append_back_url send_mail_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付（再送）</a>
             {% endif %}
-            {% if quotation.status == 'finalized' %}
+            {% if not quotation.is_archived and quotation.status == 'finalized' %}
               {% if actions.register_order or actions.lose %}
                 {% url 'quotations:quotation_register_order' pk=quotation.pk as register_order_url %}
                 <a href="{% append_back_url register_order_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">受注・失注を登録</a>
               {% endif %}
             {% endif %}
-            {% if actions.revise %}
+            {% if not quotation.is_archived and actions.revise %}
               {% url 'quotations:quotation_revise' pk=quotation.pk as revise_url %}
               <a href="{% append_back_url revise_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">改訂</a>
             {% endif %}
-            {% if actions.unfinalize %}
+            {% if not quotation.is_archived and actions.unfinalize %}
               {% url 'quotations:quotation_unfinalize' pk=quotation.pk as unfinalize_url %}
               <a href="{% append_back_url unfinalize_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">確定を戻す</a>
             {% endif %}
-            {% if actions.regenerate_order_receipt %}
+            {% if not quotation.is_archived and actions.regenerate_order_receipt %}
               {% url 'quotations:quotation_regenerate_order_receipt' pk=quotation.pk as regen_receipt_url %}
               <a href="{% append_back_url regen_receipt_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">発注受付記録 PDF を作り直す</a>
             {% endif %}
-            {% if actions.cancel_order %}
+            {% if not quotation.is_archived and actions.cancel_order %}
               {% url 'quotations:quotation_cancel_order' pk=quotation.pk as cancel_order_url %}
               <a href="{% append_back_url cancel_order_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">受注の取り消し</a>
             {% endif %}
-            {% if actions.cancel %}
+            {% if not quotation.is_archived and actions.cancel %}
               <div style="border-top: 1px solid var(--app-border, #cbd5e1); margin: 4px 0;"></div>
               {% url 'quotations:quotation_cancel' pk=quotation.pk as cancel_url %}
               <a href="{% append_back_url cancel_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; font-weight: 600; color: #dc2626; text-decoration: none; white-space: nowrap;">見積を取消</a>
@@ -175,7 +166,7 @@
     </div>
   {% endif %}
 
-  {% if suggest_deal_stage_quotation %}
+  {% if not quotation.is_archived and suggest_deal_stage_quotation %}
     <div class="app-alert app-alert--info" role="region" aria-label="案件ステージ変更の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
       <span>案件「{{ quotation.deal.name }}」の現在のステージは「{{ quotation.deal.get_stage_display }}」です。案件のステージを「見積提示」に変更しますか？</span>
       <form method="post" action="{% url 'deals:deal_change_stage' pk=quotation.deal_id %}" style="margin: 0;">
@@ -187,37 +178,39 @@
     </div>
   {% endif %}
 
-  {% if deal_archived_for_close %}
-    <div class="app-alert app-alert--warning" role="region" aria-label="案件アーカイブ済み" style="margin-bottom: 16px;">
-      案件がアーカイブされています。
-    </div>
-  {% elif suggest_deal_won %}
-    <div class="app-alert app-alert--info" role="region" aria-label="案件受注の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-      <span>案件「{{ quotation.deal.name }}」の現在のステージは「{{ quotation.deal.get_stage_display }}」です。案件を受注にしますか？</span>
-      <form method="post" action="{% url 'deals:deal_close_won' pk=quotation.deal_id %}" style="margin: 0;">
-        {% csrf_token %}
-        <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button type="submit" class="app-btn app-btn--primary app-btn--sm">案件を受注にする</button>
-      </form>
-    </div>
-  {% elif suggest_deal_lost %}
-    <div class="app-alert app-alert--info" role="region" aria-label="案件失注の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-      <span>案件「{{ quotation.deal.name }}」には他の有効な見積がありません。案件を失注にしますか？</span>
-      <form method="post" action="{% url 'deals:deal_close_lost' pk=quotation.deal_id %}" style="margin: 0;">
-        {% csrf_token %}
-        <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button type="submit" class="app-btn app-btn--danger app-btn--sm">案件を失注にする</button>
-      </form>
-    </div>
+  {% if not quotation.is_archived %}
+    {% if deal_archived_for_close %}
+      <div class="app-alert app-alert--warning" role="region" aria-label="案件アーカイブ済み" style="margin-bottom: 16px;">
+        案件がアーカイブされています。
+      </div>
+    {% elif suggest_deal_won %}
+      <div class="app-alert app-alert--info" role="region" aria-label="案件受注の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <span>案件「{{ quotation.deal.name }}」の現在のステージは「{{ quotation.deal.get_stage_display }}」です。案件を受注にしますか？</span>
+        <form method="post" action="{% url 'deals:deal_close_won' pk=quotation.deal_id %}" style="margin: 0;">
+          {% csrf_token %}
+          <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" class="app-btn app-btn--primary app-btn--sm">案件を受注にする</button>
+        </form>
+      </div>
+    {% elif suggest_deal_lost %}
+      <div class="app-alert app-alert--info" role="region" aria-label="案件失注の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <span>案件「{{ quotation.deal.name }}」には他の有効な見積がありません。案件を失注にしますか？</span>
+        <form method="post" action="{% url 'deals:deal_close_lost' pk=quotation.deal_id %}" style="margin: 0;">
+          {% csrf_token %}
+          <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" class="app-btn app-btn--danger app-btn--sm">案件を失注にする</button>
+        </form>
+      </div>
+    {% endif %}
   {% endif %}
 
   {# 基本情報カード #}
   <section class="app-card" style="padding: 12px 20px; margin-bottom: 16px;">
     <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
       <h2 style="font-size: 16px; margin: 0;">{{ quotation.title }}</h2>
-      {% if actions.edit_header %}
+      {% if actions.edit_header and not quotation.is_archived %}
         {% url 'quotations:quotation_edit' pk=quotation.pk as edit_url %}
         <a href="{% append_back_url edit_url back %}"
            class="app-icon-btn"
@@ -435,7 +428,7 @@
   <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px;">
       <h2 style="font-size: 16px; margin: 0;">明細</h2>
-      {% if actions.edit_items %}
+      {% if actions.edit_items and not quotation.is_archived %}
         {% url 'quotations:quotation_items' pk=quotation.pk as items_edit_url %}
         <a href="{% append_back_url items_edit_url back %}" class="app-btn app-btn--success app-btn--sm">明細を編集</a>
       {% endif %}
@@ -489,10 +482,12 @@
                     <span class="app-badge app-badge--info" style="font-weight: 500;">諸経費</span>
                   {% endif %}
                   {% if can_view_cost and row.item.item_type == 'heading' %}
-                    {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as heading_att_url %}
-                    <a href="{% append_back_url heading_att_url back %}"
-                       class="app-btn app-btn--sm"
-                       style="font-weight: 500;">添付 ({{ row.attachment_count }}件)</a>
+                    {% if not quotation.is_archived %}
+                      {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as heading_att_url %}
+                      <a href="{% append_back_url heading_att_url back %}"
+                         class="app-btn app-btn--sm"
+                         style="font-weight: 500;">添付 ({{ row.attachment_count }}件)</a>
+                    {% endif %}
                     {% if row.attachment_count == 1 %}
                       {% with att=row.attachments.0 %}
                         <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
@@ -593,7 +588,7 @@
   <section class="app-card" style="padding: 20px;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
       <h2 style="font-size: 16px; margin: 0;">添付ファイル</h2>
-      {% if can_edit and perms.attachments.add_attachment %}
+      {% if can_edit and not quotation.is_archived and perms.attachments.add_attachment %}
         <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="attachmentUploadModal">ファイルをアップロード</button>
       {% endif %}
     </div>
@@ -629,7 +624,11 @@
               <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
               <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
               <td>
-                {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
+                {% if quotation.is_archived %}
+                  {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=False next_url=request.get_full_path %}
+                {% else %}
+                  {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
+                {% endif %}
               </td>
             </tr>
           {% empty %}
@@ -756,29 +755,11 @@
   })();
 </script>
 {% if actions.archive %}
-  <div class="app-modal" id="archiveConfirmModal" hidden role="dialog" aria-modal="true" aria-labelledby="archiveConfirmModalTitle">
-    <div class="app-modal__panel" style="width: min(460px, 95vw);">
-      <div class="app-modal__header">
-        <h2 id="archiveConfirmModalTitle">{% if quotation.is_archived %}アーカイブを解除しますか？{% else %}アーカイブしますか？{% endif %}</h2>
-        <button type="button" class="app-btn app-btn--sm" data-action="close-modal" aria-label="閉じる">閉じる</button>
-      </div>
-      <div class="app-modal__body">
-        <p style="margin: 0 0 16px; color: var(--app-text, #0f172a); line-height: 1.6;">
-          {% if quotation.is_archived %}
-            見積書 {{ quotation.display_number }} のアーカイブを解除します。一覧の初期表示に戻ります。
-          {% else %}
-            見積書 {{ quotation.display_number }} をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。
-          {% endif %}
-        </p>
-        <form method="post" action="{% url 'quotations:quotation_archive_toggle' pk=quotation.pk %}" style="display: flex; justify-content: flex-end; gap: 8px; margin: 0;">
-          {% csrf_token %}
-          {% hidden_back_field back %}
-          <input type="hidden" name="archived" value="{% if quotation.is_archived %}0{% else %}1{% endif %}">
-          <button type="button" class="app-btn app-btn--outline-secondary" data-action="close-modal">キャンセル</button>
-          <button type="submit" class="app-btn app-btn--primary">{% if quotation.is_archived %}解除する{% else %}アーカイブする{% endif %}</button>
-        </form>
-      </div>
-    </div>
-  </div>
+  {% url 'quotations:quotation_archive_toggle' pk=quotation.pk as archive_toggle_url %}
+  {% if quotation.is_archived %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="archiveConfirmModal" modal_title="アーカイブを解除しますか？" modal_body="見積書 "|add:quotation.display_number|add:" のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=archive_toggle_url confirm_label="解除する" extra_hidden_name="archived" extra_hidden_value="0" back=back %}
+  {% else %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="archiveConfirmModal" modal_title="アーカイブしますか？" modal_body="見積書 "|add:quotation.display_number|add:" をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。" form_action=archive_toggle_url confirm_label="アーカイブする" confirm_btn_class="app-btn--danger" extra_hidden_name="archived" extra_hidden_value="1" back=back %}
+  {% endif %}
 {% endif %}
 {% endblock %}
