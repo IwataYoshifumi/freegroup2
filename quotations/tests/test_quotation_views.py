@@ -777,7 +777,9 @@ class QuotationScreenTests(TestCase):
         self.assertContains(res_draft, "案件変更")
         self.assertContains(res_draft, "複製")
         self.assertContains(res_draft, "見積を取消")
-        self.assertContains(res_draft, 'class="app-btn app-btn--warning"')
+        self.assertContains(res_draft, "qt-detail-card-icon-btn")
+        self.assertContains(res_draft, "archiveConfirmModal")
+        self.assertNotContains(res_draft, 'class="app-btn app-btn--warning"')
         self.assertContains(res_draft, 'class="app-btn app-btn--success app-btn--sm">明細を編集</a>')
 
         # 取消確認画面（元に戻せない・欠番で残る・最終ボタンのみ赤）
@@ -794,9 +796,11 @@ class QuotationScreenTests(TestCase):
         html_fin = res_fin.content.decode("utf-8")
         self.assertEqual(
             _links_by_class(html_fin, "app-btn--success"),
-            ["メールで送付", "提出済にする", "受注・失注を登録"],
+            ["提出済にする"],
         )
         self.assertEqual(_links_by_class(html_fin, "app-btn--primary"), [])
+        self.assertContains(res_fin, "メールで送付")
+        self.assertContains(res_fin, "受注・失注を登録")
         self.assertContains(res_fin, "確定を戻す")
         self.assertNotContains(res_fin, "失注にする")
         self.assertContains(res_fin, "見積を取消")
@@ -886,7 +890,9 @@ class QuotationScreenTests(TestCase):
             _links_by_class(res_inv_d.content.decode("utf-8"), "app-btn--success"),
             ["確定"],
         )
-        self.assertContains(res_inv_d, 'class="app-btn app-btn--warning"')
+        self.assertContains(res_inv_d, "qt-detail-card-icon-btn")
+        self.assertContains(res_inv_d, "archiveConfirmModal")
+        self.assertNotContains(res_inv_d, 'class="app-btn app-btn--warning"')
         self.assertContains(res_inv_d, 'class="app-btn app-btn--success app-btn--sm">明細を編集</a>')
         self.assertContains(res_inv_d, "請求書を取消")
 
@@ -894,8 +900,9 @@ class QuotationScreenTests(TestCase):
         res_inv_f = self.client.get(inv_url)
         self.assertEqual(
             _links_by_class(res_inv_f.content.decode("utf-8"), "app-btn--success"),
-            ["メールで送付", "発行済にする"],
+            ["発行済にする"],
         )
+        self.assertContains(res_inv_f, "メールで送付")
         self.assertContains(res_inv_f, "確定を戻す")
 
         mark_invoice_issued(inv, self.sales_a)
@@ -970,16 +977,18 @@ class QuotationScreenTests(TestCase):
         )
         cancel_quotation(q_cancelled, self.sales_a)
 
-        # 1. アーカイブ実行（確認画面なし・ActionLog 記録・詳細画面に案内と「アーカイブを解除」）
+        # 1. アーカイブ実行（確認モーダル・ActionLog 記録・詳細画面に案内帯と「アーカイブを解除」）
         q_detail_url = reverse(
             "quotations:quotation_detail", kwargs={"pk": q_won_arch.pk}
         )
         res_before = self.client.get(q_detail_url)
         self.assertContains(res_before, "bi-archive-fill")
         self.assertNotContains(res_before, 'bi-archive"')
-        self.assertContains(res_before, 'class="app-btn app-btn--warning"')
+        self.assertContains(res_before, "qt-detail-card-icon-btn")
+        self.assertContains(res_before, "archiveConfirmModal")
+        self.assertNotContains(res_before, 'class="app-btn app-btn--warning"')
         self.assertContains(res_before, "アーカイブ")
-        self.assertNotContains(res_before, "アーカイブ済みです")
+        self.assertNotContains(res_before, "qt-archive-banner")
 
         archive_url = reverse(
             "quotations:quotation_archive_toggle", kwargs={"pk": q_won_arch.pk}
@@ -989,13 +998,15 @@ class QuotationScreenTests(TestCase):
         q_won_arch.refresh_from_db()
         self.assertTrue(q_won_arch.is_archived)
         self.assertContains(res_arch, "をアーカイブしました。")
-        self.assertNotContains(res_arch, "アーカイブ済みです")
+        self.assertContains(res_arch, "qt-archive-banner")
+        self.assertContains(res_arch, "この見積書はアーカイブ済みです。")
         self.assertContains(res_arch, "bi-archive-fill")
         self.assertNotContains(res_arch, 'bi-archive"')
         self.assertContains(res_arch, "アーカイブを解除")
 
         res_after = self.client.get(q_detail_url)
-        self.assertContains(res_after, "アーカイブ済みです")
+        self.assertContains(res_after, "qt-archive-banner")
+        self.assertContains(res_after, "この見積書はアーカイブ済みです。")
         self.assertTrue(
             ActionLog.objects.filter(
                 action="quotation_archived", object_id=str(q_won_arch.pk)
