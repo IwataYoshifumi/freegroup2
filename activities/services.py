@@ -13,6 +13,16 @@ from deals.models import PersonRole
 from deals.services import GroupedPersonDisplay, group_persons_for_display
 from persons.models import Person
 
+ARCHIVED_OPERATION_ERROR = (
+    "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+)
+
+
+def ensure_activity_not_archived(activity: Activity) -> None:
+    """アーカイブ済みの活動報告に対する更新・操作を拒否する。"""
+    if activity is not None and activity.is_archived:
+        raise ValidationError(ARCHIVED_OPERATION_ERROR)
+
 
 def get_unfollowed_campaign_persons(campaign):
     """クリックしたが、まだこのキャンペーンに紐づく有効なActivityがない Person 一覧を返す（仕様書 §3.5.2）。"""
@@ -60,6 +70,7 @@ def add_activity_person(
     memo: str = "",
 ) -> ActivityPerson:
     """活動関係者を手動追加する（previous_person の有無を問わず全行で重複チェック、active のみ許可）。"""
+    ensure_activity_not_archived(activity)
     if person is None or person.status != Person.Status.ACTIVE:
         raise ValidationError("有効（通常）状態のパーソン以外は追加できません。")
     if activity.activity_persons.filter(person=person).exists():
@@ -88,6 +99,7 @@ def delete_activity_person(activity_or_row, person_or_user=None, user=None) -> i
         activity = activity_or_row
         person_id = person_or_user.id if isinstance(person_or_user, Person) else person_or_user
 
+    ensure_activity_not_archived(activity)
     with transaction.atomic():
         rows = list(activity.activity_persons.filter(person_id=person_id))
         for row in rows:

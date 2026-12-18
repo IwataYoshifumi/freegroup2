@@ -404,6 +404,46 @@ class AttachmentViewTests(TestCase):
         self.assertEqual(resp_bad.status_code, 302)
         self.assertFalse(Attachment.objects.filter(deal=self.deal, original_filename="virus.exe").exists())
 
+    def test_archived_target_attachment_upload_and_delete_blocked(self):
+        """アーカイブ済みの案件への添付アップロードと削除が拒否され、解除後は通ること。"""
+        self.client.login(username="att_owner", password="password")
+        upload_url = reverse("attachments:attachment_upload")
+        f_ok = SimpleUploadedFile("doc.txt", b"hello", content_type="text/plain")
+        self.client.post(upload_url, {"deal_id": str(self.deal.id), "file": f_ok})
+        att = Attachment.objects.get(deal=self.deal, original_filename="doc.txt")
+
+        self.deal.is_archived = True
+        self.deal.save(update_fields=["is_archived"])
+
+        f_blocked = SimpleUploadedFile("blocked.txt", b"no", content_type="text/plain")
+        res_up = self.client.post(
+            upload_url,
+            {"deal_id": str(self.deal.id), "file": f_blocked},
+            follow=True,
+        )
+        self.assertEqual(res_up.status_code, 200)
+        self.assertContains(res_up, "アーカイブ済みのため、この操作はできません。")
+        self.assertFalse(
+            Attachment.objects.filter(deal=self.deal, original_filename="blocked.txt").exists()
+        )
+
+        res_del = self.client.post(
+            reverse("attachments:attachment_delete", kwargs={"pk": att.pk}),
+            follow=True,
+        )
+        self.assertEqual(res_del.status_code, 200)
+        self.assertContains(res_del, "アーカイブ済みのため、この操作はできません。")
+        self.assertTrue(Attachment.objects.filter(pk=att.pk).exists())
+
+        self.deal.is_archived = False
+        self.deal.save(update_fields=["is_archived"])
+        res_del_ok = self.client.post(
+            reverse("attachments:attachment_delete", kwargs={"pk": att.pk}),
+            follow=True,
+        )
+        self.assertEqual(res_del_ok.status_code, 200)
+        self.assertFalse(Attachment.objects.filter(pk=att.pk).exists())
+
     def test_attachment_multiple_upload_view(self):
         """複数ファイルの一括アップロードと共通メモ適用を検証。"""
         self.client.login(username="att_owner", password="password")

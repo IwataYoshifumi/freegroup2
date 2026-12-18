@@ -80,14 +80,6 @@ def build_invoice_email_defaults(invoice: Invoice) -> dict[str, str]:
         )
         if part
     )
-    if (
-        invoice.company_id is not None
-        and invoice.person_id is not None
-        and invoice.person.display_name
-    ):
-        person_line = f"{invoice.person.display_name} 様"
-    else:
-        person_line = ""
 
     total_val = (
         invoice.total if invoice.total is not None else invoice.calculate_totals().total
@@ -98,9 +90,6 @@ def build_invoice_email_defaults(invoice: Invoice) -> dict[str, str]:
     lines: list[str] = []
     if recipient_line:
         lines.append(recipient_line)
-    if person_line:
-        lines.append(person_line)
-    if lines:
         lines.append("")
 
     lines.extend(
@@ -119,6 +108,7 @@ def build_invoice_email_defaults(invoice: Invoice) -> dict[str, str]:
     sig = (profile.email_signature or "").strip()
     if sig:
         lines.append("")
+        lines.append("--")
         lines.append(sig)
 
     return {
@@ -185,6 +175,10 @@ def send_invoice_email(
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書をメール送付する権限がありません。")
+        if invoice.is_archived:
+            raise ValidationError(
+                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+            )
         if invoice.status not in (InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED):
             raise ValidationError("確定または発行済の請求書のみメール送付できます。")
 

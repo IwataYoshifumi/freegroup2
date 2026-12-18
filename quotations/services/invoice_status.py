@@ -45,6 +45,10 @@ from quotations.services.quotation_status import (
 logger = logging.getLogger(__name__)
 _UNSET = object()
 
+ARCHIVED_OPERATION_ERROR = (
+    "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+)
+
 INVOICE_COPY_MODE_ALL = "all"
 INVOICE_COPY_MODE_SUMMARIZE_HEADINGS = "summarize_headings"
 
@@ -592,6 +596,8 @@ def update_invoice_header(
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_edit_invoice(user, invoice):
             raise PermissionDenied("この請求書を編集する権限がありません。")
+        if invoice.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if invoice.status != InvoiceStatus.DRAFT:
             raise ValidationError("確定済みの請求書ヘッダは変更できません。")
 
@@ -704,6 +710,8 @@ def finalize_invoice(invoice_or_id, user) -> Invoice:
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書を確定する権限がありません。")
+        if invoice.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         _, totals = validate_invoice_for_finalize(invoice)
 
         recipient_name, recipient_address, recipient_title = snapshot_document_recipient(
@@ -816,6 +824,8 @@ def unfinalize_invoice(invoice_or_id, user) -> Invoice:
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書の確定を取り消す権限がありません。")
+        if invoice.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if invoice.status != InvoiceStatus.FINALIZED:
             raise ValidationError("発行前かつ確定状態の請求書のみ確定を取り消せます。")
 
@@ -872,6 +882,8 @@ def mark_invoice_issued(invoice_or_id, user) -> Invoice:
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書を発行済にする権限がありません。")
+        if invoice.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if invoice.status != InvoiceStatus.FINALIZED:
             raise ValidationError("確定状態の請求書のみ発行済にできます。")
 
@@ -905,6 +917,8 @@ def mark_invoice_paid(invoice_or_id, user, *, paid_on: date) -> Invoice:
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書を入金済にする権限がありません。")
+        if invoice.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if invoice.status != InvoiceStatus.ISSUED:
             raise ValidationError("発行済の請求書のみ入金済にできます。")
 
@@ -936,6 +950,8 @@ def cancel_invoice_payment(invoice_or_id, user) -> Invoice:
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書の入金を取り消す権限がありません。")
+        if invoice.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if invoice.status != InvoiceStatus.PAID:
             raise ValidationError("入金済の請求書のみ入金を取り消せます。")
 
@@ -968,6 +984,8 @@ def cancel_invoice(invoice_or_id, user, *, cancel_reason: str = "") -> Invoice:
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書を取り消す権限がありません。")
+        if invoice.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if invoice.status == InvoiceStatus.PAID:
             raise ValidationError("入金済の請求書は取り消せません。先に入金を取り消してください。")
         if invoice.status not in (
@@ -1022,6 +1040,8 @@ def reissue_invoice(
         source = Invoice.objects.select_for_update(of=("self",)).get(pk=src_id)
         if not can_finalize_invoice(user, source):
             raise PermissionDenied("この請求書を訂正して再発行する権限がありません。")
+        if source.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if source.status != InvoiceStatus.ISSUED:
             raise ValidationError("発行済の請求書のみ訂正して再発行できます。")
 

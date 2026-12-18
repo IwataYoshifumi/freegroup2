@@ -28,6 +28,7 @@ from activities.services import (
     add_activity_person,
     archive_activity,
     delete_activity_person,
+    ensure_activity_not_archived,
     get_activity_person_row,
     get_unfollowed_campaign_persons,
     group_persons_for_display,
@@ -561,6 +562,13 @@ class ActivityUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView
         return obj
 
     def form_valid(self, form):
+        from django.core.exceptions import ValidationError
+
+        try:
+            ensure_activity_not_archived(form.instance)
+        except ValidationError as exc:
+            messages.error(self.request, "; ".join(exc.messages))
+            return redirect("activities:activity_detail", pk=form.instance.pk)
         activity = form.save()
         ActionLog.record(
             user=self.request.user,

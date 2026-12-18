@@ -37,6 +37,48 @@ from quotations.services.numbering import issue_document_number
 logger = logging.getLogger(__name__)
 _UNSET = object()
 
+ARCHIVED_OPERATION_ERROR = (
+    "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+)
+
+
+def _restore_revised_from_if_no_active_revisions(quotation: Quotation, user) -> None:
+    """改訂版が取消・確定取消され、他に有効な改訂版がなくなった場合に改訂元を元の状態へ戻す。"""
+    if not quotation.revised_from_id:
+        return
+    source = Quotation.objects.select_for_update(of=("self",)).get(
+        pk=quotation.revised_from_id
+    )
+    if source.status != QuotationStatus.REVISED:
+        return
+    has_other_active = (
+        Quotation.objects.filter(revised_from_id=source.id)
+        .exclude(pk=quotation.pk)
+        .exclude(status__in=(QuotationStatus.DRAFT, QuotationStatus.CANCELLED))
+        .exists()
+    )
+    if has_other_active:
+        return
+    target_status = (
+        QuotationStatus.SUBMITTED
+        if source.submitted_at is not None
+        else QuotationStatus.FINALIZED
+    )
+    source.status = target_status
+    source.updated_by = user
+    source.save(update_fields=["status", "updated_by", "updated_at"])
+    ActionLog.record(
+        user=user,
+        action="quotation_revision_reverted",
+        content_object=source,
+        object_repr=source.display_number,
+        data={
+            "from_status": QuotationStatus.REVISED,
+            "to_status": target_status,
+            "triggered_by_quotation_id": str(quotation.id),
+        },
+    )
+
 
 def _truncate_to_minute(dt):
     return dt.replace(second=0, microsecond=0)
@@ -302,6 +344,8 @@ def update_quotation_header(
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_edit_quotation(user, quotation):
             raise PermissionDenied("この見積書を編集する権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if quotation.status != QuotationStatus.DRAFT:
             raise ValidationError("確定済みの見積書ヘッダは変更できません。")
 
@@ -488,6 +532,8 @@ def finalize_quotation(quotation_or_id, user) -> Quotation:
         )
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書を確定する権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         revised_from = None
         if quotation.revised_from_id is not None:
             revised_from = Quotation.objects.select_for_update(of=("self",)).get(
@@ -597,6 +643,8 @@ def unfinalize_quotation(quotation_or_id, user) -> Quotation:
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書の確定を取り消す権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if quotation.status != QuotationStatus.FINALIZED:
             raise ValidationError("提出前かつ確定状態の見積書のみ確定を取り消せます。")
 
@@ -640,6 +688,7 @@ def unfinalize_quotation(quotation_or_id, user) -> Quotation:
                 "to_status": QuotationStatus.DRAFT,
             },
         )
+        _restore_revised_from_if_no_active_revisions(quotation, user)
         return quotation
 
 
@@ -651,6 +700,8 @@ def mark_quotation_submitted(quotation_or_id, user) -> Quotation:
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書を提出済にする権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if quotation.status != QuotationStatus.FINALIZED:
             raise ValidationError("確定状態の見積書のみ提出済にできます。")
 
@@ -697,6 +748,8 @@ def lose_quotation(
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書を失注にする権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if quotation.status not in (
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,
@@ -741,6 +794,8 @@ def cancel_quotation(quotation_or_id, user) -> Quotation:
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書を取り消す権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if quotation.status not in (
             QuotationStatus.DRAFT,
             QuotationStatus.FINALIZED,
@@ -762,6 +817,8 @@ def cancel_quotation(quotation_or_id, user) -> Quotation:
                 "to_status": QuotationStatus.CANCELLED,
             },
         )
+        if old_status != QuotationStatus.DRAFT:
+            _restore_revised_from_if_no_active_revisions(quotation, user)
         return quotation
 
 
@@ -774,6 +831,8 @@ def revise_quotation(source_or_id, user) -> Quotation:
         source = Quotation.objects.select_for_update(of=("self",)).get(pk=src_id)
         if not can_finalize_quotation(user, source):
             raise PermissionDenied("この見積書を改訂する権限がありません。")
+        if source.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if source.status not in (
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,

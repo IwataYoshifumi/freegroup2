@@ -1442,28 +1442,6 @@ class InvoiceCancelView(_InvoiceObjectMixin, View):
             },
         )
 
-
-class InvoiceArchiveToggleView(_InvoiceObjectMixin, View):
-    """請求書のアーカイブ／解除（確認画面なし・編集権限で実行）。"""
-
-    required_permission_func = staticmethod(can_edit_invoice)
-
-    def post(self, request, pk):
-        invoice = self.get_invoice(pk)
-        raw = (request.POST.get("archived") or "").strip()
-        if raw in ("1", "true", "True"):
-            target = True
-        elif raw in ("0", "false", "False"):
-            target = False
-        else:
-            target = not invoice.is_archived
-        updated = set_invoice_archived(invoice, request.user, archived=target)
-        if updated.is_archived:
-            messages.success(request, f"請求書「{updated.number}」をアーカイブしました。")
-        else:
-            messages.success(request, f"請求書「{updated.number}」のアーカイブを解除しました。")
-        return _redirect_to_invoice_detail(request, updated.pk)
-
     def post(self, request, pk):
         invoice = self.get_invoice(pk)
         form = InvoiceCancelForm(request.POST, invoice=invoice)

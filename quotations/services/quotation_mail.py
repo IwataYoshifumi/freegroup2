@@ -168,6 +168,10 @@ def send_quotation_email(
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書をメールで送付する権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(
+                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+            )
         if quotation.status not in (
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,

@@ -3,7 +3,7 @@ from urllib.parse import quote
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -25,7 +25,11 @@ from attachments.permissions import (
     can_edit_attachment,
     can_view_attachment,
 )
-from attachments.services import delete_attachment
+from attachments.services import (
+    delete_attachment,
+    ensure_attachment_not_archived,
+    ensure_attachment_target_not_archived,
+)
 from back_navigator.back_navigator import BackNavigator
 from deals.models import Deal
 from deals.permissions import can_edit_deal
@@ -166,6 +170,18 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
         if next_url:
             redirect_url = next_url
 
+        try:
+            ensure_attachment_target_not_archived(
+                deal=deal,
+                activity=activity,
+                quotation=quotation,
+                invoice=invoice,
+                quotation_item=quotation_item,
+            )
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+            return redirect(redirect_url)
+
         files = request.FILES.getlist("files") or request.FILES.getlist("file")
         if not files:
             messages.error(request, "ファイルが選択されていません。")
@@ -295,8 +311,11 @@ class AttachmentDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         redirect_url = self.get_redirect_url()
         filename = self.attachment.original_filename
-        delete_attachment(self.attachment, user=request.user)
-        messages.success(request, f"ファイル「{filename}」を削除しました。")
+        try:
+            delete_attachment(self.attachment, user=request.user)
+            messages.success(request, f"ファイル「{filename}」を削除しました。")
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
         return redirect(redirect_url)
 
 class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View):
@@ -314,6 +333,25 @@ class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View
             or request.headers.get("Accept") == "application/json"
             or request.content_type == "application/json"
         )
+
+        try:
+            ensure_attachment_not_archived(attachment)
+        except ValidationError as exc:
+            msg = "; ".join(exc.messages)
+            if is_ajax:
+                return JsonResponse({"status": "error", "message": msg}, status=400)
+            messages.error(request, msg)
+            if attachment.deal_id:
+                return redirect("deals:deal_detail", pk=attachment.deal_id)
+            if attachment.activity_id:
+                return redirect("activities:activity_detail", pk=attachment.activity_id)
+            if attachment.quotation_id:
+                return redirect("quotations:quotation_detail", pk=attachment.quotation_id)
+            if attachment.invoice_id:
+                return redirect("quotations:invoice_detail", pk=attachment.invoice_id)
+            if attachment.quotation_item_id:
+                return redirect("quotations:quotation_detail", pk=attachment.quotation_item.quotation_id)
+            return redirect("home")
 
         form = AttachmentMemoUpdateForm(request.POST, instance=attachment)
         if form.is_valid():

@@ -1085,10 +1085,10 @@ class QuotationItemsScreenTests(TestCase):
         q = finalize_quotation(q, self.sales_a)
         mark_quotation_submitted(q, self.sales_a)
 
-        lose_url = reverse("quotations:quotation_lose", kwargs={"pk": q.pk})
+        register_order_url = reverse("quotations:quotation_register_order", kwargs={"pk": q.pk})
 
         for blank_reason in ["", "   \u3000  "]:
-            res = self.client.post(lose_url, {"lost_reason": blank_reason})
+            res = self.client.post(register_order_url, {"result": "lost", "lost_reason": blank_reason})
             self.assertEqual(res.status_code, 200)
             self.assertContains(res, "失注理由は必須です。")
             q.refresh_from_db()

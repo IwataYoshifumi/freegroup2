@@ -874,6 +874,38 @@ class DealViewTests(TestCase):
             ).exists()
         )
 
+    def test_archived_deal_direct_post_blocked_and_allowed_after_unarchive(self):
+        """アーカイブ済み案件への編集・ステージ変更・金額反映 POST が拒否され、解除後は通ること。"""
+        from deals.services import archive_deal, unarchive_deal
+
+        archive_deal(self.deal, user=self.owner)
+        self.client.login(username="deal_owner", password="password")
+
+        res_stage = self.client.post(
+            reverse("deals:deal_change_stage", kwargs={"pk": self.deal.pk}),
+            {"stage": Deal.Stage.NEGOTIATION},
+            follow=True,
+        )
+        self.assertEqual(res_stage.status_code, 200)
+        self.assertContains(res_stage, "アーカイブ済みのため、この操作はできません。")
+
+        res_amt = self.client.post(
+            reverse("deals:deal_apply_quotation_amount", kwargs={"pk": self.deal.pk}),
+            follow=True,
+        )
+        self.assertEqual(res_amt.status_code, 200)
+        self.assertContains(res_amt, "アーカイブ済みのため、この操作はできません。")
+
+        unarchive_deal(self.deal, user=self.owner)
+        res_ok = self.client.post(
+            reverse("deals:deal_change_stage", kwargs={"pk": self.deal.pk}),
+            {"stage": Deal.Stage.NEGOTIATION},
+            follow=True,
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        self.deal.refresh_from_db()
+        self.assertEqual(self.deal.stage, Deal.Stage.NEGOTIATION)
+
     def test_deal_form_does_not_contain_related_persons_ui_or_context(self):
         """案件新規・編集画面に関係者（同席・関連）UIやモーダル、相手方主担当、および関連コンテキストが存在しないことを検証。"""
         self.client.login(username="deal_owner", password="password")

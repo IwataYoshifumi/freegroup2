@@ -522,14 +522,18 @@ class QuotationScreenTests(TestCase):
         q.refresh_from_db()
         self.assertEqual(q.status, QuotationStatus.SUBMITTED)
 
-        # 失注理由空は拒否
-        lose_url = reverse("quotations:quotation_lose", kwargs={"pk": q.pk})
-        lose_empty = self.client.post(lose_url, {"lost_reason": ""})
+        # 失注理由空は拒否（受注・失注登録画面から）
+        reg_order_url = reverse("quotations:quotation_register_order", kwargs={"pk": q.pk})
+        lose_empty = self.client.post(reg_order_url, {"result": "lost", "lost_reason": ""})
         self.assertEqual(lose_empty.status_code, 200)
         q.refresh_from_db()
         self.assertEqual(q.status, QuotationStatus.SUBMITTED)
 
-        self.client.post(lose_url, {"lost_reason": "予算都合"}, follow=True)
+        self.client.post(
+            reg_order_url,
+            {"result": "lost", "lost_reason": "予算都合"},
+            follow=True,
+        )
         q.refresh_from_db()
         self.assertEqual(q.status, QuotationStatus.LOST)
         self.assertEqual(q.lost_reason, "予算都合")
@@ -1646,3 +1650,196 @@ class QuotationScreenTests(TestCase):
         res_inv_ready = self.client.get(inv_url)
         self.assertContains(res_inv_ready, 'class="app-btn app-btn--success">確定</a>')
         self.assertNotContains(res_inv_ready, ">確定</button>")
+
+    def test_archived_quotation_direct_post_blocked_and_allowed_after_unarchive(self):
+        """アーカイブ済み見積への直接 POST はサービス層で拒否され、解除後は通ること。"""
+        from quotations.services.quotation_status import set_quotation_archived
+
+        self.client.force_login(self.sales_a)
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="アーカイブ直接POST検証",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目A",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        set_quotation_archived(q, self.sales_a, archived=True)
+
+        res_fin = self.client.post(
+            reverse("quotations:quotation_finalize", kwargs={"pk": q.pk}),
+            follow=True,
+        )
+        self.assertEqual(res_fin.status_code, 200)
+        self.assertContains(res_fin, "アーカイブ済みのため、この操作はできません。")
+        q.refresh_from_db()
+        self.assertEqual(q.status, QuotationStatus.DRAFT)
+
+        set_quotation_archived(q, self.sales_a, archived=False)
+        res_ok = self.client.post(
+            reverse("quotations:quotation_finalize", kwargs={"pk": q.pk}),
+            follow=True,
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        q.refresh_from_db()
+        self.assertEqual(q.status, QuotationStatus.FINALIZED)
+
+    def test_archived_quotation_public_page_unavailable_and_order_blocked(self):
+        """手動アーカイブ済み見積は公開ページで受付不可となり、Web発注も通らないこと。"""
+        from quotations.services.quotation_order import register_web_quotation_order
+        from quotations.services.quotation_status import set_quotation_archived
+
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="公開アーカイブ検証",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="公開品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        q = finalize_quotation(q, self.sales_a)
+        set_quotation_archived(q, self.sales_a, archived=True)
+
+        self.client.logout()
+        pub_url = reverse("quotations:public_quotation_detail", kwargs={"token": q.order_token})
+        res = self.client.get(pub_url)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "この見積は現在ご利用いただけません。担当者にお問い合わせください。")
+        self.assertNotContains(res, "Web で発注する")
+
+        with self.assertRaises(ValidationError):
+            register_web_quotation_order(
+                q,
+                orderer_name="発注者",
+                orderer_email="orderer@example.com",
+            )
+        q.refresh_from_db()
+        self.assertEqual(q.status, QuotationStatus.FINALIZED)
+
+    def test_old_quotation_lose_get_and_post_redirect_without_losing(self):
+        """旧 lose/ の GET・POST はどちらも受注・失注登録へリダイレクトのみで失注実行しないこと。"""
+        self.client.force_login(self.sales_a)
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="旧lose検証",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("5000"),
+            tax_category=self.tax10,
+        )
+        q = finalize_quotation(q, self.sales_a)
+        lose_url = reverse("quotations:quotation_lose", kwargs={"pk": q.pk})
+        expected = (
+            reverse("quotations:quotation_register_order", kwargs={"pk": q.pk})
+            + "?result=lost"
+        )
+
+        res_get = self.client.get(lose_url)
+        self.assertEqual(res_get.status_code, 302)
+        self.assertIn(expected, res_get["Location"])
+
+        res_post = self.client.post(lose_url, {"lost_reason": "テスト理由"})
+        self.assertEqual(res_post.status_code, 302)
+        self.assertIn(expected, res_post["Location"])
+        q.refresh_from_db()
+        self.assertEqual(q.status, QuotationStatus.FINALIZED)
+
+    def test_revision_cancel_and_unfinalize_reverts_source_quotation(self):
+        """改訂版の取消・確定取消で有効版がなくなれば改訂元が戻り、他に有効版があれば戻らないこと。"""
+        from actionlogs.models import ActionLog
+        from quotations.services.quotation_status import (
+            cancel_quotation,
+            revise_quotation,
+            unfinalize_quotation,
+        )
+
+        src = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="改訂元検証",
+        )
+        add_quotation_item(
+            src,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        src = finalize_quotation(src, self.sales_a)
+        src = mark_quotation_submitted(src, self.sales_a)
+
+        # 下書き改訂版を取消しても改訂元は変わらない
+        rev_draft = revise_quotation(src, self.sales_a)
+        cancel_quotation(rev_draft, self.sales_a)
+        src.refresh_from_db()
+        self.assertEqual(src.status, QuotationStatus.SUBMITTED)
+
+        # 改訂版を確定すると改訂元は REVISED になる。確定取消すると SUBMITTED へ戻る
+        rev1 = revise_quotation(src, self.sales_a)
+        rev1 = finalize_quotation(rev1, self.sales_a)
+        src.refresh_from_db()
+        self.assertEqual(src.status, QuotationStatus.REVISED)
+
+        unfinalize_quotation(rev1, self.sales_a)
+        src.refresh_from_db()
+        self.assertEqual(src.status, QuotationStatus.SUBMITTED)
+        self.assertTrue(
+            ActionLog.objects.filter(
+                action="quotation_revision_reverted", object_id=str(src.pk)
+            ).exists()
+        )
+
+        # 再確定して改訂元を REVISED にし、取消でも戻る。ただし他に有効版があれば戻らない
+        rev1 = finalize_quotation(rev1, self.sales_a)
+        rev2 = revise_quotation(
+            Quotation.objects.get(pk=rev1.pk), self.sales_a
+        )
+        # rev2 は rev1 を改訂元とするので、src に直接紐づく2つ目の有効版を作るケースを検証
+        rev_other = Quotation.objects.create(
+            deal=src.deal,
+            number=src.number,
+            branch_no=99,
+            revised_from=src,
+            company=src.company,
+            person=src.person,
+            title=src.title,
+            issued_on=src.issued_on,
+            status=QuotationStatus.FINALIZED,
+            created_by=self.sales_a,
+            updated_by=self.sales_a,
+        )
+        cancel_quotation(rev1, self.sales_a)
+        src.refresh_from_db()
+        self.assertEqual(src.status, QuotationStatus.REVISED)
+
+        cancel_quotation(rev_other, self.sales_a)
+        src.refresh_from_db()
+        self.assertEqual(src.status, QuotationStatus.SUBMITTED)

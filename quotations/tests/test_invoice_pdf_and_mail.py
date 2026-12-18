@@ -309,6 +309,47 @@ class InvoicePdfTests(_InvoiceStep6bMixin, TestCase):
         ]
         self.assertEqual(remaining, [])
 
+    def test_archived_invoice_direct_post_blocked_and_allowed_after_unarchive(self):
+        """アーカイブ済み請求書への直接 POST は拒否され、解除後は通ること。"""
+        from quotations.services.invoice_status import set_invoice_archived
+
+        inv = self._create_sample_invoice(with_reduced=False)
+        set_invoice_archived(inv, self.admin_user, archived=True)
+        self.client.force_login(self.admin_user)
+
+        res_block = self.client.post(
+            reverse("quotations:invoice_finalize", kwargs={"pk": inv.pk}),
+            follow=True,
+        )
+        self.assertEqual(res_block.status_code, 200)
+        self.assertContains(res_block, "アーカイブ済みのため、この操作はできません。")
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, InvoiceStatus.DRAFT)
+
+        set_invoice_archived(inv, self.admin_user, archived=False)
+        res_ok = self.client.post(
+            reverse("quotations:invoice_finalize", kwargs={"pk": inv.pk}),
+            follow=True,
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, InvoiceStatus.FINALIZED)
+
+    def test_invoice_email_defaults_company_and_person_salutation_and_signature_sep(self):
+        """会社と担当者の両方がある請求書メールでも宛名は「会社名 御中」のみで署名区切り -- が入ること。"""
+        from quotations.services.invoice_mail import build_invoice_email_defaults
+
+        self.profile.email_signature = "テスト株式会社\n経理部"
+        self.profile.save()
+
+        inv = self._create_sample_invoice(with_reduced=False)
+        inv = finalize_invoice(inv.pk, self.admin_user)
+        defaults = build_invoice_email_defaults(inv)
+        lines = defaults["body"].splitlines()
+        self.assertEqual(lines[0], f"{self.company.organization} 御中")
+        self.assertNotIn("様", lines[1])
+        self.assertIn("--", lines)
+
     def test_invoice_pdf_view_serves_canonical_saved_pdf_after_finalize(self):
         inv = self._create_sample_invoice(with_reduced=False)
         self.client.force_login(self.admin_user)

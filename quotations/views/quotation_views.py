@@ -1457,12 +1457,11 @@ class QuotationReviseView(_SimpleQuotationConfirmView):
 
 
 class QuotationLoseView(_QuotationObjectMixin, View):
-    """見積失注登録（§6.2 / §16.1 #10）。"""
+    """旧見積失注URL（受注・失注登録画面へリダイレクト、§6.2 / §16.1 #10）。"""
 
     required_permission_func = staticmethod(can_finalize_quotation)
-    template_name = "quotations/quotations/quotation_lose.html"
 
-    def get(self, request, pk):
+    def _redirect_to_register_order(self, request, pk):
         quotation = self.get_quotation(pk)
         if quotation.status not in (
             QuotationStatus.FINALIZED,
@@ -1476,37 +1475,11 @@ class QuotationLoseView(_QuotationObjectMixin, View):
         )
         return redirect(BackNavigator(request).append_url(target_url))
 
-    def post(self, request, pk):
-        quotation = self.get_quotation(pk)
-        form = QuotationLoseForm(request.POST)
-        if form.is_valid():
-            cd = form.cleaned_data
-            try:
-                updated = lose_quotation(
-                    quotation,
-                    request.user,
-                    lost_reason=cd["lost_reason"],
-                    closed_at=cd.get("closed_at"),
-                )
-                messages.success(
-                    request, f"見積書「{updated.display_number}」を失注にしました。"
-                )
-                return _redirect_to_quotation_detail(request, updated.pk)
-            except ValidationError as exc:
-                _apply_validation_error_to_form(form, exc)
-            except PermissionDenied as exc:
-                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+    def get(self, request, pk):
+        return self._redirect_to_register_order(request, pk)
 
-        return render(
-            request,
-            self.template_name,
-            {
-                "quotation": quotation,
-                "form": form,
-                "back": BackNavigator(request),
-                "active_menu": "quotations:quotation_list",
-            },
-        )
+    def post(self, request, pk):
+        return self._redirect_to_register_order(request, pk)
 
 
 class QuotationCopyView(_QuotationObjectMixin, View):

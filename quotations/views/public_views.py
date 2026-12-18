@@ -100,6 +100,15 @@ def evaluate_public_quotation_state(quotation: Quotation) -> dict:
     確定・提出済で失効と案件クローズが同時のときは、失効の表示を優先する（v0.6.14）。
     """
     st = quotation.status
+    if quotation.is_archived:
+        return {
+            "mode": "unavailable",
+            "message": "この見積は現在ご利用いただけません。担当者にお問い合わせください。",
+            "show_content": False,
+            "allow_quotation_pdf": False,
+            "allow_order_form_pdf": False,
+            "allow_order_button": False,
+        }
     if st == QuotationStatus.WON:
         if quotation.closed_at is not None:
             closed_str = timezone.localtime(quotation.closed_at).strftime(

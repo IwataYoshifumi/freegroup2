@@ -81,6 +81,10 @@ def reassign_quotation_deal(
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_edit_quotation(user, quotation):
             raise PermissionDenied("この見積書を編集する権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(
+                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+            )
 
         if quotation.status != QuotationStatus.DRAFT:
             raise ValidationError("下書き状態の見積書のみ案件を付け替え・解除できます。")
@@ -130,6 +134,10 @@ def link_quotation_to_deal(
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書に案件を紐づける権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(
+                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+            )
         if not (is_document_admin(user) or can_edit_deal(user, deal)):
             raise PermissionDenied("紐づけ先の案件を編集する権限がありません。")
 

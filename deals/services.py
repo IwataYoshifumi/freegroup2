@@ -20,6 +20,16 @@ from persons.models import Person
 
 DEAL_CLOSED_STAGE_VALUES = {Deal.Stage.WON, Deal.Stage.LOST}
 
+ARCHIVED_OPERATION_ERROR = (
+    "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+)
+
+
+def ensure_deal_not_archived(deal: Deal) -> None:
+    """アーカイブ済みの案件に対する更新・操作を拒否する。"""
+    if deal is not None and deal.is_archived:
+        raise ValidationError(ARCHIVED_OPERATION_ERROR)
+
 
 @dataclass
 class GroupedPersonDisplay:
@@ -128,6 +138,7 @@ def add_deal_person(
     memo: str = "",
 ) -> DealPerson:
     """案件関係者を手動追加する（previous_person の有無を問わず全行で重複チェック、active のみ許可）。"""
+    ensure_deal_not_archived(deal)
     if person is None or person.status != Person.Status.ACTIVE:
         raise ValidationError("有効（通常）状態のパーソン以外は追加できません。")
     if deal.deal_persons.filter(person=person).exists():
@@ -158,6 +169,7 @@ def delete_deal_person(deal_or_row, person_or_user=None, user=None) -> int:
         deal = deal_or_row
         person_id = person_or_user.id if isinstance(person_or_user, Person) else person_or_user
 
+    ensure_deal_not_archived(deal)
     with transaction.atomic():
         rows = list(deal.deal_persons.filter(person_id=person_id))
         if any(row.is_primary for row in rows):
@@ -172,6 +184,7 @@ def delete_deal_person(deal_or_row, person_or_user=None, user=None) -> int:
 
 def close_deal(deal: Deal, stage: str, user, closed_at=None, lost_reason="") -> Deal:
     """案件をクローズ（受注/失注）状態へ遷移させる（仕様書 §2.5）。"""
+    ensure_deal_not_archived(deal)
     if stage not in DEAL_CLOSED_STAGE_VALUES:
         raise ValueError("close_deal() は won/lost への遷移専用です。")
 
@@ -199,6 +212,7 @@ def close_deal(deal: Deal, stage: str, user, closed_at=None, lost_reason="") -> 
 
 def reassign_deal_owner(deal: Deal, new_owner, user) -> Deal:
     """案件担当者（owner）を変更する（仕様書 §2.6）。"""
+    ensure_deal_not_archived(deal)
     with transaction.atomic():
         old_owner_id = deal.owner_id
 
@@ -224,6 +238,7 @@ def reassign_deal_owner(deal: Deal, new_owner, user) -> Deal:
 
 def reassign_deal_primary_person(deal: Deal, new_person: Person, user) -> Deal:
     """相手方の主担当（DealPerson.is_primary）を変更する（仕様書 v1.16 §2.6.1）。"""
+    ensure_deal_not_archived(deal)
     with transaction.atomic():
         old_primary = deal.deal_persons.filter(is_primary=True).first()
         old_primary_person_id = old_primary.person_id if old_primary else None
@@ -315,6 +330,7 @@ def change_deal_stage(deal: Deal, stage: str, user) -> Deal:
 
     with transaction.atomic():
         locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+        ensure_deal_not_archived(locked_deal)
         if locked_deal.stage in DEAL_CLOSED_STAGE_VALUES:
             raise ValueError("受注・失注済みの案件のステージは変更できません。")
 
@@ -343,6 +359,7 @@ def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
 
     with transaction.atomic():
         locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+        ensure_deal_not_archived(locked_deal)
         won_quotations = list(
             Quotation.objects.filter(
                 deal=locked_deal,

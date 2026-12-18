@@ -1171,6 +1171,32 @@ class ActivityViewTests(TestCase):
             ).exists()
         )
 
+    def test_archived_activity_direct_post_blocked_and_allowed_after_unarchive(self):
+        """アーカイブ済み活動報告への編集 POST は拒否され、解除後は通ること。"""
+        from activities.services import archive_activity, unarchive_activity
+
+        archive_activity(self.activity, user=self.user)
+        self.client.login(username="act_owner", password="password")
+        update_url = reverse("activities:activity_update", kwargs={"pk": self.activity.pk})
+        payload = {
+            "title": "更新後タイトル",
+            "activity_type": ActivityType.VISIT,
+            "direction": Direction.OUTGOING,
+            "occurred_at": timezone.localtime(self.activity.occurred_at).strftime("%Y-%m-%dT%H:%M"),
+            "memo": "変更テスト",
+        }
+        res_block = self.client.post(update_url, payload, follow=True)
+        self.assertEqual(res_block.status_code, 200)
+        self.assertContains(res_block, "アーカイブ済みのため、この操作はできません。")
+        self.activity.refresh_from_db()
+        self.assertNotEqual(self.activity.memo, "変更テスト")
+
+        unarchive_activity(self.activity, user=self.user)
+        res_ok = self.client.post(update_url, payload, follow=True)
+        self.assertEqual(res_ok.status_code, 200)
+        self.activity.refresh_from_db()
+        self.assertEqual(self.activity.memo, "変更テスト")
+
     def test_campaign_unfollowed_list_view(self):
         self.client.login(username="act_owner", password="password")
         template = EmailTemplate.objects.create(name="Template", subject="Sub", body="Body", created_by=self.user)

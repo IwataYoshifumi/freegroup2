@@ -319,6 +319,13 @@ def _execute_quotation_order(
         if not is_web and not can_edit_quotation(acting_user, quotation):
             raise PermissionDenied("この見積書を受注登録する権限がありません。")
 
+        if quotation.is_archived:
+            if is_web:
+                raise ValidationError("この見積は現在発注を受け付けられません。")
+            raise ValidationError(
+                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+            )
+
         if quotation.status not in (
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,
@@ -585,6 +592,10 @@ def cancel_quotation_order(quotation_or_id, user, *, reason: str) -> Quotation:
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_edit_quotation(user, quotation):
             raise PermissionDenied("この見積書の受注を取り消す権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(
+                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+            )
         if quotation.status != QuotationStatus.WON:
             raise ValidationError("受注状態の見積書のみ受注を取り消せます。")
 
@@ -649,6 +660,10 @@ def regenerate_order_receipt_pdf(quotation_or_id, user) -> Attachment:
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_edit_quotation(user, quotation):
             raise PermissionDenied("この見積書の発注受付記録PDFを作り直す権限がありません。")
+        if quotation.is_archived:
+            raise ValidationError(
+                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
+            )
         if quotation.status != QuotationStatus.WON:
             raise ValidationError("受注状態の見積書のみ発注受付記録PDFを作り直せます。")
         if quotation.order_channel != OrderChannel.WEB:
