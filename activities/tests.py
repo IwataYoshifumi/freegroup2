@@ -866,11 +866,11 @@ class ActivityViewTests(TestCase):
         header_part = content.split('<section class="app-card"')[0]
         self.assertNotIn('app-status-badge', header_part)
 
-        # 基本情報カード内にアイコンボタン（app-icon-btn, bi-pencil-fill, bi-trash-fill）が存在すること
+        # 基本情報カード内にアイコンボタン（app-icon-btn, bi-pencil-fill, bi-archive-fill）が存在すること
         self.assertIn('class="app-icon-btn" title="活動報告を編集" aria-label="活動報告を編集"', content)
         self.assertIn('bi bi-pencil-fill', content)
-        self.assertIn('class="app-icon-btn" title="活動報告を削除" aria-label="活動報告を削除"', content)
-        self.assertIn('bi bi-trash-fill', content)
+        self.assertIn('class="app-icon-btn" title="アーカイブ" aria-label="アーカイブ"', content)
+        self.assertIn('bi bi-archive-fill', content)
 
         # 相手方関係者・社内同席者カードに編集アイコン（app-icon-btn, bi-pencil-fill）が存在すること
         self.assertIn('title="関係者を管理・追加"', content)
