@@ -17,6 +17,7 @@ from actionlogs.models import ActionLog
 from activities.models import Activity
 from attachments.forms import BLOCKED_EXTENSIONS, MAX_ATTACHMENT_SIZE
 from attachments.models import Attachment
+from common.archive import ARCHIVED_OPERATION_ERROR, ensure_not_archived
 from common.mail import send_mail_safely
 from config.constants import MAILING_SITE_URL
 from deals.models import Stage
@@ -322,9 +323,7 @@ def _execute_quotation_order(
         if quotation.is_archived:
             if is_web:
                 raise ValidationError("この見積は現在発注を受け付けられません。")
-            raise ValidationError(
-                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-            )
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
 
         if quotation.status not in (
             QuotationStatus.FINALIZED,
@@ -592,10 +591,7 @@ def cancel_quotation_order(quotation_or_id, user, *, reason: str) -> Quotation:
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_edit_quotation(user, quotation):
             raise PermissionDenied("この見積書の受注を取り消す権限がありません。")
-        if quotation.is_archived:
-            raise ValidationError(
-                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-            )
+        ensure_not_archived(quotation)
         if quotation.status != QuotationStatus.WON:
             raise ValidationError("受注状態の見積書のみ受注を取り消せます。")
 
@@ -660,10 +656,7 @@ def regenerate_order_receipt_pdf(quotation_or_id, user) -> Attachment:
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_edit_quotation(user, quotation):
             raise PermissionDenied("この見積書の発注受付記録PDFを作り直す権限がありません。")
-        if quotation.is_archived:
-            raise ValidationError(
-                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-            )
+        ensure_not_archived(quotation)
         if quotation.status != QuotationStatus.WON:
             raise ValidationError("受注状態の見積書のみ発注受付記録PDFを作り直せます。")
         if quotation.order_channel != OrderChannel.WEB:

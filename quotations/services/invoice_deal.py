@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
 from actionlogs.models import ActionLog
+from common.archive import ensure_not_archived
 from deals.models import Deal, Stage
 from deals.permissions import can_edit_deal
 from quotations.currencies import format_currency_amount, get_currency_spec
@@ -111,10 +112,7 @@ def reassign_invoice_deal(
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_edit_invoice(user, invoice):
             raise PermissionDenied("この請求書を編集する権限がありません。")
-        if invoice.is_archived:
-            raise ValidationError(
-                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-            )
+        ensure_not_archived(invoice)
         if invoice.status != InvoiceStatus.DRAFT:
             raise ValidationError("下書き状態の請求書のみ案件を付け替え・解除できます。")
         if invoice.deal_id is None:
@@ -161,10 +159,7 @@ def link_invoice_to_deal(
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書に案件を紐づける権限がありません。")
-        if invoice.is_archived:
-            raise ValidationError(
-                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-            )
+        ensure_not_archived(invoice)
         if not (is_document_admin(user) or can_edit_deal(user, deal)):
             raise PermissionDenied("紐づけ先の案件を編集する権限がありません。")
 

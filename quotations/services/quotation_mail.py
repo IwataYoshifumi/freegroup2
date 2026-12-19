@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from activities.models import Activity
+from common.archive import ensure_not_archived
 from common.mail import send_mail_safely
 from config.constants import MAILING_SITE_URL
 from quotations.models import CompanyProfile, Quotation, QuotationStatus
@@ -38,6 +39,15 @@ class QuotationSendResult:
     is_resend: bool
 
 
+def resolve_quotation_public_base_url() -> str:
+    """見積書の公開確認ページ用ベース URL を解決する（未設定時は空文字）。"""
+    return (
+        getattr(settings, "SITE_URL", "")
+        or os.getenv("SITE_URL", "")
+        or MAILING_SITE_URL
+    ).strip().rstrip("/")
+
+
 def build_quotation_public_order_url_text(quotation: Quotation | None) -> str:
     """発注確認ページの案内文（URL）を組み立てる（§6.5 / §8.2）。
 
@@ -51,11 +61,7 @@ def build_quotation_public_order_url_text(quotation: Quotation | None) -> str:
         QuotationStatus.SUBMITTED,
     ):
         return ""
-    base_url = (
-        getattr(settings, "SITE_URL", "")
-        or os.getenv("SITE_URL", "")
-        or MAILING_SITE_URL
-    ).rstrip("/")
+    base_url = resolve_quotation_public_base_url()
     path = reverse("quotations:public_quotation_detail", kwargs={"token": token})
     return f"発注確認ページ（Web 発注・PDF ダウンロード）：\n{base_url}{path}"
 
@@ -168,10 +174,7 @@ def send_quotation_email(
         quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書をメールで送付する権限がありません。")
-        if quotation.is_archived:
-            raise ValidationError(
-                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-            )
+        ensure_not_archived(quotation)
         if quotation.status not in (
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,

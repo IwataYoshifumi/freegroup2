@@ -1197,6 +1197,64 @@ class ActivityViewTests(TestCase):
         self.activity.refresh_from_db()
         self.assertEqual(self.activity.memo, "変更テスト")
 
+    def test_archived_activity_user_add_and_delete_blocked_and_allowed_after_unarchive(self):
+        """アーカイブ済み活動の同席者追加・削除は拒否され、解除後は通り、外部nextは無視されること。"""
+        from activities.models import ActivityUser
+        from activities.services import archive_activity, unarchive_activity
+        from deals.models import UserRole
+
+        other_user = get_user_model().objects.create_user(
+            username="act_extra_user", password="password"
+        )
+        self.client.login(username="act_owner", password="password")
+        add_url = reverse("activities:activity_add_user", kwargs={"pk": self.activity.pk})
+
+        # 外部 next URL は拒否され、自画面（詳細）へ戻ること
+        res_ext = self.client.post(
+            add_url,
+            {
+                "user": str(other_user.pk),
+                "role": UserRole.SUPPORT,
+                "next": "https://evil.example/phish",
+            },
+        )
+        self.assertEqual(res_ext.status_code, 302)
+        self.assertNotIn("evil.example", res_ext["Location"])
+
+        rel = ActivityUser.objects.get(activity=self.activity, user=other_user)
+        del_url = reverse(
+            "activities:activity_delete_user",
+            kwargs={"pk": self.activity.pk, "user_rel_id": rel.pk},
+        )
+
+        # アーカイブ後は追加・削除どちらも拒否（500 にならずメッセージ表示、['...'] なし）
+        archive_activity(self.activity, user=self.user)
+        other_user2 = get_user_model().objects.create_user(
+            username="act_extra_user2", password="password"
+        )
+        res_add_blk = self.client.post(
+            add_url,
+            {"user": str(other_user2.pk), "role": UserRole.SUPPORT},
+            follow=True,
+        )
+        self.assertEqual(res_add_blk.status_code, 200)
+        self.assertContains(res_add_blk, "アーカイブ済みのため、この操作はできません。")
+        self.assertNotContains(res_add_blk, "['アーカイブ済み")
+        self.assertFalse(
+            ActivityUser.objects.filter(activity=self.activity, user=other_user2).exists()
+        )
+
+        res_del_blk = self.client.post(del_url, follow=True)
+        self.assertEqual(res_del_blk.status_code, 200)
+        self.assertContains(res_del_blk, "アーカイブ済みのため、この操作はできません。")
+        self.assertTrue(ActivityUser.objects.filter(pk=rel.pk).exists())
+
+        # 解除後は削除が通る
+        unarchive_activity(self.activity, user=self.user)
+        res_del_ok = self.client.post(del_url, follow=True)
+        self.assertEqual(res_del_ok.status_code, 200)
+        self.assertFalse(ActivityUser.objects.filter(pk=rel.pk).exists())
+
     def test_campaign_unfollowed_list_view(self):
         self.client.login(username="act_owner", password="password")
         template = EmailTemplate.objects.create(name="Template", subject="Sub", body="Body", created_by=self.user)

@@ -914,3 +914,144 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         self.assertEqual(len(rejected), 1)
         inv.refresh_from_db()
         self.assertIn(inv.status, {InvoiceStatus.ISSUED, InvoiceStatus.CANCELLED})
+
+    def test_concurrent_deal_archive_vs_change_stage_lock_rechecks_archive(self):
+        """案件のアーカイブとステージ変更の同時実行で、ロック後の再確認により矛盾が起きないこと。"""
+        from django.contrib.auth.models import Permission
+        from deals.models import Deal, Stage
+        from deals.services import archive_deal, change_deal_stage
+
+        change_deal_perm = Permission.objects.get(
+            content_type__app_label="deals", codename="change_deal"
+        )
+        self.user.user_permissions.add(change_deal_perm)
+        self.user = User.objects.get(pk=self.user.pk)
+
+        deal = Deal.objects.create(
+            name="並行アーカイブ案件",
+            company=self.company,
+            owner=self.user,
+        )
+        barrier = threading.Barrier(2)
+        stage_ok: list[str] = []
+        stage_rejected: list[ValidationError] = []
+        unexpected: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _archive():
+            try:
+                barrier.wait(timeout=10)
+                archive_deal(deal, self.user)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        def _change_stage():
+            try:
+                barrier.wait(timeout=10)
+                updated = change_deal_stage(deal, Stage.NEGOTIATION, self.user)
+                with lock:
+                    stage_ok.append(updated.stage)
+            except ValidationError as exc:
+                with lock:
+                    stage_rejected.append(exc)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_archive)
+        t2 = threading.Thread(target=_change_stage)
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+
+        self.assertEqual(unexpected, [])
+        deal.refresh_from_db()
+        self.assertTrue(deal.is_archived)
+        self.assertEqual(len(stage_ok) + len(stage_rejected), 1)
+
+    def test_concurrent_revision_cancel_reverts_source_once(self):
+        """2本の有効改訂版を同時に取消したとき、最後の1本が消えた時点で改訂元が1回だけ戻ること。"""
+        from actionlogs.models import ActionLog
+        from quotations.services.quotation_status import cancel_quotation
+
+        src = create_quotation(
+            self.user,
+            title="改訂元並行復帰",
+            company=self.company,
+        )
+        add_quotation_item(
+            src,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        src = finalize_quotation(src.pk, self.user)
+
+        rev1 = Quotation.objects.create(
+            deal=src.deal,
+            number=src.number,
+            branch_no=2,
+            revised_from=src,
+            company=src.company,
+            person=src.person,
+            title=src.title,
+            issued_on=src.issued_on,
+            status=QuotationStatus.FINALIZED,
+            created_by=self.user,
+            updated_by=self.user,
+        )
+        rev2 = Quotation.objects.create(
+            deal=src.deal,
+            number=src.number,
+            branch_no=3,
+            revised_from=src,
+            company=src.company,
+            person=src.person,
+            title=src.title,
+            issued_on=src.issued_on,
+            status=QuotationStatus.FINALIZED,
+            created_by=self.user,
+            updated_by=self.user,
+        )
+        src.status = QuotationStatus.REVISED
+        src.save(update_fields=["status"])
+
+        barrier = threading.Barrier(2)
+        unexpected: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _cancel(q_pk):
+            try:
+                barrier.wait(timeout=10)
+                cancel_quotation(q_pk, self.user)
+            except BaseException as exc:  # pragma: no cover
+                with lock:
+                    unexpected.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_cancel, args=(rev1.pk,))
+        t2 = threading.Thread(target=_cancel, args=(rev2.pk,))
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+
+        self.assertEqual(unexpected, [])
+        src.refresh_from_db()
+        self.assertEqual(src.status, QuotationStatus.FINALIZED)
+        self.assertEqual(
+            ActionLog.objects.filter(
+                action="quotation_revision_reverted", object_id=str(src.pk)
+            ).count(),
+            1,
+        )

@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from actionlogs.models import ActionLog
+from common.archive import ARCHIVED_OPERATION_ERROR, ensure_not_archived
 from deals.models import Deal, DealPerson, PersonRole
 from deals.permissions import (
     can_approve_deal,
@@ -20,15 +21,7 @@ from persons.models import Person
 
 DEAL_CLOSED_STAGE_VALUES = {Deal.Stage.WON, Deal.Stage.LOST}
 
-ARCHIVED_OPERATION_ERROR = (
-    "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-)
-
-
-def ensure_deal_not_archived(deal: Deal) -> None:
-    """アーカイブ済みの案件に対する更新・操作を拒否する。"""
-    if deal is not None and deal.is_archived:
-        raise ValidationError(ARCHIVED_OPERATION_ERROR)
+ensure_deal_not_archived = ensure_not_archived
 
 
 @dataclass
@@ -138,21 +131,24 @@ def add_deal_person(
     memo: str = "",
 ) -> DealPerson:
     """案件関係者を手動追加する（previous_person の有無を問わず全行で重複チェック、active のみ許可）。"""
-    ensure_deal_not_archived(deal)
     if person is None or person.status != Person.Status.ACTIVE:
         raise ValidationError("有効（通常）状態のパーソン以外は追加できません。")
-    if deal.deal_persons.filter(person=person).exists():
-        raise ValidationError("この相手方はすでに登録されています。")
 
-    deal_person = DealPerson(
-        deal=deal,
-        person=person,
-        role=role,
-        memo=memo,
-    )
-    deal_person.full_clean()
-    deal_person.save()
-    return deal_person
+    with transaction.atomic():
+        locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+        ensure_not_archived(locked_deal)
+        if locked_deal.deal_persons.filter(person=person).exists():
+            raise ValidationError("この相手方はすでに登録されています。")
+
+        deal_person = DealPerson(
+            deal=locked_deal,
+            person=person,
+            role=role,
+            memo=memo,
+        )
+        deal_person.full_clean()
+        deal_person.save()
+        return deal_person
 
 
 def delete_deal_person(deal_or_row, person_or_user=None, user=None) -> int:
@@ -169,9 +165,10 @@ def delete_deal_person(deal_or_row, person_or_user=None, user=None) -> int:
         deal = deal_or_row
         person_id = person_or_user.id if isinstance(person_or_user, Person) else person_or_user
 
-    ensure_deal_not_archived(deal)
     with transaction.atomic():
-        rows = list(deal.deal_persons.filter(person_id=person_id))
+        locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+        ensure_not_archived(locked_deal)
+        rows = list(locked_deal.deal_persons.filter(person_id=person_id))
         if any(row.is_primary for row in rows):
             raise ValueError(
                 "主担当の相手方は削除できません。"
@@ -184,7 +181,6 @@ def delete_deal_person(deal_or_row, person_or_user=None, user=None) -> int:
 
 def close_deal(deal: Deal, stage: str, user, closed_at=None, lost_reason="") -> Deal:
     """案件をクローズ（受注/失注）状態へ遷移させる（仕様書 §2.5）。"""
-    ensure_deal_not_archived(deal)
     if stage not in DEAL_CLOSED_STAGE_VALUES:
         raise ValueError("close_deal() は won/lost への遷移専用です。")
 
@@ -192,70 +188,74 @@ def close_deal(deal: Deal, stage: str, user, closed_at=None, lost_reason="") -> 
         closed_at = timezone.localdate()
 
     with transaction.atomic():
-        old_stage = deal.stage
-        deal.stage = stage
-        deal.closed_at = closed_at
-        deal.lost_reason = lost_reason if stage == Deal.Stage.LOST else ""
-        deal.updated_by = user
-        deal.clean()
-        deal.save(update_fields=["stage", "closed_at", "lost_reason", "updated_by", "updated_at"])
+        locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+        ensure_not_archived(locked_deal)
+        old_stage = locked_deal.stage
+        locked_deal.stage = stage
+        locked_deal.closed_at = closed_at
+        locked_deal.lost_reason = lost_reason if stage == Deal.Stage.LOST else ""
+        locked_deal.updated_by = user
+        locked_deal.clean()
+        locked_deal.save(update_fields=["stage", "closed_at", "lost_reason", "updated_by", "updated_at"])
 
         ActionLog.record(
             user=user,
             action="stage_changed",
-            content_object=deal,
-            object_repr=deal.name,
+            content_object=locked_deal,
+            object_repr=locked_deal.name,
             data={"from_stage": old_stage, "to_stage": stage},
         )
-        return deal
+        return locked_deal
 
 
 def reassign_deal_owner(deal: Deal, new_owner, user) -> Deal:
     """案件担当者（owner）を変更する（仕様書 §2.6）。"""
-    ensure_deal_not_archived(deal)
     with transaction.atomic():
-        old_owner_id = deal.owner_id
+        locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+        ensure_not_archived(locked_deal)
+        old_owner_id = locked_deal.owner_id
 
         # new_owner が既存の DealUser なら重複防止のため削除
-        deal.deal_users.filter(user=new_owner).delete()
+        locked_deal.deal_users.filter(user=new_owner).delete()
 
-        deal.owner = new_owner
-        deal.updated_by = user
-        deal.save(update_fields=["owner", "updated_by", "updated_at"])
+        locked_deal.owner = new_owner
+        locked_deal.updated_by = user
+        locked_deal.save(update_fields=["owner", "updated_by", "updated_at"])
 
         ActionLog.record(
             user=user,
             action="owner_changed",
-            content_object=deal,
-            object_repr=deal.name,
+            content_object=locked_deal,
+            object_repr=locked_deal.name,
             data={
                 "old_owner_id": str(old_owner_id) if old_owner_id else None,
                 "new_owner_id": str(new_owner.id),
             },
         )
-        return deal
+        return locked_deal
 
 
 def reassign_deal_primary_person(deal: Deal, new_person: Person, user) -> Deal:
     """相手方の主担当（DealPerson.is_primary）を変更する（仕様書 v1.16 §2.6.1）。"""
-    ensure_deal_not_archived(deal)
     with transaction.atomic():
-        old_primary = deal.deal_persons.filter(is_primary=True).first()
+        locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+        ensure_not_archived(locked_deal)
+        old_primary = locked_deal.deal_persons.filter(is_primary=True).first()
         old_primary_person_id = old_primary.person_id if old_primary else None
 
         if old_primary is not None and old_primary.person_id == new_person.id:
-            return deal
+            return locked_deal
 
         if old_primary is not None:
             old_primary.is_primary = False
             old_primary.save(update_fields=["is_primary"])
 
-        new_dp = get_deal_person_row(deal, new_person)
+        new_dp = get_deal_person_row(locked_deal, new_person)
         if new_dp is None:
             if new_person.status != Person.Status.ACTIVE:
                 raise ValidationError("無効（アーカイブ済み・マージ済み）のパーソンは登録できません。")
             DealPerson.objects.create(
-                deal=deal,
+                deal=locked_deal,
                 person=new_person,
                 is_primary=True,
                 role=PersonRole.DECISION_MAKER,
@@ -264,20 +264,20 @@ def reassign_deal_primary_person(deal: Deal, new_person: Person, user) -> Deal:
             new_dp.is_primary = True
             new_dp.save(update_fields=["is_primary"])
 
-        deal.updated_by = user
-        deal.save(update_fields=["updated_by", "updated_at"])
+        locked_deal.updated_by = user
+        locked_deal.save(update_fields=["updated_by", "updated_at"])
 
         ActionLog.record(
             user=user,
             action="primary_person_changed",
-            content_object=deal,
-            object_repr=deal.name,
+            content_object=locked_deal,
+            object_repr=locked_deal.name,
             data={
                 "old_primary_person_id": str(old_primary_person_id) if old_primary_person_id else None,
                 "new_primary_person_id": str(new_person.id),
             },
         )
-        return deal
+        return locked_deal
 
 
 def archive_deal(deal: Deal, user) -> Deal:

@@ -8,10 +8,7 @@ from attachments.permissions import (
     can_edit_attachment,
     can_view_attachment,
 )
-
-ARCHIVED_OPERATION_ERROR = (
-    "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-)
+from common.archive import ARCHIVED_OPERATION_ERROR, ensure_not_archived
 
 
 def ensure_attachment_target_not_archived(
@@ -23,16 +20,57 @@ def ensure_attachment_target_not_archived(
     quotation_item=None,
 ) -> None:
     """添付先の案件・活動・見積書・請求書がアーカイブ済みなら操作を拒否する。"""
-    if deal is not None and deal.is_archived:
-        raise ValidationError(ARCHIVED_OPERATION_ERROR)
-    if activity is not None and activity.is_archived:
-        raise ValidationError(ARCHIVED_OPERATION_ERROR)
-    if quotation is not None and quotation.is_archived:
-        raise ValidationError(ARCHIVED_OPERATION_ERROR)
-    if invoice is not None and invoice.is_archived:
-        raise ValidationError(ARCHIVED_OPERATION_ERROR)
-    if quotation_item is not None and quotation_item.quotation.is_archived:
-        raise ValidationError(ARCHIVED_OPERATION_ERROR)
+    ensure_not_archived(deal)
+    ensure_not_archived(activity)
+    ensure_not_archived(quotation)
+    ensure_not_archived(invoice)
+    if quotation_item is not None:
+        ensure_not_archived(quotation_item.quotation)
+
+
+def lock_and_ensure_attachment_target_not_archived(
+    *,
+    deal_id=None,
+    activity_id=None,
+    quotation_id=None,
+    invoice_id=None,
+    quotation_item_id=None,
+) -> None:
+    """トランザクション内で対象行をロックし、最新のアーカイブ状態を再確認する。"""
+    if deal_id:
+        from deals.models import Deal
+
+        ensure_not_archived(Deal.objects.select_for_update(of=("self",)).get(pk=deal_id))
+    if activity_id:
+        from activities.models import Activity
+
+        ensure_not_archived(
+            Activity.objects.select_for_update(of=("self",)).get(pk=activity_id)
+        )
+    if quotation_id:
+        from quotations.models import Quotation
+
+        ensure_not_archived(
+            Quotation.objects.select_for_update(of=("self",)).get(pk=quotation_id)
+        )
+    if invoice_id:
+        from quotations.models import Invoice
+
+        ensure_not_archived(
+            Invoice.objects.select_for_update(of=("self",)).get(pk=invoice_id)
+        )
+    if quotation_item_id:
+        from quotations.models import Quotation, QuotationItem
+
+        q_id = (
+            QuotationItem.objects.filter(pk=quotation_item_id)
+            .values_list("quotation_id", flat=True)
+            .first()
+        )
+        if q_id:
+            ensure_not_archived(
+                Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+            )
 
 
 def ensure_attachment_not_archived(attachment: Attachment) -> None:
@@ -66,21 +104,21 @@ def _get_attachment_target_meta(attachment: Attachment) -> tuple[str, str, str]:
 
 def delete_attachment(attachment: Attachment, user):
     """添付ファイルを物理削除する（仕様書 §4.4.2 / §12.2）。実ファイル削除は post_delete シグナルに委譲。"""
-    ensure_attachment_not_archived(attachment)
     if attachment.auto_generated_kind:
         raise ValidationError("システムが自動保存した添付ファイルは削除できません。")
 
     target_type, target_id, target_name = _get_attachment_target_meta(attachment)
 
     with transaction.atomic():
-        if attachment.quotation_item_id:
-            from quotations.models import Quotation
-
-            Quotation.objects.select_for_update(of=("self",)).get(
-                pk=attachment.quotation_item.quotation_id
-            )
-            if not Attachment.objects.filter(pk=attachment.pk).exists():
-                raise ValidationError("対象の添付ファイルはすでに削除されています。")
+        lock_and_ensure_attachment_target_not_archived(
+            deal_id=attachment.deal_id,
+            activity_id=attachment.activity_id,
+            quotation_id=attachment.quotation_id,
+            invoice_id=attachment.invoice_id,
+            quotation_item_id=attachment.quotation_item_id,
+        )
+        if not Attachment.objects.filter(pk=attachment.pk).exists():
+            raise ValidationError("対象の添付ファイルはすでに削除されています。")
         ActionLog.record(
             user=user,
             action="attachment_deleted",

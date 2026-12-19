@@ -2,26 +2,19 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from actionlogs.models import ActionLog
-from activities.models import Activity, ActivityPerson
+from activities.models import Activity, ActivityPerson, ActivityUser
 from activities.permissions import (
     can_archive_activity,
     can_edit_activity,
     can_view_activity,
     visible_activities_for,
 )
-from deals.models import PersonRole
+from common.archive import ARCHIVED_OPERATION_ERROR, ensure_not_archived
+from deals.models import PersonRole, UserRole
 from deals.services import GroupedPersonDisplay, group_persons_for_display
 from persons.models import Person
 
-ARCHIVED_OPERATION_ERROR = (
-    "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-)
-
-
-def ensure_activity_not_archived(activity: Activity) -> None:
-    """アーカイブ済みの活動報告に対する更新・操作を拒否する。"""
-    if activity is not None and activity.is_archived:
-        raise ValidationError(ARCHIVED_OPERATION_ERROR)
+ensure_activity_not_archived = ensure_not_archived
 
 
 def get_unfollowed_campaign_persons(campaign):
@@ -70,21 +63,24 @@ def add_activity_person(
     memo: str = "",
 ) -> ActivityPerson:
     """活動関係者を手動追加する（previous_person の有無を問わず全行で重複チェック、active のみ許可）。"""
-    ensure_activity_not_archived(activity)
     if person is None or person.status != Person.Status.ACTIVE:
         raise ValidationError("有効（通常）状態のパーソン以外は追加できません。")
-    if activity.activity_persons.filter(person=person).exists():
-        raise ValidationError("この相手方はすでに登録されています。")
 
-    activity_person = ActivityPerson(
-        activity=activity,
-        person=person,
-        role=role,
-        memo=memo,
-    )
-    activity_person.full_clean()
-    activity_person.save()
-    return activity_person
+    with transaction.atomic():
+        locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+        ensure_not_archived(locked_activity)
+        if locked_activity.activity_persons.filter(person=person).exists():
+            raise ValidationError("この相手方はすでに登録されています。")
+
+        activity_person = ActivityPerson(
+            activity=locked_activity,
+            person=person,
+            role=role,
+            memo=memo,
+        )
+        activity_person.full_clean()
+        activity_person.save()
+        return activity_person
 
 
 def delete_activity_person(activity_or_row, person_or_user=None, user=None) -> int:
@@ -99,12 +95,43 @@ def delete_activity_person(activity_or_row, person_or_user=None, user=None) -> i
         activity = activity_or_row
         person_id = person_or_user.id if isinstance(person_or_user, Person) else person_or_user
 
-    ensure_activity_not_archived(activity)
     with transaction.atomic():
-        rows = list(activity.activity_persons.filter(person_id=person_id))
+        locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+        ensure_not_archived(locked_activity)
+        rows = list(locked_activity.activity_persons.filter(person_id=person_id))
         for row in rows:
             row.delete()
         return len(rows)
+
+
+def add_activity_user(
+    activity: Activity,
+    user_obj,
+    role: str = UserRole.SUPPORT,
+    memo: str = "",
+) -> ActivityUser:
+    """活動の社内同席者を追加する（ロック後にアーカイブ状態を再確認）。"""
+    with transaction.atomic():
+        locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+        ensure_not_archived(locked_activity)
+        activity_user = ActivityUser(
+            activity=locked_activity,
+            user=user_obj,
+            role=role,
+            memo=memo,
+        )
+        activity_user.full_clean()
+        activity_user.save()
+        return activity_user
+
+
+def delete_activity_user(activity: Activity, user_rel_id) -> int:
+    """活動の社内同席者を削除する（ロック後にアーカイブ状態を再確認）。"""
+    with transaction.atomic():
+        locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+        ensure_not_archived(locked_activity)
+        deleted_count, _ = locked_activity.activity_users.filter(pk=user_rel_id).delete()
+        return deleted_count
 
 
 def archive_activity(activity: Activity, user) -> Activity:

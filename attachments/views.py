@@ -29,7 +29,10 @@ from attachments.services import (
     delete_attachment,
     ensure_attachment_not_archived,
     ensure_attachment_target_not_archived,
+    lock_and_ensure_attachment_target_not_archived,
 )
+from common.archive import format_validation_error
+from common.urls import resolve_safe_next_url
 from back_navigator.back_navigator import BackNavigator
 from deals.models import Deal
 from deals.permissions import can_edit_deal
@@ -166,9 +169,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             quotation_item = probe
             redirect_url = reverse("quotations:quotation_detail", kwargs={"pk": quotation_item.quotation_id})
 
-        next_url = request.POST.get("next") or request.GET.get("next")
-        if next_url:
-            redirect_url = next_url
+        redirect_url = resolve_safe_next_url(request, redirect_url)
 
         try:
             ensure_attachment_target_not_archived(
@@ -179,7 +180,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 quotation_item=quotation_item,
             )
         except ValidationError as exc:
-            messages.error(request, "; ".join(exc.messages))
+            messages.error(request, format_validation_error(exc))
             return redirect(redirect_url)
 
         files = request.FILES.getlist("files") or request.FILES.getlist("file")
@@ -206,6 +207,13 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
         created_attachments = []
         try:
             with transaction.atomic():
+                lock_and_ensure_attachment_target_not_archived(
+                    deal_id=deal.pk if deal else None,
+                    activity_id=activity.pk if activity else None,
+                    quotation_id=quotation.pk if quotation else None,
+                    invoice_id=invoice.pk if invoice else None,
+                    quotation_item_id=quotation_item_id or None,
+                )
                 if quotation_item_id:
                     from quotations.models import Quotation, QuotationItem
 
@@ -260,7 +268,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                         },
                     )
         except Exception as e:
-            messages.error(request, f"ファイルのアップロード中にエラーが発生しました: {e}")
+            messages.error(request, f"ファイルのアップロード中にエラーが発生しました: {format_validation_error(e)}")
             return redirect(redirect_url)
 
         if len(created_attachments) == 1:
@@ -283,20 +291,19 @@ class AttachmentDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return super().dispatch(request, *args, **kwargs)
 
     def get_redirect_url(self):
-        next_url = self.request.POST.get("next") or self.request.GET.get("next")
-        if next_url:
-            return next_url
         if self.attachment.deal_id:
-            return reverse("deals:deal_detail", kwargs={"pk": self.attachment.deal_id})
+            fallback = reverse("deals:deal_detail", kwargs={"pk": self.attachment.deal_id})
         elif self.attachment.activity_id:
-            return reverse("activities:activity_detail", kwargs={"pk": self.attachment.activity_id})
+            fallback = reverse("activities:activity_detail", kwargs={"pk": self.attachment.activity_id})
         elif self.attachment.quotation_id:
-            return reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_id})
+            fallback = reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_id})
         elif self.attachment.invoice_id:
-            return reverse("quotations:invoice_detail", kwargs={"pk": self.attachment.invoice_id})
+            fallback = reverse("quotations:invoice_detail", kwargs={"pk": self.attachment.invoice_id})
         elif self.attachment.quotation_item_id:
-            return reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_item.quotation_id})
-        return reverse("home")
+            fallback = reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_item.quotation_id})
+        else:
+            fallback = reverse("home")
+        return resolve_safe_next_url(self.request, fallback)
 
     def get(self, request, *args, **kwargs):
         return render(
@@ -335,9 +342,16 @@ class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View
         )
 
         try:
-            ensure_attachment_not_archived(attachment)
+            with transaction.atomic():
+                lock_and_ensure_attachment_target_not_archived(
+                    deal_id=attachment.deal_id,
+                    activity_id=attachment.activity_id,
+                    quotation_id=attachment.quotation_id,
+                    invoice_id=attachment.invoice_id,
+                    quotation_item_id=attachment.quotation_item_id,
+                )
         except ValidationError as exc:
-            msg = "; ".join(exc.messages)
+            msg = format_validation_error(exc)
             if is_ajax:
                 return JsonResponse({"status": "error", "message": msg}, status=400)
             messages.error(request, msg)

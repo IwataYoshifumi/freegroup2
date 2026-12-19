@@ -9,6 +9,7 @@ from django.db import transaction
 from django.db.models import Max
 
 from attachments.models import Attachment
+from common.archive import ensure_not_archived
 from quotations.models import (
     DocumentItemType,
     Item,
@@ -107,8 +108,7 @@ def _lock_draft_quotation(quotation_or_id, user=None) -> Quotation:
     quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
     if user is not None and not can_edit_quotation(user, quotation):
         raise PermissionDenied("この見積書を編集する権限がありません。")
-    if quotation.is_archived:
-        raise ValidationError("アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。")
+    ensure_not_archived(quotation)
     if quotation.status != QuotationStatus.DRAFT:
         raise ValidationError("確定済みの見積書の明細は変更できません。")
     return quotation

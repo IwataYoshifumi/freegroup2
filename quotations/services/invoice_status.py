@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from attachments.models import Attachment
+from common.archive import ARCHIVED_OPERATION_ERROR
 from companies.models import Company
 from deals.permissions import can_view_deal
 from persons.models import Person
@@ -44,10 +45,6 @@ from quotations.services.quotation_status import (
 
 logger = logging.getLogger(__name__)
 _UNSET = object()
-
-ARCHIVED_OPERATION_ERROR = (
-    "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-)
 
 INVOICE_COPY_MODE_ALL = "all"
 INVOICE_COPY_MODE_SUMMARIZE_HEADINGS = "summarize_headings"

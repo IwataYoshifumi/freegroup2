@@ -1896,3 +1896,144 @@ class QuotationScreenTests(TestCase):
         self.assertEqual(q_active.deal, self.deal_a)
         q_copy_active = copy_quotation(q_src, self.sales_a, target_deal=self.deal_a)
         self.assertEqual(q_copy_active.deal, self.deal_a)
+
+    def test_archived_quotation_lose_mail_order_revise_blocked_and_copy_allowed(self):
+        """アーカイブ済み見積への失注・メール送付・受注登録・改訂は拒否され、複製は許可、解除後は通ること。"""
+        from quotations.services.quotation_mail import send_quotation_email
+        from quotations.services.quotation_order import (
+            OrderChannel,
+            register_internal_quotation_order,
+        )
+        from quotations.services.quotation_status import (
+            copy_quotation,
+            lose_quotation,
+            revise_quotation,
+            set_quotation_archived,
+        )
+
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="各種拒否検証",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        q = finalize_quotation(q, self.sales_a)
+        set_quotation_archived(q, self.sales_a, archived=True)
+
+        with self.assertRaises(ValidationError):
+            lose_quotation(q, self.sales_a, lost_reason="失注テスト")
+        with self.assertRaises(ValidationError):
+            send_quotation_email(
+                q, self.sales_a, to_email="to@example.com", subject="件名", body="本文"
+            )
+        with self.assertRaises(ValidationError):
+            register_internal_quotation_order(
+                q, self.sales_a, order_channel=OrderChannel.EMAIL
+            )
+        with self.assertRaises(ValidationError):
+            revise_quotation(q, self.sales_a)
+
+        # 複製は許可される
+        copied = copy_quotation(q, self.sales_a, target_deal=self.deal_a)
+        self.assertEqual(copied.status, QuotationStatus.DRAFT)
+
+        # 解除後は改訂が通る
+        set_quotation_archived(q, self.sales_a, archived=False)
+        revised = revise_quotation(q, self.sales_a)
+        self.assertEqual(revised.revised_from, q)
+
+    def test_archived_revision_source_blocks_finalize_and_skips_revert(self):
+        """改訂元がアーカイブ済みなら改訂版の確定が止まり、改訂版の取消で改訂元を書き換えないこと。"""
+        from quotations.services.quotation_status import (
+            cancel_quotation,
+            revise_quotation,
+            set_quotation_archived,
+        )
+
+        src = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="改訂元アーカイブ検証",
+        )
+        add_quotation_item(
+            src,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        src = finalize_quotation(src, self.sales_a)
+        rev = revise_quotation(src, self.sales_a)
+
+        set_quotation_archived(src, self.sales_a, archived=True)
+        with self.assertRaises(ValidationError) as cm:
+            finalize_quotation(rev, self.sales_a)
+        self.assertIn("アーカイブ済みのため、この操作はできません。", str(cm.exception))
+
+        # 改訂元が REVISED かつアーカイブ済みの状態で確定版を取消しても改訂元は書き換わらない
+        set_quotation_archived(src, self.sales_a, archived=False)
+        rev = finalize_quotation(rev, self.sales_a)
+        set_quotation_archived(src, self.sales_a, archived=True)
+        cancel_quotation(rev, self.sales_a)
+        src.refresh_from_db()
+        self.assertEqual(src.status, QuotationStatus.REVISED)
+
+    def test_quotation_send_mail_warns_when_public_base_url_empty_but_allows_send(self):
+        """公開URLベース設定が空のとき送付画面に警告が出るがメール送付自体は通ること。"""
+        from unittest.mock import patch
+        from django.test import override_settings
+
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="公開URL警告検証",
+        )
+        add_quotation_item(
+            q,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        q = finalize_quotation(q, self.sales_a)
+        self.client.force_login(self.sales_a)
+        send_url = reverse("quotations:quotation_send", kwargs={"pk": q.pk})
+
+        with override_settings(SITE_URL=""), patch.dict(
+            "os.environ", {"SITE_URL": ""}, clear=False
+        ), patch("quotations.services.quotation_mail.MAILING_SITE_URL", ""):
+            res_get = self.client.get(send_url)
+            self.assertEqual(res_get.status_code, 200)
+            self.assertContains(res_get, "公開URLのベース設定")
+
+            with patch("quotations.services.quotation_mail.send_mail_safely", return_value=True):
+                res_post = self.client.post(
+                    send_url,
+                    {
+                        "to_email": "client@example.com",
+                        "subject": "お見積書送付",
+                        "body": "本文テスト",
+                    },
+                    follow=True,
+                )
+            self.assertEqual(res_post.status_code, 200)
+            q.refresh_from_db()
+            self.assertEqual(q.status, QuotationStatus.SUBMITTED)

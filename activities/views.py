@@ -26,8 +26,10 @@ from activities.permissions import (
 )
 from activities.services import (
     add_activity_person,
+    add_activity_user,
     archive_activity,
     delete_activity_person,
+    delete_activity_user,
     ensure_activity_not_archived,
     get_activity_person_row,
     get_unfollowed_campaign_persons,
@@ -35,6 +37,8 @@ from activities.services import (
     unarchive_activity,
 )
 from back_navigator.back_navigator import BackNavigator
+from common.archive import ensure_not_archived, format_validation_error
+from common.urls import resolve_safe_next_url
 from companies.models import Company
 from deals.models import PersonRole, UserRole
 from mailings.models import Campaign
@@ -561,13 +565,15 @@ class ActivityUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView
             raise PermissionDenied
         return obj
 
+    @transaction.atomic
     def form_valid(self, form):
         from django.core.exceptions import ValidationError
 
         try:
-            ensure_activity_not_archived(form.instance)
+            locked_act = Activity.objects.select_for_update(of=("self",)).get(pk=form.instance.pk)
+            ensure_not_archived(locked_act)
         except ValidationError as exc:
-            messages.error(self.request, "; ".join(exc.messages))
+            messages.error(self.request, format_validation_error(exc))
             return redirect("activities:activity_detail", pk=form.instance.pk)
         activity = form.save()
         ActionLog.record(
@@ -685,30 +691,41 @@ class ActivityAddPersonView(LoginRequiredMixin, View):
                 if not _is_wizard_request(request):
                     messages.success(request, f"関係者「{rel.person}」を追加しました。")
             except Exception as e:
-                messages.error(request, f"関係者の追加に失敗しました: {e}")
+                messages.error(request, f"関係者の追加に失敗しました: {format_validation_error(e)}")
         else:
             non_field = form.non_field_errors()
             messages.error(
                 request,
                 non_field[0] if non_field else "入力内容をご確認ください。",
             )
-        next_url = request.POST.get("next") or reverse("activities:activity_detail", kwargs={"pk": activity.pk})
-        return redirect(next_url)
+        return redirect(
+            resolve_safe_next_url(
+                request, reverse("activities:activity_detail", kwargs={"pk": activity.pk})
+            )
+        )
 
 
 class ActivityDeletePersonView(LoginRequiredMixin, View):
     """活動関係者（社外パーソン）削除。"""
 
     def post(self, request, pk, person_rel_id):
+        from django.core.exceptions import ValidationError
+
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
         rel = get_object_or_404(ActivityPerson, pk=person_rel_id, activity=activity)
-        delete_activity_person(rel, request.user)
-        if not _is_wizard_request(request):
-            messages.success(request, "関係者を解除しました。")
-        next_url = request.POST.get("next") or reverse("activities:activity_detail", kwargs={"pk": activity.pk})
-        return redirect(next_url)
+        try:
+            delete_activity_person(rel, request.user)
+            if not _is_wizard_request(request):
+                messages.success(request, "関係者を解除しました。")
+        except (ValidationError, ValueError) as e:
+            messages.error(request, format_validation_error(e))
+        return redirect(
+            resolve_safe_next_url(
+                request, reverse("activities:activity_detail", kwargs={"pk": activity.pk})
+            )
+        )
 
 
 class ActivityAddUserView(LoginRequiredMixin, View):
@@ -720,37 +737,51 @@ class ActivityAddUserView(LoginRequiredMixin, View):
             raise PermissionDenied
         form = ActivityUserForm(request.POST)
         if form.is_valid():
-            rel = form.save(commit=False)
-            rel.activity = activity
-            if activity.user_id and rel.user_id == activity.user_id:
+            cd = form.cleaned_data
+            if activity.user_id and cd["user"].id == activity.user_id:
                 messages.error(request, "実施者本人を同席者に追加することはできません。")
             else:
                 try:
-                    rel.full_clean()
-                    rel.save()
+                    rel = add_activity_user(
+                        activity,
+                        cd["user"],
+                        role=cd.get("role") or UserRole.SUPPORT,
+                        memo=cd.get("memo") or "",
+                    )
                     if not _is_wizard_request(request):
                         messages.success(request, f"同席者「{rel.user}」を追加しました。")
                 except Exception as e:
-                    messages.error(request, f"同席者の追加に失敗しました: {e}")
+                    messages.error(request, f"同席者の追加に失敗しました: {format_validation_error(e)}")
         else:
             messages.error(request, "入力内容をご確認ください。")
-        next_url = request.POST.get("next") or reverse("activities:activity_detail", kwargs={"pk": activity.pk})
-        return redirect(next_url)
+        return redirect(
+            resolve_safe_next_url(
+                request, reverse("activities:activity_detail", kwargs={"pk": activity.pk})
+            )
+        )
 
 
 class ActivityDeleteUserView(LoginRequiredMixin, View):
     """活動同席者（社内ユーザー）削除。"""
 
     def post(self, request, pk, user_rel_id):
+        from django.core.exceptions import ValidationError
+
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
-        rel = get_object_or_404(ActivityUser, pk=user_rel_id, activity=activity)
-        rel.delete()
-        if not _is_wizard_request(request):
-            messages.success(request, "同席者を解除しました。")
-        next_url = request.POST.get("next") or reverse("activities:activity_detail", kwargs={"pk": activity.pk})
-        return redirect(next_url)
+        get_object_or_404(ActivityUser, pk=user_rel_id, activity=activity)
+        try:
+            delete_activity_user(activity, user_rel_id)
+            if not _is_wizard_request(request):
+                messages.success(request, "同席者を解除しました。")
+        except (ValidationError, ValueError) as e:
+            messages.error(request, format_validation_error(e))
+        return redirect(
+            resolve_safe_next_url(
+                request, reverse("activities:activity_detail", kwargs={"pk": activity.pk})
+            )
+        )
 
 
 class ActivityPersonManageView(LoginRequiredMixin, View):
@@ -948,6 +979,15 @@ class ActivityUserManageView(LoginRequiredMixin, View):
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
+        from django.core.exceptions import ValidationError
+
+        try:
+            with transaction.atomic():
+                locked_act = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+                ensure_not_archived(locked_act)
+        except ValidationError as exc:
+            messages.error(request, format_validation_error(exc))
+            return redirect("activities:activity_detail", pk=activity.pk)
 
         activity_users = activity.activity_users.all()
         updated_count = 0
@@ -1062,6 +1102,15 @@ class ActivityMembersView(LoginRequiredMixin, View):
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
+        from django.core.exceptions import ValidationError
+
+        try:
+            with transaction.atomic():
+                locked_act = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+                ensure_not_archived(locked_act)
+        except ValidationError as exc:
+            messages.error(request, format_validation_error(exc))
+            return redirect("activities:activity_detail", pk=activity.pk)
 
         activity_persons = activity.activity_persons.all()
         updated_count = 0
@@ -1174,9 +1223,8 @@ class ActivityAttachmentManageView(LoginRequiredMixin, View):
             raise PermissionDenied
 
         files = request.FILES.getlist("files") or request.FILES.getlist("file")
-        next_url = request.POST.get("next") or request.GET.get("next")
         default_redirect = _calc_wizard_finish_url(request, activity)
-        redirect_url = next_url or default_redirect
+        redirect_url = resolve_safe_next_url(request, default_redirect)
 
         # ファイルが選択されていない場合はそのまま完了・リダイレクト
         if not files:
@@ -1230,7 +1278,7 @@ class ActivityAttachmentManageView(LoginRequiredMixin, View):
                         },
                     )
         except Exception as e:
-            messages.error(request, f"ファイルのアップロード中にエラーが発生しました: {e}")
+            messages.error(request, f"ファイルのアップロード中にエラーが発生しました: {format_validation_error(e)}")
             step4_url = reverse("activities:activity_attachments_manage", kwargs={"pk": activity.pk}) + "?wizard=1"
             return redirect(step4_url)
 

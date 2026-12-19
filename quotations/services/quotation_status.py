@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from attachments.models import Attachment
+from common.archive import ARCHIVED_OPERATION_ERROR, ensure_not_archived
 from companies.models import Company
 from deals.permissions import can_view_deal
 from persons.models import Person
@@ -37,10 +38,6 @@ from quotations.services.numbering import issue_document_number
 logger = logging.getLogger(__name__)
 _UNSET = object()
 
-ARCHIVED_OPERATION_ERROR = (
-    "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-)
-
 
 def _restore_revised_from_if_no_active_revisions(quotation: Quotation, user) -> None:
     """改訂版が取消・確定取消され、他に有効な改訂版がなくなった場合に改訂元を元の状態へ戻す。"""
@@ -49,7 +46,7 @@ def _restore_revised_from_if_no_active_revisions(quotation: Quotation, user) -> 
     source = Quotation.objects.select_for_update(of=("self",)).get(
         pk=quotation.revised_from_id
     )
-    if source.status != QuotationStatus.REVISED:
+    if source.is_archived or source.status != QuotationStatus.REVISED:
         return
     has_other_active = (
         Quotation.objects.filter(revised_from_id=source.id)
@@ -480,6 +477,8 @@ def validate_quotation_for_finalize(
         raise ValidationError("下書き状態の見積書のみ確定できます。")
 
     if revised_from is not None:
+        if revised_from.is_archived:
+            raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if revised_from.status == QuotationStatus.WON:
             raise ValidationError(
                 "元の見積がすでに受注済みのため確定できません。追加見積を作成してください。"

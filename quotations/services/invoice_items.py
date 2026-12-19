@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Max
 
+from common.archive import ensure_not_archived
 from quotations.models import (
     DocumentItemType,
     Invoice,
@@ -36,8 +37,7 @@ def _lock_draft_invoice(invoice_or_id, user=None) -> Invoice:
     invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
     if user is not None and not can_edit_invoice(user, invoice):
         raise PermissionDenied("この請求書を編集する権限がありません。")
-    if invoice.is_archived:
-        raise ValidationError("アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。")
+    ensure_not_archived(invoice)
     if invoice.status != InvoiceStatus.DRAFT:
         raise ValidationError("確定済みの請求書の明細は変更できません。")
     return invoice

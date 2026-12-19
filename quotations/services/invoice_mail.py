@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from activities.models import Activity
+from common.archive import ensure_not_archived
 from common.mail import send_mail_safely
 from config.constants import MAILING_SITE_URL
 from quotations.currencies import format_currency_amount
@@ -175,10 +176,7 @@ def send_invoice_email(
         invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=inv_id)
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書をメール送付する権限がありません。")
-        if invoice.is_archived:
-            raise ValidationError(
-                "アーカイブ済みのため、この操作はできません。先にアーカイブを解除してください。"
-            )
+        ensure_not_archived(invoice)
         if invoice.status not in (InvoiceStatus.FINALIZED, InvoiceStatus.ISSUED):
             raise ValidationError("確定または発行済の請求書のみメール送付できます。")
 
