@@ -906,6 +906,30 @@ class DealViewTests(TestCase):
         self.deal.refresh_from_db()
         self.assertEqual(self.deal.stage, Deal.Stage.NEGOTIATION)
 
+    def test_deal_next_open_redirect_and_plain_error_message(self):
+        """外部 next パラメータは無視され、アーカイブ済みエラーが ['...'] 形式にならないこと。"""
+        from deals.services import archive_deal
+
+        archive_deal(self.deal, user=self.owner)
+        self.client.login(username="deal_owner", password="password")
+
+        res = self.client.post(
+            reverse("deals:deal_change_stage", kwargs={"pk": self.deal.pk}),
+            {
+                "stage": Deal.Stage.NEGOTIATION,
+                "next": "https://evil.example/redirect",
+            },
+        )
+        self.assertEqual(res.status_code, 302)
+        self.assertNotIn("evil.example", res["Location"])
+
+        res_follow = self.client.post(
+            reverse("deals:deal_apply_quotation_amount", kwargs={"pk": self.deal.pk}),
+            follow=True,
+        )
+        self.assertContains(res_follow, "アーカイブ済みのため、この操作はできません。")
+        self.assertNotContains(res_follow, "['アーカイブ済み")
+
     def test_deal_form_does_not_contain_related_persons_ui_or_context(self):
         """案件新規・編集画面に関係者（同席・関連）UIやモーダル、相手方主担当、および関連コンテキストが存在しないことを検証。"""
         self.client.login(username="deal_owner", password="password")

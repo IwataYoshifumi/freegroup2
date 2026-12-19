@@ -13,6 +13,7 @@ from django.views.generic import DetailView, FormView, ListView, UpdateView
 
 from actionlogs.models import ActionLog
 from back_navigator.back_navigator import BackNavigator
+from common.urls import resolve_safe_next_url
 from companies.forms import CompanyForm, CompanyMergeConfirmForm
 from companies.models import Company, CompanyDuplicateCandidate
 from companies.services import execute_company_merge, mark_as_different_company, normalize_website
@@ -614,10 +615,11 @@ class CompanyMergeView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     messages.error(request, "有効な処理対象会社が見つかりませんでした。")
                     return redirect("companies:company_candidate_list")
 
-                next_url = request.POST.get("next")
-                if next_url:
-                    return redirect(next_url)
-                return redirect("companies:company_candidate_list")
+                return redirect(
+                    resolve_safe_next_url(
+                        request, reverse("companies:company_candidate_list")
+                    )
+                )
         except Exception as e:
             messages.error(request, f"処理中にエラーが発生しました: {e}")
             return redirect("companies:company_candidate_list")

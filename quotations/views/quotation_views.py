@@ -85,6 +85,7 @@ from quotations.services import (
     unfinalize_quotation,
     update_quotation_header,
 )
+from quotations.services.quotation_mail import resolve_quotation_public_base_url
 
 logger = logging.getLogger(__name__)
 QUOTATION_WIZARD_SESSION_KEY = "quotation_create_wizard"
@@ -1834,6 +1835,7 @@ class QuotationSendMailView(_QuotationObjectMixin, View):
                 "is_resend": quotation.status == QuotationStatus.SUBMITTED,
                 "has_canonical_pdf": self._has_canonical_pdf(quotation),
                 "pdf_filename": build_quotation_pdf_filename(quotation),
+                "public_base_url_missing": not bool(resolve_quotation_public_base_url()),
                 "back": BackNavigator(request),
                 "active_menu": "quotations:quotation_list",
             },

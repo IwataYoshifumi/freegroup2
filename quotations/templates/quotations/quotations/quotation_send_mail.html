@@ -22,6 +22,12 @@
     </div>
   {% endif %}
 
+  {% if public_base_url_missing %}
+    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+      警告：公開URLのベース設定（SITE_URL / MAILING_SITE_URL）が空のため、本文中の発注確認ページURLが相対パスになっています。必要に応じて本文のURLをご確認のうえ送付してください。
+    </div>
+  {% endif %}
+
   {% if is_resend %}
     <div class="app-alert app-alert--info" role="status" style="margin-bottom: 16px;">
       この見積書はすでに提出済みです。再送しても状態や提出日時は変更されず、送付履歴のみ追加されます。

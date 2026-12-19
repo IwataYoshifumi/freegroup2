@@ -444,6 +444,29 @@ class AttachmentViewTests(TestCase):
         self.assertEqual(res_del_ok.status_code, 200)
         self.assertFalse(Attachment.objects.filter(pk=att.pk).exists())
 
+    def test_attachment_next_open_redirect_blocked(self):
+        """添付アップロード・削除の外部 next URL は拒否され既定先へ戻ること。"""
+        self.client.login(username="att_owner", password="password")
+        f_ok = SimpleUploadedFile("safe.txt", b"safe", content_type="text/plain")
+        res_up = self.client.post(
+            reverse("attachments:attachment_upload"),
+            {
+                "deal_id": str(self.deal.id),
+                "file": f_ok,
+                "next": "https://evil.example/up",
+            },
+        )
+        self.assertEqual(res_up.status_code, 302)
+        self.assertNotIn("evil.example", res_up["Location"])
+
+        att = Attachment.objects.get(deal=self.deal, original_filename="safe.txt")
+        res_del = self.client.post(
+            reverse("attachments:attachment_delete", kwargs={"pk": att.pk}),
+            {"next": "//evil.example/del"},
+        )
+        self.assertEqual(res_del.status_code, 302)
+        self.assertNotIn("evil.example", res_del["Location"])
+
     def test_attachment_multiple_upload_view(self):
         """複数ファイルの一括アップロードと共通メモ適用を検証。"""
         self.client.login(username="att_owner", password="password")

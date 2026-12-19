@@ -16,15 +16,7 @@ from quotations.forms.quotations import get_selectable_deals_queryset
 from quotations.permissions import is_document_admin, visible_quotations_for
 
 
-def _resolve_safe_next_url(request, fallback_url: str) -> str:
-    raw_next = (request.GET.get("next") or "").strip()
-    if raw_next and url_has_allowed_host_and_scheme(
-        raw_next,
-        allowed_hosts={request.get_host()},
-        require_https=request.is_secure(),
-    ):
-        return raw_next
-    return fallback_url
+from common.urls import resolve_safe_next_url as _resolve_safe_next_url
 
 
 def _append_param_to_url(base_url: str, param_name: str, value: str) -> str:
