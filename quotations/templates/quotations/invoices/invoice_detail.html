@@ -6,7 +6,7 @@
 {% block content %}
 <div style="max-width: 1080px; margin-left: 0; margin-right: auto; width: 100%;">
   <div style="margin-bottom: 16px;">
-    <div class="app-page-header" style="margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+    <div class="app-page-header" style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
         <h1 style="font-size: 20px; font-weight: 700; margin: 0;">請求書詳細</h1>
         <span class="app-badge" style="{{ invoice.status_badge_style }}">{{ invoice.display_status }}</span>
@@ -14,14 +14,6 @@
           <span class="app-badge" style="background: #475569; color: #ffffff; border: 1px solid #334155; font-size: 13px; font-weight: 700; padding: 3px 10px; display: inline-flex; align-items: center; gap: 5px;">
             <i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span>
           </span>
-        {% endif %}
-      </div>
-      <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
-        {% if back.back_exist %}
-          {% back_all_link back %}
-          {% back_link back %}
-        {% else %}
-          <a href="{% url 'quotations:invoice_list' %}" class="app-btn app-btn--secondary">戻る</a>
         {% endif %}
       </div>
     </div>
@@ -50,7 +42,8 @@
       </div>
     {% endif %}
 
-    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
       {# 1. 状態ごとの主ボタン（1つだけ・青） #}
       {% if not invoice.is_archived %}
         {% if invoice.status == 'draft' and actions.finalize %}
@@ -80,7 +73,13 @@
         <a href="{% url 'quotations:invoice_pdf' pk=invoice.pk %}" target="_blank" rel="noopener" class="app-btn app-btn--outline-secondary">PDFを見る</a>
       {% endif %}
 
-      {# 3. その他メニュー #}
+      {# 3. 案件詳細 #}
+      {% if invoice.deal_id and can_view_deal %}
+        {% url 'deals:deal_detail' pk=invoice.deal_id as deal_detail_url %}
+        <a href="{% append_back_url deal_detail_url back %}" class="app-btn app-btn--outline-secondary">案件詳細</a>
+      {% endif %}
+
+      {# 4. その他メニュー #}
       {% if not invoice.is_archived %}
         {% if actions.edit_header or actions.reassign_deal or actions.link_deal or actions.reissue or actions.unfinalize or actions.cancel_payment or actions.cancel or actions.send_mail and invoice.status == 'finalized' or actions.send_mail and invoice.status == 'issued' %}
           <div class="js-detail-more-wrap" style="position: relative; display: inline-block;">
@@ -130,6 +129,15 @@
           </div>
         {% endif %}
       {% endif %}
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
+        {% if back.back_exist %}
+          {% back_all_link back %}
+          {% back_link back %}
+        {% else %}
+          <a href="{% url 'quotations:invoice_list' %}" class="app-btn app-btn--secondary">戻る</a>
+        {% endif %}
+      </div>
     </div>
   </div>
 
@@ -198,7 +206,7 @@
       </div>
       <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
         <dt class="app-detail-label" style="margin: 0;">支払期限</dt>
-        <dd class="app-detail-value" style="margin: 0;">{{ invoice.due_on|date:"Y-m-d" }}</dd>
+        <dd class="app-detail-value" style="margin: 0;">{{ invoice.due_on|date:"Y-m-d"|default:"-" }}</dd>
       </div>
       <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
         <dt class="app-detail-label" style="margin: 0;">振込先口座</dt>

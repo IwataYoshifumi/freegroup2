@@ -1229,12 +1229,14 @@ def generate_invoice_pdf_bytes(
     margin_bottom = 17 * mm
     content_w = A4[0] - 2 * margin_x  # 180 mm
 
-    top_meta_html = (
-        f"請求日：{_esc_html(_format_jp_date(invoice.issued_on))}<br/>"
-        f"請求番号：{_esc_html(invoice.display_number)}<br/>"
-        f"取引日：{_esc_html(_format_jp_date(invoice.transaction_on))}<br/>"
-        f"支払期限：{_esc_html(_format_jp_date(invoice.due_on))}"
-    )
+    top_meta_lines = [
+        f"請求日：{_esc_html(_format_jp_date(invoice.issued_on))}",
+        f"請求番号：{_esc_html(invoice.display_number)}",
+        f"取引日：{_esc_html(_format_jp_date(invoice.transaction_on))}",
+    ]
+    if invoice.due_on:
+        top_meta_lines.append(f"支払期限：{_esc_html(_format_jp_date(invoice.due_on))}")
+    top_meta_html = "<br/>".join(top_meta_lines)
     story: list = [
         _DocumentHeaderFlowable(
             width=content_w,

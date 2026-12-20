@@ -262,20 +262,21 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         cancel_invoice(inv_cancelled.pk, self.sales_user, cancel_reason="取消テスト")
 
         summary = build_deal_quotation_summary(self.deal, include_cost=True)
-        # 税抜合計(JPY) = 100,000 + 20,000 + 12,000(諸経費10%) - 12,000(値引) = 120,000
-        # 原価合計(JPY) = 2 * 30,000 = 60,000、原価未入力 = 1行（諸経費は除外）
-        # 粗利(JPY) = 120,000 - 60,000 = 60,000 (50.00%)
+        # 税抜合計(JPY) = q_won_jpy(120,000) + q_rev_src(77,000) + q_rev_new(改訂引継77,000+追加77,000=154,000) + q_expired(55,000) = 406,000
+        # 取消(99,000)・失注(88,000)・案件なし(111,111)は除外
+        # 原価合計(JPY) = 2 * 30,000 = 60,000、原価未入力 = 5行（諸経費は除外）
+        # 粗利(JPY) = 406,000 - 60,000 = 346,000 (85.22%)
         self.assertEqual(len(summary.won_totals), 2)
         jpy_wt = next(wt for wt in summary.won_totals if wt.currency == "JPY")
         usd_wt = next(wt for wt in summary.won_totals if wt.currency == "USD")
-        self.assertEqual(jpy_wt.subtotal, Decimal("120000"))
+        self.assertEqual(jpy_wt.subtotal, Decimal("406000"))
         self.assertEqual(usd_wt.subtotal, Decimal("500.00"))
 
         jpy_gp = next(gp for gp in summary.gross_profits if gp.currency == "JPY")
         usd_gp = next(gp for gp in summary.gross_profits if gp.currency == "USD")
-        self.assertEqual(jpy_gp.gross_profit, Decimal("60000"))
-        self.assertEqual(jpy_gp.missing_cost_count, 1)
-        self.assertEqual(jpy_gp.gross_margin_rate, Decimal("50.00"))
+        self.assertEqual(jpy_gp.gross_profit, Decimal("346000"))
+        self.assertEqual(jpy_gp.missing_cost_count, 5)
+        self.assertEqual(jpy_gp.gross_margin_rate, Decimal("85.22"))
         self.assertEqual(usd_gp.gross_profit, Decimal("300.00"))
         self.assertEqual(usd_gp.missing_cost_count, 0)
 
@@ -291,9 +292,9 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         res = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
         self.assertEqual(res.status_code, 200)
         self.assertContains(res, "見積粗利")
-        self.assertContains(res, "受注した見積の仕入れ単価から計算（請求の実績ではありません）")
-        self.assertContains(res, "原価未入力あり")
-        self.assertContains(res, "¥120,000")
+        self.assertContains(res, "見積（失注・取消除く）の仕入れ単価から計算（請求の実績ではありません）")
+        self.assertNotContains(res, "原価未入力あり")
+        self.assertContains(res, "¥406,000")
         self.assertContains(res, "$500.00")
         self.assertContains(res, "確定（失効）")
         self.assertContains(res, "¥60,000")
@@ -338,8 +339,8 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertNotContains(res, "見積粗利")
         self.assertNotContains(res, "原価合計")
-        self.assertNotContains(res, "受注見積の合計")
-        self.assertNotContains(res, "受注見積との差額")
+        self.assertNotContains(res, "見積合計（失注・取消除く）")
+        self.assertNotContains(res, "見積合計との差額")
         self.assertNotContains(res, "秘密見積")
         # 請求書は 0 件なので未存在の受注見積通貨枠（¥0 / ¥0）も漏れない
         self.assertContains(res, "請求書はまだ登録されていません。")

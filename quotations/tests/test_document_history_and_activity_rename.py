@@ -312,35 +312,35 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
         res_act = self.client.get(reverse("activities:activity_list"))
         self.assertEqual(res_act.status_code, 200)
         self.assertContains(res_act, "活動報告一覧")
-        self.assertContains(res_act, "活動報告を書く")
+        self.assertContains(res_act, "新規活動報告")
 
         res_deal = self.client.get(
             reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
         )
         self.assertEqual(res_deal.status_code, 200)
         self.assertContains(res_deal, "活動報告")
-        self.assertContains(res_deal, "活動報告を書く")
+        self.assertContains(res_deal, "新規活動報告")
 
         res_comp = self.client.get(
             reverse("companies:company_detail", kwargs={"pk": self.company.pk})
         )
         self.assertEqual(res_comp.status_code, 200)
         self.assertContains(res_comp, "活動報告")
-        self.assertContains(res_comp, "活動報告を書く")
+        self.assertContains(res_comp, "新規活動報告")
 
         res_person = self.client.get(
             reverse("persons:person_detail", kwargs={"pk": self.person.pk})
         )
         self.assertEqual(res_person.status_code, 200)
         self.assertContains(res_person, "活動報告")
-        self.assertContains(res_person, "活動報告を書く")
+        self.assertContains(res_person, "新規活動報告")
 
         res_q = self.client.get(
             reverse("quotations:quotation_detail", kwargs={"pk": q.pk})
         )
         self.assertEqual(res_q.status_code, 200)
         self.assertNotContains(res_q, "関連する活動報告")
-        self.assertNotContains(res_q, "活動報告を書く")
+        self.assertNotContains(res_q, "新規活動報告")
 
     def test_auto_saved_pdf_version_badges_on_re_finalize(self):
         inv = self._create_invoice_with_item()

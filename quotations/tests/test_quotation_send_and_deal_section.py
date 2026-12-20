@@ -469,13 +469,13 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertEqual(ActionLog.objects.filter(action="quotation_submitted").count(), 1)
         self.assertEqual(ActionLog.objects.filter(action="quotation_sent").count(), 0)
 
-        # 自動ではステージが変わらず、編集権限者にのみ「見積提示に変更しますか」が出る
+        # 提出済にしても案件ステージは自動変更されず、見積詳細にステージ変更提案バナーも出ない
         deal_stage.refresh_from_db()
         self.assertEqual(deal_stage.stage, Stage.NEEDS_ANALYSIS)
-        self.assertContains(res_mark, "「見積提示」に変更しますか")
-        self.assertContains(res_mark, stage_url)
+        self.assertNotContains(res_mark, "「見積提示」に変更しますか")
+        self.assertNotContains(res_mark, stage_url)
 
-        # 案件編集権限のない viewer_u / doc_admin_no_deal には出ず、POST も 403
+        # 案件編集権限のない viewer_u / doc_admin_no_deal からの手動ステージ変更は 403
         for no_deal_edit_user in (self.viewer_u, self.doc_admin_no_deal):
             self.client.force_login(no_deal_edit_user)
             res_other = self.client.get(detail_url)
@@ -486,25 +486,14 @@ class QuotationSendAndDealSectionTests(TestCase):
                 403,
             )
 
-        # 案件なしの見積では出ない
-        q_no_deal = self._create_finalized_quote(deal=None, title="案件なし提出済")
+        # 案件側の手動操作（deals:deal_change_stage）で「見積提示」へ変更でき、操作ログが記録される
         self.client.force_login(self.sales_a)
-        self.client.post(
-            reverse("quotations:quotation_mark_submitted", kwargs={"pk": q_no_deal.pk})
-        )
-        self.assertNotContains(
-            self.client.get(reverse("quotations:quotation_detail", kwargs={"pk": q_no_deal.pk})),
-            "「見積提示」に変更しますか",
-        )
-
-        # ボタン押下で「見積提示」へ変更、操作ログは stage_changed、以後は提案消滅
         res_stage = self.client.post(
             stage_url,
             {"stage": Stage.QUOTATION, "next": detail_url},
             follow=True,
         )
         self.assertRedirects(res_stage, detail_url)
-        self.assertNotContains(res_stage, "「見積提示」に変更しますか")
         deal_stage.refresh_from_db()
         self.assertEqual(deal_stage.stage, Stage.QUOTATION)
         self.assertEqual(deal_stage.updated_by, self.sales_a)
@@ -648,13 +637,16 @@ class QuotationSendAndDealSectionTests(TestCase):
         q_nodeal_won.save(update_fields=["status"])
 
         # サービス層サマリー検証
+        # JPY 対象: q_jpy_won(130,000, cost=60,000) + q_draft(99,999, cost=0) + q_expired(50,000, cost=0)
+        #         + q_rev_src(88,888, cost=6,000) + rev_draft(88,888, cost=6,000) = 457,775
+        # 失注(77,777)・取消(66,666)・案件なし(555,555)は除外
+        # 原価合計 = 72,000 -> 粗利 = 385,775、missing = 3 (諸経費行は除外)
         summary = build_deal_quotation_summary(deal, include_cost=True)
-        # 粗利: JPY subtotal=130,000, cost=60,000 -> gross_profit=70,000, missing=1 (諸経費行は除外)
         jpy_gp = next(g for g in summary.gross_profits if g.currency == "JPY")
-        self.assertEqual(jpy_gp.won_subtotal_display, "¥130,000")
-        self.assertEqual(jpy_gp.cost_total_display, "¥60,000")
-        self.assertEqual(jpy_gp.gross_profit, Decimal("70000"))
-        self.assertEqual(jpy_gp.missing_cost_count, 1)
+        self.assertEqual(jpy_gp.won_subtotal_display, "¥457,775")
+        self.assertEqual(jpy_gp.cost_total_display, "¥72,000")
+        self.assertEqual(jpy_gp.gross_profit, Decimal("385775"))
+        self.assertEqual(jpy_gp.missing_cost_count, 3)
 
         usd_gp = next(g for g in summary.gross_profits if g.currency == "USD")
         self.assertEqual(usd_gp.won_subtotal_display, "$1,000.00")
@@ -668,26 +660,26 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.client.force_login(self.viewer_u)
         res_viewer = self.client.get(deal_url)
         self.assertEqual(res_viewer.status_code, 200)
-        self.assertContains(res_viewer, "見積・請求")
+        self.assertContains(res_viewer, "見積書")
         self.assertContains(res_viewer, q_jpy_won.display_number)
         self.assertContains(res_viewer, q_draft.display_number)
         self.assertContains(res_viewer, "確定（失効）")
-        self.assertContains(res_viewer, "¥130,000")
+        self.assertContains(res_viewer, "¥457,775")
         self.assertContains(res_viewer, "$1,000.00")
-        self.assertContains(res_viewer, "¥70,000")
-        self.assertContains(res_viewer, "原価未入力あり")
-        self.assertContains(res_viewer, "受注した見積の仕入れ単価から計算（請求の実績ではありません）")
+        self.assertContains(res_viewer, "¥385,775")
+        self.assertNotContains(res_viewer, "原価未入力あり")
+        self.assertContains(res_viewer, "見積（失注・取消除く）の仕入れ単価から計算（請求の実績ではありません）")
         self.assertNotContains(res_viewer, q_nodeal_won.display_number)
         self.assertNotContains(res_viewer, "¥555,555")
 
-        # 2. 見積閲覧権限がない案件閲覧ユーザー（deal_only_u）には「見積・請求」も見積粗利も一切出ない
+        # 2. 見積閲覧権限がない案件閲覧ユーザー（deal_only_u）には見積一覧も見積粗利も一切出ない
         self.client.force_login(self.deal_only_u)
         res_deal_only = self.client.get(deal_url)
         self.assertEqual(res_deal_only.status_code, 200)
-        self.assertNotContains(res_deal_only, "見積・請求")
+        self.assertNotContains(res_deal_only, "見積書")
         self.assertNotContains(res_deal_only, "見積粗利")
         self.assertNotContains(res_deal_only, q_jpy_won.display_number)
-        self.assertNotContains(res_deal_only, "¥70,000")
+        self.assertNotContains(res_deal_only, "¥385,775")
 
         # 3. 帳票管理者（can_view_deal が True でない＝can_view_deal_cost False、ここでは DealUser なし→そもそも DealDetail 403、
         #    can_view_deal_cost を False でモックした場合は見積粗利のみ非表示になることも検証）
@@ -695,7 +687,7 @@ class QuotationSendAndDealSectionTests(TestCase):
         with patch("quotations.permissions.can_view_deal_cost", return_value=False):
             res_no_cost = self.client.get(deal_url)
             self.assertEqual(res_no_cost.status_code, 200)
-            self.assertContains(res_no_cost, "見積・請求")
-            self.assertContains(res_no_cost, "¥130,000")
+            self.assertContains(res_no_cost, "見積書")
+            self.assertContains(res_no_cost, "¥457,775")
             self.assertNotContains(res_no_cost, "見積粗利")
-            self.assertNotContains(res_no_cost, "¥70,000")
+            self.assertNotContains(res_no_cost, "¥385,775")

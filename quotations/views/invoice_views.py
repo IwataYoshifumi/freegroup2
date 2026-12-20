@@ -49,6 +49,7 @@ from quotations.permissions import (
     can_edit_invoice,
     can_finalize_invoice,
     can_view_invoice,
+    editable_document_ids_for,
     is_document_admin,
     visible_invoices_for,
     visible_quotations_for,
@@ -278,8 +279,16 @@ class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         context = super().get_context_data(**kwargs)
         page_invoices = list(context["invoices"])
         prefetch_related_objects(page_invoices, "items__tax_category")
+        editable_ids = editable_document_ids_for(
+            self.request.user, page_invoices, "quotations.change_invoice"
+        )
         for inv in page_invoices:
             inv.list_total_info = get_document_list_total(inv)
+            inv.can_edit_row = (
+                not inv.is_archived
+                and inv.status == InvoiceStatus.DRAFT
+                and inv.pk in editable_ids
+            )
         context["invoices"] = page_invoices
 
         back = BackNavigator(self.request)

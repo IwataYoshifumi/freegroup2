@@ -405,7 +405,7 @@
         {% with person_id=person.id|stringformat:"s" %}
         {% with act_create_url=create_activity_url|add:"?person="|add:person_id %}
           <a href="{% append_back_url act_create_url back %}" class="app-btn app-btn--primary app-btn--sm">
-            活動報告を書く
+            新規活動報告
           </a>
         {% endwith %}
         {% endwith %}

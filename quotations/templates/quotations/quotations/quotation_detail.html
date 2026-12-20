@@ -6,7 +6,7 @@
 {% block content %}
 <div style="max-width: 1400px; margin-left: 0; margin-right: auto; width: 100%;">
   <div style="margin-bottom: 16px;">
-    <div class="app-page-header" style="margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+    <div class="app-page-header" style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
         <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書詳細</h1>
         <span class="app-badge" style="{{ quotation.status_badge_style }}">{{ quotation.display_status }}</span>
@@ -14,14 +14,6 @@
           <span class="app-badge" style="background: #475569; color: #ffffff; border: 1px solid #334155; font-size: 13px; font-weight: 700; padding: 3px 10px; display: inline-flex; align-items: center; gap: 5px;">
             <i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span>
           </span>
-        {% endif %}
-      </div>
-      <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
-        {% if back.back_exist %}
-          {% back_all_link back %}
-          {% back_link back %}
-        {% else %}
-          <a href="{% url 'quotations:quotation_list' %}" class="app-btn app-btn--secondary">戻る</a>
         {% endif %}
       </div>
     </div>
@@ -58,7 +50,8 @@
       </div>
     {% endif %}
 
-    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
       {# 1. 状態ごとの主ボタン（1つだけ・青） #}
       {% if not quotation.is_archived %}
         {% if quotation.status == 'draft' and actions.finalize %}
@@ -84,7 +77,7 @@
           {% url 'quotations:invoice_create' as inv_create_url %}
           {% with q_id_str=quotation.pk|stringformat:"s" %}
             {% with inv_from_q_url=inv_create_url|add:"?quotation_id="|add:q_id_str %}
-              <a href="{% append_back_url inv_from_q_url back %}" class="app-btn app-btn--primary">請求書を作成</a>
+              <a href="{% append_back_url inv_from_q_url back %}" class="app-btn app-btn--primary">新規請求書</a>
             {% endwith %}
           {% endwith %}
         {% endif %}
@@ -99,7 +92,13 @@
            title="{% if quotation.status == 'draft' %}下書きプレビューPDFを開く{% else %}確定時のPDFを開く{% endif %}">PDFを見る</a>
       {% endif %}
 
-      {# 3. その他メニュー #}
+      {# 3. 案件詳細 #}
+      {% if quotation.deal_id and can_view_deal %}
+        {% url 'deals:deal_detail' pk=quotation.deal_id as deal_detail_url %}
+        <a href="{% append_back_url deal_detail_url back %}" class="app-btn app-btn--outline-secondary">案件詳細</a>
+      {% endif %}
+
+      {# 4. その他メニュー #}
       {% if actions.copy or not quotation.is_archived and actions.reassign_deal or not quotation.is_archived and actions.link_deal or not quotation.is_archived and actions.revise or not quotation.is_archived and actions.unfinalize or not quotation.is_archived and actions.regenerate_order_receipt or not quotation.is_archived and actions.cancel_order or not quotation.is_archived and actions.cancel or not quotation.is_archived and actions.send_mail and quotation.status == 'finalized' or not quotation.is_archived and actions.send_mail and quotation.status == 'submitted' or not quotation.is_archived and quotation.status == 'finalized' and actions.register_order or not quotation.is_archived and quotation.status == 'finalized' and actions.lose %}
         <div class="js-detail-more-wrap" style="position: relative; display: inline-block;">
           <button type="button"
@@ -157,6 +156,15 @@
           </div>
         </div>
       {% endif %}
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
+        {% if back.back_exist %}
+          {% back_all_link back %}
+          {% back_link back %}
+        {% else %}
+          <a href="{% url 'quotations:quotation_list' %}" class="app-btn app-btn--secondary">戻る</a>
+        {% endif %}
+      </div>
     </div>
   </div>
 
@@ -164,46 +172,6 @@
     <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
       {{ pdf_missing_error }}
     </div>
-  {% endif %}
-
-  {% if not quotation.is_archived and suggest_deal_stage_quotation %}
-    <div class="app-alert app-alert--info" role="region" aria-label="案件ステージ変更の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-      <span>案件「{{ quotation.deal.name }}」の現在のステージは「{{ quotation.deal.get_stage_display }}」です。案件のステージを「見積提示」に変更しますか？</span>
-      <form method="post" action="{% url 'deals:deal_change_stage' pk=quotation.deal_id %}" style="margin: 0;">
-        {% csrf_token %}
-        <input type="hidden" name="stage" value="quotation">
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button type="submit" class="app-btn app-btn--primary app-btn--sm">見積提示に変更する</button>
-      </form>
-    </div>
-  {% endif %}
-
-  {% if not quotation.is_archived %}
-    {% if deal_archived_for_close %}
-      <div class="app-alert app-alert--warning" role="region" aria-label="案件アーカイブ済み" style="margin-bottom: 16px;">
-        案件がアーカイブされています。
-      </div>
-    {% elif suggest_deal_won %}
-      <div class="app-alert app-alert--info" role="region" aria-label="案件受注の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-        <span>案件「{{ quotation.deal.name }}」の現在のステージは「{{ quotation.deal.get_stage_display }}」です。案件を受注にしますか？</span>
-        <form method="post" action="{% url 'deals:deal_close_won' pk=quotation.deal_id %}" style="margin: 0;">
-          {% csrf_token %}
-          <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <button type="submit" class="app-btn app-btn--primary app-btn--sm">案件を受注にする</button>
-        </form>
-      </div>
-    {% elif suggest_deal_lost %}
-      <div class="app-alert app-alert--info" role="region" aria-label="案件失注の確認" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-        <span>案件「{{ quotation.deal.name }}」には他の有効な見積がありません。案件を失注にしますか？</span>
-        <form method="post" action="{% url 'deals:deal_close_lost' pk=quotation.deal_id %}" style="margin: 0;">
-          {% csrf_token %}
-          <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <button type="submit" class="app-btn app-btn--danger app-btn--sm">案件を失注にする</button>
-        </form>
-      </div>
-    {% endif %}
   {% endif %}
 
   {# 基本情報カード #}

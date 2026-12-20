@@ -223,23 +223,28 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             reassign_invoice_deal(inv_other, self.sales_a, new_deal=self.deal_other)
 
     def test_wizard_from_won_quotation_and_entries_smoke(self):
-        """見積詳細「請求書を作成」・案件詳細「請求書を作成」・一覧・ウィザード・明細編集画面・状態遷移画面のスモーク。"""
+        """見積詳細「新規請求書」・案件詳細「新規請求書」・一覧・ウィザード・明細編集画面・状態遷移画面のスモーク。"""
         won_q = self._make_won_quotation(deal=self.deal_a)
         self.client.force_login(self.sales_a)
 
-        # 1) 受注した見積の詳細に「請求書を作成」が出る
+        # 1) 受注した見積の詳細に「新規請求書」が出る
         resp_qd = self.client.get(
             reverse("quotations:quotation_detail", kwargs={"pk": won_q.pk})
         )
         self.assertEqual(resp_qd.status_code, 200)
-        self.assertContains(resp_qd, "請求書を作成")
+        self.assertContains(resp_qd, "新規請求書")
 
-        # 2) 案件詳細にも「請求書を作成」が出る（請求区画は 6b のため未追加）
+        # 2) 案件詳細：請求書タイトルバーの「新規請求書」（app-btn--sm）と、受注見積の行メニュー（⋮）「同じ内容で請求書を作成」が出ること
         resp_deal = self.client.get(
             reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
         )
         self.assertEqual(resp_deal.status_code, 200)
-        self.assertContains(resp_deal, "請求書を作成")
+        self.assertContains(resp_deal, "新規請求書")
+        self.assertContains(resp_deal, "同じ内容で請求書を作成")
+        self.assertContains(
+            resp_deal,
+            reverse("quotations:invoice_create") + f"?quotation_id={won_q.pk}",
+        )
 
         # 3) 受注見積からウィザードへ進む（1画面目を飛ばして Step2 へ直行 -> 作成）
         step1_url = reverse("quotations:invoice_create")
@@ -248,7 +253,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
 
         resp_s2 = self.client.get(reverse("quotations:invoice_create_step2"))
         self.assertEqual(resp_s2.status_code, 200)
-        self.assertContains(resp_s2, "受注見積の合計")
+        self.assertContains(resp_s2, "見積合計（税抜・失注・取消除く）")
         self.assertContains(resp_s2, 'name="copy_mode"')
 
         resp_s2_post = self.client.post(
@@ -457,7 +462,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             reverse("quotations:quotation_detail", kwargs={"pk": won_q.pk})
         )
         self.assertEqual(resp_qd.status_code, 200)
-        self.assertContains(resp_qd, "請求書を作成")
+        self.assertContains(resp_qd, "新規請求書")
 
         # 作成ウィザード経由で請求書作成し、詳細でも案件名は出るが案件詳細へのリンクは付かないこと
         self.client.get(reverse("quotations:invoice_create"), {"quotation_id": str(won_q.pk)})
@@ -720,3 +725,112 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         self.assertEqual(res_deal_two.status_code, 200)
         self.assertContains(res_deal_two, f"deal_id={self.deal_a.pk}")
         self.assertContains(res_deal_two, "の見積・請求比較（参考）")
+
+    def test_deal_detail_and_quotation_list_row_menu_invoice_entry(self):
+        """案件詳細の見積表・見積一覧の⋮メニューから受注見積でのみ請求書作成でき、非受注・権限なしでは出ないこと。"""
+        won_q = self._make_won_quotation(deal=self.deal_a)
+        draft_q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            title="下書き見積（メニュー確認用）",
+        )
+        won_link = reverse("quotations:invoice_create") + f"?quotation_id={won_q.pk}"
+        draft_link = reverse("quotations:invoice_create") + f"?quotation_id={draft_q.pk}"
+
+        # sales_a: 請求書タイトルバーに「新規請求書」、受注見積のみメニューに「同じ内容で請求書を作成」が出る
+        self.client.force_login(self.sales_a)
+        res_deal = self.client.get(
+            reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
+        )
+        self.assertEqual(res_deal.status_code, 200)
+        self.assertContains(res_deal, "新規請求書")
+        self.assertContains(
+            res_deal,
+            reverse("quotations:invoice_create") + f"?deal_id={self.deal_a.pk}",
+        )
+        self.assertContains(res_deal, "qt-row-menu")
+        self.assertContains(res_deal, "同じ内容で請求書を作成")
+        self.assertContains(res_deal, won_link)
+        self.assertNotContains(res_deal, draft_link)
+
+        res_list = self.client.get(reverse("quotations:quotation_list"))
+        self.assertEqual(res_list.status_code, 200)
+        self.assertContains(res_list, "qt-row-menu")
+        self.assertContains(res_list, "同じ内容で請求書を作成")
+        self.assertContains(res_list, won_link)
+        self.assertNotContains(res_list, draft_link)
+
+        # viewer_u: 案件閲覧は可だが請求書作成権限がないため「新規請求書」「同じ内容で請求書を作成」は出ない
+        from deals.models import DealUser
+
+        DealUser.objects.get_or_create(
+            deal=self.deal_a, user=self.viewer_u, defaults={"can_edit": False}
+        )
+        self.client.force_login(self.viewer_u)
+        res_deal_viewer = self.client.get(
+            reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
+        )
+        self.assertEqual(res_deal_viewer.status_code, 200)
+        self.assertNotContains(res_deal_viewer, "新規請求書")
+        self.assertNotContains(res_deal_viewer, "同じ内容で請求書を作成")
+        self.assertContains(res_deal_viewer, "詳細を見る")
+
+        res_list_viewer = self.client.get(reverse("quotations:quotation_list"))
+        self.assertEqual(res_list_viewer.status_code, 200)
+        self.assertNotContains(res_list_viewer, "同じ内容で請求書を作成")
+        self.assertContains(res_list_viewer, "詳細を見る")
+
+    def test_invoice_create_and_edit_with_blank_due_on(self):
+        """支払期限（due_on）を未入力のままウィザード作成・ヘッダ編集・一覧/詳細表示できること。"""
+        won_q = self._make_won_quotation(deal=self.deal_a)
+        self.client.force_login(self.sales_a)
+
+        self.client.get(reverse("quotations:invoice_create"), {"quotation_id": str(won_q.pk)})
+        res_create = self.client.post(
+            reverse("quotations:invoice_create_step2"),
+            {
+                "copy_mode": "all",
+                "title": "支払期限なし請求書",
+                "issued_on": "2026-12-20",
+                "transaction_on": "2026-12-20",
+                "due_on": "",
+                "bank_accounts": [str(self.bank.pk)],
+                "currency": "JPY",
+                "note": "",
+                "memo": "",
+                "wizard_action": "create",
+            },
+        )
+        inv = Invoice.objects.get(title="支払期限なし請求書")
+        self.assertRedirects(
+            res_create, reverse("quotations:invoice_detail", kwargs={"pk": inv.pk})
+        )
+        self.assertIsNone(inv.due_on)
+
+        res_edit = self.client.post(
+            reverse("quotations:invoice_edit", kwargs={"pk": inv.pk}),
+            {
+                "company": str(self.company.pk),
+                "person": "",
+                "title": "支払期限なし請求書（更新）",
+                "issued_on": "2026-12-20",
+                "transaction_on": "2026-12-20",
+                "due_on": "",
+                "bank_accounts": [str(self.bank.pk)],
+                "note": "",
+                "memo": "",
+            },
+        )
+        self.assertRedirects(
+            res_edit, reverse("quotations:invoice_detail", kwargs={"pk": inv.pk})
+        )
+        inv.refresh_from_db()
+        self.assertIsNone(inv.due_on)
+
+        res_detail = self.client.get(
+            reverse("quotations:invoice_detail", kwargs={"pk": inv.pk})
+        )
+        self.assertEqual(res_detail.status_code, 200)
+        res_list = self.client.get(reverse("quotations:invoice_list"))
+        self.assertEqual(res_list.status_code, 200)

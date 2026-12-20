@@ -35,8 +35,7 @@ class InvoiceWizardContentForm(forms.Form):
     )
     due_on = forms.DateField(
         label="支払期限",
-        required=True,
-        error_messages={"required": "支払期限を入力してください。"},
+        required=False,
         widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
     )
     bank_accounts = forms.ModelMultipleChoiceField(
@@ -134,6 +133,7 @@ class InvoiceHeaderForm(forms.Form):
     )
     due_on = forms.DateField(
         label="支払期限",
+        required=False,
         widget=forms.DateInput(attrs={"class": "app-input app-input--date", "type": "date"}),
     )
     bank_accounts = forms.ModelMultipleChoiceField(

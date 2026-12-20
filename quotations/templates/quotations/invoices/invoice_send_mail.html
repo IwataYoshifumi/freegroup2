@@ -32,7 +32,7 @@
     <dl style="display: grid; grid-template-columns: 150px 1fr; gap: 6px 16px; margin: 0 0 18px; font-size: 13px;">
       <dt>対象の請求書</dt><dd>{{ invoice.display_number }} {{ invoice.title }}</dd>
       <dt>宛先</dt><dd>{{ invoice.display_recipient }} {{ invoice.recipient_title }}</dd>
-      <dt>お支払期限</dt><dd>{{ invoice.due_on|date:"Y-m-d" }}</dd>
+      <dt>お支払期限</dt><dd>{{ invoice.due_on|date:"Y-m-d"|default:"-" }}</dd>
       <dt>税込合計</dt><dd><strong>{{ invoice.formatted_total }}</strong></dd>
       <dt>添付ファイル</dt>
       <dd>

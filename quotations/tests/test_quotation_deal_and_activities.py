@@ -152,12 +152,13 @@ class QuotationDealAndActivitiesTests(TestCase):
             user=self.user_a,
         )
 
-        # 確定・提出済の見積を後から紐づけできる＋ステージ確認フラグ（活動は変更されない）
+        # 確定・提出済の見積を後から紐づけでき、案件のステージ・活動は変更されない
         res = link_quotation_to_deal(q, self.user_a, deal=self.deal_1)
         act_no_deal.refresh_from_db()
+        self.deal_1.refresh_from_db()
         self.assertEqual(res.quotation.deal_id, self.deal_1.id)
         self.assertIsNone(act_no_deal.deal_id)
-        self.assertTrue(res.suggest_deal_stage_quotation)
+        self.assertEqual(self.deal_1.stage, Stage.INITIAL_MEETING)
         self.assertFalse(res.deal_closed_warning)
         self.assertTrue(ActionLog.objects.filter(action="quotation_deal_linked").exists())
 
@@ -170,8 +171,8 @@ class QuotationDealAndActivitiesTests(TestCase):
         with self.assertRaises(PermissionDenied):
             change_deal_stage(self.deal_b, Stage.QUOTATION, self.user_a)
 
-        # 金額反映：受注した円見積の税抜合計だけを加算（他状態・USD は除外）
-        q_won_1 = Quotation.objects.create(
+        # 金額反映：失注（lost）・取消（cancelled）のみ除外し、他状態の円見積（アーカイブ含む）の税抜合計を加算（USD・案件なしは除外）
+        Quotation.objects.create(
             deal=self.deal_1,
             number="Q-2026-7101",
             company=self.company,
@@ -189,7 +190,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             deal=self.deal_1,
             number="Q-2026-7102",
             company=self.company,
-            title="追加受注2",
+            title="追加受注2（アーカイブ）",
             issued_on=date(2026, 12, 13),
             currency="JPY",
             status=QuotationStatus.WON,
@@ -197,17 +198,51 @@ class QuotationDealAndActivitiesTests(TestCase):
             tax_amount=Decimal("5000"),
             total=Decimal("55000"),
             closed_at=timezone.now(),
+            is_archived=True,
             created_by=self.user_a,
         )
         Quotation.objects.create(
             deal=self.deal_1,
             number="Q-2026-7103",
             company=self.company,
-            title="提出済（未受注）",
+            title="提出済（対象）",
             issued_on=date(2026, 12, 13),
             currency="JPY",
             status=QuotationStatus.SUBMITTED,
-            subtotal=Decimal("999999"),
+            subtotal=Decimal("30000"),
+            created_by=self.user_a,
+        )
+        Quotation.objects.create(
+            deal=self.deal_1,
+            number="Q-2026-7106",
+            company=self.company,
+            title="下書き（明細から算出・対象）",
+            issued_on=date(2026, 12, 13),
+            currency="JPY",
+            status=QuotationStatus.DRAFT,
+            subtotal=Decimal("20000"),
+            created_by=self.user_a,
+        )
+        Quotation.objects.create(
+            deal=self.deal_1,
+            number="Q-2026-7107",
+            company=self.company,
+            title="失注（除外）",
+            issued_on=date(2026, 12, 13),
+            currency="JPY",
+            status=QuotationStatus.LOST,
+            subtotal=Decimal("77777"),
+            created_by=self.user_a,
+        )
+        Quotation.objects.create(
+            deal=self.deal_1,
+            number="Q-2026-7108",
+            company=self.company,
+            title="取消（除外）",
+            issued_on=date(2026, 12, 13),
+            currency="JPY",
+            status=QuotationStatus.CANCELLED,
+            subtotal=Decimal("66666"),
             created_by=self.user_a,
         )
         Quotation.objects.create(
@@ -237,8 +272,29 @@ class QuotationDealAndActivitiesTests(TestCase):
         )
 
         deal_after = apply_won_quotations_to_deal_amount(self.deal_1, self.user_a)
-        self.assertEqual(deal_after.amount, 150000)
+        self.assertEqual(deal_after.amount, 200000)
         self.assertTrue(ActionLog.objects.filter(action="deal_amount_applied").exists())
+
+        # close_deal は deal.amount を自動上書きしないこと
+        from deals.services import close_deal
+
+        closed_deal = close_deal(deal_after, Stage.WON, self.user_a)
+        self.assertEqual(closed_deal.amount, 200000)
+
+        # 負の合計になる場合は MinValueValidator(0) で ValidationError になること
+        Quotation.objects.create(
+            deal=self.deal_1,
+            number="Q-2026-7109",
+            company=self.company,
+            title="過大値引",
+            issued_on=date(2026, 12, 13),
+            currency="JPY",
+            status=QuotationStatus.FINALIZED,
+            subtotal=Decimal("-500000"),
+            created_by=self.user_a,
+        )
+        with self.assertRaises(ValidationError):
+            apply_won_quotations_to_deal_amount(self.deal_1, self.user_a)
 
     def test_activity_create_and_edit_views_do_not_have_quotation_field(self):
         act = Activity.objects.create(

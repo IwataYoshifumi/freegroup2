@@ -351,7 +351,12 @@ def change_deal_stage(deal: Deal, stage: str, user) -> Deal:
 
 
 def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
-    """受注した円建て見積の税抜合計の和を案件金額に反映する（見積書DB仕様書 §11.3 / 付録A.7）。"""
+    """案件に紐づく円建て見積（失注・取消のみ除外）の税抜合計の和を案件金額に反映する。
+
+    - 失注（lost）・取消（cancelled）のみ除外し、下書き・確定・提出済・受注等を含める。
+    - is_archived=True の見積も件別集計（build_deal_quotation_summary）と同様に集計対象に含める。
+    - 異通貨を無言合算しないため currency='JPY' のみを対象とする。
+    """
     if not user or not user.is_authenticated or not can_edit_deal(user, deal):
         raise PermissionDenied("この案件を編集する権限がありません。")
 
@@ -360,25 +365,29 @@ def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
     with transaction.atomic():
         locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
         ensure_deal_not_archived(locked_deal)
-        won_quotations = list(
+        target_quotations = list(
             Quotation.objects.filter(
                 deal=locked_deal,
-                status=QuotationStatus.WON,
                 currency="JPY",
+            ).exclude(
+                status__in=(QuotationStatus.LOST, QuotationStatus.CANCELLED),
             )
         )
         total_subtotal = Decimal("0")
-        for q in won_quotations:
+        for q in target_quotations:
             if q.subtotal is not None:
                 total_subtotal += q.subtotal
             else:
-                total_subtotal += q.calculate_totals().subtotal
+                try:
+                    total_subtotal += q.calculate_totals().subtotal
+                except ValidationError:
+                    pass
 
         old_amount = locked_deal.amount
         new_amount = int(total_subtotal)
         locked_deal.amount = new_amount
         locked_deal.updated_by = user
-        locked_deal.clean()
+        locked_deal.full_clean()
         locked_deal.save(update_fields=["amount", "updated_by", "updated_at"])
 
         ActionLog.record(
@@ -389,7 +398,7 @@ def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
             data={
                 "old_amount": str(old_amount) if old_amount is not None else None,
                 "new_amount": str(new_amount),
-                "quotation_count": len(won_quotations),
+                "quotation_count": len(target_quotations),
             },
         )
         return locked_deal

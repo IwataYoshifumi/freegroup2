@@ -253,26 +253,37 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["can_reassign_primary_person"] = can_reassign_deal_primary_person(
             self.request.user, deal
         )
+        from quotations.models import InvoiceStatus, QuotationStatus
         from quotations.permissions import can_view_deal_cost, is_document_admin
         from quotations.services import (
             build_deal_invoice_summary,
             build_deal_quotation_summary,
         )
 
+        is_doc_admin = is_document_admin(self.request.user)
         can_view_quotations = self.request.user.has_perm(
             "quotations.view_quotation"
-        ) or is_document_admin(self.request.user)
+        ) or is_doc_admin
         can_view_invoices = self.request.user.has_perm(
             "quotations.view_invoice"
-        ) or is_document_admin(self.request.user)
+        ) or is_doc_admin
         can_view_cost_flag = can_view_deal_cost(self.request.user, deal)
+        can_edit_deal_flag = can_edit_deal(self.request.user, deal)
+        can_edit_deal_quotation = is_doc_admin or (
+            self.request.user.has_perm("quotations.change_quotation")
+            and can_edit_deal_flag
+        )
+        can_edit_deal_invoice = is_doc_admin or (
+            self.request.user.has_perm("quotations.change_invoice")
+            and can_edit_deal_flag
+        )
 
         context["can_create_quotation"] = (
             not deal.is_archived
             and can_view_deal(self.request.user, deal)
             and (
                 self.request.user.has_perm("quotations.add_quotation")
-                or is_document_admin(self.request.user)
+                or is_doc_admin
             )
         )
         context["can_create_invoice"] = (
@@ -280,10 +291,17 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             and can_view_deal(self.request.user, deal)
             and (
                 self.request.user.has_perm("quotations.add_invoice")
-                or is_document_admin(self.request.user)
+                or is_doc_admin
             )
         )
-        context["can_edit_deal"] = can_edit_deal(self.request.user, deal)
+        context["can_edit_deal"] = can_edit_deal_flag
+        context["open_stage_choices"] = Deal.Stage.active_choices()
+        context["can_change_open_stage"] = (
+            can_edit_deal_flag
+            and not deal.is_archived
+            and self.request.user.has_perm("deals.change_deal")
+            and deal.stage not in {Deal.Stage.WON, Deal.Stage.LOST}
+        )
         context["can_view_quotations"] = can_view_quotations
         context["can_view_invoices"] = can_view_invoices
         context["can_view_deal_cost"] = can_view_cost_flag
@@ -297,11 +315,18 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             )
             context["quotation_summary"] = summary
             has_archived_quotations = any(q.is_archived for q in summary.quotations)
-            context["deal_quotations"] = (
+            deal_quotations = (
                 summary.quotations
                 if show_archived_docs
                 else [q for q in summary.quotations if not q.is_archived]
             )
+            for q in deal_quotations:
+                q.can_edit_row = (
+                    not q.is_archived
+                    and q.status == QuotationStatus.DRAFT
+                    and can_edit_deal_quotation
+                )
+            context["deal_quotations"] = deal_quotations
             context["has_non_jpy_won_quotations"] = any(
                 wt.currency != "JPY" for wt in summary.won_totals
             )
@@ -314,14 +339,38 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             )
             context["invoice_summary"] = inv_summary
             has_archived_invoices = any(inv.is_archived for inv in inv_summary.invoices)
-            context["deal_invoices"] = (
+            deal_invoices = (
                 inv_summary.invoices
                 if show_archived_docs
                 else [inv for inv in inv_summary.invoices if not inv.is_archived]
             )
+            for inv in deal_invoices:
+                inv.can_edit_row = (
+                    not inv.is_archived
+                    and inv.status == InvoiceStatus.DRAFT
+                    and can_edit_deal_invoice
+                )
+            context["deal_invoices"] = deal_invoices
         else:
             context["deal_invoices"] = []
         context["has_archived_docs"] = has_archived_quotations or has_archived_invoices
+        show_apply_quotation_amount = False
+        if context["can_edit_deal"] and not deal.is_archived:
+            q_summary_for_amount = (
+                summary
+                if can_view_quotations
+                else build_deal_quotation_summary(deal, include_cost=False)
+            )
+            jpy_wt = next(
+                (wt for wt in q_summary_for_amount.won_totals if wt.currency == "JPY"),
+                None,
+            )
+            expected_jpy_amount = int(jpy_wt.subtotal) if jpy_wt is not None else 0
+            if deal.amount is None:
+                show_apply_quotation_amount = jpy_wt is not None
+            else:
+                show_apply_quotation_amount = int(deal.amount) != expected_jpy_amount
+        context["show_apply_quotation_amount"] = show_apply_quotation_amount
         from attachments.forms import AttachmentUploadForm
 
         context["attachment_form"] = AttachmentUploadForm()
@@ -1340,99 +1389,8 @@ class DealChangeStageView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return redirect(_get_safe_deal_redirect_url(request, deal))
 
 
-class DealCloseWonView(LoginRequiredMixin, View):
-    """見積受注確認からの案件受注遷移エンドポイント（見積書DB §11.2 / §16.1 #21-2）。"""
-
-    def post(self, request, pk):
-        deal = get_object_or_404(Deal, pk=pk)
-        if not can_edit_deal(request.user, deal):
-            raise PermissionDenied
-        if deal.is_archived:
-            messages.error(request, "アーカイブ済みの案件は受注に変更できません。")
-            return redirect(_get_safe_deal_redirect_url(request, deal))
-
-        from quotations.models import Quotation, QuotationStatus
-
-        closed_date = timezone.localdate()
-        quotation_id = (request.POST.get("quotation_id") or "").strip()
-        if quotation_id:
-            try:
-                q = Quotation.objects.filter(
-                    pk=quotation_id, deal=deal, status=QuotationStatus.WON
-                ).first()
-                if q is not None and q.closed_at is not None:
-                    closed_date = timezone.localtime(q.closed_at).date()
-            except (ValueError, ValidationError):
-                pass
-
-        try:
-            updated = close_deal(
-                deal=deal,
-                stage=Stage.WON,
-                user=request.user,
-                closed_at=closed_date,
-            )
-            messages.success(
-                request,
-                f"案件「{updated.name}」を受注（成約確定日: {updated.closed_at:%Y-%m-%d}）に更新しました。",
-            )
-        except (ValidationError, ValueError) as exc:
-            messages.error(request, format_validation_error(exc))
-        return redirect(_get_safe_deal_redirect_url(request, deal))
-
-
-class DealCloseLostView(LoginRequiredMixin, View):
-    """見積失注確認からの案件失注遷移エンドポイント（見積書DB §11.2 / §16.1 #21-2）。"""
-
-    def post(self, request, pk):
-        deal = get_object_or_404(Deal, pk=pk)
-        if not can_edit_deal(request.user, deal):
-            raise PermissionDenied
-        if deal.is_archived:
-            messages.error(request, "アーカイブ済みの案件は失注に変更できません。")
-            return redirect(_get_safe_deal_redirect_url(request, deal))
-
-        from quotations.models import Quotation, QuotationStatus
-
-        closed_date = timezone.localdate()
-        lost_reason = (request.POST.get("lost_reason") or "").strip()
-        quotation_id = (request.POST.get("quotation_id") or "").strip()
-        if quotation_id:
-            try:
-                q = Quotation.objects.filter(
-                    pk=quotation_id, deal=deal, status=QuotationStatus.LOST
-                ).first()
-                if q is not None:
-                    if q.closed_at is not None:
-                        closed_date = timezone.localtime(q.closed_at).date()
-                    if (q.lost_reason or "").strip():
-                        lost_reason = q.lost_reason.strip()
-            except (ValueError, ValidationError):
-                pass
-
-        if not lost_reason:
-            messages.error(request, "失注理由が指定されていないため、案件を失注にできません。")
-            return redirect(_get_safe_deal_redirect_url(request, deal))
-
-        try:
-            updated = close_deal(
-                deal=deal,
-                stage=Stage.LOST,
-                user=request.user,
-                closed_at=closed_date,
-                lost_reason=lost_reason,
-            )
-            messages.success(
-                request,
-                f"案件「{updated.name}」を失注に更新しました。",
-            )
-        except (ValidationError, ValueError) as exc:
-            messages.error(request, format_validation_error(exc))
-        return redirect(_get_safe_deal_redirect_url(request, deal))
-
-
 class DealApplyQuotationAmountView(LoginRequiredMixin, View):
-    """受注見積合計の案件金額反映エンドポイント（見積書DB §11.3 / §16.1 #21）。"""
+    """見積合計（失注・取消除く）の案件金額反映エンドポイント。"""
 
     def post(self, request, pk):
         deal = get_object_or_404(Deal, pk=pk)
@@ -1442,7 +1400,7 @@ class DealApplyQuotationAmountView(LoginRequiredMixin, View):
             updated = apply_won_quotations_to_deal_amount(deal, request.user)
             messages.success(
                 request,
-                f"受注した見積（円建て）の税抜合計 ¥{updated.amount:,} を案件金額に反映しました。",
+                f"見積（円建て・失注・取消除く）の税抜合計 ¥{updated.amount:,} を案件金額に反映しました。",
             )
         except ValidationError as exc:
             messages.error(request, "; ".join(exc.messages))

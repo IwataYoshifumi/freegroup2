@@ -1941,6 +1941,77 @@
   window.copyTextToClipboard = copyTextToClipboard;
   window.copyTextFromElement = copyTextFromElement;
 
+  function resetQuotationRowMenuPopover(det) {
+    const pop = det.querySelector('.qt-row-menu__popover');
+    if (pop) {
+      pop.style.position = '';
+      pop.style.left = '';
+      pop.style.top = '';
+    }
+  }
+
+  function closeAllQuotationRowMenus(except) {
+    document.querySelectorAll('details.qt-row-menu[open]').forEach(function (d) {
+      if (d !== except) {
+        d.removeAttribute('open');
+        resetQuotationRowMenuPopover(d);
+      }
+    });
+  }
+
+  function positionQuotationRowMenu(det) {
+    const pop = det.querySelector('.qt-row-menu__popover');
+    const sum = det.querySelector('summary');
+    if (!pop || !sum) return;
+    const rect = sum.getBoundingClientRect();
+    pop.style.position = 'fixed';
+    pop.style.left = rect.left + 'px';
+    pop.style.top = (rect.bottom + 4) + 'px';
+    const popRect = pop.getBoundingClientRect();
+    let left = rect.left;
+    if (left + popRect.width > window.innerWidth - 12) {
+      left = Math.max(12, window.innerWidth - popRect.width - 12);
+    }
+    let top = rect.bottom + 4;
+    if (top + popRect.height > window.innerHeight - 12 && rect.top > popRect.height + 12) {
+      top = rect.top - popRect.height - 4;
+    }
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+  }
+
+  function initQuotationRowMenus() {
+    document.addEventListener('toggle', function (ev) {
+      const det = ev.target;
+      if (!det || !det.classList || !det.classList.contains('qt-row-menu')) return;
+      if (!det.open) {
+        resetQuotationRowMenuPopover(det);
+        return;
+      }
+      closeAllQuotationRowMenus(det);
+      positionQuotationRowMenu(det);
+    }, true);
+
+    document.addEventListener('click', function (ev) {
+      document.querySelectorAll('details.qt-row-menu[open]').forEach(function (d) {
+        if (!d.contains(ev.target)) {
+          d.removeAttribute('open');
+          resetQuotationRowMenuPopover(d);
+        }
+      });
+    });
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        closeAllQuotationRowMenus(null);
+      }
+    });
+
+    window.addEventListener('scroll', function () {
+      closeAllQuotationRowMenus(null);
+    }, true);
+  }
+
   function init() {
     // persons / contacts / tags / mailings 一覧の各テーブルに同じ現在ページ内DOMソートを適用する
     // （フック追加のみ・挙動は共通）。
@@ -1949,6 +2020,8 @@
     initMergeReasonMutualExclusion();
     // 重複候補レビュー画面の右パネルドラッグ機能
     initPanelDrag();
+    // 見積一覧・案件詳細の行操作メニュー（⋮）
+    initQuotationRowMenus();
   }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

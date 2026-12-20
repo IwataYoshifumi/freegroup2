@@ -40,7 +40,7 @@
         {% url 'activities:activity_create' as act_create_base_url %}
         {% with comp_id=company.id|stringformat:"s" %}
         {% with act_create_url=act_create_base_url|add:"?company="|add:comp_id %}
-          <a href="{% append_back_url act_create_url back %}" class="app-btn app-btn--primary app-btn--sm">活動報告を書く</a>
+          <a href="{% append_back_url act_create_url back %}" class="app-btn app-btn--primary app-btn--sm">新規活動報告</a>
         {% endwith %}
         {% endwith %}
       </div>
@@ -183,7 +183,7 @@
       {% with comp_id=company.id|stringformat:"s" %}
       {% with act_create_url=act_create_base_url|add:"?company="|add:comp_id %}
         <a href="{% append_back_url act_create_url back %}" class="app-btn app-btn--primary app-btn--sm">
-          活動報告を書く
+          新規活動報告
         </a>
       {% endwith %}
       {% endwith %}

@@ -619,7 +619,7 @@ class QuotationScreenTests(TestCase):
             deal=self.deal_a,
             company=self.company,
             person=self.person_a,
-            title="下書き参考額テスト",
+            title="下書き額テスト",
         )
         add_quotation_item(
             q_draft,
@@ -688,15 +688,15 @@ class QuotationScreenTests(TestCase):
         self.assertNotContains(res_filtered, q_won.display_number)
         self.assertNotContains(res_filtered, q_cancelled.display_number)
 
-        # 4. 案件詳細：見積一覧に下書き参考額が出るが、受注合計（税抜 ¥50,000）と見積粗利には下書きが含まれない
+        # 4. 案件詳細：下書きも「参考」表記なしで合計・粗利（税抜 ¥70,000）に含まれる
         res_deal = self.client.get(
             reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
         )
         self.assertEqual(res_deal.status_code, 200)
-        self.assertContains(res_deal, "参考")
+        self.assertNotContains(res_deal, "参考")
         self.assertContains(res_deal, "¥22,000")
         self.assertContains(res_deal, "¥50,000")
-        self.assertNotContains(res_deal, "¥70,000")
+        self.assertContains(res_deal, "¥70,000")
 
         # 5. 一覧のクエリ数が件数に比例して増えないこと（2件 vs 12件）
         with CaptureQueriesContext(connection) as ctx_few:
@@ -838,7 +838,7 @@ class QuotationScreenTests(TestCase):
         res_won = self.client.get(detail_url)
         html_won = res_won.content.decode("utf-8")
         self.assertEqual(_links_by_class(html_won, "app-btn--success"), [])
-        self.assertEqual(_links_by_class(html_won, "app-btn--primary"), ["請求書を作成"])
+        self.assertEqual(_links_by_class(html_won, "app-btn--primary"), ["新規請求書"])
         self.assertContains(res_won, "受注の取り消し")
 
         # 取消済み見積：緑/青ボタンなし・案内表示・複製はその他メニュー内

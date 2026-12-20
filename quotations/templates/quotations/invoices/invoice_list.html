@@ -12,7 +12,7 @@
     <div style="display: flex; align-items: center; gap: 8px;">
       {% if can_create %}
         {% url 'quotations:invoice_create' as create_url %}
-        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規作成</a>
+        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規請求書</a>
       {% endif %}
       {% back_all_link back %}
       {% back_link back %}
@@ -91,6 +91,7 @@
       <table class="app-table" style="width: 100%;">
         <thead>
           <tr>
+            <th style="width: 72px; text-align: left;">操作</th>
             <th>請求番号</th>
             <th>状態</th>
             <th>件名</th>
@@ -104,6 +105,9 @@
         <tbody>
           {% for inv in invoices %}
             <tr>
+              <td style="text-align: left; white-space: nowrap;">
+                {% include "quotations/_invoice_row_menu.html" with invoice=inv back=back %}
+              </td>
               <td style="white-space: nowrap;">
                 {% url 'quotations:invoice_detail' pk=inv.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ inv.number }}</a>
@@ -132,7 +136,7 @@
                 {% endif %}
               </td>
               <td style="white-space: nowrap;">{{ inv.issued_on|date:"Y-m-d" }}</td>
-              <td style="white-space: nowrap;">{{ inv.due_on|date:"Y-m-d" }}</td>
+              <td style="white-space: nowrap;">{{ inv.due_on|date:"Y-m-d"|default:"-" }}</td>
               <td style="text-align: right; white-space: nowrap;">
                 {% if inv.list_total_info.is_reference %}
                   <span style="color: var(--app-muted, #64748b);"><span style="font-size: 11px; margin-right: 4px;">参考</span>{{ inv.list_total_info.text }}</span>
@@ -143,7 +147,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="8" style="text-align: center; color: var(--app-muted, #64748b);">
+              <td colspan="9" style="text-align: center; color: var(--app-muted, #64748b);">
                 該当する請求書はありません。
               </td>
             </tr>

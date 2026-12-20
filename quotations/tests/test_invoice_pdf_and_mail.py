@@ -925,15 +925,15 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
         )
         finalize_invoice(inv.pk, self.admin_user)
 
-        # 原価権限あり（admin_user）：合計行・差額・見積粗利列・原価未入力あり が出ること
+        # 原価権限あり（admin_user）：合計行・差額・見積粗利列が出ること
         self.client.force_login(self.admin_user)
         res_admin = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
         self.assertEqual(res_admin.status_code, 200)
-        self.assertContains(res_admin, "受注見積の合計")
+        self.assertContains(res_admin, "見積合計（失注・取消除く）")
         self.assertContains(res_admin, "見積粗利(粗利率)")
-        self.assertContains(res_admin, "原価未入力あり")
+        self.assertNotContains(res_admin, "原価未入力あり")
         self.assertContains(res_admin, "請求合計（下書き・取消除く）")
-        self.assertContains(res_admin, "受注見積との差額（税抜）")
+        self.assertContains(res_admin, "見積合計との差額（税抜）")
         self.assertContains(res_admin, "+¥30,000")
         self.assertNotContains(res_admin, "請求合計・入金状況（下書き・取消を除く）")
 
@@ -954,7 +954,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
         self.assertContains(res_no_cost, "請求合計（下書き・取消除く）")
         self.assertNotContains(res_no_cost, "見積粗利(粗利率)")
         self.assertNotContains(res_no_cost, "見積番号")
-        self.assertNotContains(res_no_cost, "受注見積の合計")
+        self.assertNotContains(res_no_cost, "見積合計（失注・取消除く）")
 
         # 見積・請求どちらの権限も持たないユーザーには「見積・請求」カード自体が出ない
         no_doc_user = User.objects.create_user(
@@ -970,3 +970,55 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
         res_no_doc = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
         self.assertEqual(res_no_doc.status_code, 200)
         self.assertNotContains(res_no_doc, "見積・請求")
+
+    def test_invoice_pdf_and_mail_with_blank_due_on(self):
+        """支払期限（due_on=None）の請求書で確定PDF生成およびメール送信が正常に完了すること。"""
+        from django.core import mail
+        from quotations.services.invoice_mail import build_invoice_email_defaults
+
+        inv = create_invoice(
+            self.admin_user,
+            title="支払期限未入力PDFメールテスト",
+            company=self.company,
+            person=self.person,
+            deal=self.deal,
+            issued_on=date(2026, 12, 20),
+            transaction_on=date(2026, 12, 20),
+            due_on=None,
+            bank_accounts=[self.bank],
+            currency="JPY",
+        )
+        self.assertIsNone(inv.due_on)
+        add_invoice_item(
+            inv,
+            self.admin_user,
+            item_type=DocumentItemType.DETAIL,
+            name="保守作業",
+            quantity=Decimal("1"),
+            unit_price=Decimal("30000"),
+            tax_category=self.tax10,
+        )
+        inv = finalize_invoice(inv.pk, self.admin_user)
+        pdf_bytes = generate_invoice_pdf_bytes(inv, watermark=False)
+        text = extract_pdf_text_per_page(pdf_bytes)[0]
+        self.assertIn("請 求 書", text)
+        self.assertIn(inv.display_number, text)
+        self.assertIn("保守作業", text)
+
+        self.client.force_login(self.admin_user)
+        send_url = reverse("quotations:invoice_send", kwargs={"pk": inv.pk})
+        res_get = self.client.get(send_url)
+        self.assertEqual(res_get.status_code, 200)
+
+        mail.outbox.clear()
+        draft = build_invoice_email_defaults(inv)
+        self.assertNotIn("お支払期限：", draft["body"])
+        sent = send_invoice_email(
+            inv.pk,
+            self.admin_user,
+            to_email=draft["to_email"],
+            subject=draft["subject"],
+            body=draft["body"],
+        )
+        self.assertEqual(sent.invoice.status, InvoiceStatus.ISSUED)
+        self.assertEqual(len(mail.outbox), 1)

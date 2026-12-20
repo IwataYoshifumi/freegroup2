@@ -51,6 +51,7 @@ from quotations.permissions import (
     can_finalize_quotation,
     can_view_cost,
     can_view_quotation,
+    editable_document_ids_for,
     is_document_admin,
     visible_quotations_for,
 )
@@ -273,8 +274,16 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         context = super().get_context_data(**kwargs)
         page_quotations = list(context["quotations"])
         prefetch_related_objects(page_quotations, "items__tax_category")
+        editable_ids = editable_document_ids_for(
+            self.request.user, page_quotations, "quotations.change_quotation"
+        )
         for q in page_quotations:
             q.list_total_info = get_document_list_total(q)
+            q.can_edit_row = (
+                not q.is_archived
+                and q.status == QuotationStatus.DRAFT
+                and q.pk in editable_ids
+            )
         context["quotations"] = page_quotations
 
         back = BackNavigator(self.request)
@@ -296,6 +305,9 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         context["active_menu"] = "quotations:quotation_list"
         context["can_create"] = self.request.user.has_perm(
             "quotations.add_quotation"
+        ) or is_document_admin(self.request.user)
+        context["can_create_invoice"] = self.request.user.has_perm(
+            "quotations.add_invoice"
         ) or is_document_admin(self.request.user)
         context["status_choices"] = list(QuotationStatus.choices)
         filter_submitted = self.request.GET.get("filter_submitted") == "1"
@@ -997,52 +1009,6 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             else None
         )
 
-        can_edit_deal_flag = bool(
-            quotation.deal_id is not None and can_edit_deal(user, quotation.deal)
-        )
-        suggest_deal_stage_quotation = bool(
-            st == QuotationStatus.SUBMITTED
-            and can_edit_deal_flag
-            and not quotation.deal.is_archived
-            and quotation.deal.stage
-            in (Stage.INITIAL_MEETING, Stage.NEEDS_ANALYSIS)
-        )
-        deal_archived_for_close = False
-        suggest_deal_won = False
-        suggest_deal_lost = False
-        if (
-            st == QuotationStatus.WON
-            and can_edit_deal_flag
-            and quotation.deal.stage != Stage.WON
-        ):
-            if quotation.deal.is_archived:
-                deal_archived_for_close = True
-            else:
-                suggest_deal_won = True
-        elif (
-            st == QuotationStatus.LOST
-            and can_edit_deal_flag
-            and quotation.deal.stage not in (Stage.WON, Stage.LOST)
-        ):
-            has_other_active_quotations = (
-                Quotation.objects.filter(
-                    deal_id=quotation.deal_id,
-                    status__in=(
-                        QuotationStatus.DRAFT,
-                        QuotationStatus.FINALIZED,
-                        QuotationStatus.SUBMITTED,
-                        QuotationStatus.WON,
-                    ),
-                )
-                .exclude(pk=quotation.pk)
-                .exists()
-            )
-            if not has_other_active_quotations:
-                if quotation.deal.is_archived:
-                    deal_archived_for_close = True
-                else:
-                    suggest_deal_lost = True
-
         history_rows, history_total = get_document_history_rows(quotation, limit=10)
         history_url = reverse(
             "quotations:quotation_history", kwargs={"pk": quotation.pk}
@@ -1062,10 +1028,6 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 "item_rows": item_rows,
                 "calc_error": calc_error,
                 "pdf_missing_error": pdf_missing_error,
-                "suggest_deal_stage_quotation": suggest_deal_stage_quotation,
-                "deal_archived_for_close": deal_archived_for_close,
-                "suggest_deal_won": suggest_deal_won,
-                "suggest_deal_lost": suggest_deal_lost,
                 "subtotal_display": subtotal_disp,
                 "tax_display": tax_disp,
                 "total_display": total_disp,
@@ -1733,16 +1695,6 @@ class QuotationLinkDealView(_QuotationObjectMixin, View):
                     messages.warning(
                         request,
                         "受注・失注済みの案件に紐づけました（案件のステージは自動では変更されません）。",
-                    )
-                if result.suggest_deal_won:
-                    messages.info(
-                        request,
-                        "この見積書は受注済みです。案件側の受注処理も必要に応じて行ってください。",
-                    )
-                elif result.suggest_deal_stage_quotation:
-                    messages.info(
-                        request,
-                        "必要に応じて案件のステージを「見積提示」へ進めてください。",
                     )
                 return _redirect_to_quotation_detail(request, result.quotation.pk)
             except ValidationError as exc:

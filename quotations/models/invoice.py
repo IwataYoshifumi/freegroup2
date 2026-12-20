@@ -62,7 +62,7 @@ class Invoice(models.Model):
     title = models.CharField("件名", max_length=255)
     issued_on = models.DateField("請求日")
     transaction_on = models.DateField("取引日")
-    due_on = models.DateField("支払期限")
+    due_on = models.DateField("支払期限", null=True, blank=True)
     bank_accounts = models.ManyToManyField(
         "quotations.BankAccount",
         blank=True,

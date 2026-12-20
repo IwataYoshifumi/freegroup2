@@ -1,0 +1,44 @@
+{% load back_tags %}
+<div class="qt-row-actions">
+  <details class="qt-row-menu">
+    <summary class="app-icon-btn qt-row-menu__trigger" title="行操作メニュー" aria-label="行操作メニュー">
+      <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+    </summary>
+    <div class="qt-row-menu__popover" role="menu">
+      {% url 'quotations:quotation_detail' pk=quotation.pk as q_detail_url %}
+      <a href="{% append_back_url q_detail_url back %}" class="qt-row-menu__item" role="menuitem">詳細を見る</a>
+      {% if quotation.can_edit_row %}
+        {% url 'quotations:quotation_items' pk=quotation.pk as q_items_url %}
+        <a href="{% append_back_url q_items_url back %}" class="qt-row-menu__item" role="menuitem">明細を編集</a>
+        {% url 'quotations:quotation_edit' pk=quotation.pk as q_edit_url %}
+        <a href="{% append_back_url q_edit_url back %}" class="qt-row-menu__item" role="menuitem">基本情報を編集</a>
+      {% endif %}
+      <a href="{% url 'quotations:quotation_pdf' pk=quotation.pk %}"
+         target="_blank"
+         rel="noopener"
+         class="qt-row-menu__item"
+         role="menuitem">PDFを見る</a>
+      {% if can_create_invoice and quotation.status == 'won' and not quotation.is_archived %}
+        {% if not quotation.deal_id or not quotation.deal.is_archived %}
+          {% url 'quotations:invoice_create' as inv_create_url %}
+          {% with q_id_str=quotation.pk|stringformat:"s" %}
+            {% with inv_from_q_url=inv_create_url|add:"?quotation_id="|add:q_id_str %}
+              <a href="{% append_back_url inv_from_q_url back %}"
+                 class="qt-row-menu__item qt-row-menu__item--primary"
+                 role="menuitem">同じ内容で請求書を作成</a>
+            {% endwith %}
+          {% endwith %}
+        {% endif %}
+      {% endif %}
+    </div>
+  </details>
+  {% if quotation.can_edit_row %}
+    {% url 'quotations:quotation_items' pk=quotation.pk as q_items_icon_url %}
+    <a href="{% append_back_url q_items_icon_url back %}"
+       class="app-icon-btn qt-row-action-btn"
+       title="編集（明細）"
+       aria-label="{{ quotation.display_number }} の明細を編集">
+      <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+    </a>
+  {% endif %}
+</div>

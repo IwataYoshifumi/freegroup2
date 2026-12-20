@@ -2878,6 +2878,45 @@ ul.app-radio-list li label {
   justify-content: space-between;
   margin: -20px -20px 14px -20px;
 }
+.qt-detail-card-header--md {
+  justify-content: space-between;
+  margin: -16px -16px 16px -16px;
+}
+.qt-detail-card-header--deal {
+  justify-content: space-between;
+  margin: -16px -20px 12px -20px;
+}
+.qt-detail-card-header .app-badge--neutral {
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+}
+.qt-detail-card-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--app-text, #0f172a);
+  cursor: pointer;
+  text-align: left;
+}
+.qt-detail-card-toggle:hover {
+  background: #bfdbfe;
+}
+.qt-detail-card-collapsible.is-open .qt-detail-collapsible__icon {
+  transform: rotate(90deg);
+}
+.qt-detail-card-collapsible:not(.is-open) .qt-detail-card-header {
+  margin-bottom: -16px;
+  border-bottom: 0;
+  border-radius: calc(var(--app-radius, 10px) - 1px);
+}
 .qt-detail-card-header .qt-detail-card-icon-btn:hover,
 .qt-detail-card-header .app-icon-btn:hover {
   background: #bfdbfe;
@@ -2945,4 +2984,108 @@ ul.app-radio-list li label {
   border-color: #94a3b8;
   color: #0f172a;
 }
+
+/* 見積一覧・案件詳細 見積テーブルの行操作メニュー（⋮） */
+.qt-row-menu {
+  position: relative;
+  display: inline-block;
+}
+.qt-row-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.qt-row-menu > summary.qt-row-menu__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text, #0f172a);
+}
+.qt-row-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.qt-row-menu > summary.qt-row-menu__trigger:hover {
+  background: #f1f5f9;
+}
+.qt-row-menu__popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 250;
+  min-width: 210px;
+  max-width: calc(100vw - 24px);
+  background: #ffffff;
+  border: 1px solid var(--app-border, #cbd5e1);
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+.qt-row-menu__item {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-text, #0f172a);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.qt-row-menu__item:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: var(--app-text, #0f172a);
+}
+.qt-row-menu__item:disabled {
+  color: #64748b;
+  font-weight: 700;
+  cursor: default;
+}
+.qt-row-menu__item--primary {
+  font-weight: 700;
+  color: var(--app-color-primary, #2563eb);
+}
+.qt-row-menu__item--primary:hover {
+  background: #eff6ff;
+  color: var(--app-color-primary-dark, #1d4ed8);
+}
+.qt-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  min-width: 66px;
+}
+.qt-row-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text, #0f172a);
+  text-decoration: none;
+}
+.qt-row-action-btn:hover {
+  background: #f1f5f9;
+  color: var(--app-text, #0f172a);
+}
+
 

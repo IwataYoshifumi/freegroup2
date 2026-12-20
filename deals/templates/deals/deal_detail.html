@@ -7,16 +7,13 @@
 <div class="deal-detail-container" style="max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;">
   <!-- 画面上部ヘッダー（タイトル・操作ボタン・戻る） -->
   <div style="margin-bottom: 16px;">
-    <div class="app-page-header" style="margin-bottom: 8px;">
-      <div>
+    <div class="app-page-header" style="margin-bottom: 10px;">
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
         <h1 style="font-size:20px; font-weight:700; margin:0;">案件詳細</h1>
-        <div style="font-size:12px; color:var(--app-muted, #64748b); margin-top:4px; display:flex; align-items:center; gap:6px;">
-          <span>ステージ:</span>
-          <span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.get_stage_display }}</span>
-          {% if deal.is_archived %}
-            {% include "_archive_badge.html" %}
-          {% endif %}
-        </div>
+        <span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 9999px;">{{ deal.get_stage_display }}</span>
+        {% if deal.is_archived %}
+          {% include "_archive_badge.html" %}
+        {% endif %}
       </div>
     </div>
 
@@ -34,7 +31,7 @@
           {% url 'activities:activity_create' as act_create_url %}
           {% with deal_id_str=deal.id|stringformat:"s" %}
           {% with act_url=act_create_url|add:"?deal_id="|add:deal_id_str %}
-          <a href="{% append_back_url act_url back %}" class="app-btn app-btn--primary">活動報告を書く</a>
+          <a href="{% append_back_url act_url back %}" class="app-btn app-btn--primary">新規活動報告</a>
           {% endwith %}
           {% endwith %}
         {% endif %}
@@ -42,15 +39,7 @@
           {% url 'quotations:quotation_create' as q_create_url %}
           {% with deal_id_str=deal.id|stringformat:"s" %}
           {% with q_url=q_create_url|add:"?deal_id="|add:deal_id_str %}
-          <a href="{% append_back_url q_url back %}" class="app-btn app-btn--primary">新規見積作成</a>
-          {% endwith %}
-          {% endwith %}
-        {% endif %}
-        {% if can_create_invoice %}
-          {% url 'quotations:invoice_create' as inv_create_url %}
-          {% with deal_id_str=deal.id|stringformat:"s" %}
-          {% with inv_url=inv_create_url|add:"?deal_id="|add:deal_id_str %}
-          <a href="{% append_back_url inv_url back %}" class="app-btn app-btn--primary">請求書を作成</a>
+          <a href="{% append_back_url q_url back %}" class="app-btn app-btn--primary">新規見積書</a>
           {% endwith %}
           {% endwith %}
         {% endif %}
@@ -66,8 +55,8 @@
   <section class="app-card" style="padding:16px 20px; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
     <div style="display:flex; flex-direction:column; gap:12px;">
 
-      {# 1. 案件名行（全幅・flex） #}
-      <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px solid var(--app-border, #e5e7eb);">
+      {# 1. 案件名行（全幅・flex・背景色付き見出し帯） #}
+      <div class="qt-detail-card-header qt-detail-card-header--deal">
         <div style="display:flex; align-items:center; gap:8px; flex:1;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">案件名:</span>
           <span style="font-size:16px; font-weight:700; color:var(--app-text, #0f172a); word-break:break-word;">{{ deal.name }}</span>
@@ -126,9 +115,36 @@
             {% endif %}
           </div>
         </div>
-        <div style="display:flex; align-items:baseline; gap:8px;">
+        <div style="display:flex; align-items:center; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">ステージ:</span>
-          <div style="flex:1; word-break:break-word;"><span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.get_stage_display }}</span></div>
+          <div style="flex:1; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.get_stage_display }}</span>
+            {% if can_change_open_stage %}
+              <details class="qt-row-menu">
+                <summary class="app-icon-btn qt-row-action-btn"
+                         title="ステージ変更"
+                         aria-label="ステージ変更"
+                         style="width: 26px; height: 26px;">
+                  <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+                </summary>
+                <div class="qt-row-menu__popover" role="menu">
+                  {% for stage_val, stage_label in open_stage_choices %}
+                    <form method="post" action="{% url 'deals:deal_change_stage' pk=deal.pk %}" style="margin: 0;">
+                      {% csrf_token %}
+                      <input type="hidden" name="stage" value="{{ stage_val }}">
+                      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                      <button type="submit"
+                              class="qt-row-menu__item"
+                              role="menuitem"
+                              {% if deal.stage == stage_val %}disabled{% endif %}>
+                        {{ stage_label }}{% if deal.stage == stage_val %}（現在）{% endif %}
+                      </button>
+                    </form>
+                  {% endfor %}
+                </div>
+              </details>
+            {% endif %}
+          </div>
         </div>
         <div style="display:flex; align-items:baseline; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">確度:</span>
@@ -140,11 +156,26 @@
 
       {# 4. 金額 / 受注予定日 / 成約確定日（3列横並び） #}
       <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; padding-bottom:8px; border-bottom:1px dashed var(--app-border, #f1f5f9);">
-        <div style="display:flex; align-items:baseline; gap:8px;">
+        <div style="display:flex; align-items:center; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">金額:</span>
-          <span style="flex:1; word-break:break-word; font-size:13px; font-weight:700; color:var(--app-text, #0f172a);">
-            {% if deal.amount is not None %}¥{{ deal.amount|floatformat:"0g" }}{% else %}-{% endif %}
-          </span>
+          <div style="flex:1; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="word-break:break-word; font-size:13px; font-weight:700; color:var(--app-text, #0f172a);">
+              {% if deal.amount is not None %}¥{{ deal.amount|floatformat:"0g" }}{% else %}-{% endif %}
+            </span>
+            {% if show_apply_quotation_amount %}
+              <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0; display: inline-flex;">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit"
+                        class="app-icon-btn qt-row-action-btn"
+                        title="見積もりの合計金額を反映"
+                        aria-label="見積もりの合計金額を反映"
+                        style="width: 26px; height: 26px; cursor: pointer;">
+                  <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
+                </button>
+              </form>
+            {% endif %}
+          </div>
         </div>
         <div style="display:flex; align-items:baseline; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">受注予定日:</span>
@@ -212,6 +243,133 @@
         <div>更新日時: {{ deal.updated_at|date:"Y-m-d H:i" }}</div>
       </div>
 
+      {# 折りたたみ: 案件関係者（社外） #}
+      <style>
+        .app-collapsible:not(.is-open) .deal-collapsible-edit-link { display: none; }
+      </style>
+      <div class="app-collapsible qt-detail-collapsible" aria-label="案件関係者（社外）">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <button type="button"
+                  class="app-collapsible__header"
+                  data-action="toggle-collapsible"
+                  aria-expanded="false"
+                  style="flex: 1;">
+            <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+            <span>案件関係者（社外）（{{ deal_persons|length }}名）</span>
+          </button>
+          {% if can_edit %}
+            {% url 'deals:deal_persons_manage' pk=deal.id as persons_manage_url %}
+            <a href="{% append_back_url persons_manage_url back %}" class="app-icon-btn deal-collapsible-edit-link" title="案件関係者を管理・追加" aria-label="案件関係者を管理・追加" style="color:var(--app-text, #0f172a); text-decoration:none;">
+              <i class="bi bi-pencil-fill"></i>
+            </a>
+          {% endif %}
+        </div>
+        <div class="app-collapsible-body" style="margin-top: 6px;">
+          <div class="app-table-wrapper" style="min-width: 0;">
+            <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 13px;">
+              <thead>
+                <tr>
+                  <th style="width: 30%; font-size: 12px; color: var(--app-muted, #64748b);">会社名</th>
+                  <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">部署</th>
+                  <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">名前</th>
+                  <th style="width: 20%; font-size: 12px; color: var(--app-muted, #64748b);">権限</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for dp in deal_persons %}
+                  <tr>
+                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
+                      {% if dp.person.effective_company %}
+                        {% url 'companies:company_detail' pk=dp.person.effective_company.id as dp_company_url %}
+                        <a href="{% append_back_url dp_company_url back %}">{{ dp.person.effective_company.organization }}</a>
+                      {% elif dp.person.effective_company_name %}
+                        {{ dp.person.effective_company_name }}
+                      {% else %}
+                        -
+                      {% endif %}
+                    </td>
+                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
+                      {{ dp.person.effective_department|default:"-" }}
+                    </td>
+                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
+                      {% url 'persons:person_detail' pk=dp.person.effective_person.id as dp_person_url %}
+                      <a href="{% append_back_url dp_person_url back %}" style="font-weight:600;">{{ dp.person.display_name }}</a>
+                    </td>
+                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
+                      <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ dp.role_display }}</span>
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr>
+                    <td colspan="4" class="app-muted" style="text-align:center; padding:12px;">関係者は登録されていません。</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {# 折りたたみ: 案件担当者（社内） #}
+      <div class="app-collapsible qt-detail-collapsible" aria-label="案件担当者（社内）">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <button type="button"
+                  class="app-collapsible__header"
+                  data-action="toggle-collapsible"
+                  aria-expanded="false"
+                  style="flex: 1;">
+            <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+            <span>案件担当者（社内）（{{ deal.deal_users.count }}名）</span>
+          </button>
+          {% if can_edit %}
+            {% url 'deals:deal_users_manage' pk=deal.id as users_manage_url %}
+            <a href="{% append_back_url users_manage_url back %}" class="app-icon-btn deal-collapsible-edit-link" title="案件担当者を管理・追加" aria-label="案件担当者を管理・追加" style="color:var(--app-text, #0f172a); text-decoration:none;">
+              <i class="bi bi-pencil-fill"></i>
+            </a>
+          {% endif %}
+        </div>
+        <div class="app-collapsible-body" style="margin-top: 6px;">
+          <div class="app-table-wrapper" style="min-width: 0;">
+            <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 13px;">
+              <thead>
+                <tr>
+                  <th style="width: 30%; font-size: 12px; color: var(--app-muted, #64748b);">部署名</th>
+                  <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">名前</th>
+                  <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">役割</th>
+                  <th style="width: 20%; font-size: 12px; color: var(--app-muted, #64748b);">編集可否</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for du in deal_users %}
+                  <tr>
+                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
+                      {{ du.user.department|default:"-" }}
+                    </td>
+                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
+                      <strong>{{ du.user.display_name }}</strong>
+                    </td>
+                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
+                      <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ du.get_role_display }}</span>
+                    </td>
+                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
+                      {% if du.can_edit %}
+                        <span class="app-badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">編集可</span>
+                      {% else %}
+                        <span class="app-muted" style="font-size:12px;">閲覧のみ</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr>
+                    <td colspan="4" class="app-muted" style="text-align:center; padding:12px;">担当者は登録されていません。</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
     </div>
   </section>
 
@@ -234,128 +392,17 @@
     </div>
   {% endif %}
 
-  {# 社外関係者 ＋ 社内担当者 2列グリッド（合計幅 100% = 1040px） #}
-  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
-    {# 左：案件関係者（社外）カード #}
-    <section class="app-card" style="margin: 0; width: 100%; min-width: 0; box-sizing: border-box;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <h2 style="font-size:16px; margin:0;">案件関係者（社外）</h2>
-          <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal_persons|length }}名</span>
-        </div>
-        {% if can_edit %}
-          {% url 'deals:deal_persons_manage' pk=deal.id as persons_manage_url %}
-          <a href="{% append_back_url persons_manage_url back %}" class="app-icon-btn" title="案件関係者を管理・追加" aria-label="案件関係者を管理・追加" style="color:var(--app-text, #0f172a); text-decoration:none;">
-            <i class="bi bi-pencil-fill"></i>
-          </a>
-        {% endif %}
-      </div>
-
-      <div class="app-table-wrapper" style="min-width: 0;">
-        <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 13px;">
-          <thead>
-            <tr>
-              <th style="width: 30%; font-size: 12px; color: var(--app-muted, #64748b);">会社名</th>
-              <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">部署</th>
-              <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">名前</th>
-              <th style="width: 20%; font-size: 12px; color: var(--app-muted, #64748b);">権限</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for dp in deal_persons %}
-              <tr>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {% if dp.person.effective_company %}
-                    {% url 'companies:company_detail' pk=dp.person.effective_company.id as dp_company_url %}
-                    <a href="{% append_back_url dp_company_url back %}">{{ dp.person.effective_company.organization }}</a>
-                  {% elif dp.person.effective_company_name %}
-                    {{ dp.person.effective_company_name }}
-                  {% else %}
-                    -
-                  {% endif %}
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {{ dp.person.effective_department|default:"-" }}
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {% url 'persons:person_detail' pk=dp.person.effective_person.id as dp_person_url %}
-                  <a href="{% append_back_url dp_person_url back %}" style="font-weight:600;">{{ dp.person.display_name }}</a>
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ dp.role_display }}</span>
-                </td>
-              </tr>
-            {% empty %}
-              <tr>
-                <td colspan="4" class="app-muted" style="text-align:center; padding:12px;">関係者は登録されていません。</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    {# 右：案件担当者（社内）カード（※右端がメイン情報カードの右端と縦一直線に揃う） #}
-    <section class="app-card" style="margin: 0; width: 100%; min-width: 0; box-sizing: border-box;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <h2 style="font-size:16px; margin:0;">案件担当者（社内）</h2>
-          <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.deal_users.count }}名</span>
-        </div>
-        {% if can_edit %}
-          {% url 'deals:deal_users_manage' pk=deal.id as users_manage_url %}
-          <a href="{% append_back_url users_manage_url back %}" class="app-icon-btn" title="案件担当者を管理・追加" aria-label="案件担当者を管理・追加" style="color:var(--app-text, #0f172a); text-decoration:none;">
-            <i class="bi bi-pencil-fill"></i>
-          </a>
-        {% endif %}
-      </div>
-
-      <div class="app-table-wrapper" style="min-width: 0;">
-        <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 13px;">
-          <thead>
-            <tr>
-              <th style="width: 30%; font-size: 12px; color: var(--app-muted, #64748b);">部署名</th>
-              <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">名前</th>
-              <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">役割</th>
-              <th style="width: 20%; font-size: 12px; color: var(--app-muted, #64748b);">編集可否</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for du in deal_users %}
-              <tr>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {{ du.user.department|default:"-" }}
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  <strong>{{ du.user.display_name }}</strong>
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ du.get_role_display }}</span>
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {% if du.can_edit %}
-                    <span class="app-badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">編集可</span>
-                  {% else %}
-                    <span class="app-muted" style="font-size:12px;">閲覧のみ</span>
-                  {% endif %}
-                </td>
-              </tr>
-            {% empty %}
-              <tr>
-                <td colspan="4" class="app-muted" style="text-align:center; padding:12px;">担当者は登録されていません。</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </div>
-
-  {% if can_view_quotations or can_view_invoices %}
-    <!-- 見積・請求カード（§11.4） -->
-    <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; gap:8px; flex-wrap:wrap;">
-        <h2 style="font-size:16px; margin:0;">見積・請求</h2>
+  {% if can_view_quotations %}
+    <!-- 見積書カード（§11.4） -->
+    <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+      <div class="qt-detail-card-header qt-detail-card-header--md" style="flex-wrap: wrap;">
+        <button type="button"
+                class="qt-detail-card-toggle"
+                data-action="toggle-collapsible"
+                aria-expanded="true">
+          <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+          <span>見積書</span>
+        </button>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           {% if has_archived_docs %}
             {% if show_archived_docs %}
@@ -368,27 +415,20 @@
             {% url 'quotations:quotation_create' as card_q_create_url %}
             {% with deal_id_str=deal.id|stringformat:"s" %}
               {% with card_q_url=card_q_create_url|add:"?deal_id="|add:deal_id_str %}
-                <a href="{% append_back_url card_q_url back %}" class="app-btn app-btn--primary app-btn--sm">新規見積作成</a>
-              {% endwith %}
-            {% endwith %}
-          {% endif %}
-          {% if can_create_invoice %}
-            {% url 'quotations:invoice_create' as card_i_create_url %}
-            {% with deal_id_str=deal.id|stringformat:"s" %}
-              {% with card_i_url=card_i_create_url|add:"?deal_id="|add:deal_id_str %}
-                <a href="{% append_back_url card_i_url back %}" class="app-btn app-btn--secondary app-btn--sm">新規請求書作成</a>
+                <a href="{% append_back_url card_q_url back %}" class="app-btn app-btn--primary app-btn--sm">新規見積書</a>
               {% endwith %}
             {% endwith %}
           {% endif %}
         </div>
       </div>
 
-      {% if can_view_quotations %}
+      <div class="app-collapsible-body">
 
       <div class="app-table-wrapper" style="margin-bottom: 12px;">
         <table class="app-table" style="font-size: 14px;">
           <thead>
             <tr>
+              <th style="width: 72px; text-align: left;">操作</th>
               <th>見積番号</th>
               <th>件名</th>
               <th>状態</th>
@@ -397,14 +437,17 @@
               {% if can_view_deal_cost %}
                 <th style="text-align: right;">
                   見積粗利(粗利率)
-                  <span title="受注した見積の仕入れ単価から計算（請求の実績ではありません）" aria-label="受注した見積の仕入れ単価から計算（請求の実績ではありません）" style="cursor: help; color: var(--app-muted, #64748b); font-size: 12px; margin-left: 4px;">(?)</span>
+                  <span title="見積（失注・取消除く）の仕入れ単価から計算（請求の実績ではありません）" aria-label="見積（失注・取消除く）の仕入れ単価から計算（請求の実績ではありません）" style="cursor: help; color: var(--app-muted, #64748b); font-size: 12px; margin-left: 4px;">(?)</span>
                 </th>
               {% endif %}
             </tr>
           </thead>
           <tbody>
             {% for q in deal_quotations %}
-              <tr {% if q.status != 'won' %}style="color: var(--app-muted, #64748b);"{% endif %}>
+              <tr {% if q.status == 'lost' or q.status == 'cancelled' %}style="color: var(--app-muted, #64748b);"{% endif %}>
+                <td style="text-align: left; white-space: nowrap;">
+                  {% include "quotations/_quotation_row_menu.html" with quotation=q back=back can_create_invoice=can_create_invoice %}
+                </td>
                 <td style="white-space: nowrap;">
                   {% url 'quotations:quotation_detail' pk=q.pk as q_detail_url %}
                   <a href="{% append_back_url q_detail_url back %}" style="font-weight: 600;">{{ q.display_number }}</a>
@@ -417,51 +460,31 @@
                   {% endif %}
                 </td>
                 <td style="text-align: right; white-space: nowrap;">
-                  {% if q.list_total_info.is_reference %}
-                    <span style="color: var(--app-muted, #64748b);"><span style="font-size: 11px; margin-right: 4px;">参考</span>{{ q.list_subtotal_display }}</span>
-                  {% else %}
-                    {{ q.list_subtotal_display }}
-                  {% endif %}
+                  {{ q.list_subtotal_display }}
                 </td>
                 <td style="text-align: right; white-space: nowrap;">
-                  {% if q.list_total_info.is_reference %}
-                    <span style="color: var(--app-muted, #64748b);"><span style="font-size: 11px; margin-right: 4px;">参考</span>{{ q.list_total_info.text }}</span>
-                  {% else %}
-                    {{ q.list_total_info.text }}
-                  {% endif %}
+                  {{ q.list_total_info.text }}
                 </td>
                 {% if can_view_deal_cost %}
                   <td style="text-align: right; white-space: nowrap; {% if q.list_gross_profit_info.is_negative %}color: #dc2626;{% endif %}">
                     {{ q.list_gross_profit_info.display }}
                     {% if q.list_gross_profit_info.rate is not None %}（{{ q.list_gross_profit_info.rate }}%）{% endif %}
-                    {% if q.list_gross_profit_info.has_missing_cost %}
-                      <span style="font-size: 11px; color: var(--app-muted, #64748b); margin-left: 4px;">原価未入力あり</span>
-                    {% endif %}
                   </td>
                 {% endif %}
               </tr>
             {% empty %}
               <tr>
-                <td colspan="{% if can_view_deal_cost %}6{% else %}5{% endif %}" class="app-muted" style="text-align:center; padding:12px;">見積書はまだ登録されていません。</td>
+                <td colspan="{% if can_view_deal_cost %}7{% else %}6{% endif %}" class="app-muted" style="text-align:center; padding:12px;">見積書はまだ登録されていません。</td>
               </tr>
             {% endfor %}
           </tbody>
           <tfoot>
             {% for wt in quotation_summary.won_totals %}
               <tr style="background-color: #f8fafc; font-weight: 700;">
-                <td colspan="3">
-                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                    <span>
-                      {% if quotation_summary.won_totals|length > 1 %}{{ wt.currency_display }} {% endif %}受注見積の合計
-                    </span>
-                    {% if can_edit_deal and not deal.is_archived and forloop.first %}
-                      <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
-                        {% csrf_token %}
-                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                        <button type="submit" class="app-btn app-btn--primary app-btn--sm">受注した見積の合計を金額に反映</button>
-                      </form>
-                    {% endif %}
-                  </div>
+                <td colspan="4">
+                  <span>
+                    {% if quotation_summary.won_totals|length > 1 %}{{ wt.currency_display }} {% endif %}見積合計（失注・取消除く）
+                  </span>
                 </td>
                 <td style="text-align: right; white-space: nowrap;">{{ wt.subtotal_display }}</td>
                 <td style="text-align: right; white-space: nowrap;">{{ wt.total_display }}</td>
@@ -469,25 +492,13 @@
                   <td style="text-align: right; white-space: nowrap; {% if wt.is_negative %}color: #dc2626;{% endif %}">
                     {{ wt.gross_profit_display }}
                     {% if wt.gross_margin_rate is not None %}（{{ wt.gross_margin_rate }}%）{% endif %}
-                    {% if wt.has_missing_cost %}
-                      <span style="font-size: 11px; font-weight: 400; color: var(--app-muted, #64748b); margin-left: 4px;">原価未入力あり</span>
-                    {% endif %}
                   </td>
                 {% endif %}
               </tr>
             {% empty %}
               <tr style="background-color: #f8fafc; font-weight: 700;">
-                <td colspan="{% if can_view_deal_cost %}6{% else %}5{% endif %}">
-                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                    <span>受注見積の合計（受注した見積はありません）</span>
-                    {% if can_edit_deal and not deal.is_archived %}
-                      <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
-                        {% csrf_token %}
-                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                        <button type="submit" class="app-btn app-btn--primary app-btn--sm">受注した見積の合計を金額に反映</button>
-                      </form>
-                    {% endif %}
-                  </div>
+                <td colspan="{% if can_view_deal_cost %}7{% else %}6{% endif %}">
+                  <span>見積合計（失注・取消除く）（対象の見積はありません）</span>
                 </td>
               </tr>
             {% endfor %}
@@ -496,22 +507,51 @@
       </div>
       {% if has_non_jpy_won_quotations and can_edit_deal and not deal.is_archived %}
         <p style="font-size: 12px; color: var(--app-muted, #64748b); margin: 0 0 8px;">
-          ※ 円以外の見積があるため、金額反映は日本円（JPY）の受注見積のみ合計します。
+          ※ 円以外の見積があるため、金額反映は日本円（JPY）の見積（失注・取消除く）のみ合計します。
         </p>
       {% endif %}
-      {% endif %}
+      </div>
+    </section>
+  {% endif %}
 
-      {% if can_view_quotations and can_view_invoices %}
-        <hr style="border: 0; border-top: 1px solid var(--app-border, #e2e8f0); margin: 18px 0;">
-      {% endif %}
+  {% if can_view_invoices %}
+    <!-- 請求書カード（§11.4） -->
+    <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+      <div class="qt-detail-card-header qt-detail-card-header--md" style="flex-wrap: wrap;">
+        <button type="button"
+                class="qt-detail-card-toggle"
+                data-action="toggle-collapsible"
+                aria-expanded="true">
+          <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+          <span>請求書</span>
+        </button>
+        {% if not can_view_quotations and has_archived_docs or can_create_invoice %}
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            {% if not can_view_quotations and has_archived_docs %}
+              {% if show_archived_docs %}
+                <a href="{% querystring show_archived_docs=None %}" class="app-btn app-btn--outline-secondary app-btn--sm">アーカイブ済みを隠す</a>
+              {% else %}
+                <a href="{% querystring show_archived_docs=1 %}" class="app-btn app-btn--outline-secondary app-btn--sm">アーカイブ済みも表示</a>
+              {% endif %}
+            {% endif %}
+            {% if can_create_invoice %}
+              {% url 'quotations:invoice_create' as card_i_create_url %}
+              {% with deal_id_str=deal.id|stringformat:"s" %}
+                {% with card_i_url=card_i_create_url|add:"?deal_id="|add:deal_id_str %}
+                  <a href="{% append_back_url card_i_url back %}" class="app-btn app-btn--primary app-btn--sm">新規請求書</a>
+                {% endwith %}
+              {% endwith %}
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
 
-      {% if can_view_invoices %}
-        <div>
-          <h3 style="font-size: 14px; margin: 0 0 10px;">請求書</h3>
+      <div class="app-collapsible-body">
           <div class="app-table-wrapper" style="margin-bottom: 8px;">
             <table class="app-table" style="font-size: 14px;">
               <thead>
                 <tr>
+                  <th style="width: 72px; text-align: left;">操作</th>
                   <th>請求番号</th>
                   <th>件名</th>
                   <th>状態</th>
@@ -523,6 +563,9 @@
               <tbody>
                 {% for inv in deal_invoices %}
                   <tr {% if inv.status == 'cancelled' or inv.status == 'draft' %}style="color: var(--app-muted, #64748b);"{% endif %}>
+                    <td style="text-align: left; white-space: nowrap;">
+                      {% include "quotations/_invoice_row_menu.html" with invoice=inv back=back %}
+                    </td>
                     <td style="white-space: nowrap;">
                       {% url 'quotations:invoice_detail' pk=inv.pk as i_detail_url %}
                       <a href="{% append_back_url i_detail_url back %}" style="font-weight: 600;">{{ inv.number }}</a>
@@ -535,24 +578,16 @@
                       {% endif %}
                     </td>
                     <td style="text-align: right; white-space: nowrap;">
-                      {% if inv.list_total_info.is_reference %}
-                        <span style="color: var(--app-muted, #64748b);"><span style="font-size: 11px; margin-right: 4px;">参考</span>{{ inv.list_subtotal_display }}</span>
-                      {% else %}
-                        {{ inv.list_subtotal_display }}
-                      {% endif %}
+                      {{ inv.list_subtotal_display }}
                     </td>
                     <td style="text-align: right; white-space: nowrap;">
-                      {% if inv.list_total_info.is_reference %}
-                        <span style="color: var(--app-muted, #64748b);"><span style="font-size: 11px; margin-right: 4px;">参考</span>{{ inv.list_total_info.text }}</span>
-                      {% else %}
-                        {{ inv.list_total_info.text }}
-                      {% endif %}
+                      {{ inv.list_total_info.text }}
                     </td>
                     <td style="white-space: nowrap;">{{ inv.paid_on|date:"Y-m-d"|default:"—" }}</td>
                   </tr>
                 {% empty %}
                   <tr>
-                    <td colspan="6" class="app-muted" style="text-align:center; padding:12px;">請求書はまだ登録されていません。</td>
+                    <td colspan="7" class="app-muted" style="text-align:center; padding:12px;">請求書はまだ登録されていません。</td>
                   </tr>
                 {% endfor %}
               </tbody>
@@ -560,7 +595,7 @@
                 <tfoot>
                   {% for ct in invoice_summary.currency_totals %}
                     <tr style="background-color: #f8fafc; font-weight: 700;">
-                      <td colspan="3">
+                      <td colspan="4">
                         {% if invoice_summary.currency_totals|length > 1 %}{{ ct.currency_display }} {% endif %}請求合計（下書き・取消除く）
                       </td>
                       <td style="text-align: right; white-space: nowrap;">{{ ct.invoiced_subtotal_display }}</td>
@@ -569,8 +604,8 @@
                     </tr>
                     {% if can_view_quotations %}
                       <tr>
-                        <td colspan="3" style="font-size: 13px;">
-                          {% if invoice_summary.currency_totals|length > 1 %}{{ ct.currency_display }} {% endif %}受注見積との差額（税抜）
+                        <td colspan="4" style="font-size: 13px;">
+                          {% if invoice_summary.currency_totals|length > 1 %}{{ ct.currency_display }} {% endif %}見積合計との差額（税抜）
                         </td>
                         <td style="text-align: right; white-space: nowrap; {% if ct.has_difference %}font-weight: 700; color: var(--app-text, #0f172a);{% else %}color: var(--app-muted, #64748b);{% endif %}">
                           {{ ct.won_minus_invoiced_display }}
@@ -584,41 +619,30 @@
             </table>
           </div>
 
-          {% if not can_view_quotations and can_edit_deal and not deal.is_archived %}
-            <div style="margin-top: 12px;">
-              <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
-                {% csrf_token %}
-                <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                <button type="submit" class="app-btn app-btn--primary app-btn--sm">受注した見積の合計を金額に反映</button>
-              </form>
-            </div>
-          {% endif %}
-        </div>
-      {% endif %}
-    </section>
-  {% elif can_edit_deal and not deal.is_archived %}
-    <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
-      <form method="post" action="{% url 'deals:deal_apply_quotation_amount' pk=deal.pk %}" style="margin: 0;">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button type="submit" class="app-btn app-btn--primary app-btn--sm">受注した見積の合計を金額に反映</button>
-      </form>
+      </div>
     </section>
   {% endif %}
 
   <!-- 活動履歴カード（幅 100% = 1040px） -->
-  <section class="app-card" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-      <h2 style="font-size:16px; margin:0;">活動報告</h2>
+  <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+    <div class="qt-detail-card-header qt-detail-card-header--md">
+      <button type="button"
+              class="qt-detail-card-toggle"
+              data-action="toggle-collapsible"
+              aria-expanded="true">
+        <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+        <span>活動報告</span>
+      </button>
       {% if perms.activities.add_activity and not deal.is_archived %}
         {% url 'activities:activity_create' as create_act_base_url %}
         {% with deal_id=deal.id|stringformat:"s" %}
         {% with act_url=create_act_base_url|add:"?deal_id="|add:deal_id %}
-        <a href="{% append_back_url act_url back %}" class="app-btn app-btn--primary app-btn--sm">活動報告を書く</a>
+        <a href="{% append_back_url act_url back %}" class="app-btn app-btn--primary app-btn--sm">新規活動報告</a>
         {% endwith %}
         {% endwith %}
       {% endif %}
     </div>
+    <div class="app-collapsible-body">
     <div class="app-table-wrapper">
       <table class="app-table" style="font-size: 13px;">
         <thead>
@@ -663,16 +687,24 @@
         </tbody>
       </table>
     </div>
+    </div>
   </section>
 
   <!-- 添付ファイルカード（幅 100% = 1040px） -->
-  <section class="app-card" style="width: 100%; box-sizing: border-box;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-      <h2 style="font-size:16px; margin:0;">添付ファイル</h2>
+  <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box;">
+    <div class="qt-detail-card-header qt-detail-card-header--md">
+      <button type="button"
+              class="qt-detail-card-toggle"
+              data-action="toggle-collapsible"
+              aria-expanded="true">
+        <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+        <span>添付ファイル</span>
+      </button>
       {% if can_edit %}
         <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="attachmentUploadModal">ファイルをアップロード</button>
       {% endif %}
     </div>
+    <div class="app-collapsible-body">
     <div class="app-table-wrapper" style="margin-bottom:0;">
       <table class="app-table" style="font-size: 13px;">
         <thead>
@@ -728,6 +760,7 @@
           {% endfor %}
         </tbody>
       </table>
+    </div>
     </div>
   </section>
 

@@ -12,7 +12,7 @@
     <div style="display: flex; align-items: center; gap: 8px;">
       {% if can_create %}
         {% url 'quotations:quotation_create' as create_url %}
-        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規作成</a>
+        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規見積書</a>
       {% endif %}
       {% back_all_link back %}
       {% back_link back %}
@@ -89,6 +89,7 @@
       <table class="app-table" style="width: 100%;">
         <thead>
           <tr>
+            <th style="width: 72px; text-align: left;">操作</th>
             <th>見積番号</th>
             <th>状態</th>
             <th>件名</th>
@@ -102,6 +103,9 @@
         <tbody>
           {% for q in quotations %}
             <tr>
+              <td style="text-align: left; white-space: nowrap;">
+                {% include "quotations/_quotation_row_menu.html" with quotation=q back=back can_create_invoice=can_create_invoice %}
+              </td>
               <td style="white-space: nowrap;">
                 {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ q.display_number }}</a>
@@ -141,7 +145,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="8" style="text-align: center; color: var(--app-muted, #64748b);">
+              <td colspan="9" style="text-align: center; color: var(--app-muted, #64748b);">
                 該当する見積書はありません。
               </td>
             </tr>

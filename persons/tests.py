@@ -2033,19 +2033,19 @@ class PersonDetailActionButtonsTests(TestCase):
         if top_action_area_match:
             top_action_html = top_action_area_match.group(1)
             self.assertNotIn("新規案件", top_action_html)
-            self.assertNotIn("活動報告を書く", top_action_html)
+            self.assertNotIn("新規活動報告", top_action_html)
 
         # 4. 「関連案件」「活動報告」セクション見出しが存在すること
         self.assertIn("関連案件（2件）", html)
         self.assertIn("活動報告（1件）", html)
 
-        # 5. 各セクション見出し横に app-btn--primary の新規案件・活動報告を書くボタン（「＋」なし）が存在すること
+        # 5. 各セクション見出し横に app-btn--primary の新規案件・新規活動報告ボタン（「＋」なし）が存在すること
         deal_create_base = reverse("deals:deal_create")
         pattern_deal = rf'href="({re.escape(deal_create_base)}\?person={self.person.pk}&amp;back_stack=[^"]+|{re.escape(deal_create_base)}\?person={self.person.pk}&back_stack=[^"]+)"\s+class="app-btn app-btn--primary app-btn--sm">\s*新規案件\s*</a>'
         self.assertRegex(html, pattern_deal)
 
         act_create_base = reverse("activities:activity_create")
-        pattern_act = rf'href="({re.escape(act_create_base)}\?person={self.person.pk}&amp;back_stack=[^"]+|{re.escape(act_create_base)}\?person={self.person.pk}&back_stack=[^"]+)"\s+class="app-btn app-btn--primary app-btn--sm">\s*活動報告を書く\s*</a>'
+        pattern_act = rf'href="({re.escape(act_create_base)}\?person={self.person.pk}&amp;back_stack=[^"]+|{re.escape(act_create_base)}\?person={self.person.pk}&back_stack=[^"]+)"\s+class="app-btn app-btn--primary app-btn--sm">\s*新規活動報告\s*</a>'
         self.assertRegex(html, pattern_act)
 
     def test_person_detail_merge_button_and_edit_icon_layout(self):

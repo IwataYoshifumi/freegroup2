@@ -19,7 +19,7 @@
   {# ① 上部アクションエリア：日報・全期間ボタンを撤去し、左寄せで活動新規作成のみ #}
   {% if perms.activities.add_activity %}
     <div class="app-action-area" style="justify-content:flex-start; margin-bottom:16px;">
-      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">活動報告を書く</a>
+      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規活動報告</a>
     </div>
   {% endif %}
 

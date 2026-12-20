@@ -416,7 +416,7 @@ class ActivityViewTests(TestCase):
         # 不要ボタン撤去（日報/全期間ボタンの完全撤去）および新規作成ボタン配置
         self.assertNotContains(response, "本日の日報")
         self.assertNotContains(response, "全期間一覧")
-        self.assertContains(response, "活動報告を書く")
+        self.assertContains(response, "新規活動報告")
         # 期間検索フォーム要素（occurred_after, occurred_before, クイックプリセット）
         self.assertContains(response, 'name="occurred_after"')
         self.assertContains(response, 'name="occurred_before"')
@@ -1645,10 +1645,10 @@ class ActivityWizardTests(TestCase):
         self.assertEqual(deal_detail_res.status_code, 200)
         detail_html = deal_detail_res.content.decode("utf-8")
 
-        # 「活動報告を書く」リンクの href を抽出
+        # 「新規活動報告」リンクの href を抽出
         import re
-        match_create = re.search(r'href="([^"]+)"[^>]*>活動報告を書く</a>', detail_html)
-        self.assertIsNotNone(match_create, "「活動報告を書く」リンクが見つかりません")
+        match_create = re.search(r'href="([^"]+)"[^>]*>新規活動報告</a>', detail_html)
+        self.assertIsNotNone(match_create, "「新規活動報告」リンクが見つかりません")
         step1_url = match_create.group(1).replace("&amp;", "&")
 
         # 2. Step 1: 活動作成画面

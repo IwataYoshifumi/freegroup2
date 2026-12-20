@@ -61,12 +61,10 @@ class DealQuotationSummary:
 
 @dataclass(frozen=True)
 class QuotationDealLinkResult:
-    """案件紐づけ結果（確認画面・警告表示用の判定フラグ付き、§6.7 / §11.1 / §11.2）。"""
+    """案件紐づけ結果（確認画面・警告表示用の判定フラグ付き、§6.7）。"""
 
     quotation: Quotation
     deal_closed_warning: bool
-    suggest_deal_won: bool
-    suggest_deal_stage_quotation: bool
 
 
 def reassign_quotation_deal(
@@ -168,29 +166,21 @@ def link_quotation_to_deal(
         )
 
         deal_closed_warning = deal.stage in (Stage.WON, Stage.LOST)
-        suggest_deal_won = (
-            quotation.status == QuotationStatus.WON and deal.stage != Stage.WON
-        )
-        suggest_deal_stage_quotation = (
-            quotation.status in (QuotationStatus.SUBMITTED, QuotationStatus.WON)
-            and deal.stage in (Stage.INITIAL_MEETING, Stage.NEEDS_ANALYSIS)
-        )
         return QuotationDealLinkResult(
             quotation=quotation,
             deal_closed_warning=deal_closed_warning,
-            suggest_deal_won=suggest_deal_won,
-            suggest_deal_stage_quotation=suggest_deal_stage_quotation,
         )
 
 
 def build_deal_quotation_summary(
     deal: Deal, *, include_cost: bool
 ) -> DealQuotationSummary:
-    """案件に紐づく見積一覧・通貨別受注合計・Python 計算の見積粗利を返す（§11.4）。
+    """案件に紐づく見積一覧・通貨別合計・Python 計算の見積粗利を返す。
 
     - 案件なしの見積は deal.quotations に含まれない。
     - 異なる通貨は合算せず通貨ごとに集計する。
-    - 取消・失注・改訂済・下書き・未受注は受注合計および見積粗利に含めない。
+    - 失注（lost）・取消（cancelled）のみ除外し、それ以外（下書き・確定・提出済・受注等）は集計に含める。
+    - is_archived=True の見積も一覧の初期表示では隠すが、案件集計には含める。
     - 見積粗利は DB の SUM ではなく calc_cost_amount() を用いて Python で算出する。
       諸経費行（is_overhead）は原価未入力件数から除外する。
     """
@@ -203,8 +193,11 @@ def build_deal_quotation_summary(
 
     for q in quotations:
         q.list_total_info = get_document_list_total(q)
-        q_calc = q.calculate_totals() if (q.subtotal is None or q.total is None) else None
-        q_sub = q.subtotal if q.subtotal is not None else q_calc.subtotal
+        try:
+            q_calc = q.calculate_totals() if (q.subtotal is None or q.total is None) else None
+            q_sub = q.subtotal if q.subtotal is not None else q_calc.subtotal
+        except ValidationError:
+            q_sub = Decimal("0").quantize(get_currency_spec(q.currency).quantum)
         q.list_subtotal_display = format_currency_amount(q_sub, q.currency)
         if include_cost:
             q_cost = Decimal("0").quantize(get_currency_spec(q.currency).quantum)
@@ -235,7 +228,7 @@ def build_deal_quotation_summary(
 
     won_by_currency: dict[str, list[Quotation]] = {}
     for q in quotations:
-        if q.status == QuotationStatus.WON:
+        if q.status not in (QuotationStatus.LOST, QuotationStatus.CANCELLED):
             won_by_currency.setdefault(q.currency, []).append(q)
 
     def _currency_sort_key(code: str):
@@ -252,9 +245,13 @@ def build_deal_quotation_summary(
         missing_cost_count = 0
 
         for q in won_by_currency[currency]:
-            q_calc = q.calculate_totals() if (q.subtotal is None or q.total is None) else None
-            q_sub = q.subtotal if q.subtotal is not None else q_calc.subtotal
-            q_tot = q.total if q.total is not None else q_calc.total
+            try:
+                q_calc = q.calculate_totals() if (q.subtotal is None or q.total is None) else None
+                q_sub = q.subtotal if q.subtotal is not None else q_calc.subtotal
+                q_tot = q.total if q.total is not None else q_calc.total
+            except ValidationError:
+                q_sub = Decimal("0").quantize(spec.quantum)
+                q_tot = Decimal("0").quantize(spec.quantum)
             won_subtotal += q_sub
             won_total += q_tot
 

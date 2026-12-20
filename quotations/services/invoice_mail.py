@@ -86,25 +86,29 @@ def build_invoice_email_defaults(invoice: Invoice) -> dict[str, str]:
         invoice.total if invoice.total is not None else invoice.calculate_totals().total
     )
     total_str = format_currency_amount(total_val, invoice.currency)
-    due_str = f"{invoice.due_on.year}年{invoice.due_on.month}月{invoice.due_on.day}日"
+    due_str = (
+        f"{invoice.due_on.year}年{invoice.due_on.month}月{invoice.due_on.day}日"
+        if invoice.due_on
+        else ""
+    )
 
     lines: list[str] = []
     if recipient_line:
         lines.append(recipient_line)
         lines.append("")
 
-    lines.extend(
-        [
-            "いつも大変お世話になっております。",
-            "",
-            "下記の請求書を添付にてお送りいたします。内容をご確認くださいますようお願い申し上げます。",
-            "",
-            f"請求番号：{invoice.display_number}",
-            f"件名：{invoice.title}",
-            f"ご請求金額（税込）：{total_str}",
-            f"お支払期限：{due_str}",
-        ]
-    )
+    body_meta = [
+        "いつも大変お世話になっております。",
+        "",
+        "下記の請求書を添付にてお送りいたします。内容をご確認くださいますようお願い申し上げます。",
+        "",
+        f"請求番号：{invoice.display_number}",
+        f"件名：{invoice.title}",
+        f"ご請求金額（税込）：{total_str}",
+    ]
+    if due_str:
+        body_meta.append(f"お支払期限：{due_str}")
+    lines.extend(body_meta)
 
     sig = (profile.email_signature or "").strip()
     if sig:

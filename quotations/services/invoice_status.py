@@ -422,7 +422,7 @@ def create_invoice(
     profile = CompanyProfile.load()
     eff_issued_on = issued_on if issued_on is not None else timezone.localdate()
     eff_transaction_on = transaction_on if transaction_on is not None else eff_issued_on
-    eff_due_on = due_on if due_on is not None else eff_issued_on
+    eff_due_on = due_on
 
     eff_currency = (
         profile.default_currency if currency is _UNSET else (currency or "").strip().upper()
@@ -528,7 +528,7 @@ def create_invoice_from_quotation(
         eff_transaction_on = (
             transaction_on if transaction_on is not None else eff_issued_on
         )
-        eff_due_on = due_on if due_on is not None else eff_issued_on
+        eff_due_on = due_on
 
         number = issue_document_number(DocumentType.INVOICE, target_date=eff_issued_on)
         invoice = Invoice(

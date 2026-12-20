@@ -757,11 +757,11 @@ class DealViewTests(TestCase):
         # 2. 社外関係者カードおよび社内担当者カードに app-icon-btn の編集アイコン（bi-pencil-fill）が存在すること
         self.assertRegex(
             html,
-            r'<a\s+href="[^"]*persons/manage[^"]*"\s+class="app-icon-btn"\s+title="案件関係者を管理・追加"\s+aria-label="案件関係者を管理・追加"[^>]*>\s*<i class="bi bi-pencil-fill"></i>\s*</a>',
+            r'<a\s+href="[^"]*persons/manage[^"]*"\s+class="app-icon-btn[^"]*"\s+title="案件関係者を管理・追加"\s+aria-label="案件関係者を管理・追加"[^>]*>\s*<i class="bi bi-pencil-fill"></i>\s*</a>',
         )
         self.assertRegex(
             html,
-            r'<a\s+href="[^"]*users/manage[^"]*"\s+class="app-icon-btn"\s+title="案件担当者を管理・追加"\s+aria-label="案件担当者を管理・追加"[^>]*>\s*<i class="bi bi-pencil-fill"></i>\s*</a>',
+            r'<a\s+href="[^"]*users/manage[^"]*"\s+class="app-icon-btn[^"]*"\s+title="案件担当者を管理・追加"\s+aria-label="案件担当者を管理・追加"[^>]*>\s*<i class="bi bi-pencil-fill"></i>\s*</a>',
         )
 
         # 3. 添付ファイル一覧のメモが常時フォームではなくテキスト表示＋編集トリガー（memo-edit-btn）になっていること
@@ -857,9 +857,9 @@ class DealViewTests(TestCase):
         self.assertContains(res_arch_det, "qt-archive-banner")
         self.assertContains(res_arch_det, "dealUnarchiveModal")
         self.assertNotContains(res_arch_det, "クローズ（受注/失注）")
-        self.assertNotContains(res_arch_det, "活動報告を書く")
-        self.assertNotContains(res_arch_det, "新規見積作成")
-        self.assertNotContains(res_arch_det, "請求書を作成")
+        self.assertNotContains(res_arch_det, "新規活動報告")
+        self.assertNotContains(res_arch_det, "新規見積書")
+        self.assertNotContains(res_arch_det, "新規請求書")
 
         # 権限のあるユーザー（owner）で解除 → 未アーカイブに戻り元のステージが維持される
         res_ok = self.client.post(unarchive_url, follow=True)
@@ -2342,7 +2342,7 @@ class DealDetailAttachmentModalTests(TestCase):
         html = res.content.decode("utf-8")
 
         # 1. カード内に常時表示のファイル入力フォームが存在しないこと
-        card_match = re.search(r'<section class="app-card"[^>]*>(?:(?!<section)[\s\S])*?<h2[^>]*>添付ファイル</h2>[\s\S]*?</section>', html)
+        card_match = re.search(r'<section class="app-card[^"]*"[^>]*>(?:(?!<section)[\s\S])*?<span>添付ファイル</span>[\s\S]*?</section>', html)
         self.assertIsNotNone(card_match)
         card_html = card_match.group(0)
         self.assertNotIn('id="attachment-upload-form"', card_html)

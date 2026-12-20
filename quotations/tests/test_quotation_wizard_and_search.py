@@ -282,14 +282,14 @@ class QuotationWizardAndSearchTests(TestCase):
         self.assertEqual(q.deal, self.deal_by_person)
 
     def test_deal_detail_quotation_create_button_visibility(self):
-        """案件詳細画面の「新規見積作成」ボタンが、閲覧可能かつ見積追加権限ありの人だけに出ること。"""
+        """案件詳細画面の「新規見積書」ボタンが、閲覧可能かつ見積追加権限ありの人だけに出ること。"""
         deal_url = reverse("deals:deal_detail", kwargs={"pk": self.deal_comp_a.pk})
 
         # sales_a: 閲覧可 + quotations.add_quotation あり → 表示される
         self.client.force_login(self.sales_a)
         res_sales = self.client.get(deal_url)
         self.assertEqual(res_sales.status_code, 200)
-        self.assertContains(res_sales, "新規見積作成")
+        self.assertContains(res_sales, "新規見積書")
         self.assertContains(
             res_sales,
             reverse("quotations:quotation_create") + f"?deal_id={self.deal_comp_a.pk}",
@@ -299,7 +299,7 @@ class QuotationWizardAndSearchTests(TestCase):
         self.client.force_login(self.viewer_u)
         res_viewer = self.client.get(deal_url)
         self.assertEqual(res_viewer.status_code, 200)
-        self.assertNotContains(res_viewer, "新規見積作成")
+        self.assertNotContains(res_viewer, "新規見積書")
 
     def test_header_edit_and_activity_form_preserve_and_accept_picker_selection(self):
         """ヘッダ編集での検索画面経由の会社/担当者更新と、活動作成・編集での見積検索連携を検証。"""
@@ -442,7 +442,7 @@ class QuotationWizardAndSearchTests(TestCase):
         self.assertNotContains(step3_fresh, "前回の残骸メモ")
 
     def test_quotation_detail_does_not_link_to_activity_create(self):
-        """見積詳細に「活動報告を書く」や activities/create/ へのリンクが出ないこと。"""
+        """見積詳細に「新規活動報告」や activities/create/ へのリンクが出ないこと。"""
         import re
 
         q_with_deal = create_quotation(
@@ -470,7 +470,7 @@ class QuotationWizardAndSearchTests(TestCase):
             )
             self.assertEqual(links, [])
             self.assertNotContains(detail_res, "関連する活動報告")
-            self.assertNotContains(detail_res, "活動報告を書く")
+            self.assertNotContains(detail_res, "新規活動報告")
 
     def test_top_nav_highlights_only_quotations_on_quotation_and_search_screens(self):
         """見積・請求画面およびその検索画面で上部ナビは「見積・請求」のみが強調表示されること。"""

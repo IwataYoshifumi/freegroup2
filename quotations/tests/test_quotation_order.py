@@ -719,9 +719,9 @@ class QuotationOrderStep4aTests(TestCase):
         with self.assertRaises(ValidationError):
             regenerate_order_receipt_pdf(q, self.sales_a)
 
-    def test_deal_won_lost_confirmation_and_amount_apply_integration(self):
-        """受注・失注後の案件連動確認（出る/出ない条件・権限・アーカイブ・close_deal日付型）と案件金額反映。"""
-        # 1. 失注案件に紐づく見積が受注 → 案件編集権限ありには「案件を受注にしますか」が出る
+    def test_deal_won_lost_no_auto_stage_change_and_amount_apply_integration(self):
+        """見積の受注・失注で案件ステージが自動変更されないこと（手動クローズ維持）と案件金額反映を検証。"""
+        # 1. 失注・オープン案件に紐づく見積を受注にしても、案件ステージは自動変更されず、見積詳細に提案バナーも出ない
         self.deal.stage = Stage.LOST
         self.deal.closed_at = date(2026, 12, 10)
         self.deal.lost_reason = "一時失注"
@@ -737,42 +737,45 @@ class QuotationOrderStep4aTests(TestCase):
             orderer_name="佐藤",
         )
         detail_url = reverse("quotations:quotation_detail", kwargs={"pk": q_jpy.pk})
-        close_won_url = reverse("deals:deal_close_won", kwargs={"pk": self.deal.pk})
 
-        # 閲覧のみ・帳票管理者（案件編集不可）には出ない
-        self.client.force_login(self.viewer_u)
-        self.assertNotContains(self.client.get(detail_url), close_won_url)
-        self.assertEqual(self.client.post(close_won_url, {"quotation_id": q_jpy.pk}).status_code, 403)
-        self.client.force_login(self.doc_admin_no_deal)
-        self.assertNotContains(self.client.get(detail_url), close_won_url)
+        self.deal.refresh_from_db()
+        self.assertEqual(self.deal.stage, Stage.LOST)
 
-        # 案件編集権限ありには出る → 押下すると close_deal（Date型）が呼ばれ lost_reason が消える
         self.client.force_login(self.sales_a)
         res_detail = self.client.get(detail_url)
-        self.assertContains(res_detail, "案件を受注にしますか")
-        self.assertContains(res_detail, close_won_url)
+        self.assertEqual(res_detail.status_code, 200)
+        self.assertNotContains(res_detail, "案件を受注にしますか")
 
-        res_close_won = self.client.post(
-            close_won_url,
-            {"quotation_id": str(q_jpy.pk), "next": detail_url},
-            follow=True,
-        )
-        self.assertRedirects(res_close_won, detail_url)
-        self.deal.refresh_from_db()
-        self.assertEqual(self.deal.stage, Stage.WON)
-        self.assertEqual(self.deal.closed_at, timezone.localtime(order_dt).date())
-        self.assertEqual(self.deal.lost_reason, "")
-        self.assertNotContains(res_close_won, close_won_url)  # 案件も受注になったので消える
-
-        # 2. 案件詳細に「受注した見積の合計を金額に反映」ボタン＋外貨注記＋既存の数値金額からの反映（§11.3）
+        # 案件側の専用クローズフォーム経由で手動受注するとステージが WON になる（amount は上書きされない）
         self.deal.amount = Decimal("50000")
         self.deal.save(update_fields=["amount"])
+        res_close = self.client.post(
+            reverse("deals:deal_close", kwargs={"pk": self.deal.pk}),
+            {
+                "stage": Stage.WON,
+                "closed_at": timezone.localtime(order_dt).date().isoformat(),
+                "lost_reason": "",
+            },
+            follow=True,
+        )
+        self.assertEqual(res_close.status_code, 200)
+        self.deal.refresh_from_db()
+        self.assertEqual(self.deal.stage, Stage.WON)
+        self.assertEqual(self.deal.lost_reason, "")
+        self.assertEqual(self.deal.amount, Decimal("50000"))
+
+        # 2. 案件詳細に「見積の合計を金額に反映」ボタン＋外貨注記＋失注・取消のみ除外での反映
         q_jpy_2 = self._create_finalized_quote(
-            deal=self.deal, currency="JPY", unit_price=Decimal("25000"), title="追加JPY見積"
+            deal=self.deal, currency="JPY", unit_price=Decimal("25000"), title="追加JPY確定見積"
         )
-        register_internal_quotation_order(
-            q_jpy_2, self.sales_a, order_channel=OrderChannel.PHONE
+        q_jpy_lost = self._create_finalized_quote(
+            deal=self.deal, currency="JPY", unit_price=Decimal("90000"), title="失注除外見積"
         )
+        lose_quotation(q_jpy_lost, self.sales_a, lost_reason="競合敗退")
+        q_jpy_cancel = self._create_finalized_quote(
+            deal=self.deal, currency="JPY", unit_price=Decimal("80000"), title="取消除外見積"
+        )
+        cancel_quotation(q_jpy_cancel, self.sales_a)
         q_usd = self._create_finalized_quote(deal=self.deal, currency="USD", unit_price=Decimal("500.00"))
         register_internal_quotation_order(
             q_usd, self.sales_a, order_channel=OrderChannel.OTHER
@@ -786,13 +789,15 @@ class QuotationOrderStep4aTests(TestCase):
 
         self.client.force_login(self.sales_a)
         res_deal = self.client.get(deal_detail_url)
-        self.assertContains(res_deal, "受注した見積の合計を金額に反映")
+        self.assertContains(res_deal, "見積もりの合計金額を反映")
         self.assertContains(res_deal, "円以外の見積があるため")
 
         res_apply = self.client.post(apply_url, {"next": deal_detail_url}, follow=True)
         self.assertRedirects(res_apply, deal_detail_url)
         self.deal.refresh_from_db()
         self.assertEqual(self.deal.amount, 125000)
+        # 差額がなくなった後は「見積もりの合計金額を反映」ボタンが非表示になること
+        self.assertNotContains(res_apply, "見積もりの合計金額を反映")
         amt_log = ActionLog.objects.filter(
             action="deal_amount_applied", object_id=str(self.deal.pk)
         ).first()
@@ -800,9 +805,9 @@ class QuotationOrderStep4aTests(TestCase):
         self.assertEqual(amt_log.data["old_amount"], "50000")
         self.assertEqual(amt_log.data["new_amount"], "125000")
 
-        # 3. 失注見積の「案件を失注にしますか」（他の有効見積あり→出ない／なし→出る・失注理由引継）
+        # 3. オープン案件に紐づく見積を失注・取消にしても、案件ステージは自動変更されず提案バナーも出ない
         open_deal = Deal.objects.create(
-            name="失注連動用オープン案件",
+            name="失注非連動オープン案件",
             company=self.company,
             owner=self.sales_a,
             stage=Stage.QUOTATION,
@@ -810,37 +815,9 @@ class QuotationOrderStep4aTests(TestCase):
         q1 = self._create_finalized_quote(deal=open_deal, title="見積1")
         q2 = self._create_finalized_quote(deal=open_deal, title="見積2")
         q1 = lose_quotation(q1, self.sales_a, lost_reason="予算見送り")
-        q1_detail = reverse("quotations:quotation_detail", kwargs={"pk": q1.pk})
-        close_lost_url = reverse("deals:deal_close_lost", kwargs={"pk": open_deal.pk})
-
-        # q2 が確定（有効）なので出ない
-        self.assertNotContains(self.client.get(q1_detail), close_lost_url)
-
-        # q2 を取消にすると有効見積がなくなり表示される
         cancel_quotation(q2, self.sales_a)
-        res_q1 = self.client.get(q1_detail)
-        self.assertContains(res_q1, "案件を失注にしますか")
-        self.assertContains(res_q1, close_lost_url)
-
-        res_close_lost = self.client.post(
-            close_lost_url,
-            {"quotation_id": str(q1.pk), "next": q1_detail},
-            follow=True,
-        )
-        self.assertRedirects(res_close_lost, q1_detail)
         open_deal.refresh_from_db()
-        self.assertEqual(open_deal.stage, Stage.LOST)
-        self.assertEqual(open_deal.lost_reason, "予算見送り")
-
-        # 4. アーカイブ済み案件ではボタンが出ず「案件がアーカイブされています」のみ出る
-        q3 = self._create_finalized_quote(deal=open_deal, title="見積3")
-        register_internal_quotation_order(q3, self.sales_a, order_channel=OrderChannel.FAX)
-        open_deal.is_archived = True
-        open_deal.save(update_fields=["is_archived"])
-        q3_detail = reverse("quotations:quotation_detail", kwargs={"pk": q3.pk})
-        res_arch = self.client.get(q3_detail)
-        self.assertContains(res_arch, "案件がアーカイブされています")
-        self.assertNotContains(res_arch, reverse("deals:deal_close_won", kwargs={"pk": open_deal.pk}))
-        self.client.post(reverse("deals:deal_close_won", kwargs={"pk": open_deal.pk}), {"quotation_id": str(q3.pk)})
-        open_deal.refresh_from_db()
-        self.assertEqual(open_deal.stage, Stage.LOST)
+        self.assertEqual(open_deal.stage, Stage.QUOTATION)
+        res_q1 = self.client.get(reverse("quotations:quotation_detail", kwargs={"pk": q1.pk}))
+        self.assertEqual(res_q1.status_code, 200)
+        self.assertNotContains(res_q1, "案件を失注にしますか")
