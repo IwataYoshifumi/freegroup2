@@ -879,6 +879,7 @@ def _append_document_items_and_totals_to_story(
                 qty_p = Paragraph("", s_num)
                 unit_p = Paragraph("", s_num)
                 amt_p = Paragraph("", s_num)
+                style_cmds.append(("SPAN", (0, row_idx), (-1, row_idx)))
             else:
                 line_amt = totals.line_amounts.get(it.id, it.amount)
                 qty_p = Paragraph(

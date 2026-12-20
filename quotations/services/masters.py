@@ -3,8 +3,10 @@
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Exists, Max, OuterRef
+from django.urls import reverse
 
 from actionlogs.models import ActionLog
+from quotations.currencies import format_currency_amount
 from quotations.models.bank_account import BankAccount
 from quotations.models.choices import TaxCategoryKind
 from quotations.models.company_profile import CompanyProfile
@@ -593,3 +595,48 @@ def reorder_bank_accounts(user, *, ordered_ids: list) -> list[BankAccount]:
                 data={"ordered_ids": [str(a.pk) for a in new_order]},
             )
     return new_order
+
+
+def serialize_item_master_detail(
+    item,
+    *,
+    show_cost: bool,
+    can_manage: bool = False,
+) -> dict:
+    """品目マスタ詳細モーダル用の辞書を組み立てる（原価・社内メモは権限時のみ）。"""
+    payload = {
+        "id": str(item.pk),
+        "name": item.name,
+        "maker_name": item.maker_name or "-",
+        "model_number": item.model_number or "-",
+        "category_name": item.category.name if item.category else "-",
+        "unit": item.unit or "-",
+        "currency": item.currency,
+        "currency_display": item.currency_display,
+        "standard_unit_price_display": (
+            format_currency_amount(item.standard_unit_price, item.currency)
+            if item.standard_unit_price is not None
+            else "-"
+        ),
+        "default_tax_category_name": (
+            item.default_tax_category.name if item.default_tax_category else "-"
+        ),
+        "sort_order": item.sort_order,
+        "is_active": bool(item.is_active),
+        "is_active_display": "有効" if item.is_active else "無効",
+        "can_view_cost": bool(show_cost),
+        "can_manage_item": bool(can_manage),
+        "edit_url": (
+            reverse("quotations:item_edit", kwargs={"pk": item.pk})
+            if can_manage
+            else ""
+        ),
+    }
+    if show_cost:
+        payload["standard_cost_unit_price_display"] = (
+            format_currency_amount(item.standard_cost_unit_price, item.currency)
+            if item.standard_cost_unit_price is not None
+            else "-"
+        )
+        payload["memo"] = item.memo or "-"
+    return payload

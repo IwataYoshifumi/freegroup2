@@ -1,11 +1,28 @@
 {% load back_tags %}
-<section class="app-card" style="padding: 20px;" aria-label="履歴">
-  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px;">
-    <h2 style="font-size: 16px; margin: 0; color: var(--app-text, #0f172a);">履歴</h2>
-    {% if history_has_more and history_url %}
-      <a class="app-btn app-btn--sm" href="{% append_back_url history_url back %}">すべて見る（全{{ history_total }}件）</a>
-    {% endif %}
-  </div>
+<section class="app-card" style="padding: {% if collapsible %}12px 20px{% else %}20px{% endif %};" aria-label="履歴">
+  {% if collapsible %}
+    <div class="app-collapsible qt-detail-collapsible" style="margin-top: 0;">
+      <button type="button"
+              class="app-collapsible__header"
+              data-action="toggle-collapsible"
+              aria-expanded="false">
+        <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+        <span>履歴</span>
+      </button>
+      <div class="app-collapsible-body" style="margin-top: 10px;">
+        {% if history_has_more and history_url %}
+          <div style="display: flex; justify-content: flex-end; margin-bottom: 8px;">
+            <a class="app-btn app-btn--sm" href="{% append_back_url history_url back %}">すべて見る（全{{ history_total }}件）</a>
+          </div>
+        {% endif %}
+  {% else %}
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px;">
+      <h2 style="font-size: 16px; margin: 0; color: var(--app-text, #0f172a);">履歴</h2>
+      {% if history_has_more and history_url %}
+        <a class="app-btn app-btn--sm" href="{% append_back_url history_url back %}">すべて見る（全{{ history_total }}件）</a>
+      {% endif %}
+    </div>
+  {% endif %}
 
   <div class="app-table-wrapper">
     <table class="app-table" style="width: 100%; font-size: 14px; color: var(--app-text, #0f172a);">
@@ -35,4 +52,9 @@
       </tbody>
     </table>
   </div>
+
+  {% if collapsible %}
+      </div>
+    </div>
+  {% endif %}
 </section>

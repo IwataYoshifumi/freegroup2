@@ -64,6 +64,7 @@ from quotations.services import (
     save_company_profile,
     save_item,
     save_item_category,
+    serialize_item_master_detail,
     switch_default_bank_account,
     toggle_bank_account_active,
 )
@@ -748,7 +749,7 @@ class ItemListView(ItemViewPermissionMixin, ListView):
 
 
 class ItemDetailView(ItemViewPermissionMixin, DetailView):
-    """品目詳細画面（§5.9）。"""
+    """品目詳細画面（通常HTMLおよびモーダル用JSON応答、§5.9）。"""
 
     model = Item
     template_name = "quotations/masters/item_detail.html"
@@ -758,6 +759,31 @@ class ItemDetailView(ItemViewPermissionMixin, DetailView):
         return Item.objects.select_related(
             "category", "default_tax_category", "created_by", "updated_by"
         )
+
+    def get(self, request, *args, **kwargs):
+        accept = request.headers.get("Accept", "")
+        is_ajax = (
+            request.headers.get("x-requested-with") == "XMLHttpRequest"
+            or "application/json" in accept
+        )
+        if is_ajax:
+            self.object = self.get_object()
+            target_quotation, target_invoice = _resolve_item_search_target(request)
+            show_cost = (
+                can_view_item_cost(request.user)
+                and target_invoice is None
+                and (
+                    target_quotation is None
+                    or can_view_cost(request.user, target_quotation)
+                )
+            )
+            payload = serialize_item_master_detail(
+                self.object,
+                show_cost=show_cost,
+                can_manage=can_manage_item(request.user),
+            )
+            return JsonResponse({"ok": True, "item": payload})
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

@@ -26,6 +26,7 @@ ACTION_LABELS: dict[str, str] = {
     "quotation_deal_linked": "案件を変更",
     "quotation_order_cancelled": "受注を取り消し",
     "quotation_order_receipt_regenerated": "注文書PDFを再生成",
+    "quotation_master_prices_refreshed": "マスタ価格を明細へ反映",
     "invoice_created": "請求書を作成",
     "invoice_finalized": "請求書を確定",
     "invoice_unfinalized": "請求書の確定を戻す",

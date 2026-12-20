@@ -4,7 +4,7 @@
 {% block title %}{{ quotation.title }} — 見積書詳細 — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="max-width: 1080px; margin-left: 0; margin-right: auto; width: 100%;">
+<div style="max-width: 1400px; margin-left: 0; margin-right: auto; width: 100%;">
   <div style="margin-bottom: 16px;">
     <div class="app-page-header" style="margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -220,17 +220,31 @@
           <i class="bi bi-pencil-fill"></i>
         </a>
       {% endif %}
-      {% if actions.archive and not quotation.is_archived %}
-        <div style="margin: 0 0 0 auto;">
-          <button type="button"
-                  class="qt-detail-card-icon-btn"
-                  data-action="open-modal"
-                  data-target="archiveConfirmModal"
-                  title="アーカイブ"
-                  aria-label="アーカイブ">
-            <i class="bi bi-archive-fill" aria-hidden="true"></i>
-          </button>
-        </div>
+      {% if not quotation.is_archived %}
+        {% if can_edit and perms.attachments.add_attachment or actions.archive %}
+          <div style="margin: 0 0 0 auto; display: flex; align-items: center; gap: 4px;">
+            {% if can_edit and perms.attachments.add_attachment %}
+              <button type="button"
+                      class="qt-detail-card-icon-btn"
+                      data-action="open-modal"
+                      data-target="attachmentUploadModal"
+                      title="ファイルをアップロード"
+                      aria-label="ファイルをアップロード">
+                <i class="bi bi-file-earmark-plus-fill" aria-hidden="true"></i>
+              </button>
+            {% endif %}
+            {% if actions.archive %}
+              <button type="button"
+                      class="qt-detail-card-icon-btn"
+                      data-action="open-modal"
+                      data-target="archiveConfirmModal"
+                      title="アーカイブ"
+                      aria-label="アーカイブ">
+                <i class="bi bi-archive-fill" aria-hidden="true"></i>
+              </button>
+            {% endif %}
+          </div>
+        {% endif %}
       {% endif %}
     </div>
 
@@ -422,6 +436,79 @@
         </dl>
       </div>
     </div>
+
+    {# 添付ファイル（1件以上または改訂元添付がある場合のみ基本情報枠に表示、他の折りたたみUIと統一、§12.2 / §6.6） #}
+    {% if attachment_rows or source_attachments %}
+      <div class="app-collapsible qt-detail-collapsible" aria-label="添付ファイル">
+        <button type="button"
+                class="app-collapsible__header"
+                data-action="toggle-collapsible"
+                aria-expanded="false">
+          <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+          <span>添付ファイル{% if attachment_rows %}（{{ attachment_rows|length }}件）{% endif %}</span>
+        </button>
+        <div class="app-collapsible-body" style="margin-top: 6px;">
+          {% if attachment_rows %}
+            <div class="app-table-wrapper">
+              <table class="app-table" style="width: 100%; font-size: 13px;">
+                <thead>
+                  <tr>
+                    <th>ファイル名</th>
+                    <th>種別・メモ</th>
+                    <th>アップロード者</th>
+                    <th>日時</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for row in attachment_rows %}
+                    <tr>
+                      <td>
+                        {% include "attachments/_preview_icon.html" with attachment=row.attachment %}
+                      </td>
+                      <td>
+                        {% if row.attachment.auto_generated_kind %}
+                          <span class="app-badge app-badge--neutral">{{ row.attachment.get_auto_generated_kind_display }}</span>
+                          {% if row.version_badge == "最新" %}
+                            <span class="app-badge" style="background: #dcfce7; color: #166534; font-weight: 700;">最新</span>
+                          {% elif row.version_badge == "旧版" %}
+                            <span class="app-badge" style="background: #f1f5f9; color: #64748b; font-weight: 500;">旧版</span>
+                          {% endif %}
+                        {% endif %}
+                        {{ row.attachment.memo|default:"-" }}
+                      </td>
+                      <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
+                      <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
+                      <td>
+                        {% if quotation.is_archived %}
+                          {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=False next_url=request.get_full_path %}
+                        {% else %}
+                          {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
+                        {% endif %}
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% endif %}
+
+          {% if source_attachments %}
+            <div style="{% if attachment_rows %}margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--app-border, #e2e8f0);{% endif %}">
+              <h4 style="font-size: 13px; font-weight: 700; margin: 0 0 8px;">改訂元の添付ファイル</h4>
+              <ul style="margin: 0; padding-left: 18px; font-size: 13px;">
+                {% for att in source_attachments %}
+                  <li>
+                    {% include "attachments/_preview_icon.html" with attachment=att %}
+                    {% if att.memo %}（{{ att.memo }}）{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
   </section>
 
   {# 明細（階層表示・下書き＆編集権限ありなら編集リンク付き）＋合計・原価 #}
@@ -451,16 +538,16 @@
         <thead>
           <tr>
             <th>種別</th>
-            <th>品名・項目</th>
-            <th style="text-align: right;">数量</th>
-            <th>単位</th>
-            <th style="text-align: right;">単価</th>
-            <th style="text-align: right;">金額</th>
-            <th>税区分</th>
+            <th style="min-width: 240px;">品名・項目</th>
+            <th style="text-align: right; white-space: nowrap;">数量</th>
+            <th style="white-space: nowrap;">単位</th>
+            <th style="text-align: right; white-space: nowrap;">単価</th>
+            <th style="text-align: right; white-space: nowrap;">金額</th>
+            <th style="white-space: nowrap;">税区分</th>
             {% if can_view_cost %}
-              <th style="text-align: right;">仕入れ単価</th>
-              <th style="text-align: right;">仕入れ金額</th>
-              <th style="text-align: right;">粗利率</th>
+              <th style="text-align: right; white-space: nowrap;">仕入れ単価</th>
+              <th style="text-align: right; white-space: nowrap;">仕入れ金額</th>
+              <th style="text-align: right; white-space: nowrap;">粗利率</th>
             {% endif %}
           </tr>
         </thead>
@@ -533,31 +620,25 @@
               <td>
                 {% if row.item.item_type == 'detail' %}{{ row.item.unit|default:"-" }}{% else %}-{% endif %}
               </td>
-              <td style="text-align: right;">{{ row.unit_price_display|default:"-" }}</td>
-              <td style="text-align: right; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+              <td style="text-align: right; white-space: nowrap;">{{ row.unit_price_display|default:"-" }}</td>
+              <td style="text-align: right; white-space: nowrap; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
                 {{ row.amount_display|default:"-" }}
               </td>
-              <td>{{ row.item.tax_category.name|default:"-" }}</td>
+              <td style="white-space: nowrap;">{{ row.item.tax_category.name|default:"-" }}</td>
               {% if can_view_cost %}
-                <td style="text-align: right;">{{ row.cost_unit_price_display|default:"-" }}</td>
-                <td style="text-align: right; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                <td style="text-align: right; white-space: nowrap;">{{ row.cost_unit_price_display|default:"-" }}</td>
+                <td style="text-align: right; white-space: nowrap; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
                   {% if row.item.item_type == 'heading' %}
                     {{ row.heading_cost_subtotal_display|default:"-" }}
-                    {% if row.heading_has_missing_cost %}
-                      <span class="app-badge app-badge--warning" style="margin-left: 4px; font-weight: 500;">未入力あり</span>
-                    {% endif %}
                   {% else %}
                     {{ row.cost_amount_display|default:"-" }}
                   {% endif %}
                 </td>
-                <td style="text-align: right; {% if row.is_negative_margin or row.heading_is_gross_profit_negative %}color: #dc2626; font-weight: 700;{% endif %}">
+                <td style="text-align: right; white-space: nowrap; {% if row.is_negative_margin or row.heading_is_gross_profit_negative %}color: #dc2626; font-weight: 700;{% endif %}">
                   {% if row.item.item_type == 'heading' %}
-                    <div style="font-weight: 700;">
+                    <span style="font-weight: 700;">
                       {% if row.heading_gross_margin_rate is not None %}{{ row.heading_gross_margin_rate }}%{% else %}-{% endif %}
-                    </div>
-                    <div style="font-size: 12px; font-weight: 500; {% if row.heading_is_gross_profit_negative %}color: #dc2626;{% else %}color: var(--app-text, #0f172a);{% endif %}">
-                      粗利 {{ row.heading_gross_profit_display }}
-                    </div>
+                    </span>
                   {% elif row.item.margin_rate is not None %}
                     {{ row.item.margin_rate }}%
                     {% if row.is_negative_margin %}（逆ざや）{% endif %}
@@ -584,80 +665,7 @@
     {% include "quotations/_document_totals_notes.html" with status=quotation.status tax_breakdown=tax_breakdown can_view_cost=can_view_cost cost_info=cost_info %}
   </section>
 
-  {# 添付ファイルセクション（§12.2 / §6.6） #}
-  <section class="app-card" style="padding: 20px;">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-      <h2 style="font-size: 16px; margin: 0;">添付ファイル</h2>
-      {% if can_edit and not quotation.is_archived and perms.attachments.add_attachment %}
-        <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="attachmentUploadModal">ファイルをアップロード</button>
-      {% endif %}
-    </div>
-
-    <div class="app-table-wrapper">
-      <table class="app-table" style="width: 100%; font-size: 13px;">
-        <thead>
-          <tr>
-            <th>ファイル名</th>
-            <th>種別・メモ</th>
-            <th>アップロード者</th>
-            <th>日時</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in attachment_rows %}
-            <tr>
-              <td>
-                {% include "attachments/_preview_icon.html" with attachment=row.attachment %}
-              </td>
-              <td>
-                {% if row.attachment.auto_generated_kind %}
-                  <span class="app-badge app-badge--neutral">{{ row.attachment.get_auto_generated_kind_display }}</span>
-                  {% if row.version_badge == "最新" %}
-                    <span class="app-badge" style="background: #dcfce7; color: #166534; font-weight: 700;">最新</span>
-                  {% elif row.version_badge == "旧版" %}
-                    <span class="app-badge" style="background: #f1f5f9; color: #64748b; font-weight: 500;">旧版</span>
-                  {% endif %}
-                {% endif %}
-                {{ row.attachment.memo|default:"-" }}
-              </td>
-              <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
-              <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
-              <td>
-                {% if quotation.is_archived %}
-                  {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=False next_url=request.get_full_path %}
-                {% else %}
-                  {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
-                {% endif %}
-              </td>
-            </tr>
-          {% empty %}
-            <tr>
-              <td colspan="5" style="text-align: center; color: var(--app-muted, #64748b);">
-                添付ファイルはありません。
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-
-    {% if source_attachments %}
-      <div style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--app-border, #e2e8f0);">
-        <h3 style="font-size: 14px; margin: 0 0 8px;">改訂元の添付ファイル</h3>
-        <ul style="margin: 0; padding-left: 18px; font-size: 13px;">
-          {% for att in source_attachments %}
-            <li>
-              {% include "attachments/_preview_icon.html" with attachment=att %}
-              {% if att.memo %}（{{ att.memo }}）{% endif %}
-            </li>
-          {% endfor %}
-        </ul>
-      </div>
-    {% endif %}
-  </section>
-
-  {% include "quotations/_document_history_section.html" %}
+  {% include "quotations/_document_history_section.html" with collapsible=True %}
 </div>
 
 {% if can_edit and perms.attachments.add_attachment %}

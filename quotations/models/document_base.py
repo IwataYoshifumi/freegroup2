@@ -107,8 +107,8 @@ class DocumentItemBase(models.Model):
         if it == DocumentItemType.DETAIL:
             if self.quantity is None or self.quantity <= Decimal("0"):
                 errors["quantity"] = "明細行の数量は 0 より大きい値を入力してください。"
-            if self.unit_price is None or self.unit_price < Decimal("0"):
-                errors["unit_price"] = "明細行の単価は 0 以上を入力してください。"
+            if self.unit_price is None:
+                errors["unit_price"] = "明細行の単価を入力してください。"
             if self.tax_category_id is None:
                 errors["tax_category"] = "明細行には税区分が必須です。"
             return

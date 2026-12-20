@@ -1,6 +1,7 @@
 """見積明細の Misoca 風直接編集画面および行単位自動保存ビュー（§5.5 / §5.6 / §7.1〜7.8 / §16.1）。"""
 
 import json
+import uuid
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
@@ -32,13 +33,20 @@ from quotations.models import (
     QuotationStatus,
     TaxCategory,
 )
-from quotations.permissions import can_edit_quotation, can_view_cost, can_view_item_list
+from quotations.permissions import (
+    can_edit_quotation,
+    can_manage_item,
+    can_view_cost,
+    can_view_item_cost,
+    can_view_item_list,
+)
 from quotations.services import (
     add_overhead_item,
     add_quotation_item,
     add_quotation_item_from_catalog,
     build_item_category_tree_rows,
     build_quotation_item_tree_rows,
+    bulk_refresh_quotation_item_prices,
     bulk_update_margin_rate,
     calc_cost_amount,
     calculate_document_totals,
@@ -47,10 +55,13 @@ from quotations.services import (
     has_item_price_changed,
     refresh_quotation_item_price,
     reorder_quotation_items,
+    serialize_item_master_detail,
     update_quotation_item,
 )
 from quotations.services.quotation_items import normalize_document_item_unit
 from quotations.views.quotation_views import _QuotationObjectMixin
+
+INITIAL_EMPTY_ITEM_ROWS = 10
 
 
 def _is_ajax_request(request) -> bool:
@@ -73,6 +84,160 @@ def _extract_post_data(request):
         except (ValueError, UnicodeDecodeError):
             return {}
     return request.POST
+
+
+def _extract_bulk_item_ids_payload(request) -> list:
+    """JSON または form POST から item_ids リストを取り出す。"""
+    if (request.content_type or "").startswith("application/json"):
+        try:
+            raw = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            raw = {}
+        if isinstance(raw, dict):
+            val = raw.get("item_ids") or []
+            return val if isinstance(val, list) else []
+        return []
+    return [x for x in request.POST.getlist("item_ids") if x]
+
+
+def _resolve_catalog_item_for_quotation(data, quotation) -> Item | None:
+    """POST データに catalog_item_id がある場合、有効かつ同通貨の Item を返す。"""
+    catalog_item_id = (data.get("catalog_item_id") or "").strip()
+    if not catalog_item_id:
+        return None
+    try:
+        uuid.UUID(catalog_item_id)
+    except (ValueError, TypeError, AttributeError):
+        raise ValidationError("有効な品目が指定されていません。")
+
+    catalog_item = Item.objects.filter(pk=catalog_item_id).first()
+    if catalog_item is None or not catalog_item.is_active:
+        raise ValidationError("無効または存在しない品目は選択できません。")
+    if catalog_item.currency != quotation.currency:
+        raise ValidationError(
+            f"品目の通貨（{catalog_item.currency}）が見積書の通貨（{quotation.currency}）と異なります。"
+        )
+    return catalog_item
+
+
+def _master_link_meta_for_row(row: QuotationItem, *, can_view_item_flag: bool) -> dict:
+    """明細行の品目マスタ連携情報（詳細URL・表示用メタ）を返す。"""
+    is_linked = bool(
+        row.item_type == DocumentItemType.DETAIL
+        and not row.is_overhead
+        and row.item_id is not None
+    )
+    catalog = row.item if is_linked else None
+    return {
+        "has_master_item": is_linked,
+        "master_item_id": str(catalog.pk) if catalog is not None else "",
+        "master_item_name": catalog.name if catalog is not None else "",
+        "master_item_model_number": catalog.model_number if catalog is not None else "",
+        "master_item_is_active": bool(catalog.is_active) if catalog is not None else False,
+        "master_item_detail_url": (
+            reverse("quotations:item_detail", kwargs={"pk": catalog.pk})
+            if catalog is not None and can_view_item_flag
+            else ""
+        ),
+    }
+
+
+def _build_master_price_diff_payload(quotation, *, can_view_cost_flag: bool) -> dict:
+    """品目マスタ連携行の現在価格と最新マスタ価格の差分一覧を組み立てる。"""
+    tree_rows = build_quotation_item_tree_rows(quotation)
+    linked_rows = []
+    unlinked_count = 0
+    diff_count = 0
+    currency_mismatch_count = 0
+    up_to_date_count = 0
+
+    for row_no, tr in enumerate(tree_rows, start=1):
+        it = tr.item
+        if it.item_type != DocumentItemType.DETAIL or it.is_overhead:
+            continue
+        if it.item_id is None:
+            unlinked_count += 1
+            continue
+
+        catalog = it.item
+        currency_mismatch = catalog.currency != quotation.currency
+        unit_diff = (
+            not currency_mismatch
+            and catalog.standard_unit_price is not None
+            and it.unit_price != catalog.standard_unit_price
+        )
+        cost_diff = bool(
+            can_view_cost_flag
+            and not currency_mismatch
+            and catalog.standard_cost_unit_price is not None
+            and it.cost_unit_price != catalog.standard_cost_unit_price
+        )
+        has_diff = bool(unit_diff or cost_diff)
+        selectable = bool(not currency_mismatch and has_diff)
+        default_checked = selectable
+
+        if currency_mismatch:
+            currency_mismatch_count += 1
+        elif has_diff:
+            diff_count += 1
+        else:
+            up_to_date_count += 1
+
+        entry = {
+            "id": str(it.pk),
+            "row_no": row_no,
+            "name": it.name,
+            "master_item_id": str(catalog.pk),
+            "master_item_name": catalog.name,
+            "master_model_number": catalog.model_number or "",
+            "master_is_active": bool(catalog.is_active),
+            "item_currency": catalog.currency,
+            "quotation_currency": quotation.currency,
+            "currency_mismatch": currency_mismatch,
+            "unit_diff": unit_diff,
+            "has_diff": has_diff,
+            "selectable": selectable,
+            "default_checked": default_checked,
+            "current_unit_price_display": (
+                format_currency_amount(it.unit_price, quotation.currency)
+                if it.unit_price is not None
+                else "未設定"
+            ),
+            "master_unit_price_display": (
+                format_currency_amount(catalog.standard_unit_price, catalog.currency)
+                if catalog.standard_unit_price is not None
+                else "変更なし（マスタ未設定）"
+            ),
+        }
+        if can_view_cost_flag:
+            entry["cost_diff"] = cost_diff
+            entry["current_cost_unit_price_display"] = (
+                format_currency_amount(it.cost_unit_price, quotation.currency)
+                if it.cost_unit_price is not None
+                else "未設定"
+            )
+            entry["master_cost_unit_price_display"] = (
+                format_currency_amount(
+                    catalog.standard_cost_unit_price, catalog.currency
+                )
+                if catalog.standard_cost_unit_price is not None
+                else "変更なし（マスタ未設定）"
+            )
+        linked_rows.append(entry)
+
+    return {
+        "ok": True,
+        "quotation_currency": quotation.currency,
+        "can_view_cost": can_view_cost_flag,
+        "rows": linked_rows,
+        "summary": {
+            "linked_count": len(linked_rows),
+            "diff_count": diff_count,
+            "currency_mismatch_count": currency_mismatch_count,
+            "up_to_date_count": up_to_date_count,
+            "unlinked_count": unlinked_count,
+        },
+    }
 
 
 def _format_form_errors_text(form: QuotationItemForm) -> str:
@@ -359,6 +524,7 @@ def _serialize_row_payload(
     *,
     totals_line_amounts: dict,
     can_view_cost_flag: bool,
+    can_view_item_flag: bool = False,
 ) -> dict:
     """保存後の 1 行分の表示値・入力値・操作 URL を JSON で返す（原価は can_view_cost のみ）。"""
     dec_places = get_currency_decimal_places(quotation.currency)
@@ -376,6 +542,7 @@ def _serialize_row_payload(
     else:
         amount_display = ""
 
+    master_meta = _master_link_meta_for_row(row, can_view_item_flag=can_view_item_flag)
     payload = {
         "id": str(row.pk),
         "item_type": row.item_type,
@@ -393,6 +560,7 @@ def _serialize_row_payload(
         "amount_display": amount_display,
         "is_overhead": bool(row.is_overhead),
         "has_price_changed": has_item_price_changed(row),
+        **master_meta,
         "edit_url": reverse(
             "quotations:quotation_item_edit",
             kwargs={"pk": quotation.pk, "item_pk": row.pk},
@@ -407,6 +575,10 @@ def _serialize_row_payload(
         ),
         "delete_url": reverse(
             "quotations:quotation_item_delete",
+            kwargs={"pk": quotation.pk, "item_pk": row.pk},
+        ),
+        "refresh_price_url": reverse(
+            "quotations:quotation_item_refresh_price",
             kwargs={"pk": quotation.pk, "item_pk": row.pk},
         ),
     }
@@ -450,6 +622,7 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
     """明細編集画面のコンテキストを構築する。"""
     can_edit_items = quotation.status == QuotationStatus.DRAFT
     can_view_cost_flag = can_view_cost(request.user, quotation)
+    can_view_item_flag = can_view_item_list(request.user)
     dec_places = get_currency_decimal_places(quotation.currency)
     prev_margin_rate = get_previous_detail_margin_rate(quotation)
 
@@ -638,6 +811,7 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
                 "descendant_count": desc_cnt,
                 "has_children": desc_cnt > 0,
                 "has_price_changed": can_edit_items and has_item_price_changed(it),
+                **_master_link_meta_for_row(it, can_view_item_flag=can_view_item_flag),
                 "edit_url": reverse(
                     "quotations:quotation_item_edit",
                     kwargs={"pk": quotation.pk, "item_pk": it.pk},
@@ -719,12 +893,20 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
         "item_add_url": reverse("quotations:quotation_item_add", kwargs={"pk": quotation.pk}),
         "bulk_move_url": reverse("quotations:quotation_item_bulk_move", kwargs={"pk": quotation.pk}),
         "reorder_url": reverse("quotations:quotation_item_reorder", kwargs={"pk": quotation.pk}),
+        "bulk_refresh_price_url": reverse(
+            "quotations:quotation_item_bulk_refresh_price",
+            kwargs={"pk": quotation.pk},
+        ),
         "pick_item_search_url": pick_item_search_url,
         "item_suggest_url": item_suggest_url,
         "show_quotation_item_tools": True,
         "rows": rows,
+        "initial_empty_rows": (
+            range(INITIAL_EMPTY_ITEM_ROWS) if (can_edit_items and not rows) else ()
+        ),
         "can_edit_items": can_edit_items,
         "can_view_cost": can_view_cost_flag,
+        "can_view_item_list": can_view_item_flag,
         "can_edit_deal_header": can_edit_quotation(request.user, quotation) and can_edit_items,
         "active_taxes": active_taxes,
         "item_categories": build_item_category_tree_rows(active_only=True),
@@ -750,8 +932,15 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
     }
 
 
-def _row_matches_submitted(row: QuotationItem, cd: dict, edited_field: str) -> bool:
+def _row_matches_submitted(
+    row: QuotationItem,
+    cd: dict,
+    edited_field: str,
+    catalog_item: Item | None = None,
+) -> bool:
     """送信された値が DB の現在の行内容と同一（変更なし）か判定する。"""
+    if catalog_item is not None and catalog_item.id != row.item_id:
+        return False
     if edited_field == "margin_rate":
         return False
     if row.item_type != cd["item_type"]:
@@ -787,6 +976,9 @@ def _save_item_edit(
     row: QuotationItem,
     form: QuotationItemForm,
     user,
+    *,
+    catalog_item: Item | None = None,
+    can_view_cost_flag: bool = True,
 ) -> QuotationItem:
     """QuotationItemForm の cleaned_data を用いて update_quotation_item を呼ぶ。"""
     cd = form.cleaned_data
@@ -825,6 +1017,9 @@ def _save_item_edit(
         )
 
     recalc_from_margin = form.compute_recalc_from_margin()
+    cost_val = cd["cost_unit_price"]
+    if catalog_item is not None and not can_view_cost_flag and cost_val is None:
+        cost_val = catalog_item.standard_cost_unit_price
     kwargs = {
         "parent": cd["parent"],
         "item_type": item_type,
@@ -832,9 +1027,13 @@ def _save_item_edit(
         "quantity": cd["quantity"],
         "unit": cd["unit"],
         "tax_category": cd["tax_category"],
-        "cost_unit_price": cd["cost_unit_price"],
+        "cost_unit_price": cost_val,
         "note": cd["note"],
     }
+    if catalog_item is not None:
+        kwargs["item"] = catalog_item
+        kwargs["item_unit_price"] = catalog_item.standard_unit_price
+        kwargs["item_cost_unit_price"] = catalog_item.standard_cost_unit_price
     if recalc_from_margin:
         kwargs["margin_rate"] = cd["margin_rate"]
     else:
@@ -921,6 +1120,18 @@ class QuotationItemAddView(_QuotationObjectMixin, View):
             recalc_from_margin = form.compute_recalc_from_margin()
             add_unit_price = None if recalc_from_margin else cd.get("unit_price")
             try:
+                catalog_item = (
+                    _resolve_catalog_item_for_quotation(data, quotation)
+                    if cd["item_type"] == DocumentItemType.DETAIL
+                    else None
+                )
+                add_cost_unit_price = cd.get("cost_unit_price")
+                if (
+                    catalog_item is not None
+                    and not can_view_cost_flag
+                    and add_cost_unit_price is None
+                ):
+                    add_cost_unit_price = catalog_item.standard_cost_unit_price
                 with transaction.atomic():
                     new_row = add_quotation_item(
                         quotation,
@@ -933,9 +1144,20 @@ class QuotationItemAddView(_QuotationObjectMixin, View):
                         unit_price=add_unit_price,
                         amount=cd.get("amount"),
                         tax_category=cd.get("tax_category"),
-                        cost_unit_price=cd.get("cost_unit_price"),
+                        cost_unit_price=add_cost_unit_price,
                         margin_rate=cd.get("margin_rate"),
                         note=cd.get("note") or "",
+                        item=catalog_item,
+                        item_unit_price=(
+                            catalog_item.standard_unit_price
+                            if catalog_item is not None
+                            else None
+                        ),
+                        item_cost_unit_price=(
+                            catalog_item.standard_cost_unit_price
+                            if catalog_item is not None
+                            else None
+                        ),
                     )
                     if after_item is not None:
                         target_pid = target_parent.id if target_parent is not None else None
@@ -980,6 +1202,7 @@ class QuotationItemAddView(_QuotationObjectMixin, View):
                             new_row,
                             totals_line_amounts=summary_data["totals"].line_amounts,
                             can_view_cost_flag=can_view_cost_flag,
+                            can_view_item_flag=can_view_item_list(request.user),
                         ),
                         "heading_subtotals": summary_data["heading_subtotals"],
                         "totals": summary_data["totals_payload"],
@@ -1052,7 +1275,16 @@ class QuotationItemEditView(_QuotationObjectMixin, View):
         )
         if form.is_valid():
             new_type = form.cleaned_data["item_type"]
-            if (
+            catalog_item = None
+            catalog_error = None
+            if new_type == DocumentItemType.DETAIL and not row.is_overhead:
+                try:
+                    catalog_item = _resolve_catalog_item_for_quotation(data, quotation)
+                except ValidationError as exc:
+                    catalog_error = exc
+            if catalog_error is not None:
+                apply_validation_error_to_form(form, catalog_error)
+            elif (
                 row.item_type == DocumentItemType.HEADING
                 and new_type != DocumentItemType.HEADING
                 and row.children.exists()
@@ -1061,7 +1293,9 @@ class QuotationItemEditView(_QuotationObjectMixin, View):
                     "item_type",
                     "子項目を持つ見出し行の行種別は変更できません。先に子項目を移動または削除してください。",
                 )
-            elif _row_matches_submitted(row, form.cleaned_data, edited_field):
+            elif _row_matches_submitted(
+                row, form.cleaned_data, edited_field, catalog_item=catalog_item
+            ):
                 if quotation.status != QuotationStatus.DRAFT:
                     err = "確定済みの見積書の明細は変更できません。"
                     if is_ajax:
@@ -1079,7 +1313,14 @@ class QuotationItemEditView(_QuotationObjectMixin, View):
                     != row.parent_id
                 )
                 try:
-                    updated = _save_item_edit(quotation, row, form, request.user)
+                    updated = _save_item_edit(
+                        quotation,
+                        row,
+                        form,
+                        request.user,
+                        catalog_item=catalog_item,
+                        can_view_cost_flag=can_view_cost_flag,
+                    )
                     if is_ajax:
                         summary_data = _serialize_summary_payload(
                             quotation, can_view_cost_flag=can_view_cost_flag
@@ -1093,6 +1334,7 @@ class QuotationItemEditView(_QuotationObjectMixin, View):
                                 updated,
                                 totals_line_amounts=summary_data["totals"].line_amounts,
                                 can_view_cost_flag=can_view_cost_flag,
+                                can_view_item_flag=can_view_item_list(request.user),
                             ),
                             "heading_subtotals": summary_data["heading_subtotals"],
                             "totals": summary_data["totals_payload"],
@@ -1446,28 +1688,111 @@ class QuotationItemPickCatalogView(_QuotationObjectMixin, View):
 
 
 class QuotationItemRefreshPriceView(_QuotationObjectMixin, View):
-    """品目の単価・仕入れ単価の更新確認画面および実行（§7.7 / §16.1 #5-3）。"""
+    """品目の単価・仕入れ単価の更新確認画面および実行（HTML / AJAX JSON 両対応、§7.7 / §16.1 #5-3）。"""
 
     required_permission_func = staticmethod(can_edit_quotation)
     template_name = "quotations/quotations/quotation_item_refresh_price.html"
 
     def get(self, request, pk, item_pk):
-        quotation = self.get_quotation(pk)
+        is_ajax = _is_ajax_request(request)
+        try:
+            quotation = self.get_quotation(pk)
+        except PermissionDenied as exc:
+            if is_ajax:
+                return JsonResponse(
+                    {"ok": False, "error": str(exc) or "この見積書を編集する権限がありません。"},
+                    status=403,
+                )
+            raise
+
         row = get_object_or_404(
-            QuotationItem.objects.select_related("item"), pk=item_pk, quotation=quotation
+            QuotationItem.objects.select_related(
+                "item", "item__category", "item__default_tax_category"
+            ),
+            pk=item_pk,
+            quotation=quotation,
         )
         if quotation.status != QuotationStatus.DRAFT:
-            messages.error(request, "確定済みの見積書の単価は更新できません。")
+            err = "確定済みの見積書の単価は更新できません。"
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": err}, status=400)
+            messages.error(request, err)
             return redirect(_build_items_url(request, quotation, anchor_item_id=row.pk))
         if row.item_id is None:
-            messages.error(request, "品目と紐づいていない行の単価は更新できません。")
+            err = "品目と紐づいていない行の単価は更新できません。"
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": err}, status=400)
+            messages.error(request, err)
             return redirect(_build_items_url(request, quotation, anchor_item_id=row.pk))
         if row.item.currency != quotation.currency:
-            messages.error(request, "品目の通貨が見積書の通貨と異なるため単価を更新できません。")
+            err = "品目の通貨が見積書の通貨と異なるため単価を更新できません。"
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": err}, status=400)
+            messages.error(request, err)
             return redirect(_build_items_url(request, quotation, anchor_item_id=row.pk))
 
         catalog = row.item
         can_view_cost_flag = can_view_cost(request.user, quotation)
+        current_unit_disp = (
+            format_currency_amount(row.unit_price, quotation.currency)
+            if row.unit_price is not None
+            else "未設定"
+        )
+        new_unit_disp = (
+            format_currency_amount(catalog.standard_unit_price, quotation.currency)
+            if catalog.standard_unit_price is not None
+            else "変更なし（品目側が空）"
+        )
+        current_cost_disp = (
+            (
+                format_currency_amount(row.cost_unit_price, quotation.currency)
+                if row.cost_unit_price is not None
+                else "未設定"
+            )
+            if can_view_cost_flag
+            else ""
+        )
+        new_cost_disp = (
+            (
+                format_currency_amount(
+                    catalog.standard_cost_unit_price, quotation.currency
+                )
+                if catalog.standard_cost_unit_price is not None
+                else "変更なし（品目側が空）"
+            )
+            if can_view_cost_flag
+            else ""
+        )
+
+        if is_ajax:
+            show_master_cost = bool(
+                can_view_cost_flag and can_view_item_cost(request.user)
+            )
+            payload = {
+                "ok": True,
+                "warning_message": "手で直した単価が品目の値で上書きされます。内容を確認のうえ実行してください。",
+                "item_id": str(row.pk),
+                "row_name": row.name,
+                "catalog_name": catalog.name,
+                "catalog_model_number": catalog.model_number or "",
+                "currency": quotation.currency,
+                "current_unit_price_display": current_unit_disp,
+                "new_unit_price_display": new_unit_disp,
+                "can_view_cost": can_view_cost_flag,
+                "item": serialize_item_master_detail(
+                    catalog,
+                    show_cost=show_master_cost,
+                    can_manage=can_manage_item(request.user),
+                ),
+                "post_url": reverse(
+                    "quotations:quotation_item_refresh_price",
+                    kwargs={"pk": quotation.pk, "item_pk": row.pk},
+                ),
+            }
+            if can_view_cost_flag:
+                payload["current_cost_price_display"] = current_cost_disp
+                payload["new_cost_price_display"] = new_cost_disp
+            return JsonResponse(payload)
 
         return render(
             request,
@@ -1477,30 +1802,10 @@ class QuotationItemRefreshPriceView(_QuotationObjectMixin, View):
                 "item": row,
                 "catalog": catalog,
                 "can_view_cost": can_view_cost_flag,
-                "current_unit_price_display": format_currency_amount(
-                    row.unit_price, quotation.currency
-                ),
-                "new_unit_price_display": (
-                    format_currency_amount(catalog.standard_unit_price, quotation.currency)
-                    if catalog.standard_unit_price is not None
-                    else "変更なし（品目側が空）"
-                ),
-                "current_cost_price_display": (
-                    format_currency_amount(row.cost_unit_price, quotation.currency)
-                    if can_view_cost_flag
-                    else ""
-                ),
-                "new_cost_price_display": (
-                    (
-                        format_currency_amount(
-                            catalog.standard_cost_unit_price, quotation.currency
-                        )
-                        if catalog.standard_cost_unit_price is not None
-                        else "変更なし（品目側が空）"
-                    )
-                    if can_view_cost_flag
-                    else ""
-                ),
+                "current_unit_price_display": current_unit_disp,
+                "new_unit_price_display": new_unit_disp,
+                "current_cost_price_display": current_cost_disp,
+                "new_cost_price_display": new_cost_disp,
                 "cancel_url": _build_items_url(
                     request, quotation, anchor_item_id=row.pk
                 ),
@@ -1510,16 +1815,58 @@ class QuotationItemRefreshPriceView(_QuotationObjectMixin, View):
         )
 
     def post(self, request, pk, item_pk):
-        quotation = self.get_quotation(pk)
+        is_ajax = _is_ajax_request(request)
+        try:
+            quotation = self.get_quotation(pk)
+        except PermissionDenied as exc:
+            if is_ajax:
+                return JsonResponse(
+                    {"ok": False, "error": str(exc) or "この見積書を編集する権限がありません。"},
+                    status=403,
+                )
+            raise
+
         row = get_object_or_404(QuotationItem, pk=item_pk, quotation=quotation)
+        if quotation.status != QuotationStatus.DRAFT:
+            err = "確定済みの見積書の単価は更新できません。"
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": err}, status=400)
+            messages.error(request, err)
+            return redirect(_build_items_url(request, quotation, anchor_item_id=row.pk))
+
         try:
             updated = refresh_quotation_item_price(row, request.user)
-            messages.success(
-                request,
-                f"明細行「{updated.name}」の単価を品目の最新価格に更新しました。",
-            )
+            msg = f"明細行「{updated.name}」の単価を品目の最新価格に更新しました。"
+            if is_ajax:
+                can_view_cost_flag = can_view_cost(request.user, quotation)
+                can_view_item_flag = can_view_item_list(request.user)
+                summary_data = _serialize_summary_payload(
+                    quotation, can_view_cost_flag=can_view_cost_flag
+                )
+                resp = {
+                    "ok": True,
+                    "message": msg,
+                    "row": _serialize_row_payload(
+                        quotation,
+                        updated,
+                        totals_line_amounts=summary_data["totals"].line_amounts,
+                        can_view_cost_flag=can_view_cost_flag,
+                        can_view_item_flag=can_view_item_flag,
+                    ),
+                    "heading_subtotals": summary_data["heading_subtotals"],
+                    "totals": summary_data["totals_payload"],
+                }
+                if can_view_cost_flag:
+                    resp["cost_info"] = summary_data["cost_payload"]
+                    resp["heading_cost_summaries"] = summary_data["heading_cost_summaries"]
+                return JsonResponse(resp)
+
+            messages.success(request, msg)
         except ValidationError as exc:
-            messages.error(request, " / ".join(exc.messages))
+            err = " / ".join(exc.messages)
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": err}, status=400)
+            messages.error(request, err)
         return redirect(_build_items_url(request, quotation, anchor_item_id=row.pk))
 
 
@@ -1704,6 +2051,93 @@ class QuotationItemBulkMoveView(_QuotationObjectMixin, View):
             )
 
 
+class QuotationItemBulkRefreshPriceView(_QuotationObjectMixin, View):
+    """品目マスタ連携行の最新価格差分確認（GET JSON）および選択一括反映（POST）。"""
+
+    required_permission_func = staticmethod(can_edit_quotation)
+
+    def get(self, request, pk):
+        try:
+            quotation = self.get_quotation(pk)
+        except PermissionDenied as exc:
+            return JsonResponse(
+                {"ok": False, "error": str(exc) or "この見積書を編集する権限がありません。"},
+                status=403,
+            )
+        if quotation.status != QuotationStatus.DRAFT:
+            return JsonResponse(
+                {"ok": False, "error": "確定済みの見積書の単価は更新できません。"},
+                status=400,
+            )
+        can_view_cost_flag = can_view_cost(request.user, quotation)
+        diff_payload = _build_master_price_diff_payload(
+            quotation, can_view_cost_flag=can_view_cost_flag
+        )
+        return JsonResponse(diff_payload)
+
+    def post(self, request, pk):
+        is_ajax = _is_ajax_request(request)
+        try:
+            quotation = self.get_quotation(pk)
+        except PermissionDenied as exc:
+            if is_ajax:
+                return JsonResponse(
+                    {"ok": False, "error": str(exc) or "この見積書を編集する権限がありません。"},
+                    status=403,
+                )
+            raise
+
+        if quotation.status != QuotationStatus.DRAFT:
+            err = "確定済みの見積書の単価は更新できません。"
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": err}, status=400)
+            messages.error(request, err)
+            return redirect(_build_items_url(request, quotation))
+
+        item_ids = _extract_bulk_item_ids_payload(request)
+        try:
+            updated_rows = bulk_refresh_quotation_item_prices(
+                quotation, request.user, item_ids
+            )
+            msg = f"{len(updated_rows)} 行の価格を品目マスタから反映しました。"
+            if is_ajax:
+                can_view_cost_flag = can_view_cost(request.user, quotation)
+                can_view_item_flag = can_view_item_list(request.user)
+                summary_data = _serialize_summary_payload(
+                    quotation, can_view_cost_flag=can_view_cost_flag
+                )
+                resp = {
+                    "ok": True,
+                    "message": msg,
+                    "refreshed_count": len(updated_rows),
+                    "rows": [
+                        _serialize_row_payload(
+                            quotation,
+                            upd_row,
+                            totals_line_amounts=summary_data["totals"].line_amounts,
+                            can_view_cost_flag=can_view_cost_flag,
+                            can_view_item_flag=can_view_item_flag,
+                        )
+                        for upd_row in updated_rows
+                    ],
+                    "heading_subtotals": summary_data["heading_subtotals"],
+                    "totals": summary_data["totals_payload"],
+                }
+                if can_view_cost_flag:
+                    resp["cost_info"] = summary_data["cost_payload"]
+                    resp["heading_cost_summaries"] = summary_data["heading_cost_summaries"]
+                return JsonResponse(resp)
+
+            messages.success(request, msg)
+            return redirect(_build_items_url(request, quotation))
+        except ValidationError as exc:
+            err = " / ".join(exc.messages)
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": err}, status=400)
+            messages.error(request, err)
+            return redirect(_build_items_url(request, quotation))
+
+
 class QuotationItemReorderView(_QuotationObjectMixin, View):
     """ドラッグ＆ドロップによる明細の並べ替え（同一階層・親変更両対応）。"""
 
@@ -1733,3 +2167,90 @@ class QuotationItemReorderView(_QuotationObjectMixin, View):
                 {"ok": False, "error": " / ".join(exc.messages)},
                 status=400,
             )
+
+
+class QuotationItemBulkRefreshPriceView(_QuotationObjectMixin, View):
+    """品目マスタ連携行の最新価格差分確認（GET JSON）および選択一括反映（POST）。"""
+
+    required_permission_func = staticmethod(can_edit_quotation)
+
+    def get(self, request, pk):
+        try:
+            quotation = self.get_quotation(pk)
+        except PermissionDenied as exc:
+            return JsonResponse(
+                {"ok": False, "error": str(exc) or "この見積書を編集する権限がありません。"},
+                status=403,
+            )
+        if quotation.status != QuotationStatus.DRAFT:
+            return JsonResponse(
+                {"ok": False, "error": "確定済みの見積書の単価は更新できません。"},
+                status=400,
+            )
+        can_view_cost_flag = can_view_cost(request.user, quotation)
+        diff_payload = _build_master_price_diff_payload(
+            quotation, can_view_cost_flag=can_view_cost_flag
+        )
+        return JsonResponse(diff_payload)
+
+    def post(self, request, pk):
+        is_ajax = _is_ajax_request(request)
+        try:
+            quotation = self.get_quotation(pk)
+        except PermissionDenied as exc:
+            if is_ajax:
+                return JsonResponse(
+                    {"ok": False, "error": str(exc) or "この見積書を編集する権限がありません。"},
+                    status=403,
+                )
+            raise
+
+        if quotation.status != QuotationStatus.DRAFT:
+            err = "確定済みの見積書の単価は更新できません。"
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": err}, status=400)
+            messages.error(request, err)
+            return redirect(_build_items_url(request, quotation))
+
+        item_ids = _extract_bulk_item_ids_payload(request)
+        try:
+            updated_rows = bulk_refresh_quotation_item_prices(
+                quotation, request.user, item_ids
+            )
+            msg = f"{len(updated_rows)} 行の価格を品目マスタから反映しました。"
+            if is_ajax:
+                can_view_cost_flag = can_view_cost(request.user, quotation)
+                can_view_item_flag = can_view_item_list(request.user)
+                summary_data = _serialize_summary_payload(
+                    quotation, can_view_cost_flag=can_view_cost_flag
+                )
+                resp = {
+                    "ok": True,
+                    "message": msg,
+                    "refreshed_count": len(updated_rows),
+                    "rows": [
+                        _serialize_row_payload(
+                            quotation,
+                            upd_row,
+                            totals_line_amounts=summary_data["totals"].line_amounts,
+                            can_view_cost_flag=can_view_cost_flag,
+                            can_view_item_flag=can_view_item_flag,
+                        )
+                        for upd_row in updated_rows
+                    ],
+                    "heading_subtotals": summary_data["heading_subtotals"],
+                    "totals": summary_data["totals_payload"],
+                }
+                if can_view_cost_flag:
+                    resp["cost_info"] = summary_data["cost_payload"]
+                    resp["heading_cost_summaries"] = summary_data["heading_cost_summaries"]
+                return JsonResponse(resp)
+
+            messages.success(request, msg)
+            return redirect(_build_items_url(request, quotation))
+        except ValidationError as exc:
+            err = " / ".join(exc.messages)
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": err}, status=400)
+            messages.error(request, err)
+            return redirect(_build_items_url(request, quotation))

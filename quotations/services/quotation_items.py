@@ -8,6 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Max
 
+from actionlogs.models import ActionLog
 from attachments.models import Attachment
 from common.archive import ensure_not_archived
 from quotations.models import (
@@ -76,10 +77,10 @@ def _compute_margin_rate(
     unit_price: Decimal | None,
     cost_unit_price: Decimal | None,
 ) -> Decimal | None:
-    """単価と仕入れ単価から粗利率（%）を逆算する（§7.2 端のケース準拠）。"""
+    """単価と仕入れ単価から粗利率（%）を逆算する（0 以下は算出不能として None）。"""
     if unit_price is None or cost_unit_price is None:
         return None
-    if unit_price == Decimal("0"):
+    if unit_price <= Decimal("0"):
         return None
     rate = ((unit_price - cost_unit_price) / unit_price) * Decimal("100")
     rate_q = rate.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -341,6 +342,9 @@ def update_quotation_item(
     margin_rate=_UNSET,
     note=_UNSET,
     sort_order=_UNSET,
+    item=_UNSET,
+    item_unit_price=_UNSET,
+    item_cost_unit_price=_UNSET,
 ) -> QuotationItem:
     """見積項目を 1 行更新する（数量・単価・仕入れ単価変更時に粗利率と金額を再計算。§7.3 / §7.4）。"""
     row_id = row_or_id.id if isinstance(row_or_id, QuotationItem) else row_or_id
@@ -348,7 +352,7 @@ def update_quotation_item(
     with transaction.atomic():
         initial_row = QuotationItem.objects.select_related("quotation").get(pk=row_id)
         quotation = _lock_draft_quotation(initial_row.quotation_id, user)
-        row = QuotationItem.objects.select_related("tax_category").get(
+        row = QuotationItem.objects.select_related("tax_category", "item").get(
             pk=row_id, quotation=quotation
         )
 
@@ -366,6 +370,9 @@ def update_quotation_item(
             ("cost_unit_price", cost_unit_price),
             ("note", note),
             ("sort_order", sort_order),
+            ("item", item),
+            ("item_unit_price", item_unit_price),
+            ("item_cost_unit_price", item_cost_unit_price),
         ):
             if val is not _UNSET:
                 setattr(row, attr, val)
@@ -382,6 +389,7 @@ def update_quotation_item(
         if row.item_type != DocumentItemType.DETAIL:
             row.item = None
             row.item_unit_price = None
+            row.item_cost_unit_price = None
 
         if tax_category is not _UNSET:
             new_cat_id = tax_category.id if tax_category is not None else None
@@ -738,6 +746,73 @@ def add_quotation_item_from_catalog(
         return row
 
 
+def bulk_refresh_quotation_item_prices(
+    quotation_or_id, user, item_ids: list
+) -> list[QuotationItem]:
+    """選択された品目連携済みの明細行に、品目マスタの最新単価・仕入れ単価を一括反映する。"""
+    unique_ids = []
+    seen_ids = set()
+    for raw_id in item_ids or []:
+        sid = str(raw_id or "").strip()
+        if sid and sid not in seen_ids:
+            seen_ids.add(sid)
+            unique_ids.append(sid)
+
+    if not unique_ids:
+        raise ValidationError("更新する明細行を 1 行以上選択してください。")
+
+    with transaction.atomic():
+        quotation = _lock_draft_quotation(quotation_or_id, user)
+        locked_rows = list(
+            QuotationItem.objects.select_related("item", "tax_category")
+            .select_for_update(of=("self",))
+            .filter(quotation=quotation, pk__in=unique_ids)
+        )
+        rows_by_id = {str(r.pk): r for r in locked_rows}
+        if len(rows_by_id) != len(unique_ids):
+            raise ValidationError("この見積書に含まれない明細行が指定されています。")
+
+        ordered_rows = [rows_by_id[sid] for sid in unique_ids]
+        for row in ordered_rows:
+            if (
+                row.item_type != DocumentItemType.DETAIL
+                or row.is_overhead
+                or row.item_id is None
+            ):
+                raise ValidationError("品目と紐づいていない行の単価は更新できません。")
+            if row.item.currency != quotation.currency:
+                raise ValidationError(
+                    "品目の通貨が見積書の通貨と異なる行は単価を更新できません。"
+                )
+
+        for row in ordered_rows:
+            catalog = row.item
+            if catalog.standard_unit_price is not None:
+                row.unit_price = catalog.standard_unit_price
+                row.item_unit_price = catalog.standard_unit_price
+            if catalog.standard_cost_unit_price is not None:
+                row.cost_unit_price = catalog.standard_cost_unit_price
+                row.item_cost_unit_price = catalog.standard_cost_unit_price
+
+            _sync_detail_computed_fields(row, quotation)
+            row.full_clean()
+            row.save()
+
+        _touch_quotation(quotation, user)
+        ActionLog.record(
+            user=user,
+            action="quotation_master_prices_refreshed",
+            content_object=quotation,
+            object_repr=quotation.display_number,
+            data={
+                "refreshed_count": len(ordered_rows),
+                "item_ids": [str(r.pk) for r in ordered_rows],
+            },
+            note=f"{len(ordered_rows)}行に品目マスタの最新価格を反映",
+        )
+        return ordered_rows
+
+
 def has_item_price_changed(q_item: QuotationItem) -> bool:
     """「品目の単価が変わっています」の更新表示条件を満たすか判定する（§7.7 / v0.6.10）。"""
     if q_item.quotation.status != QuotationStatus.DRAFT:
@@ -790,3 +865,70 @@ def refresh_quotation_item_price(row_or_id, user) -> QuotationItem:
         row.save()
         _touch_quotation(quotation, user)
         return row
+
+
+def bulk_refresh_quotation_item_prices(
+    quotation_or_id, user, item_ids: list
+) -> list[QuotationItem]:
+    """選択された品目連携済みの明細行に、品目マスタの最新単価・仕入れ単価を一括反映する。"""
+    unique_ids = []
+    seen_ids = set()
+    for raw_id in item_ids or []:
+        sid = str(raw_id or "").strip()
+        if sid and sid not in seen_ids:
+            seen_ids.add(sid)
+            unique_ids.append(sid)
+
+    if not unique_ids:
+        raise ValidationError("更新する明細行を 1 行以上選択してください。")
+
+    with transaction.atomic():
+        quotation = _lock_draft_quotation(quotation_or_id, user)
+        locked_rows = list(
+            QuotationItem.objects.select_related("item", "tax_category")
+            .select_for_update(of=("self",))
+            .filter(quotation=quotation, pk__in=unique_ids)
+        )
+        rows_by_id = {str(r.pk): r for r in locked_rows}
+        if len(rows_by_id) != len(unique_ids):
+            raise ValidationError("この見積書に含まれない明細行が指定されています。")
+
+        ordered_rows = [rows_by_id[sid] for sid in unique_ids]
+        for row in ordered_rows:
+            if (
+                row.item_type != DocumentItemType.DETAIL
+                or row.is_overhead
+                or row.item_id is None
+            ):
+                raise ValidationError("品目と紐づいていない行の単価は更新できません。")
+            if row.item.currency != quotation.currency:
+                raise ValidationError(
+                    "品目の通貨が見積書の通貨と異なる行は単価を更新できません。"
+                )
+
+        for row in ordered_rows:
+            catalog = row.item
+            if catalog.standard_unit_price is not None:
+                row.unit_price = catalog.standard_unit_price
+                row.item_unit_price = catalog.standard_unit_price
+            if catalog.standard_cost_unit_price is not None:
+                row.cost_unit_price = catalog.standard_cost_unit_price
+                row.item_cost_unit_price = catalog.standard_cost_unit_price
+
+            _sync_detail_computed_fields(row, quotation)
+            row.full_clean()
+            row.save()
+
+        _touch_quotation(quotation, user)
+        ActionLog.record(
+            user=user,
+            action="quotation_master_prices_refreshed",
+            content_object=quotation,
+            object_repr=quotation.display_number,
+            data={
+                "refreshed_count": len(ordered_rows),
+                "item_ids": [str(r.pk) for r in ordered_rows],
+            },
+            note=f"{len(ordered_rows)}行に品目マスタの最新価格を反映",
+        )
+        return ordered_rows

@@ -69,7 +69,7 @@ class QuotationItemForm(forms.Form):
         decimal_places=2,
         required=False,
         widget=forms.NumberInput(
-            attrs={"class": "app-input", "step": "any", "min": "0"}
+            attrs={"class": "app-input", "step": "any"}
         ),
     )
     amount = forms.DecimalField(
@@ -229,8 +229,6 @@ class QuotationItemForm(forms.Form):
                     "unit_price",
                     "単価を入力してください（仕入れ単価と粗利率の両方を入力すると単価を自動計算します）。",
                 )
-            elif unit_price is not None and unit_price < Decimal("0"):
-                self.add_error("unit_price", "単価は 0 以上を入力してください。")
 
         return cleaned
 

@@ -17,6 +17,7 @@ from quotations.views import (
     QuotationItemAttachmentsView,
     QuotationItemBulkMarginView,
     QuotationItemBulkMoveView,
+    QuotationItemBulkRefreshPriceView,
     QuotationItemChangeTypeView,
     QuotationItemDeleteView,
     QuotationItemEditView,
@@ -110,6 +111,11 @@ urlpatterns = [
         "quotations/<uuid:pk>/items/<uuid:item_pk>/refresh-price/",
         QuotationItemRefreshPriceView.as_view(),
         name="quotation_item_refresh_price",
+    ),
+    path(
+        "quotations/<uuid:pk>/items/refresh-master-prices/",
+        QuotationItemBulkRefreshPriceView.as_view(),
+        name="quotation_item_bulk_refresh_price",
     ),
     path(
         "quotations/<uuid:pk>/items/<uuid:item_pk>/attachments/",

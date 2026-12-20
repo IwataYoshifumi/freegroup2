@@ -54,7 +54,7 @@ class InvoiceItemForm(forms.Form):
         decimal_places=2,
         required=False,
         widget=forms.NumberInput(
-            attrs={"class": "app-input", "step": "any", "min": "0"}
+            attrs={"class": "app-input", "step": "any"}
         ),
     )
     amount = forms.DecimalField(
@@ -164,7 +164,5 @@ class InvoiceItemForm(forms.Form):
             unit_price = cleaned.get("unit_price")
             if unit_price is None:
                 self.add_error("unit_price", "単価を入力してください。")
-            elif unit_price < Decimal("0"):
-                self.add_error("unit_price", "単価は 0 以上を入力してください。")
 
         return cleaned
