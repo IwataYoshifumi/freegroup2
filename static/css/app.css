@@ -2862,6 +2862,27 @@ ul.app-radio-list li label {
   overflow-wrap: anywhere;
 }
 
+/* 見積書詳細・請求書詳細 カード見出し行（背景色付きヘッダー帯） */
+.qt-detail-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: -12px -20px 12px -20px;
+  padding: 8px 20px;
+  background: #dbeafe;
+  border-bottom: 1px solid #bfdbfe;
+  border-radius: calc(var(--app-radius, 10px) - 1px) calc(var(--app-radius, 10px) - 1px) 0 0;
+}
+.qt-detail-card-header--spacious {
+  justify-content: space-between;
+  margin: -20px -20px 14px -20px;
+}
+.qt-detail-card-header .qt-detail-card-icon-btn:hover,
+.qt-detail-card-header .app-icon-btn:hover {
+  background: #bfdbfe;
+}
+
 /* 見積書詳細・請求書詳細 基本情報カード右上のアイコンボタン（40px以上・枠なし） */
 .qt-detail-card-icon-btn {
   display: inline-flex;

@@ -208,7 +208,7 @@
 
   {# 基本情報カード #}
   <section class="app-card" style="padding: 12px 20px; margin-bottom: 16px;">
-    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+    <div class="qt-detail-card-header">
       <h2 style="font-size: 16px; margin: 0;">{{ quotation.title }}</h2>
       {% if actions.edit_header and not quotation.is_archived %}
         {% url 'quotations:quotation_edit' pk=quotation.pk as edit_url %}
@@ -506,6 +506,21 @@
               </ul>
             </div>
           {% endif %}
+
+          {% if not quotation.is_archived and can_edit and perms.attachments.add_attachment %}
+            <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+              <button type="button"
+                      class="app-btn app-btn--outline-secondary app-btn--sm"
+                      data-action="open-modal"
+                      data-target="attachmentUploadModal"
+                      title="ファイルをアップロード"
+                      aria-label="ファイルをアップロード"
+                      style="display: inline-flex; align-items: center; gap: 4px;">
+                <i class="bi bi-file-earmark-plus-fill" aria-hidden="true"></i>
+                <span>ファイルを追加</span>
+              </button>
+            </div>
+          {% endif %}
         </div>
       </div>
     {% endif %}
@@ -513,7 +528,7 @@
 
   {# 明細（階層表示・下書き＆編集権限ありなら編集リンク付き）＋合計・原価 #}
   <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px;">
+    <div class="qt-detail-card-header qt-detail-card-header--spacious">
       <h2 style="font-size: 16px; margin: 0;">明細</h2>
       {% if actions.edit_items and not quotation.is_archived %}
         {% url 'quotations:quotation_items' pk=quotation.pk as items_edit_url %}
