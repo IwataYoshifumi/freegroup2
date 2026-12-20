@@ -15,7 +15,7 @@
     <div style="display: flex; align-items: center; gap: 8px;">
       {% if can_manage_item %}
         {% url 'quotations:item_edit' pk=item.pk as edit_url %}
-        <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--primary">編集する</a>
+        <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--success">編集する</a>
       {% endif %}
       {% back_all_link back %}
       {% back_link back %}

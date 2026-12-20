@@ -1,5 +1,6 @@
 """マスタ系（自社設定・品目・カテゴリー）の画面ビュー（仕様書 §5.1 / §5.9 / §5.10 / §16.1）。"""
 
+from decimal import Decimal, InvalidOperation
 import json
 import mimetypes
 
@@ -10,11 +11,12 @@ from django.contrib.auth.mixins import (
     UserPassesTestMixin,
 )
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Q
+from django.db.models import Case, CharField, F, IntegerField, Q, UUIDField, Value, When
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.http import urlencode
 from django.views import View
 from django.views.generic import DetailView, ListView
 
@@ -23,6 +25,8 @@ from quotations.currencies import (
     CURRENCIES,
     format_currency_amount,
     get_currency_decimal_places,
+    get_enabled_currency_choices,
+    get_enabled_currency_codes,
 )
 from quotations.forms.quotation_items import format_decimal_for_input
 from quotations.models.choices import BankAccountType
@@ -208,11 +212,17 @@ class ItemCategoryReorderView(LoginRequiredMixin, PermissionRequiredMixin, View)
         except (ValueError, UnicodeDecodeError):
             return JsonResponse({"ok": False, "error": "不正なリクエストです。"}, status=400)
         parent_id = (payload.get("parent_id") or "").strip() or None
+        moved_category_id = (payload.get("moved_category_id") or "").strip() or None
         ordered_ids = payload.get("ordered_ids")
         if not isinstance(ordered_ids, list):
             return JsonResponse({"ok": False, "error": "ordered_ids が不正です。"}, status=400)
         try:
-            reorder_item_categories(request.user, parent_id=parent_id, ordered_ids=ordered_ids)
+            reorder_item_categories(
+                request.user,
+                parent_id=parent_id,
+                ordered_ids=ordered_ids,
+                moved_category_id=moved_category_id,
+            )
         except ValidationError as exc:
             return JsonResponse({"ok": False, "error": _format_category_validation_error(exc)}, status=400)
         except PermissionDenied as exc:
@@ -390,13 +400,241 @@ class ItemViewPermissionMixin(LoginRequiredMixin, UserPassesTestMixin):
         return can_view_item_list(self.request.user)
 
 
+ITEM_DEFAULT_SORT: list[tuple[str, str]] = [("category", "asc"), ("name", "asc")]
+ITEM_CATEGORY_SORT_ANNOTATIONS: tuple[str, ...] = (
+    "_sort_cat_top_order",
+    "_sort_cat_top_name",
+    "_sort_cat_top_id",
+    "_sort_cat_is_child",
+    "_sort_cat_child_order",
+    "_sort_cat_child_name",
+    "_sort_cat_child_id",
+)
+ITEM_SORT_FIELDS: dict[str, str | tuple[str, ...]] = {
+    "category": ITEM_CATEGORY_SORT_ANNOTATIONS,
+    "name": "name",
+    "model_number": "model_number",
+    "maker_name": "maker_name",
+    "unit": "unit",
+    "currency": "currency",
+    "standard_unit_price": "standard_unit_price",
+    "standard_cost_unit_price": "standard_cost_unit_price",
+    "is_active": "is_active",
+}
+ITEM_NULLABLE_SORT_KEYS = {"category", "standard_unit_price", "standard_cost_unit_price"}
+ITEM_SORT_LABELS: list[tuple[str, str]] = [
+    ("category", "カテゴリー"),
+    ("name", "品名"),
+    ("model_number", "型番"),
+    ("maker_name", "メーカー"),
+    ("unit", "単位"),
+    ("currency", "通貨"),
+    ("standard_unit_price", "標準単価"),
+    ("standard_cost_unit_price", "標準仕入れ単価"),
+    ("is_active", "状態"),
+]
+
+
+def _allowed_item_sort_columns(*, can_view_cost: bool) -> list[dict[str, str]]:
+    return [
+        {"key": k, "label": label}
+        for k, label in ITEM_SORT_LABELS
+        if can_view_cost or k != "standard_cost_unit_price"
+    ]
+
+
+def _parse_item_sort(params, *, can_view_cost: bool) -> tuple[list[tuple[str, str]], bool]:
+    """品目一覧のソート指定を解釈する。未指定時はカテゴリー昇順→品名昇順を既定とする。"""
+    allowed_keys = {c["key"] for c in _allowed_item_sort_columns(can_view_cost=can_view_cost)}
+    tokens: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    raw_sort = (params.get("sort") or "").strip()
+    raw_dir = (params.get("dir") or "").strip().lower()
+    chunks = [c.strip() for c in raw_sort.split(",") if c.strip()] if raw_sort else []
+
+    if chunks:
+        for idx, chunk in enumerate(chunks):
+            if chunk.startswith("-"):
+                direction = "desc"
+                key = chunk[1:].strip()
+            else:
+                direction = "desc" if (idx == 0 and len(chunks) == 1 and raw_dir == "desc") else "asc"
+                key = chunk
+            if key in allowed_keys and key not in seen:
+                seen.add(key)
+                tokens.append((key, direction))
+                if len(tokens) >= 2:
+                    break
+    else:
+        for k_param, d_param in (("sort1", "dir1"), ("sort2", "dir2")):
+            key = (params.get(k_param) or "").strip()
+            direction = "desc" if (params.get(d_param) or "").strip().lower() == "desc" else "asc"
+            if key in allowed_keys and key not in seen:
+                seen.add(key)
+                tokens.append((key, direction))
+
+    if not tokens:
+        return list(ITEM_DEFAULT_SORT), False
+    return tokens, True
+
+
+def _apply_item_list_sort(qs, tokens: list[tuple[str, str]]):
+    """カテゴリーの階層順序（親 sort_order → 親内子 sort_order）を含めた安定した DB ソートを適用する。"""
+    qs = qs.annotate(
+        _sort_cat_top_order=Case(
+            When(category__parent__isnull=False, then=F("category__parent__sort_order")),
+            When(category__isnull=False, then=F("category__sort_order")),
+            default=Value(None),
+            output_field=IntegerField(),
+        ),
+        _sort_cat_top_name=Case(
+            When(category__parent__isnull=False, then=F("category__parent__name")),
+            When(category__isnull=False, then=F("category__name")),
+            default=Value(None),
+            output_field=CharField(),
+        ),
+        _sort_cat_top_id=Case(
+            When(category__parent__isnull=False, then=F("category__parent_id")),
+            When(category__isnull=False, then=F("category_id")),
+            default=Value(None),
+            output_field=UUIDField(),
+        ),
+        _sort_cat_is_child=Case(
+            When(category__parent__isnull=False, then=Value(1)),
+            When(category__isnull=False, then=Value(0)),
+            default=Value(None),
+            output_field=IntegerField(),
+        ),
+        _sort_cat_child_order=Case(
+            When(category__parent__isnull=False, then=F("category__sort_order")),
+            When(category__isnull=False, then=Value(0)),
+            default=Value(None),
+            output_field=IntegerField(),
+        ),
+        _sort_cat_child_name=Case(
+            When(category__isnull=False, then=F("category__name")),
+            default=Value(None),
+            output_field=CharField(),
+        ),
+        _sort_cat_child_id=Case(
+            When(category__isnull=False, then=F("category_id")),
+            default=Value(None),
+            output_field=UUIDField(),
+        ),
+    )
+
+    order_exprs = []
+    seen_keys: set[str] = set()
+    for key, direction in tokens:
+        field_spec = ITEM_SORT_FIELDS[key]
+        field_names = field_spec if isinstance(field_spec, tuple) else (field_spec,)
+        seen_keys.add(key)
+        for field_name in field_names:
+            if key in ITEM_NULLABLE_SORT_KEYS:
+                expr = (
+                    F(field_name).desc(nulls_last=True)
+                    if direction == "desc"
+                    else F(field_name).asc(nulls_last=True)
+                )
+            else:
+                expr = F(field_name).desc() if direction == "desc" else F(field_name).asc()
+            order_exprs.append(expr)
+
+    if "name" not in seen_keys:
+        order_exprs.append(F("name").asc())
+    order_exprs.append(F("id").asc())
+    return qs.order_by(*order_exprs)
+
+
+def _build_item_sort_context(
+    params,
+    tokens: list[tuple[str, str]],
+    *,
+    is_custom: bool,
+    can_view_cost: bool,
+    per_page: int = 50,
+) -> dict:
+    columns = _allowed_item_sort_columns(can_view_cost=can_view_cost)
+    label_map = {c["key"]: c["label"] for c in columns}
+
+    base_query_items: list[tuple[str, str]] = []
+    for k in ("q", "category", "maker", "active"):
+        v = params.get(k)
+        if v is not None and v != "":
+            base_query_items.append((k, v))
+    if per_page != ITEM_DEFAULT_PER_PAGE:
+        base_query_items.append(("per_page", str(per_page)))
+
+    primary_key, primary_dir = tokens[0]
+    header_columns: dict[str, dict[str, str]] = {}
+    for col in columns:
+        ckey = col["key"]
+        if ckey == primary_key:
+            next_dir = "desc" if primary_dir == "asc" else "asc"
+            indicator = "▴" if primary_dir == "asc" else "▾"
+        else:
+            next_dir = "asc"
+            indicator = ""
+        sort_param = ckey if next_dir == "asc" else f"-{ckey}"
+        q_str = urlencode([*base_query_items, ("sort", sort_param)])
+        header_columns[ckey] = {
+            "url": f"?{q_str}",
+            "indicator": indicator,
+        }
+
+    desc_parts = [
+        f"{label_map[k]}（{'降順' if d == 'desc' else '昇順'}）"
+        for k, d in tokens
+        if k in label_map
+    ]
+    sort_summary_text = " → ".join(desc_parts)
+
+    sort_rows = [{"key": k, "dir": d} for k, d in tokens[:2]]
+    while len(sort_rows) < 2:
+        sort_rows.append({"key": "", "dir": "asc"})
+
+    sort_value = (
+        ",".join(("-" if d == "desc" else "") + k for k, d in tokens)
+        if is_custom
+        else ""
+    )
+    reset_q = urlencode(base_query_items)
+    reset_sort_url = f"?{reset_q}" if reset_q else "?"
+
+    return {
+        "sort_columns": columns,
+        "sort_headers": header_columns,
+        "sort_rows": sort_rows,
+        "sort_is_custom": is_custom,
+        "sort_value": sort_value,
+        "sort_summary_text": sort_summary_text,
+        "reset_sort_url": reset_sort_url,
+    }
+
+
+ITEM_PER_PAGE_CHOICES: tuple[int, ...] = (20, 50, 100)
+ITEM_DEFAULT_PER_PAGE: int = 50
+
+
 class ItemListView(ItemViewPermissionMixin, ListView):
     """品目一覧画面（§5.9 / §16.1 #19-2）。"""
 
     model = Item
     template_name = "quotations/masters/item_list.html"
     context_object_name = "items"
-    paginate_by = 50
+    paginate_by = ITEM_DEFAULT_PER_PAGE
+
+    def _resolve_per_page(self) -> int:
+        raw = (self.request.GET.get("per_page") or "").strip()
+        try:
+            n = int(raw)
+        except (TypeError, ValueError):
+            return ITEM_DEFAULT_PER_PAGE
+        return n if n in ITEM_PER_PAGE_CHOICES else ITEM_DEFAULT_PER_PAGE
+
+    def get_paginate_by(self, queryset):
+        return self._resolve_per_page()
 
     def get_queryset(self):
         qs = Item.objects.select_related("category", "category__parent", "default_tax_category")
@@ -423,18 +661,62 @@ class ItemListView(ItemViewPermissionMixin, ListView):
         elif active_filter == "inactive":
             qs = qs.filter(is_active=False)
 
-        return qs
+        can_view_cost = can_view_item_cost(self.request.user)
+        tokens, _ = _parse_item_sort(self.request.GET, can_view_cost=can_view_cost)
+        return _apply_item_list_sort(qs, tokens)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         back = BackNavigator(self.request)
-        back.push_current(title="品目一覧", keys=["q", "category", "maker", "active", "page"])
+        back.push_current(
+            title="品目一覧",
+            keys=["q", "category", "maker", "active", "sort", "dir", "per_page", "page"],
+        )
         context["back"] = back
         context["active_menu"] = "quotations:item_list"
         context["can_manage_item"] = can_manage_item(self.request.user)
-        context["can_view_cost"] = can_view_item_cost(self.request.user)
-        context["categories"] = [
+        can_view_cost = can_view_item_cost(self.request.user)
+        context["can_view_cost"] = can_view_cost
+        for item in context["items"]:
+            dec_places = get_currency_decimal_places(item.currency)
+            item.unit_price_display = (
+                format_currency_amount(item.standard_unit_price, item.currency)
+                if item.standard_unit_price is not None
+                else "-"
+            )
+            item.unit_price_input = format_decimal_for_input(
+                item.standard_unit_price, dec_places
+            )
+            if can_view_cost:
+                item.cost_unit_price_display = (
+                    format_currency_amount(item.standard_cost_unit_price, item.currency)
+                    if item.standard_cost_unit_price is not None
+                    else "-"
+                )
+                item.cost_unit_price_input = format_decimal_for_input(
+                    item.standard_cost_unit_price, dec_places
+                )
+            else:
+                item.cost_unit_price_display = "-"
+                item.cost_unit_price_input = ""
+        active_categories = [
             r["category"] for r in build_item_category_tree_rows(active_only=True)
+        ]
+        all_categories = [
+            r["category"] for r in build_item_category_tree_rows(active_only=False)
+        ]
+        context["categories"] = active_categories
+        context["inline_categories_data"] = [
+            {
+                "id": str(c.pk),
+                "label": c.display_hierarchy_name,
+                "is_active": c.is_active,
+            }
+            for c in all_categories
+        ]
+        context["inline_currencies_data"] = [
+            {"code": code, "label": label}
+            for code, label in get_enabled_currency_choices()
         ]
         context["makers"] = list(
             Item.objects.exclude(maker_name="")
@@ -446,6 +728,22 @@ class ItemListView(ItemViewPermissionMixin, ListView):
         context["current_category"] = self.request.GET.get("category", "")
         context["current_maker"] = self.request.GET.get("maker", "")
         context["current_active"] = self.request.GET.get("active", "active")
+        per_page = self._resolve_per_page()
+        context["per_page"] = per_page
+        context["default_per_page"] = ITEM_DEFAULT_PER_PAGE
+        context["per_page_choices"] = list(ITEM_PER_PAGE_CHOICES)
+        tokens, is_custom = _parse_item_sort(
+            self.request.GET, can_view_cost=can_view_cost
+        )
+        context.update(
+            _build_item_sort_context(
+                self.request.GET,
+                tokens,
+                is_custom=is_custom,
+                can_view_cost=can_view_cost,
+                per_page=per_page,
+            )
+        )
         return context
 
 
@@ -568,6 +866,167 @@ class ItemActivateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         if back_param:
             return redirect(f"{detail_url}?back_stack={back_param}")
         return redirect(detail_url)
+
+
+def _format_item_validation_error(exc: ValidationError) -> str:
+    raw_msgs: list[str] = []
+    if hasattr(exc, "message_dict"):
+        for errs in exc.message_dict.values():
+            raw_msgs.extend(errs)
+    if not raw_msgs:
+        raw_msgs = list(exc.messages)
+    return " / ".join(raw_msgs) or "入力内容をご確認ください。"
+
+
+class ItemInlineEditView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """品目一覧画面から 1 行をインライン編集で保存する POST 専用エンドポイント。"""
+
+    permission_required = "quotations.manage_item"
+
+    def post(self, request, pk):
+        item = get_object_or_404(Item.objects.select_related("category__parent"), pk=pk)
+        if request.content_type and "application/json" in request.content_type:
+            try:
+                payload = json.loads(request.body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                return JsonResponse(
+                    {"ok": False, "error": "不正なリクエストです。"}, status=400
+                )
+            if not isinstance(payload, dict):
+                return JsonResponse(
+                    {"ok": False, "error": "不正なリクエストです。"}, status=400
+                )
+        else:
+            payload = request.POST
+
+        name = (payload.get("name") or "").strip()
+        if not name:
+            return JsonResponse(
+                {"ok": False, "error": "品名を入力してください。"}, status=400
+            )
+        item.name = name
+
+        if "model_number" in payload:
+            item.model_number = (payload.get("model_number") or "").strip()
+        if "maker_name" in payload:
+            item.maker_name = (payload.get("maker_name") or "").strip()
+        if "unit" in payload:
+            item.unit = (payload.get("unit") or "").strip()
+
+        if "currency" in payload:
+            new_currency = (payload.get("currency") or "").strip().upper()
+            if new_currency and new_currency not in get_enabled_currency_codes():
+                return JsonResponse(
+                    {"ok": False, "error": f"使用できない通貨コードです: {new_currency}"},
+                    status=400,
+                )
+            if new_currency:
+                item.currency = new_currency
+
+        if "category_id" in payload or "category" in payload:
+            raw_cat = payload.get("category_id")
+            if raw_cat is None:
+                raw_cat = payload.get("category")
+            cat_id = (str(raw_cat).strip() if raw_cat is not None else "") or None
+            if cat_id:
+                try:
+                    cat = (
+                        ItemCategory.objects.filter(pk=cat_id)
+                        .select_related("parent")
+                        .first()
+                    )
+                except (ValueError, ValidationError):
+                    cat = None
+                if cat is None or (not cat.is_active and cat.pk != item.category_id):
+                    return JsonResponse(
+                        {"ok": False, "error": "有効なカテゴリーを選択してください。"},
+                        status=400,
+                    )
+                item.category = cat
+            else:
+                item.category = None
+
+        if "standard_unit_price" in payload:
+            raw_price = (str(payload.get("standard_unit_price") or "")).strip().replace(",", "")
+            if raw_price == "":
+                item.standard_unit_price = None
+            else:
+                try:
+                    item.standard_unit_price = Decimal(raw_price)
+                except InvalidOperation:
+                    return JsonResponse(
+                        {"ok": False, "error": "標準単価は数値で入力してください。"},
+                        status=400,
+                    )
+
+        can_view_cost = can_view_item_cost(request.user)
+        if can_view_cost and "standard_cost_unit_price" in payload:
+            raw_cost = (str(payload.get("standard_cost_unit_price") or "")).strip().replace(",", "")
+            if raw_cost == "":
+                item.standard_cost_unit_price = None
+            else:
+                try:
+                    item.standard_cost_unit_price = Decimal(raw_cost)
+                except InvalidOperation:
+                    return JsonResponse(
+                        {"ok": False, "error": "標準仕入れ単価は数値で入力してください。"},
+                        status=400,
+                    )
+        if can_view_cost and "memo" in payload:
+            item.memo = (str(payload.get("memo") or "")).strip()
+
+        if "is_active" in payload:
+            raw_active = payload.get("is_active")
+            if isinstance(raw_active, bool):
+                item.is_active = raw_active
+            else:
+                item.is_active = str(raw_active).strip().lower() in (
+                    "1",
+                    "true",
+                    "yes",
+                    "on",
+                    "active",
+                )
+
+        try:
+            item = save_item(item, request.user)
+        except ValidationError as exc:
+            return JsonResponse(
+                {"ok": False, "error": _format_item_validation_error(exc)}, status=400
+            )
+
+        dec_places = get_currency_decimal_places(item.currency)
+        resp_item = {
+            "id": str(item.pk),
+            "name": item.name,
+            "detail_url": reverse("quotations:item_detail", kwargs={"pk": item.pk}),
+            "model_number": item.model_number,
+            "maker_name": item.maker_name,
+            "category_id": str(item.category_id) if item.category_id else "",
+            "category_display": item.category.display_hierarchy_name if item.category else "-",
+            "unit": item.unit,
+            "currency": item.currency,
+            "currency_display": item.currency_display,
+            "unit_price_input": format_decimal_for_input(item.standard_unit_price, dec_places),
+            "unit_price_display": (
+                format_currency_amount(item.standard_unit_price, item.currency)
+                if item.standard_unit_price is not None
+                else "-"
+            ),
+            "is_active": item.is_active,
+            "status_display": "有効" if item.is_active else "無効",
+        }
+        if can_view_cost:
+            resp_item["cost_unit_price_input"] = format_decimal_for_input(
+                item.standard_cost_unit_price, dec_places
+            )
+            resp_item["cost_unit_price_display"] = (
+                format_currency_amount(item.standard_cost_unit_price, item.currency)
+                if item.standard_cost_unit_price is not None
+                else "-"
+            )
+            resp_item["memo"] = item.memo
+        return JsonResponse({"ok": True, "item": resp_item})
 
 
 def _resolve_item_search_target(request):

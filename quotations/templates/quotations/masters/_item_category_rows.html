@@ -4,6 +4,8 @@
     data-category-id="{{ row.category.pk }}"
     data-parent-id="{{ row.category.parent_id|default:'' }}"
     data-is-child="{% if row.is_child %}1{% else %}0{% endif %}"
+    data-is-active="{% if row.category.is_active %}1{% else %}0{% endif %}"
+    data-has-children="{% if row.has_children %}1{% else %}0{% endif %}"
   >
     <td
       class="js-drag-handle"

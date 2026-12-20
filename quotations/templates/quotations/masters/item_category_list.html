@@ -179,6 +179,7 @@
   </div>
 
   <section class="app-card" style="padding: 16px;">
+    <div id="item-category-reorder-error" class="app-alert app-alert--danger" role="alert" hidden style="margin-bottom: 12px;"></div>
     <input type="hidden" id="item-category-csrf" value="{{ csrf_token }}">
     <table
       class="app-table"
@@ -259,9 +260,11 @@
   const COLLAPSE_STORAGE_KEY = "fg2_item_category_collapsed_parents";
   let draggedRow = null;
   let initialOrderIds = null;
+  let initialParentId = null;
   let didDrop = false;
   let isFlipping = false;
   let openChildAddParentId = null;
+  const reorderErrorEl = document.getElementById("item-category-reorder-error");
 
   function loadCollapsedParents() {
     try {
@@ -832,18 +835,50 @@
     applyRowsHtml(data.rows_html, {});
   });
 
-  function resolveTargetRow(targetRow) {
-    if (!draggedRow || !targetRow) return null;
-    if (draggedRow.dataset.isChild === "0") {
-      if (targetRow.dataset.isChild === "1") {
-        return tbody.querySelector('tr[data-category-id="' + targetRow.dataset.parentId + '"]');
-      }
-      return targetRow;
+  function restoreInitialDomOrder() {
+    if (!initialOrderIds) return;
+    if (draggedRow) {
+      draggedRow.dataset.parentId = initialParentId || "";
     }
-    if (targetRow.dataset.parentId !== draggedRow.dataset.parentId) {
-      return null;
+    initialOrderIds.forEach(function (id) {
+      const r = tbody.querySelector('tr[data-category-id="' + id + '"]');
+      if (r) tbody.appendChild(r);
+    });
+    applyCollapseState(null, false);
+  }
+
+  function resolveParentTargetRow(targetRow) {
+    if (!draggedRow || !targetRow) return null;
+    if (targetRow.dataset.isChild === "1") {
+      return tbody.querySelector('tr[data-category-id="' + targetRow.dataset.parentId + '"]');
     }
     return targetRow;
+  }
+
+  function resolveChildMoveTarget(rawTarget) {
+    if (!draggedRow || !rawTarget || rawTarget === draggedRow) return null;
+    if (rawTarget.dataset.isChild === "1") {
+      const targetParentId = rawTarget.dataset.parentId || "";
+      const targetParent = targetParentId
+        ? tbody.querySelector('tr[data-category-id="' + targetParentId + '"]')
+        : null;
+      if (targetParent && targetParent.dataset.isActive !== "1" && targetParentId !== (draggedRow.dataset.parentId || "")) {
+        return null;
+      }
+      return {
+        kind: "child",
+        targetRow: rawTarget,
+        targetParentId: targetParentId,
+      };
+    }
+    if (rawTarget.dataset.isActive !== "1") {
+      return null;
+    }
+    return {
+      kind: "parent",
+      targetRow: rawTarget,
+      targetParentId: rawTarget.dataset.categoryId,
+    };
   }
 
   tbody.addEventListener("dragstart", function (e) {
@@ -851,8 +886,10 @@
     if (!handle) return;
     const tr = handle.closest("tr[data-category-id]");
     if (!tr || tr.classList.contains("is-renaming")) return;
+    showInlineError(reorderErrorEl, "");
     draggedRow = tr;
     didDrop = false;
+    initialParentId = tr.dataset.parentId || "";
     initialOrderIds = Array.from(tbody.querySelectorAll("tr[data-category-id]")).map(function (r) {
       return r.dataset.categoryId;
     });
@@ -865,24 +902,55 @@
   });
 
   tbody.addEventListener("dragover", function (e) {
-    if (!draggedRow || isFlipping) return;
-    const rawTarget = e.target.closest("tr[data-category-id]");
-    const target = resolveTargetRow(rawTarget);
-    if (!target || target === draggedRow) return;
+    if (!draggedRow) return;
+    // dragover ではアニメーション中や自身の上でも必ず preventDefault し、drop がキャンセルされないようにする
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
+    if (isFlipping) return;
+
+    const rawTarget = e.target.closest("tr[data-category-id]");
+    if (!rawTarget) return;
+
     const allRows = Array.from(tbody.querySelectorAll("tr[data-category-id]:not(.category-child-hidden)"));
-    const draggedIndex = allRows.indexOf(draggedRow);
-    const targetIndex = allRows.indexOf(target);
-    const movingRows = getGroupRows(draggedRow);
-    const targetGroup = getGroupRows(target);
-    const anchor = draggedIndex < targetIndex
-      ? targetGroup[targetGroup.length - 1].nextElementSibling
-      : target;
-    animateFlip(allRows, function () {
-      movingRows.forEach(function (r) {
-        tbody.insertBefore(r, anchor);
+    if (draggedRow.dataset.isChild === "0") {
+      const target = resolveParentTargetRow(rawTarget);
+      if (!target || target === draggedRow) return;
+      const draggedIndex = allRows.indexOf(draggedRow);
+      const targetIndex = allRows.indexOf(target);
+      const movingRows = getGroupRows(draggedRow);
+      const targetGroup = getGroupRows(target);
+      const anchor = draggedIndex < targetIndex
+        ? targetGroup[targetGroup.length - 1].nextElementSibling
+        : target;
+      animateFlip(allRows, function () {
+        movingRows.forEach(function (r) {
+          tbody.insertBefore(r, anchor);
+        });
       });
+      return;
+    }
+
+    const moveInfo = resolveChildMoveTarget(rawTarget);
+    if (!moveInfo) return;
+    if (moveInfo.kind === "parent") {
+      expandParent(moveInfo.targetParentId);
+      const firstAfterParent = moveInfo.targetRow.nextElementSibling;
+      if (firstAfterParent === draggedRow) return;
+      animateFlip(allRows, function () {
+        draggedRow.dataset.parentId = moveInfo.targetParentId;
+        tbody.insertBefore(draggedRow, firstAfterParent);
+      });
+      return;
+    }
+
+    const draggedIndex = allRows.indexOf(draggedRow);
+    const targetIndex = allRows.indexOf(moveInfo.targetRow);
+    const anchor = draggedIndex < targetIndex
+      ? moveInfo.targetRow.nextElementSibling
+      : moveInfo.targetRow;
+    animateFlip(allRows, function () {
+      draggedRow.dataset.parentId = moveInfo.targetParentId;
+      tbody.insertBefore(draggedRow, anchor);
     });
   });
 
@@ -890,39 +958,68 @@
     if (!draggedRow) return;
     e.preventDefault();
     didDrop = true;
-    const movingRows = getGroupRows(draggedRow);
+    const droppedRow = draggedRow;
+    const movingRows = getGroupRows(droppedRow);
     const movedIds = movingRows.map(function (r) { return r.dataset.categoryId; });
     movingRows.forEach(function (r) { r.classList.remove("category-row-dragging"); });
 
-    const parentId = draggedRow.dataset.parentId || null;
-    const siblingSelector = parentId
-      ? 'tr[data-parent-id="' + parentId + '"]'
+    const newParentId = droppedRow.dataset.parentId || null;
+    const movedAcrossParents = (newParentId || "") !== (initialParentId || "");
+    const siblingSelector = newParentId
+      ? 'tr[data-parent-id="' + newParentId + '"]'
       : 'tr[data-is-child="0"]';
     const orderedIds = Array.from(tbody.querySelectorAll(siblingSelector)).map(function (r) {
       return r.dataset.categoryId;
     });
+    const savedInitialIds = initialOrderIds;
+    const savedInitialParentId = initialParentId;
     draggedRow = null;
     initialOrderIds = null;
+    initialParentId = null;
 
     fetch(reorderUrl, {
       method: "POST",
+      credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
         "X-CSRFToken": getCsrfToken(),
         "X-Requested-With": "XMLHttpRequest",
       },
       body: JSON.stringify({
-        parent_id: parentId || null,
+        parent_id: newParentId,
+        moved_category_id: movedAcrossParents ? droppedRow.dataset.categoryId : null,
         ordered_ids: orderedIds,
         show_inactive: showInactive,
       }),
     }).then(function (resp) {
-      return resp.json();
-    }).then(function (data) {
-      if (data && data.ok && data.rows_html) {
+      return resp.text().then(function (text) {
+        let data = {};
+        try {
+          data = text ? JSON.parse(text) : {};
+        } catch (err) {
+          data = {};
+        }
+        return { ok: resp.ok && Boolean(data && data.ok), status: resp.status, data: data };
+      });
+    }).then(function (res) {
+      if (!res.ok) {
+        initialOrderIds = savedInitialIds;
+        initialParentId = savedInitialParentId;
+        draggedRow = droppedRow;
+        restoreInitialDomOrder();
+        draggedRow = null;
+        initialOrderIds = null;
+        initialParentId = null;
+        const msg = (res.data && (res.data.message || res.data.error))
+          || "並び替えの保存に失敗しました（HTTP " + res.status + "）。";
+        showInlineError(reorderErrorEl, msg);
+        return;
+      }
+      const data = res.data;
+      if (data.rows_html) {
         const currentIds = getCurrentDomRowIds();
         const serverIds = extractRowIdsFromHtml(data.rows_html);
-        if (currentIds.join(",") === serverIds.join(",")) {
+        if (!movedAcrossParents && currentIds.join(",") === serverIds.join(",")) {
           const delayMs = prefersReducedMotion() ? 0 : 300;
           setTimeout(function () {
             flashClass(movingRows, "category-row-reordered", 1200);
@@ -931,6 +1028,15 @@
           applyRowsHtml(data.rows_html, { reorderedIds: movedIds });
         }
       }
+    }).catch(function () {
+      initialOrderIds = savedInitialIds;
+      initialParentId = savedInitialParentId;
+      draggedRow = droppedRow;
+      restoreInitialDomOrder();
+      draggedRow = null;
+      initialOrderIds = null;
+      initialParentId = null;
+      showInlineError(reorderErrorEl, "通信エラーにより並び替えを保存できませんでした。");
     });
   });
 
@@ -941,13 +1047,11 @@
       r.classList.remove("category-row-dragging");
     });
     if (!didDrop && initialOrderIds) {
-      initialOrderIds.forEach(function (id) {
-        const r = tbody.querySelector('tr[data-category-id="' + id + '"]');
-        if (r) tbody.appendChild(r);
-      });
+      restoreInitialDomOrder();
     }
     draggedRow = null;
     initialOrderIds = null;
+    initialParentId = null;
     didDrop = false;
   });
 })();

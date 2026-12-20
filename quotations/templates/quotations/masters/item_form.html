@@ -4,7 +4,86 @@
 {% block title %}{% if is_create %}新規品目{% else %}品目編集{% endif %} — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="max-width: 800px; margin-left: 0; margin-right: auto; width: 100%;">
+<style>
+  .item-form-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .item-form-fields .app-field {
+    display: grid;
+    grid-template-columns: 160px minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 4px;
+    align-items: center;
+  }
+  .item-form-fields .app-field[data-field="memo"] {
+    align-items: start;
+  }
+  .item-form-fields .app-field__label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--app-text, #0f172a);
+    margin: 0;
+  }
+  .item-form-fields .app-field[data-field="memo"] .app-field__label {
+    padding-top: 8px;
+  }
+  .item-form-fields .app-field__control {
+    min-width: 0;
+  }
+  .item-form-fields .app-field__control input:not([type="checkbox"]),
+  .item-form-fields .app-field__control select,
+  .item-form-fields .app-field__control textarea {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .item-form-fields .app-field__control input[type="checkbox"] {
+    width: auto;
+    margin: 0;
+    vertical-align: middle;
+  }
+  .item-form-fields .app-field[data-field="name"] .app-field__control { max-width: 520px; }
+  .item-form-fields .app-field[data-field="model_number"] .app-field__control { max-width: 420px; }
+  .item-form-fields .app-field[data-field="category"] .app-field__control { max-width: 380px; }
+  .item-form-fields .app-field[data-field="maker_name"] .app-field__control { max-width: 260px; }
+  .item-form-fields .app-field[data-field="default_tax_category"] .app-field__control,
+  .item-form-fields .app-field[data-field="tax_category"] .app-field__control { max-width: 240px; }
+  .item-form-fields .app-field[data-field="currency"] .app-field__control { max-width: 220px; }
+  .item-form-fields .app-field[data-field="standard_unit_price"] .app-field__control,
+  .item-form-fields .app-field[data-field="standard_cost_unit_price"] .app-field__control { max-width: 180px; }
+  .item-form-fields .app-field[data-field="unit"] .app-field__control,
+  .item-form-fields .app-field[data-field="sort_order"] .app-field__control { max-width: 120px; }
+  .item-form-fields .app-field[data-field="memo"] .app-field__control { max-width: 100%; }
+  .item-form-fields .app-field[data-field="memo"] textarea {
+    min-height: 76px;
+    resize: vertical;
+  }
+  .item-form-fields .app-field[data-field="is_active"] .app-field__control {
+    width: auto;
+    display: flex;
+    align-items: center;
+  }
+  .item-form-fields .app-field__error {
+    grid-column: 2;
+    color: #dc2626;
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  @media (max-width: 640px) {
+    .item-form-fields .app-field {
+      grid-template-columns: 1fr;
+    }
+    .item-form-fields .app-field[data-field="memo"] .app-field__label {
+      padding-top: 0;
+    }
+    .item-form-fields .app-field__error {
+      grid-column: 1;
+    }
+  }
+</style>
+
+<div style="max-width: 760px; margin-left: 0; margin-right: auto; width: 100%;">
   <div class="app-page-header" style="margin-bottom: 16px;">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">
@@ -26,13 +105,15 @@
         </div>
       {% endif %}
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+      <div class="item-form-fields">
         {% for field in form %}
-          <div class="app-field" {% if field.name == 'memo' %}style="grid-column: 1 / -1;"{% endif %}>
+          <div class="app-field" data-field="{{ field.name }}">
             <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-            {{ field }}
+            <div class="app-field__control">
+              {{ field }}
+            </div>
             {% if field.errors %}
-              <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">
+              <div class="app-field__error">
                 {{ field.errors }}
               </div>
             {% endif %}
@@ -41,8 +122,8 @@
       </div>
 
       <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button type="submit" class="app-btn app-btn--primary">保存する</button>
-        <a href="{% url 'quotations:item_list' %}" class="app-btn">一覧に戻る</a>
+        <button type="submit" class="app-btn {% if is_create %}app-btn--primary{% else %}app-btn--success{% endif %}">保存する</button>
+        <a href="{% url 'quotations:item_list' %}" class="app-btn app-btn--secondary">一覧に戻る</a>
       </div>
     </form>
   </section>

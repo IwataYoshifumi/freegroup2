@@ -328,8 +328,10 @@ def save_item_category(category, user) -> object:
     return category
 
 
-def reorder_item_categories(user, *, parent_id=None, ordered_ids: list) -> list:
-    """同じ親カテゴリー配下（または最上位）の並び順を一括更新し操作ログに記録する。"""
+def reorder_item_categories(
+    user, *, parent_id=None, ordered_ids: list, moved_category_id=None
+) -> list:
+    """同じ親カテゴリー配下（または階層変更を伴う移動先）の並び順を一括更新し操作ログに記録する。"""
     from quotations.models import ItemCategory
     from quotations.permissions import is_document_admin
 
@@ -340,6 +342,39 @@ def reorder_item_categories(user, *, parent_id=None, ordered_ids: list) -> list:
 
     norm_parent_id = parent_id or None
     with transaction.atomic():
+        old_parent_id = None
+        moved_str = str(moved_category_id) if moved_category_id else None
+        if moved_str:
+            moved_cat = (
+                ItemCategory.objects.select_for_update().filter(pk=moved_str).first()
+            )
+            if moved_cat is None:
+                raise ValidationError("指定されたカテゴリが見つかりません。")
+            old_parent_id = moved_cat.parent_id
+            if str(old_parent_id or "") != str(norm_parent_id or ""):
+                new_parent = None
+                if norm_parent_id is not None:
+                    new_parent = (
+                        ItemCategory.objects.select_for_update()
+                        .filter(pk=norm_parent_id)
+                        .first()
+                    )
+                    if new_parent is None:
+                        raise ValidationError("指定された親カテゴリが見つかりません。")
+                moved_cat.parent = new_parent
+                moved_cat.full_clean()
+                moved_cat.save(update_fields=["parent"])
+
+                old_siblings = list(
+                    ItemCategory.objects.select_for_update()
+                    .filter(parent_id=old_parent_id)
+                    .order_by("sort_order", "id")
+                )
+                for idx, old_row in enumerate(old_siblings, start=1):
+                    if old_row.sort_order != idx:
+                        old_row.sort_order = idx
+                        old_row.save(update_fields=["sort_order"])
+
         siblings = list(
             ItemCategory.objects.select_for_update()
             .filter(parent_id=norm_parent_id)
@@ -347,27 +382,42 @@ def reorder_item_categories(user, *, parent_id=None, ordered_ids: list) -> list:
         )
         sibling_map = {str(s.pk): s for s in siblings}
         ordered_strs = [str(x) for x in ordered_ids]
-        if len(ordered_strs) != len(siblings) or set(ordered_strs) != set(sibling_map.keys()):
+        active_ids = [str(s.pk) for s in siblings if s.is_active]
+        inactive_siblings = [s for s in siblings if not s.is_active]
+
+        if len(ordered_strs) == len(siblings) and set(ordered_strs) == set(sibling_map.keys()):
+            final_rows = [sibling_map[cid] for cid in ordered_strs]
+        elif (
+            inactive_siblings
+            and len(ordered_strs) == len(active_ids)
+            and set(ordered_strs) == set(active_ids)
+        ):
+            # 無効カテゴリーを非表示にしている場合、有効行の順序を先頭に詰め、非表示の無効行は末尾に相対順を維持する
+            final_rows = [sibling_map[cid] for cid in ordered_strs] + inactive_siblings
+        else:
             raise ValidationError("同じ親のカテゴリをすべて指定してください。")
 
         updated_rows = []
-        for idx, cid in enumerate(ordered_strs, start=1):
-            row = sibling_map[cid]
+        for idx, row in enumerate(final_rows, start=1):
             if row.sort_order != idx:
                 row.sort_order = idx
                 row.save(update_fields=["sort_order"])
             updated_rows.append(row)
 
         if updated_rows:
+            log_data = {
+                "parent_id": str(norm_parent_id) if norm_parent_id else None,
+                "ordered_ids": ordered_strs,
+            }
+            if moved_str and str(old_parent_id or "") != str(norm_parent_id or ""):
+                log_data["moved_category_id"] = moved_str
+                log_data["old_parent_id"] = str(old_parent_id) if old_parent_id else None
             ActionLog.record(
                 user=user,
                 action="item_category_reordered",
                 content_object=updated_rows[0],
                 object_repr=updated_rows[0].name,
-                data={
-                    "parent_id": str(norm_parent_id) if norm_parent_id else None,
-                    "ordered_ids": ordered_strs,
-                },
+                data=log_data,
             )
     return updated_rows
 

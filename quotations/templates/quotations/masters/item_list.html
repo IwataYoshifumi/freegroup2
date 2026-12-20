@@ -4,7 +4,262 @@
 {% block title %}品目一覧 — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;">
+<style>
+  .item-sort-details {
+    margin-top: 12px;
+    border-top: 1px solid var(--app-border, #e2e8f0);
+    padding-top: 10px;
+  }
+  .item-sort-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--app-text, #0f172a);
+    list-style: none;
+    user-select: none;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #f8fafc;
+    border: 1px solid var(--app-border, #cbd5e1);
+  }
+  .item-sort-summary::-webkit-details-marker {
+    display: none;
+  }
+  .item-sort-panel {
+    margin-top: 10px;
+    padding: 12px;
+    border-radius: 6px;
+    background: #f8fafc;
+    border: 1px solid var(--app-border, #e2e8f0);
+  }
+  .item-sort-current {
+    font-size: 12px;
+    color: var(--app-muted, #475569);
+    margin: 0 0 10px;
+  }
+  .item-list-page {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .item-list-card {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .item-table-wrapper {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .item-list-table {
+    width: 100%;
+    min-width: 1062px;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+  .item-list-table th,
+  .item-list-table td {
+    white-space: nowrap;
+  }
+  .item-sort-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .item-sort-link:hover {
+    text-decoration: underline;
+  }
+  .item-sort-indicator {
+    font-size: 11px;
+    line-height: 1;
+  }
+  .item-col-name {
+    width: 170px;
+    min-width: 160px;
+  }
+  .item-col-model {
+    width: 140px;
+    min-width: 130px;
+  }
+  .item-col-maker {
+    width: 100px;
+    min-width: 96px;
+  }
+  .item-col-category {
+    width: 140px;
+    min-width: 130px;
+  }
+  .item-list-table tr:not(.is-editing) td.item-col-name,
+  .item-list-table tr:not(.is-editing) td.item-col-model,
+  .item-list-table tr:not(.is-editing) td.item-col-maker,
+  .item-list-table tr:not(.is-editing) td.item-col-category {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .item-list-table tr:not(.is-editing) td.item-col-name a {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .item-list-table tr.is-editing td {
+    overflow: visible;
+  }
+  .item-col-unit,
+  .item-list-table td:nth-child(5) {
+    width: 68px;
+    min-width: 68px;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .item-col-currency,
+  .item-list-table td:nth-last-child(3) {
+    width: 104px;
+    min-width: 104px;
+    white-space: nowrap;
+  }
+  .item-col-price,
+  .item-list-table td:nth-child(6) {
+    width: 108px;
+    min-width: 108px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .item-col-cost {
+    width: 128px;
+    min-width: 128px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .item-col-memo {
+    width: 160px;
+    min-width: 140px;
+  }
+  .item-list-table tr:not(.is-editing) td.item-col-memo {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .item-list-table.item-memo-hidden .item-col-memo {
+    display: none;
+  }
+  .item-list-table:not(.item-memo-hidden) {
+    min-width: 1222px;
+  }
+  .item-list-table input[type="number"]::-webkit-outer-spin-button,
+  .item-list-table input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .item-list-table input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  .item-table-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .item-memo-toggle label {
+    padding: 6px 14px;
+    min-height: 36px;
+    font-size: 13px;
+  }
+  .item-list-table tr:not(.is-editing) td.item-col-memo.js-item-memo-cell {
+    cursor: pointer;
+  }
+  .item-list-table tr:not(.is-editing) td.item-col-memo.js-item-memo-cell:hover {
+    background-color: #f8fafc;
+    text-decoration: underline;
+  }
+  .item-col-status {
+    width: 68px;
+    min-width: 68px;
+    white-space: nowrap;
+  }
+  .item-col-actions {
+    width: 164px;
+    min-width: 164px;
+    white-space: nowrap;
+  }
+  .item-inline-alert[hidden] {
+    display: none;
+  }
+  .item-list-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--app-border, #e2e8f0);
+  }
+  .item-list-count {
+    font-size: 13px;
+    color: var(--app-muted, #475569);
+  }
+  .item-per-page-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .item-inline-icon-btn {
+    background: transparent;
+    border: none;
+    color: var(--app-text, #0f172a);
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    text-decoration: none;
+  }
+  .item-inline-icon-btn:hover {
+    background-color: #f1f5f9;
+  }
+  .item-inline-actions-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .item-inline-actions-group[hidden] {
+    display: none;
+  }
+  .item-inline-input,
+  .item-inline-select {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 6px;
+    font-size: 13px;
+  }
+  .item-inline-input--num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+
+<div class="item-list-page">
   <div class="app-page-header" style="margin-bottom: 16px;">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">品目一覧</h1>
@@ -19,8 +274,14 @@
     </div>
   </div>
 
-  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+  <section class="app-card item-list-card" style="padding: 16px; margin-bottom: 16px;">
     <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+      {% if sort_is_custom %}
+        <input type="hidden" name="sort" value="{{ sort_value }}">
+      {% endif %}
+      {% if per_page != default_per_page %}
+        <input type="hidden" name="per_page" value="{{ per_page }}">
+      {% endif %}
       <div>
         <label style="display: block; font-size: 12px;">検索（品名・メーカー・型番）</label>
         <input type="text" name="q" value="{{ current_q }}" class="app-input" placeholder="キーワード">
@@ -53,59 +314,825 @@
       </div>
       <button type="submit" class="app-btn app-btn--primary">絞り込む</button>
     </form>
+
+    <details class="item-sort-details">
+      <summary class="item-sort-summary">
+        <span>並び替え</span>
+        <span aria-hidden="true">▼</span>
+      </summary>
+      <div class="item-sort-panel">
+        <p class="item-sort-current">現在の並び順：{{ sort_summary_text }}</p>
+        <form method="get" id="itemMultiSortForm" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: end;">
+          {% if current_q %}<input type="hidden" name="q" value="{{ current_q }}">{% endif %}
+          {% if current_category %}<input type="hidden" name="category" value="{{ current_category }}">{% endif %}
+          {% if current_maker %}<input type="hidden" name="maker" value="{{ current_maker }}">{% endif %}
+          {% if current_active != 'active' %}<input type="hidden" name="active" value="{{ current_active }}">{% endif %}
+          {% if per_page != default_per_page %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+          <input type="hidden" name="sort" id="itemMultiSortHidden" value="{{ sort_value }}" disabled>
+
+          {% for row in sort_rows %}
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <label style="font-size: 12px; white-space: nowrap;">第{{ forloop.counter }}キー</label>
+              <select name="sort{{ forloop.counter }}" class="app-select app-input js-item-sort-key" style="min-width: 130px;">
+                {% if forloop.counter > 1 %}
+                  <option value="">指定なし</option>
+                {% endif %}
+                {% for col in sort_columns %}
+                  <option value="{{ col.key }}" {% if row.key == col.key %}selected{% endif %}>{{ col.label }}</option>
+                {% endfor %}
+              </select>
+              <select name="dir{{ forloop.counter }}" class="app-select app-input js-item-sort-dir">
+                <option value="asc" {% if row.dir != 'desc' %}selected{% endif %}>昇順</option>
+                <option value="desc" {% if row.dir == 'desc' %}selected{% endif %}>降順</option>
+              </select>
+            </div>
+          {% endfor %}
+
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button type="submit" class="app-btn app-btn--primary app-btn--sm">並び替えを適用</button>
+            <a href="{{ reset_sort_url }}" class="app-btn app-btn--sm">既定に戻す</a>
+          </div>
+        </form>
+      </div>
+    </details>
   </section>
 
-  <section class="app-card" style="padding: 16px;">
-    <table class="app-table" style="width: 100%;">
-      <thead>
-        <tr>
-          <th>品名</th>
-          <th>型番</th>
-          <th>メーカー</th>
-          <th>カテゴリー</th>
-          <th>単位</th>
-          <th>通貨</th>
-          <th style="text-align: right;">標準単価</th>
+  <section class="app-card item-list-card" style="padding: 16px;">
+    {% if can_manage_item %}
+      <form id="itemInlineCsrfForm" style="display: none;">{% csrf_token %}</form>
+      <div id="itemInlineErrorAlert" class="app-alert app-alert--danger item-inline-alert" role="alert" hidden style="margin-bottom: 12px;"></div>
+    {% endif %}
+
+    {% if can_view_cost %}
+      <div class="item-table-toolbar">
+        <div class="app-radio-toggle item-memo-toggle">
+          <label for="itemMemoColumnToggle">
+            <input type="checkbox" id="itemMemoColumnToggle">
+            <span>社内メモを表示</span>
+          </label>
+        </div>
+      </div>
+    {% endif %}
+
+    <div class="app-table-wrapper item-table-wrapper">
+      <table class="app-table item-list-table{% if can_view_cost %} item-memo-hidden{% endif %}"
+             data-can-view-cost="{% if can_view_cost %}1{% else %}0{% endif %}"
+             data-can-manage-item="{% if can_manage_item %}1{% else %}0{% endif %}">
+        <colgroup>
+          <col class="item-col-category">
+          <col class="item-col-maker">
+          <col class="item-col-name">
+          <col class="item-col-model">
+          <col class="item-col-unit">
+          <col class="item-col-price">
           {% if can_view_cost %}
-            <th style="text-align: right;">標準仕入れ単価</th>
+            <col class="item-col-cost">
+            <col class="item-col-memo">
           {% endif %}
-          <th>状態</th>
-          <th>操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for item in items %}
+          <col class="item-col-currency">
+          <col class="item-col-status">
+          <col class="item-col-actions">
+        </colgroup>
+        <thead>
           <tr>
-            <td>
-              {% url 'quotations:item_detail' pk=item.pk as detail_url %}
-              <a href="{% append_back_url detail_url back %}">{{ item.name }}</a>
-            </td>
-            <td>{{ item.model_number|default:"-" }}</td>
-            <td>{{ item.maker_name|default:"-" }}</td>
-            <td>{{ item.category.display_hierarchy_name|default:"-" }}</td>
-            <td>{{ item.unit|default:"-" }}</td>
-            <td>{{ item.currency_display }}</td>
-            <td style="text-align: right;">{{ item.standard_unit_price|default_if_none:"-" }}</td>
+            <th class="item-col-category">
+              <a href="{{ sort_headers.category.url }}" class="item-sort-link">
+                <span>カテゴリー</span>{% if sort_headers.category.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.category.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th class="item-col-maker">
+              <a href="{{ sort_headers.maker_name.url }}" class="item-sort-link">
+                <span>メーカー</span>{% if sort_headers.maker_name.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.maker_name.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th class="item-col-name">
+              <a href="{{ sort_headers.name.url }}" class="item-sort-link">
+                <span>品名</span>{% if sort_headers.name.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.name.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th class="item-col-model">
+              <a href="{{ sort_headers.model_number.url }}" class="item-sort-link">
+                <span>型番</span>{% if sort_headers.model_number.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.model_number.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th class="item-col-unit">
+              <a href="{{ sort_headers.unit.url }}" class="item-sort-link">
+                <span>単位</span>{% if sort_headers.unit.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.unit.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th class="item-col-price">
+              <a href="{{ sort_headers.standard_unit_price.url }}" class="item-sort-link">
+                <span>標準単価</span>{% if sort_headers.standard_unit_price.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.standard_unit_price.indicator }}</span>{% endif %}
+              </a>
+            </th>
             {% if can_view_cost %}
-              <td style="text-align: right;">{{ item.standard_cost_unit_price|default_if_none:"-" }}</td>
+              <th class="item-col-cost">
+                <a href="{{ sort_headers.standard_cost_unit_price.url }}" class="item-sort-link">
+                  <span>標準仕入れ単価</span>{% if sort_headers.standard_cost_unit_price.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.standard_cost_unit_price.indicator }}</span>{% endif %}
+                </a>
+              </th>
+              <th class="item-col-memo">社内メモ</th>
             {% endif %}
-            <td>{% if item.is_active %}有効{% else %}無効{% endif %}</td>
-            <td>
-              {% if can_manage_item %}
-                {% url 'quotations:item_edit' pk=item.pk as edit_url %}
-                <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--sm">編集</a>
+            <th class="item-col-currency">
+              <a href="{{ sort_headers.currency.url }}" class="item-sort-link">
+                <span>通貨</span>{% if sort_headers.currency.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.currency.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th class="item-col-status">
+              <a href="{{ sort_headers.is_active.url }}" class="item-sort-link">
+                <span>状態</span>{% if sort_headers.is_active.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.is_active.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th class="item-col-actions">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in items %}
+            {% url 'quotations:item_detail' pk=item.pk as detail_url %}
+            <tr data-item-id="{{ item.pk }}"
+                data-inline-edit-url="{% url 'quotations:item_inline_edit' pk=item.pk %}"
+                data-detail-url="{% append_back_url detail_url back %}"
+                data-name="{{ item.name }}"
+                data-model-number="{{ item.model_number }}"
+                data-maker-name="{{ item.maker_name }}"
+                data-category-id="{{ item.category_id|default_if_none:'' }}"
+                data-category-display="{{ item.category.display_hierarchy_name|default:'-' }}"
+                data-unit="{{ item.unit }}"
+                data-currency="{{ item.currency }}"
+                data-currency-display="{{ item.currency_display }}"
+                data-unit-price-input="{{ item.unit_price_input }}"
+                data-unit-price-display="{{ item.unit_price_display }}"
+                {% if can_view_cost %}
+                  data-cost-unit-price-input="{{ item.cost_unit_price_input }}"
+                  data-cost-unit-price-display="{{ item.cost_unit_price_display }}"
+                  data-memo="{{ item.memo }}"
+                {% endif %}
+                data-is-active="{% if item.is_active %}1{% else %}0{% endif %}">
+              <td class="item-col-category">{{ item.category.display_hierarchy_name|default:"-" }}</td>
+              <td class="item-col-maker">{{ item.maker_name|default:"-" }}</td>
+              <td class="item-col-name">
+                <a href="{% append_back_url detail_url back %}">{{ item.name }}</a>
+              </td>
+              <td class="item-col-model">{{ item.model_number|default:"-" }}</td>
+              <td>{{ item.unit|default:"-" }}</td>
+              <td>{{ item.unit_price_display }}</td>
+              {% if can_view_cost %}
+                <td class="item-col-cost">{{ item.cost_unit_price_display }}</td>
+                <td class="item-col-memo js-item-memo-cell"{% if item.memo %} title="{{ item.memo }}"{% endif %}>{{ item.memo|default:"-" }}</td>
               {% endif %}
-            </td>
-          </tr>
-        {% empty %}
-          <tr>
-            <td colspan="{% if can_view_cost %}10{% else %}9{% endif %}" style="text-align: center; color: var(--app-muted, #64748b);">
-              該当する品目はありません。
-            </td>
-          </tr>
+              <td>{{ item.currency_display }}</td>
+              <td class="item-col-status">{% if item.is_active %}有効{% else %}無効{% endif %}</td>
+              <td class="item-col-actions">
+                <div class="item-inline-actions-group js-item-view-actions">
+                  <a href="{% append_back_url detail_url back %}"
+                     class="app-icon-btn item-inline-icon-btn"
+                     style="color: var(--app-text, #0f172a);"
+                     title="詳細"
+                     aria-label="詳細">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                  </a>
+                  {% if can_manage_item %}
+                    <button type="button"
+                            class="item-inline-icon-btn js-item-edit-start"
+                            title="この行を編集"
+                            aria-label="{{ item.name }} を編集">
+                      <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+                    </button>
+                  {% endif %}
+                </div>
+                {% if can_manage_item %}
+                  <div class="item-inline-actions-group js-item-edit-actions" hidden>
+                    <button type="button" class="app-btn app-btn--success app-btn--sm js-item-edit-confirm">確定</button>
+                    <button type="button" class="app-btn app-btn--secondary app-btn--sm js-item-edit-cancel">キャンセル</button>
+                  </div>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="{% if can_view_cost %}11{% else %}9{% endif %}" style="text-align: center; color: var(--app-muted, #64748b);">
+                該当する品目はありません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="item-list-footer">
+      <div class="item-list-count" aria-live="polite">
+        {% if page_obj.paginator.count > 0 %}
+          全 {{ page_obj.paginator.count }} 件中 {{ page_obj.start_index }}〜{{ page_obj.end_index }} 件を表示
+        {% else %}
+          全 0 件
+        {% endif %}
+      </div>
+
+      <form method="get" id="itemPerPageForm" class="item-per-page-form">
+        {% if current_q %}<input type="hidden" name="q" value="{{ current_q }}">{% endif %}
+        {% if current_category %}<input type="hidden" name="category" value="{{ current_category }}">{% endif %}
+        {% if current_maker %}<input type="hidden" name="maker" value="{{ current_maker }}">{% endif %}
+        {% if current_active != 'active' %}<input type="hidden" name="active" value="{{ current_active }}">{% endif %}
+        {% if sort_is_custom %}<input type="hidden" name="sort" value="{{ sort_value }}">{% endif %}
+        <label for="itemPerPageSelect" style="font-size: 13px; color: var(--app-muted, #475569);">表示件数</label>
+        <select name="per_page" id="itemPerPageSelect" class="app-select app-input" style="width: auto; min-width: 92px;" onchange="this.form.submit()">
+          {% for n in per_page_choices %}
+            <option value="{{ n }}" {% if n == per_page %}selected{% endif %}>{{ n }}件</option>
+          {% endfor %}
+        </select>
+        <noscript>
+          <button type="submit" class="app-btn app-btn--success app-btn--sm">変更</button>
+        </noscript>
+      </form>
+    </div>
+
+    {% if is_paginated %}
+      <nav class="app-pagination" aria-label="ページネーション">
+        {% if page_obj.has_previous %}
+          <a href="{% querystring page=page_obj.previous_page_number %}" class="app-pagination__button">前へ</a>
+        {% else %}
+          <button type="button" class="app-pagination__button" disabled>前へ</button>
+        {% endif %}
+
+        {% for num in paginator.page_range %}
+          {% if num == page_obj.number %}
+            <button type="button" class="app-pagination__button is-active" aria-current="page">{{ num }}</button>
+          {% else %}
+            <a href="{% querystring page=num %}" class="app-pagination__button">{{ num }}</a>
+          {% endif %}
         {% endfor %}
-      </tbody>
-    </table>
+
+        {% if page_obj.has_next %}
+          <a href="{% querystring page=page_obj.next_page_number %}" class="app-pagination__button">次へ</a>
+        {% else %}
+          <button type="button" class="app-pagination__button" disabled>次へ</button>
+        {% endif %}
+      </nav>
+    {% endif %}
   </section>
 </div>
+
+{% if can_view_cost %}
+  <div class="app-modal" id="itemMemoModal" hidden role="dialog" aria-modal="true" aria-labelledby="itemMemoModalTitle">
+    <div class="app-modal__panel">
+      <div class="app-modal__header">
+        <h2 id="itemMemoModalTitle">社内メモ</h2>
+        <button type="button" class="app-btn app-btn--secondary app-btn--sm js-item-memo-close">閉じる</button>
+      </div>
+      <div class="app-modal__body">
+        <p id="itemMemoModalItemName" style="margin: 0 0 10px; font-weight: 600; color: var(--app-text, #0f172a);"></p>
+        <div id="itemMemoModalError" class="app-alert app-alert--danger item-inline-alert" role="alert" hidden style="margin-bottom: 10px;"></div>
+        <textarea id="itemMemoModalTextarea"
+                  class="app-textarea app-input"
+                  rows="6"
+                  style="width: 100%; box-sizing: border-box;"
+                  placeholder="社内メモを入力"
+                  {% if not can_manage_item %}readonly{% endif %}></textarea>
+      </div>
+      <div class="app-modal__footer">
+        {% if can_manage_item %}
+          <button type="button" class="app-btn app-btn--secondary js-item-memo-cancel">キャンセル</button>
+          <button type="button" class="app-btn app-btn--success js-item-memo-save">確定</button>
+        {% else %}
+          <button type="button" class="app-btn app-btn--secondary js-item-memo-cancel">閉じる</button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% if can_manage_item %}
+  {{ inline_categories_data|json_script:"itemListCategoriesJson" }}
+  {{ inline_currencies_data|json_script:"itemListCurrenciesJson" }}
+{% endif %}
+
+<script>
+  (function () {
+    var sortForm = document.getElementById('itemMultiSortForm');
+    if (sortForm) {
+      sortForm.addEventListener('submit', function () {
+        var keys = sortForm.querySelectorAll('.js-item-sort-key');
+        var dirs = sortForm.querySelectorAll('.js-item-sort-dir');
+        var hidden = document.getElementById('itemMultiSortHidden');
+        var parts = [];
+        var seen = {};
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i].value;
+          var d = dirs[i] ? dirs[i].value : 'asc';
+          if (k && !seen[k]) {
+            seen[k] = true;
+            parts.push((d === 'desc' ? '-' : '') + k);
+          }
+          keys[i].disabled = true;
+          if (dirs[i]) dirs[i].disabled = true;
+        }
+        if (parts.length && hidden) {
+          hidden.value = parts.join(',');
+          hidden.disabled = false;
+        }
+      });
+    }
+
+    var table = document.querySelector('.item-list-table');
+    var memoToggle = document.getElementById('itemMemoColumnToggle');
+    var MEMO_STORAGE_KEY = 'quotation_item_list_show_memo';
+    if (table && memoToggle) {
+      function applyMemoVisibility(show) {
+        table.classList.toggle('item-memo-hidden', !show);
+        memoToggle.checked = Boolean(show);
+      }
+      var savedShowMemo = false;
+      try {
+        savedShowMemo = localStorage.getItem(MEMO_STORAGE_KEY) === '1';
+      } catch (e) {
+        savedShowMemo = false;
+      }
+      applyMemoVisibility(savedShowMemo);
+      memoToggle.addEventListener('change', function () {
+        var show = Boolean(memoToggle.checked);
+        applyMemoVisibility(show);
+        try {
+          localStorage.setItem(MEMO_STORAGE_KEY, show ? '1' : '0');
+        } catch (e) {
+          /* ignore storage errors */
+        }
+      });
+    }
+
+    function getCsrfToken() {
+      var input = document.querySelector('#itemInlineCsrfForm input[name="csrfmiddlewaretoken"]')
+        || document.querySelector('input[name="csrfmiddlewaretoken"]');
+      if (input && input.value) return input.value;
+      var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    var memoModal = document.getElementById('itemMemoModal');
+    var memoBackdrop = document.querySelector('.app-modal-backdrop');
+    var memoItemNameEl = document.getElementById('itemMemoModalItemName');
+    var memoTextarea = document.getElementById('itemMemoModalTextarea');
+    var memoErrorEl = document.getElementById('itemMemoModalError');
+    var memoSaveBtn = memoModal ? memoModal.querySelector('.js-item-memo-save') : null;
+    var memoCancelBtns = memoModal ? memoModal.querySelectorAll('.js-item-memo-cancel, .js-item-memo-close') : [];
+    var activeMemoRow = null;
+    var canManageItem = table ? table.dataset.canManageItem === '1' : false;
+
+    function syncMemoCell(tr, memoVal) {
+      tr.dataset.memo = memoVal || '';
+      var memoTd = tr.querySelector('td.item-col-memo');
+      if (!memoTd || tr.classList.contains('is-editing')) return;
+      memoTd.textContent = memoVal || '-';
+      if (memoVal) {
+        memoTd.title = memoVal;
+      } else {
+        memoTd.removeAttribute('title');
+      }
+    }
+
+    function showMemoModalError(msg) {
+      if (!memoErrorEl) return;
+      memoErrorEl.textContent = msg || '更新に失敗しました。';
+      memoErrorEl.hidden = false;
+    }
+
+    function clearMemoModalError() {
+      if (!memoErrorEl) return;
+      memoErrorEl.textContent = '';
+      memoErrorEl.hidden = true;
+    }
+
+    function closeMemoModal() {
+      if (!memoModal) return;
+      memoModal.hidden = true;
+      if (memoBackdrop) memoBackdrop.hidden = true;
+      activeMemoRow = null;
+      clearMemoModalError();
+      if (memoSaveBtn) memoSaveBtn.disabled = false;
+    }
+
+    function openMemoModal(tr) {
+      if (!memoModal || !tr) return;
+      activeMemoRow = tr;
+      clearMemoModalError();
+      if (memoItemNameEl) memoItemNameEl.textContent = tr.dataset.name || '';
+      if (memoTextarea) memoTextarea.value = tr.dataset.memo || '';
+      if (memoSaveBtn) memoSaveBtn.disabled = false;
+      if (memoBackdrop) memoBackdrop.hidden = false;
+      memoModal.hidden = false;
+      if (memoTextarea) memoTextarea.focus();
+    }
+
+    if (table && memoModal) {
+      table.addEventListener('click', function (e) {
+        var memoCell = e.target.closest('td.js-item-memo-cell');
+        if (!memoCell) return;
+        var tr = memoCell.closest('tr');
+        if (!tr || tr.classList.contains('is-editing')) return;
+        openMemoModal(tr);
+      });
+
+      memoCancelBtns.forEach(function (btn) {
+        btn.addEventListener('click', closeMemoModal);
+      });
+
+      memoModal.addEventListener('click', function (e) {
+        if (e.target === memoModal) closeMemoModal();
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && !memoModal.hidden) {
+          closeMemoModal();
+        }
+      });
+
+      if (memoSaveBtn && canManageItem) {
+        memoSaveBtn.addEventListener('click', function () {
+          if (!activeMemoRow || memoSaveBtn.disabled) return;
+          clearMemoModalError();
+          var targetRow = activeMemoRow;
+          var editUrl = targetRow.dataset.inlineEditUrl;
+          if (!editUrl) {
+            showMemoModalError('更新先の URL が取得できませんでした。ページを再読み込みしてください。');
+            return;
+          }
+          memoSaveBtn.disabled = true;
+          fetch(editUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRFToken': getCsrfToken(),
+              'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify({
+              name: targetRow.dataset.name || '',
+              memo: memoTextarea ? memoTextarea.value : ''
+            })
+          })
+            .then(function (resp) {
+              return resp.text().then(function (text) {
+                var data = {};
+                try {
+                  data = text ? JSON.parse(text) : {};
+                } catch (err) {
+                  data = {};
+                }
+                return { ok: resp.ok && Boolean(data && data.ok), status: resp.status, data: data };
+              });
+            })
+            .then(function (res) {
+              memoSaveBtn.disabled = false;
+              if (!res.ok) {
+                var msg = (res.data && (res.data.message || res.data.error))
+                  || '更新に失敗しました（HTTP ' + res.status + '）。';
+                showMemoModalError(msg);
+                return;
+              }
+              syncMemoCell(targetRow, res.data.item ? res.data.item.memo : '');
+              closeMemoModal();
+            })
+            .catch(function () {
+              memoSaveBtn.disabled = false;
+              showMemoModalError('通信エラーが発生しました。時間をおいて再度お試しください。');
+            });
+        });
+      }
+    }
+
+    var catDataEl = document.getElementById('itemListCategoriesJson');
+    var curDataEl = document.getElementById('itemListCurrenciesJson');
+    if (!table || !catDataEl || !curDataEl) return;
+
+    var allCategories = JSON.parse(catDataEl.textContent || '[]');
+    var allCurrencies = JSON.parse(curDataEl.textContent || '[]');
+    var canViewCost = table.dataset.canViewCost === '1';
+    var errorAlert = document.getElementById('itemInlineErrorAlert');
+
+    function showError(msg) {
+      if (!errorAlert) return;
+      errorAlert.textContent = msg || '更新に失敗しました。';
+      errorAlert.hidden = false;
+      if (typeof errorAlert.scrollIntoView === 'function') {
+        errorAlert.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }
+
+    function clearError() {
+      if (!errorAlert) return;
+      errorAlert.textContent = '';
+      errorAlert.hidden = true;
+    }
+
+    function setRowButtonsDisabled(tr, disabled) {
+      var confirmBtn = tr.querySelector('.js-item-edit-confirm');
+      var cancelBtn = tr.querySelector('.js-item-edit-cancel');
+      if (confirmBtn) confirmBtn.disabled = Boolean(disabled);
+      if (cancelBtn) cancelBtn.disabled = Boolean(disabled);
+    }
+
+    function makeTextInput(value, maxLen, placeholder) {
+      var inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'app-input item-inline-input';
+      inp.value = value || '';
+      if (maxLen) inp.maxLength = maxLen;
+      if (placeholder) inp.placeholder = placeholder;
+      return inp;
+    }
+
+    function makePriceInput(value, currency) {
+      var inp = document.createElement('input');
+      inp.type = 'number';
+      inp.className = 'app-input item-inline-input item-inline-input--num';
+      inp.min = '0';
+      inp.step = currency === 'JPY' ? '1' : '0.01';
+      inp.value = value || '';
+      return inp;
+    }
+
+    function renderDisplayRow(tr) {
+      tr.classList.remove('is-editing');
+      var cells = tr.children;
+      var idx = 0;
+
+      cells[idx++].textContent = tr.dataset.categoryDisplay || '-';
+      cells[idx++].textContent = tr.dataset.makerName || '-';
+
+      var nameTd = cells[idx++];
+      nameTd.innerHTML = '';
+      var link = document.createElement('a');
+      link.href = tr.dataset.detailUrl || '#';
+      link.textContent = tr.dataset.name || '';
+      nameTd.appendChild(link);
+
+      cells[idx++].textContent = tr.dataset.modelNumber || '-';
+      cells[idx++].textContent = tr.dataset.unit || '-';
+      cells[idx++].textContent = tr.dataset.unitPriceDisplay || '-';
+      if (canViewCost) {
+        cells[idx++].textContent = tr.dataset.costUnitPriceDisplay || '-';
+        var memoTd = cells[idx++];
+        var memoVal = tr.dataset.memo || '';
+        memoTd.textContent = memoVal || '-';
+        if (memoVal) {
+          memoTd.title = memoVal;
+        } else {
+          memoTd.removeAttribute('title');
+        }
+      }
+      cells[idx++].textContent = tr.dataset.currencyDisplay || tr.dataset.currency || '';
+      cells[idx++].textContent = tr.dataset.isActive === '1' ? '有効' : '無効';
+
+      var viewActions = tr.querySelector('.js-item-view-actions');
+      var editActions = tr.querySelector('.js-item-edit-actions');
+      if (viewActions) viewActions.hidden = false;
+      if (editActions) editActions.hidden = true;
+      tr.dataset.saving = '0';
+      setRowButtonsDisabled(tr, false);
+    }
+
+    function enterEditMode(tr) {
+      clearError();
+      tr.classList.add('is-editing');
+      tr.dataset.saving = '0';
+      setRowButtonsDisabled(tr, false);
+      var cells = tr.children;
+      var idx = 0;
+
+      var catTd = cells[idx++];
+      catTd.innerHTML = '';
+      var catSel = document.createElement('select');
+      catSel.className = 'app-select app-input item-inline-select';
+      var emptyOpt = document.createElement('option');
+      emptyOpt.value = '';
+      emptyOpt.textContent = '-';
+      catSel.appendChild(emptyOpt);
+      var currentCatId = tr.dataset.categoryId || '';
+      allCategories.forEach(function (c) {
+        if (c.is_active || c.id === currentCatId) {
+          var opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = c.label;
+          if (c.id === currentCatId) opt.selected = true;
+          catSel.appendChild(opt);
+        }
+      });
+      catTd.appendChild(catSel);
+
+      var makerTd = cells[idx++];
+      makerTd.innerHTML = '';
+      makerTd.appendChild(makeTextInput(tr.dataset.makerName, 100, 'メーカー'));
+
+      var nameTd = cells[idx++];
+      nameTd.innerHTML = '';
+      nameTd.appendChild(makeTextInput(tr.dataset.name, 255, '品名'));
+
+      var modelTd = cells[idx++];
+      modelTd.innerHTML = '';
+      modelTd.appendChild(makeTextInput(tr.dataset.modelNumber, 100, '型番'));
+
+      var unitTd = cells[idx++];
+      unitTd.innerHTML = '';
+      unitTd.appendChild(makeTextInput(tr.dataset.unit, 20, '単位'));
+
+      var currentCurrency = tr.dataset.currency || 'JPY';
+      var priceTd = cells[idx++];
+      priceTd.innerHTML = '';
+      var priceInp = makePriceInput(tr.dataset.unitPriceInput, currentCurrency);
+      priceTd.appendChild(priceInp);
+
+      var costInp = null;
+      if (canViewCost) {
+        var costTd = cells[idx++];
+        costTd.innerHTML = '';
+        costInp = makePriceInput(tr.dataset.costUnitPriceInput, currentCurrency);
+        costTd.appendChild(costInp);
+
+        var memoTd = cells[idx++];
+        memoTd.innerHTML = '';
+        memoTd.removeAttribute('title');
+        memoTd.appendChild(makeTextInput(tr.dataset.memo, 0, '社内メモ'));
+      }
+
+      var curTd = cells[idx++];
+      curTd.innerHTML = '';
+      var curSel = document.createElement('select');
+      curSel.className = 'app-select app-input item-inline-select';
+      allCurrencies.forEach(function (cur) {
+        var opt = document.createElement('option');
+        opt.value = cur.code;
+        opt.textContent = cur.label;
+        if (cur.code === currentCurrency) opt.selected = true;
+        curSel.appendChild(opt);
+      });
+      curTd.appendChild(curSel);
+
+      curSel.addEventListener('change', function () {
+        var step = curSel.value === 'JPY' ? '1' : '0.01';
+        priceInp.step = step;
+        if (costInp) costInp.step = step;
+      });
+
+      var statusTd = cells[idx++];
+      statusTd.innerHTML = '';
+      var statusSel = document.createElement('select');
+      statusSel.className = 'app-select app-input item-inline-select';
+      [['1', '有効'], ['0', '無効']].forEach(function (pair) {
+        var opt = document.createElement('option');
+        opt.value = pair[0];
+        opt.textContent = pair[1];
+        if (tr.dataset.isActive === pair[0]) opt.selected = true;
+        statusSel.appendChild(opt);
+      });
+      statusTd.appendChild(statusSel);
+
+      var viewActions = tr.querySelector('.js-item-view-actions');
+      var editActions = tr.querySelector('.js-item-edit-actions');
+      if (viewActions) viewActions.hidden = true;
+      if (editActions) editActions.hidden = false;
+
+      var firstInput = nameTd.querySelector('input');
+      if (firstInput) firstInput.focus();
+    }
+
+    function collectRowPayload(tr) {
+      var cells = tr.children;
+      var idx = 0;
+      var payload = {
+        category_id: cells[idx++].querySelector('select').value,
+        maker_name: cells[idx++].querySelector('input').value,
+        name: cells[idx++].querySelector('input').value,
+        model_number: cells[idx++].querySelector('input').value,
+        unit: cells[idx++].querySelector('input').value,
+        standard_unit_price: cells[idx++].querySelector('input').value
+      };
+      if (canViewCost) {
+        payload.standard_cost_unit_price = cells[idx++].querySelector('input').value;
+        payload.memo = cells[idx++].querySelector('input').value;
+      }
+      payload.currency = cells[idx++].querySelector('select').value;
+      payload.is_active = cells[idx++].querySelector('select').value === '1';
+      return payload;
+    }
+
+    function saveEditRow(tr) {
+      if (!tr || !tr.classList.contains('is-editing') || tr.dataset.saving === '1') return;
+      clearError();
+      var editUrl = tr.dataset.inlineEditUrl;
+      if (!editUrl) {
+        showError('更新先の URL が取得できませんでした。ページを再読み込みしてください。');
+        return;
+      }
+
+      var payload;
+      try {
+        payload = collectRowPayload(tr);
+      } catch (err) {
+        showError('入力内容の読み取りに失敗しました。ページを再読み込みしてください。');
+        return;
+      }
+
+      tr.dataset.saving = '1';
+      setRowButtonsDisabled(tr, true);
+
+      fetch(editUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCsrfToken(),
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify(payload)
+      })
+        .then(function (resp) {
+          return resp.text().then(function (text) {
+            var data = {};
+            try {
+              data = text ? JSON.parse(text) : {};
+            } catch (e) {
+              data = {};
+            }
+            return {
+              ok: resp.ok && Boolean(data && data.ok),
+              status: resp.status,
+              data: data
+            };
+          });
+        })
+        .then(function (res) {
+          tr.dataset.saving = '0';
+          if (!res.ok) {
+            var msg = (res.data && (res.data.message || res.data.error)) || '';
+            if (!msg) {
+              msg = res.status === 403
+                ? '権限がないか、画面の有効期限が切れました。ページを再読み込みしてください。'
+                : '更新に失敗しました（HTTP ' + res.status + '）。';
+            }
+            showError(msg);
+            setRowButtonsDisabled(tr, false);
+            return;
+          }
+          var d = res.data.item;
+          tr.dataset.name = d.name || '';
+          tr.dataset.modelNumber = d.model_number || '';
+          tr.dataset.makerName = d.maker_name || '';
+          tr.dataset.categoryId = d.category_id || '';
+          tr.dataset.categoryDisplay = d.category_display || '-';
+          tr.dataset.unit = d.unit || '';
+          tr.dataset.currency = d.currency || '';
+          tr.dataset.currencyDisplay = d.currency_display || '';
+          tr.dataset.unitPriceInput = d.unit_price_input || '';
+          tr.dataset.unitPriceDisplay = d.unit_price_display || '-';
+          if (canViewCost) {
+            tr.dataset.costUnitPriceInput = d.cost_unit_price_input || '';
+            tr.dataset.costUnitPriceDisplay = d.cost_unit_price_display || '-';
+            tr.dataset.memo = d.memo || '';
+          }
+          tr.dataset.isActive = d.is_active ? '1' : '0';
+          renderDisplayRow(tr);
+        })
+        .catch(function () {
+          tr.dataset.saving = '0';
+          showError('通信エラーが発生しました。時間をおいて再度お試しください。');
+          setRowButtonsDisabled(tr, false);
+        });
+    }
+
+    table.addEventListener('click', function (e) {
+      var startBtn = e.target.closest('.js-item-edit-start');
+      if (startBtn) {
+        var tr = startBtn.closest('tr');
+        if (tr) enterEditMode(tr);
+        return;
+      }
+      var cancelBtn = e.target.closest('.js-item-edit-cancel');
+      if (cancelBtn) {
+        var trCancel = cancelBtn.closest('tr');
+        if (trCancel) {
+          clearError();
+          renderDisplayRow(trCancel);
+        }
+        return;
+      }
+      var confirmBtn = e.target.closest('.js-item-edit-confirm');
+      if (confirmBtn) {
+        var trSave = confirmBtn.closest('tr');
+        if (trSave) saveEditRow(trSave);
+      }
+    });
+
+    table.addEventListener('keydown', function (e) {
+      var tr = e.target.closest('tr.is-editing');
+      if (!tr) return;
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+        e.preventDefault();
+        saveEditRow(tr);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        clearError();
+        renderDisplayRow(tr);
+      }
+    });
+  })();
+</script>
 {% endblock %}

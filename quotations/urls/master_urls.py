@@ -19,6 +19,7 @@ from quotations.views import (
     ItemCategoryToggleActiveView,
     ItemCreateView,
     ItemDetailView,
+    ItemInlineEditView,
     ItemListView,
     ItemSearchSuggestView,
     ItemSearchView,
@@ -96,6 +97,11 @@ urlpatterns = [
         "quotations/items/<uuid:pk>/edit/",
         ItemUpdateView.as_view(),
         name="item_edit",
+    ),
+    path(
+        "quotations/items/<uuid:pk>/inline-edit/",
+        ItemInlineEditView.as_view(),
+        name="item_inline_edit",
     ),
     path(
         "quotations/items/<uuid:pk>/activate/",
