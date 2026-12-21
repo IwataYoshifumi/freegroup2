@@ -247,6 +247,7 @@ class DocumentListTotal:
 
     text: str
     is_reference: bool
+    amount: Decimal | None = None
 
 
 def get_document_list_total(document) -> DocumentListTotal:
@@ -255,10 +256,11 @@ def get_document_list_total(document) -> DocumentListTotal:
         return DocumentListTotal(
             text=format_currency_amount(document.total, document.currency),
             is_reference=False,
+            amount=Decimal(document.total),
         )
 
     if document.status != "draft":
-        return DocumentListTotal(text="—", is_reference=False)
+        return DocumentListTotal(text="—", is_reference=False, amount=None)
 
     items = _get_document_items(document)
     has_amount_items = any(
@@ -266,14 +268,15 @@ def get_document_list_total(document) -> DocumentListTotal:
         for row in items
     )
     if not has_amount_items:
-        return DocumentListTotal(text="—", is_reference=False)
+        return DocumentListTotal(text="—", is_reference=False, amount=None)
 
     try:
         totals = calculate_document_totals(document)
     except ValidationError:
-        return DocumentListTotal(text="—", is_reference=False)
+        return DocumentListTotal(text="—", is_reference=False, amount=None)
 
     return DocumentListTotal(
         text=format_currency_amount(totals.total, document.currency),
         is_reference=True,
+        amount=totals.total,
     )

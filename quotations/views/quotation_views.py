@@ -9,7 +9,8 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Case, CharField, Count, F, Q, Value, When
+from django.db.models.functions import Coalesce, Concat
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -86,6 +87,8 @@ from quotations.services import (
     unfinalize_quotation,
     update_quotation_header,
 )
+from quotations.services.calculation import get_document_list_total
+from quotations.services.quotation_items import get_overhead_meta_display
 from quotations.services.quotation_mail import resolve_quotation_public_base_url
 
 logger = logging.getLogger(__name__)
@@ -189,6 +192,72 @@ def _redirect_to_quotation_detail(request, pk):
     return redirect(BackNavigator(request).append_url(url))
 
 
+QUOTATION_SORT_MAP = {
+    "-issued_on": ["-issued_on", "-created_at"],
+    "issued_on": ["issued_on", "created_at"],
+    "-total": [F("total").desc(nulls_last=True), "-issued_on", "-created_at"],
+    "total": [F("total").asc(nulls_last=True), "-issued_on", "-created_at"],
+    "-updated_at": ["-updated_at"],
+    "updated_at": ["updated_at"],
+    "-number": ["-number", "-branch_no"],
+    "number": ["number", "branch_no"],
+    "-recipient": ["-sort_recipient", "-issued_on", "-created_at"],
+    "recipient": ["sort_recipient", "-issued_on", "-created_at"],
+    "-title": ["-title", "-issued_on", "-created_at"],
+    "title": ["title", "-issued_on", "-created_at"],
+    "-status": ["-status", "-issued_on", "-created_at"],
+    "status": ["status", "-issued_on", "-created_at"],
+    "-deal": [F("deal__name").desc(nulls_last=True), "-issued_on", "-created_at"],
+    "deal": [F("deal__name").asc(nulls_last=True), "-issued_on", "-created_at"],
+    "-valid_until": [F("valid_until").desc(nulls_last=True), "-issued_on", "-created_at"],
+    "valid_until": [F("valid_until").asc(nulls_last=True), "-issued_on", "-created_at"],
+}
+QUOTATION_SORTABLE_HEADER_KEYS = (
+    "number",
+    "recipient",
+    "title",
+    "status",
+    "total",
+    "deal",
+    "issued_on",
+    "valid_until",
+)
+
+
+def _resolve_quotation_sort_key(
+    raw_sort: str | None, raw_dir: str | None = None
+) -> str:
+    key = (raw_sort or "").strip()
+    direction = (raw_dir or "").strip().lower()
+    if direction in ("asc", "desc"):
+        base_field = key.lstrip("-") if key else "issued_on"
+        candidate = f"-{base_field}" if direction == "desc" else base_field
+        if candidate in QUOTATION_SORT_MAP:
+            return candidate
+    return key if key in QUOTATION_SORT_MAP else "-issued_on"
+
+
+def _build_quotation_sort_headers(effective_sort: str) -> dict[str, dict[str, str]]:
+    active_field = effective_sort.lstrip("-")
+    active_dir = "desc" if effective_sort.startswith("-") else "asc"
+    headers: dict[str, dict[str, str]] = {}
+    for field_key in QUOTATION_SORTABLE_HEADER_KEYS:
+        if active_field == field_key:
+            next_sort = field_key if active_dir == "desc" else f"-{field_key}"
+            indicator = "▾" if active_dir == "desc" else "▴"
+            aria_sort = "descending" if active_dir == "desc" else "ascending"
+        else:
+            next_sort = field_key
+            indicator = ""
+            aria_sort = "none"
+        headers[field_key] = {
+            "next_sort": next_sort,
+            "indicator": indicator,
+            "aria_sort": aria_sort,
+        }
+    return headers
+
+
 class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
     """見積一覧画面（§6.7 / §16.1 #1）。"""
 
@@ -255,30 +324,71 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
             if d_to is not None:
                 qs = qs.filter(issued_on__lte=d_to)
 
-        sort_key = (self.request.GET.get("sort") or "-issued_on").strip()
-        sort_map = {
-            "-issued_on": ["-issued_on", "-created_at"],
-            "issued_on": ["issued_on", "created_at"],
-            "-total": ["-total", "-issued_on"],
-            "total": ["total", "-issued_on"],
-            "-updated_at": ["-updated_at"],
-            "-number": ["-number", "-branch_no"],
-            "number": ["number", "branch_no"],
-        }
-        return qs.order_by(*sort_map.get(sort_key, ["-issued_on", "-created_at"]))
+        sort_key = _resolve_quotation_sort_key(
+            self.request.GET.get("sort"),
+            self.request.GET.get("dir"),
+        )
+        if sort_key in ("recipient", "-recipient"):
+            qs = qs.annotate(
+                sort_recipient=Case(
+                    When(
+                        ~Q(status=QuotationStatus.DRAFT) & ~Q(recipient_name=""),
+                        then=F("recipient_name"),
+                    ),
+                    When(
+                        company__isnull=False,
+                        then=F("company__organization"),
+                    ),
+                    When(
+                        person__isnull=False,
+                        then=Case(
+                            When(
+                                ~Q(person__primary_contact__full_name="")
+                                & Q(person__primary_contact__full_name__isnull=False),
+                                then=F("person__primary_contact__full_name"),
+                            ),
+                            default=Concat(
+                                Coalesce("person__primary_contact__last_name", Value("")),
+                                Value(" "),
+                                Coalesce("person__primary_contact__first_name", Value("")),
+                            ),
+                            output_field=CharField(),
+                        ),
+                    ),
+                    default=Value(""),
+                    output_field=CharField(),
+                )
+            )
+        if sort_key in ("total", "-total"):
+            rows = list(qs.prefetch_related("items__tax_category"))
+            for q_obj in rows:
+                q_obj.list_total_info = get_document_list_total(q_obj)
+            rows.sort(key=lambda obj: (obj.issued_on, obj.created_at), reverse=True)
+            with_total = [obj for obj in rows if obj.list_total_info.amount is not None]
+            without_total = [obj for obj in rows if obj.list_total_info.amount is None]
+            with_total.sort(
+                key=lambda obj: obj.list_total_info.amount,
+                reverse=(sort_key == "-total"),
+            )
+            return with_total + without_total
+        return qs.order_by(*QUOTATION_SORT_MAP[sort_key])
 
     def get_context_data(self, **kwargs):
         from django.db.models import prefetch_related_objects
-        from quotations.services.calculation import get_document_list_total
 
         context = super().get_context_data(**kwargs)
         page_quotations = list(context["quotations"])
-        prefetch_related_objects(page_quotations, "items__tax_category")
+        missing_total_rows = [
+            q for q in page_quotations if not hasattr(q, "list_total_info")
+        ]
+        if missing_total_rows:
+            prefetch_related_objects(missing_total_rows, "items__tax_category")
         editable_ids = editable_document_ids_for(
             self.request.user, page_quotations, "quotations.change_quotation"
         )
         for q in page_quotations:
-            q.list_total_info = get_document_list_total(q)
+            if not hasattr(q, "list_total_info"):
+                q.list_total_info = get_document_list_total(q)
             q.can_edit_row = (
                 not q.is_archived
                 and q.status == QuotationStatus.DRAFT
@@ -326,7 +436,30 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         context["current_deal_filter"] = self.request.GET.get("deal_filter", "")
         context["current_date_from"] = self.request.GET.get("date_from", "")
         context["current_date_to"] = self.request.GET.get("date_to", "")
-        context["current_sort"] = self.request.GET.get("sort", "-issued_on")
+        filter_hidden_params: list[tuple[str, str]] = []
+        if filter_submitted:
+            filter_hidden_params.append(("filter_submitted", "1"))
+        if context["current_q"]:
+            filter_hidden_params.append(("q", context["current_q"]))
+        for s in selected_statuses:
+            filter_hidden_params.append(("status", s))
+        if context["include_archived"]:
+            filter_hidden_params.append(("include_archived", "1"))
+        if context["current_deal_filter"]:
+            filter_hidden_params.append(("deal_filter", context["current_deal_filter"]))
+        if context["current_date_from"]:
+            filter_hidden_params.append(("date_from", context["current_date_from"]))
+        if context["current_date_to"]:
+            filter_hidden_params.append(("date_to", context["current_date_to"]))
+        context["filter_hidden_params"] = filter_hidden_params
+        effective_sort = _resolve_quotation_sort_key(
+            self.request.GET.get("sort"),
+            self.request.GET.get("dir"),
+        )
+        context["current_sort"] = effective_sort
+        context["current_sort_field"] = effective_sort.lstrip("-")
+        context["current_sort_dir"] = "desc" if effective_sort.startswith("-") else "asc"
+        context["sort_headers"] = _build_quotation_sort_headers(effective_sort)
         context["visible_deal_ids"] = set(
             visible_deals_for(self.request.user).values_list("id", flat=True)
         )
@@ -823,11 +956,14 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                     and it.margin_rate is not None
                     and it.margin_rate < Decimal("0")
                 )
+                oh_rate_disp, oh_base_disp = get_overhead_meta_display(it, quotation.currency)
                 item_rows.append(
                     {
                         "item": it,
                         "depth": row.depth,
                         "indent_px": (row.depth - 1) * 18,
+                        "overhead_rate_percent": oh_rate_disp,
+                        "overhead_base_amount_display": oh_base_disp,
                         "unit_price_display": unit_price_disp,
                         "amount_display": amount_disp,
                         "cost_unit_price_display": cost_price_disp,
@@ -972,8 +1108,7 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             "mark_submitted": can_finalize and st == QuotationStatus.FINALIZED,
             "send_mail": can_finalize
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
-            "revise": can_finalize
-            and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
+            "revise": can_finalize,
             "lose": can_finalize
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
             "cancel": can_finalize
@@ -1408,11 +1543,11 @@ class QuotationReviseView(_SimpleQuotationConfirmView):
 
     action_title = "見積書を改訂する（枝番作成）"
     action_description = (
-        "同じ見積番号で新しい枝番の下書き見積書を作成します。"
-        "新しい見積書を確定するまで、現在の見積書は有効なまま残ります。"
+        "元の見積書の内容を引き継ぎ、同じ見積番号で新しい枝番の下書き見積書を作成します。"
+        "確定・提出済の見積書を改訂した場合、新しい見積書を確定するまで元の見積書は有効なまま残ります。"
     )
     submit_label = "改訂の下書きを作成する"
-    allowed_statuses = (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED)
+    allowed_statuses = ()
 
     def perform_action(self, quotation, request):
         revised = revise_quotation(quotation, request.user)
@@ -1516,7 +1651,7 @@ class QuotationCopyView(_QuotationObjectMixin, View):
                     target_deal=form.cleaned_data["target_deal"],
                 )
                 messages.success(
-                    request, f"見積書「{copied.display_number}」へコピーしました。"
+                    request, f"同じ内容で見積書「{copied.display_number}」を作成しました。"
                 )
                 return _redirect_to_quotation_detail(request, copied.pk)
             except ValidationError as exc:

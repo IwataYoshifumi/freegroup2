@@ -4,6 +4,60 @@
 {% block title %}見積一覧 — FreeGroup2{% endblock %}
 
 {% block content %}
+<style>
+  .qt-sort-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .qt-sort-link:hover {
+    text-decoration: underline;
+  }
+  .qt-sort-indicator {
+    font-size: 11px;
+    line-height: 1;
+  }
+  .qt-list-table.is-deal-hidden .qt-col-deal {
+    display: none;
+  }
+  .qt-list-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .qt-sort-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .qt-sort-form,
+  .qt-sort-dir-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    flex-wrap: nowrap;
+  }
+  .qt-sort-label {
+    font-size: 12px;
+    color: var(--app-muted, #64748b);
+    white-space: nowrap;
+    margin: 0;
+  }
+  .qt-sort-select {
+    width: auto;
+    min-width: 96px;
+    padding: 4px 26px 4px 8px;
+    font-size: 13px;
+  }
+</style>
 <div style="max-width: 1120px; margin-left: 0; margin-right: auto; width: 100%;">
   <div class="app-page-header" style="margin-bottom: 16px;">
     <div>
@@ -22,9 +76,10 @@
   <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
     <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
       <input type="hidden" name="filter_submitted" value="1">
+      <input type="hidden" name="sort" value="{{ current_sort }}">
       <div>
-        <label style="display: block; font-size: 12px;">検索（番号・件名・会社・案件）</label>
-        <input type="text" name="q" value="{{ current_q }}" class="app-input" placeholder="キーワード">
+        <label style="display: block; font-size: 12px;">検索</label>
+        <input type="text" name="q" value="{{ current_q }}" class="app-input" placeholder="番号・件名・会社・案件">
       </div>
       <div class="js-status-filter-wrap" style="position: relative;">
         <label style="display: block; font-size: 12px;">状態</label>
@@ -68,47 +123,115 @@
         <label style="display: block; font-size: 12px;">見積日（終了）</label>
         <input type="date" name="date_to" value="{{ current_date_to }}" class="app-input app-input--date">
       </div>
-      <div>
-        <label style="display: block; font-size: 12px;">並び替え</label>
-        <select name="sort" class="app-select app-input">
-          <option value="-issued_on" {% if current_sort == '-issued_on' %}selected{% endif %}>見積日が新しい順</option>
-          <option value="issued_on" {% if current_sort == 'issued_on' %}selected{% endif %}>見積日が古い順</option>
-          <option value="-total" {% if current_sort == '-total' %}selected{% endif %}>金額が高い順</option>
-          <option value="total" {% if current_sort == 'total' %}selected{% endif %}>金額が低い順</option>
-          <option value="-updated_at" {% if current_sort == '-updated_at' %}selected{% endif %}>更新が新しい順</option>
-          <option value="-number" {% if current_sort == '-number' %}selected{% endif %}>見積番号の降順</option>
-          <option value="number" {% if current_sort == 'number' %}selected{% endif %}>見積番号の昇順</option>
-        </select>
-      </div>
-      <button type="submit" class="app-btn app-btn--primary">絞り込む</button>
+      <button type="submit" class="app-btn app-btn--primary" style="white-space: nowrap;">絞り込む</button>
     </form>
   </section>
 
   <section class="app-card" style="padding: 16px;">
+    <div class="qt-list-toolbar">
+      <div class="qt-sort-controls">
+        <form method="get" class="qt-sort-form">
+          {% for pname, pval in filter_hidden_params %}
+            <input type="hidden" name="{{ pname }}" value="{{ pval }}">
+          {% endfor %}
+          <input type="hidden" name="dir" value="{{ current_sort_dir }}">
+          <label for="qtSortField" class="qt-sort-label">並替</label>
+          <select id="qtSortField" name="sort" class="app-select app-input qt-sort-select" onchange="this.form.submit()">
+            <option value="issued_on" {% if current_sort_field == 'issued_on' %}selected{% endif %}>見積日</option>
+            <option value="valid_until" {% if current_sort_field == 'valid_until' %}selected{% endif %}>有効期限</option>
+            <option value="number" {% if current_sort_field == 'number' %}selected{% endif %}>見積番号</option>
+            <option value="recipient" {% if current_sort_field == 'recipient' %}selected{% endif %}>宛先</option>
+            <option value="title" {% if current_sort_field == 'title' %}selected{% endif %}>件名</option>
+            <option value="status" {% if current_sort_field == 'status' %}selected{% endif %}>状態</option>
+            <option value="total" {% if current_sort_field == 'total' %}selected{% endif %}>金額</option>
+            <option value="deal" {% if current_sort_field == 'deal' %}selected{% endif %}>案件</option>
+            <option value="updated_at" {% if current_sort_field == 'updated_at' %}selected{% endif %}>更新日</option>
+          </select>
+        </form>
+        <form method="get" class="qt-sort-dir-form">
+          {% for pname, pval in filter_hidden_params %}
+            <input type="hidden" name="{{ pname }}" value="{{ pval }}">
+          {% endfor %}
+          <input type="hidden" name="sort" value="{{ current_sort_field }}">
+          <button type="submit" name="dir" value="asc"
+                  class="app-btn app-btn--sm {% if current_sort_dir == 'asc' %}app-btn--primary{% else %}app-btn--secondary{% endif %}"
+                  style="white-space: nowrap;"
+                  aria-pressed="{% if current_sort_dir == 'asc' %}true{% else %}false{% endif %}"
+                  title="昇順">▲ 昇順</button>
+          <button type="submit" name="dir" value="desc"
+                  class="app-btn app-btn--sm {% if current_sort_dir == 'desc' %}app-btn--primary{% else %}app-btn--secondary{% endif %}"
+                  style="white-space: nowrap;"
+                  aria-pressed="{% if current_sort_dir == 'desc' %}true{% else %}false{% endif %}"
+                  title="降順">▼ 降順</button>
+        </form>
+      </div>
+      <label for="quotationDealColumnToggle"
+             style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--app-text, #1e293b); cursor: pointer; user-select: none; white-space: nowrap;">
+        <input type="checkbox" id="quotationDealColumnToggle" checked>
+        <span>案件を表示</span>
+      </label>
+    </div>
     <div class="app-table-wrapper">
-      <table class="app-table" style="width: 100%;">
+      <table class="app-table qt-list-table" style="width: 100%;">
         <thead>
           <tr>
-            <th style="width: 72px; text-align: left;">操作</th>
-            <th>見積番号</th>
-            <th>状態</th>
-            <th>件名</th>
-            <th>宛先</th>
-            <th>案件</th>
-            <th>見積日</th>
-            <th>有効期限</th>
-            <th style="text-align: right;">税込合計</th>
+            <th style="width: 48px; text-align: left;">操作</th>
+            <th aria-sort="{{ sort_headers.number.aria_sort }}">
+              <a href="{% querystring sort=sort_headers.number.next_sort dir=None page=None %}" class="qt-sort-link">
+                <span>見積番号</span>{% if sort_headers.number.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.number.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th aria-sort="{{ sort_headers.recipient.aria_sort }}">
+              <a href="{% querystring sort=sort_headers.recipient.next_sort dir=None page=None %}" class="qt-sort-link">
+                <span>宛先</span>{% if sort_headers.recipient.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.recipient.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th aria-sort="{{ sort_headers.title.aria_sort }}">
+              <a href="{% querystring sort=sort_headers.title.next_sort dir=None page=None %}" class="qt-sort-link">
+                <span>件名</span>{% if sort_headers.title.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.title.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th aria-sort="{{ sort_headers.status.aria_sort }}">
+              <a href="{% querystring sort=sort_headers.status.next_sort dir=None page=None %}" class="qt-sort-link">
+                <span>状態</span>{% if sort_headers.status.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.status.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th style="text-align: right;" aria-sort="{{ sort_headers.total.aria_sort }}">
+              <a href="{% querystring sort=sort_headers.total.next_sort dir=None page=None %}" class="qt-sort-link" style="justify-content: flex-end;">
+                <span>金額</span>{% if sort_headers.total.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.total.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th class="qt-col-deal" aria-sort="{{ sort_headers.deal.aria_sort }}">
+              <a href="{% querystring sort=sort_headers.deal.next_sort dir=None page=None %}" class="qt-sort-link">
+                <span>案件</span>{% if sort_headers.deal.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.deal.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th aria-sort="{{ sort_headers.issued_on.aria_sort }}">
+              <a href="{% querystring sort=sort_headers.issued_on.next_sort dir=None page=None %}" class="qt-sort-link">
+                <span>見積日</span>{% if sort_headers.issued_on.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.issued_on.indicator }}</span>{% endif %}
+              </a>
+            </th>
+            <th aria-sort="{{ sort_headers.valid_until.aria_sort }}">
+              <a href="{% querystring sort=sort_headers.valid_until.next_sort dir=None page=None %}" class="qt-sort-link">
+                <span>有効期限</span>{% if sort_headers.valid_until.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.valid_until.indicator }}</span>{% endif %}
+              </a>
+            </th>
           </tr>
         </thead>
         <tbody>
           {% for q in quotations %}
             <tr>
               <td style="text-align: left; white-space: nowrap;">
-                {% include "quotations/_quotation_row_menu.html" with quotation=q back=back can_create_invoice=can_create_invoice %}
+                {% include "quotations/_quotation_row_menu.html" with quotation=q back=back can_create=can_create can_create_invoice=can_create_invoice %}
               </td>
               <td style="white-space: nowrap;">
                 {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ q.display_number }}</a>
+              </td>
+              <td>{{ q.display_recipient|default:"-" }}</td>
+              <td>
+                {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
+                <a href="{% append_back_url detail_url back %}">{{ q.title }}</a>
               </td>
               <td style="white-space: nowrap;">
                 <span class="app-badge" style="{{ q.status_badge_style }}">{{ q.display_status }}</span>
@@ -116,12 +239,14 @@
                   <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
                 {% endif %}
               </td>
-              <td>
-                {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
-                <a href="{% append_back_url detail_url back %}">{{ q.title }}</a>
+              <td style="text-align: right; white-space: nowrap;">
+                {% if q.list_total_info.is_reference %}
+                  <span style="color: var(--app-muted, #64748b);">{{ q.list_total_info.text }}</span>
+                {% else %}
+                  {{ q.list_total_info.text }}
+                {% endif %}
               </td>
-              <td>{{ q.display_recipient|default:"-" }}</td>
-              <td>
+              <td class="qt-col-deal">
                 {% if q.deal_id %}
                   {% if q.deal_id in visible_deal_ids %}
                     {% url 'deals:deal_detail' pk=q.deal_id as deal_url %}
@@ -135,13 +260,6 @@
               </td>
               <td style="white-space: nowrap;">{{ q.issued_on|date:"Y-m-d" }}</td>
               <td style="white-space: nowrap;">{{ q.valid_until|date:"Y-m-d"|default:"-" }}</td>
-              <td style="text-align: right; white-space: nowrap;">
-                {% if q.list_total_info.is_reference %}
-                  <span style="color: var(--app-muted, #64748b);"><span style="font-size: 11px; margin-right: 4px;">参考</span>{{ q.list_total_info.text }}</span>
-                {% else %}
-                  {{ q.list_total_info.text }}
-                {% endif %}
-              </td>
             </tr>
           {% empty %}
             <tr>
@@ -189,6 +307,32 @@
         }
       });
     });
+
+    var dealTable = document.querySelector('.qt-list-table');
+    var dealToggle = document.getElementById('quotationDealColumnToggle');
+    var DEAL_COL_STORAGE_KEY = 'quotation_list_show_deal';
+    if (dealTable && dealToggle) {
+      function applyDealColVisibility(show) {
+        dealTable.classList.toggle('is-deal-hidden', !show);
+        dealToggle.checked = Boolean(show);
+      }
+      var showDeal = true;
+      try {
+        showDeal = localStorage.getItem(DEAL_COL_STORAGE_KEY) !== '0';
+      } catch (e) {
+        showDeal = true;
+      }
+      applyDealColVisibility(showDeal);
+      dealToggle.addEventListener('change', function () {
+        var nextShow = Boolean(dealToggle.checked);
+        applyDealColVisibility(nextShow);
+        try {
+          localStorage.setItem(DEAL_COL_STORAGE_KEY, nextShow ? '1' : '0');
+        } catch (e) {
+          /* ignore storage errors */
+        }
+      });
+    }
   })();
 </script>
 {% endblock %}
