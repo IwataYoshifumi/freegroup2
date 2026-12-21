@@ -494,8 +494,12 @@ class QuotationItemsScreenTests(TestCase):
         self.assertTrue(ov.is_overhead)
         self.assertEqual(ov.parent, h1)
         self.assertEqual(ov.amount, Decimal("2000.00"))
+        self.assertEqual(
+            ov.overhead_meta,
+            {"rate_percent": "10", "parent_id": str(h1.pk), "base_amount": "20000"},
+        )
 
-        # 画面では諸経費行の直接編集（fetch edit）が拒否される
+        # 画面では諸経費行の品名以外の直接編集（単価等の書き換え）は拒否される
         res_direct_edit = self._post_json(
             reverse("quotations:quotation_item_edit", kwargs={"pk": q.pk, "item_pk": ov.pk}),
             {
@@ -510,6 +514,139 @@ class QuotationItemsScreenTests(TestCase):
         self.assertEqual(res_direct_edit.status_code, 400)
         ov.refresh_from_db()
         self.assertEqual(ov.name, "章諸経費")
+
+        # 諸経費行の品名（項目名）のみのインライン編集は許可され、リロード・詳細・PDFに反映される
+        add_quotation_item(q, self.sales_a, item_type=DocumentItemType.NOTE, name="確認メモ")
+        items_url = reverse("quotations:quotation_items", kwargs={"pk": q.pk})
+        res_items_before = self.client.get(items_url)
+        self.assertContains(res_items_before, 'aria-label="諸経費 品名"')
+        self.assertContains(res_items_before, 'value="章諸経費"')
+        self.assertContains(res_items_before, "misoca-note-textarea")
+        self.assertContains(res_items_before, 'class="js-click-focus-name"', count=3)
+
+        res_name_edit = self._post_json(
+            reverse("quotations:quotation_item_edit", kwargs={"pk": q.pk, "item_pk": ov.pk}),
+            {
+                "item_type": "detail",
+                "parent": str(h1.pk),
+                "edited_field": "name",
+                "name": "管理諸経費（10%）",
+            },
+        )
+        self.assertEqual(res_name_edit.status_code, 200)
+        body = res_name_edit.json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["row"]["name"], "管理諸経費（10%）")
+        self.assertTrue(body["row"]["is_overhead"])
+        self.assertEqual(body["row"]["overhead_rate_percent"], "10")
+        self.assertEqual(body["row"]["overhead_base_amount_display"], "¥20,000")
+
+        ov.refresh_from_db()
+        self.assertEqual(ov.name, "管理諸経費（10%）")
+        self.assertEqual(ov.amount, Decimal("2000.00"))
+        self.assertTrue(ov.is_overhead)
+
+        res_items_after = self.client.get(items_url)
+        self.assertContains(res_items_after, 'value="管理諸経費（10%）"')
+        self.assertContains(res_items_after, 'data-overhead-rate="10"')
+        self.assertContains(res_items_after, 'data-overhead-base="¥20,000"')
+        self.assertContains(res_items_after, "js-overhead-rate-badge")
+        self.assertContains(res_items_after, ">10%<")
+        self.assertContains(res_items_after, "js-overhead-recalc-btn")
+        self.assertContains(res_items_after, "bi-arrow-repeat")
+        self.assertContains(res_items_after, "btn-overhead-submit")
+        self.assertContains(res_items_after, "syncOverheadPanelFromRow")
+        items_html = res_items_after.content.decode("utf-8")
+        self.assertLess(
+            items_html.index('id="id_overhead_rate_percent"'),
+            items_html.index('id="id_overhead_name"'),
+        )
+        self.assertLess(
+            items_html.index('id="id_overhead_name"'),
+            items_html.index('id="id_overhead_parent"'),
+        )
+        self.assertLess(
+            items_html.index('id="id_overhead_parent"'),
+            items_html.index('id="btn-overhead-submit"'),
+        )
+        res_detail = self.client.get(reverse("quotations:quotation_detail", kwargs={"pk": q.pk}))
+        self.assertContains(res_detail, "管理諸経費（10%）")
+        self.assertContains(res_detail, '<span class="app-badge app-badge--info">諸経費</span>')
+        self.assertContains(res_detail, '<span class="app-badge app-badge--neutral">10%</span>')
+        self.assertNotContains(res_detail, '<span class="app-badge app-badge--info" style="font-weight: 500;">諸経費</span>')
+        res_pdf = self.client.get(reverse("quotations:quotation_pdf", kwargs={"pk": q.pk}))
+        self.assertEqual(res_pdf.status_code, 200)
+
+        # 同一範囲（h1）へ再度諸経費計算すると行は増えず金額のみ再計算更新され、品名空送信時は既存品名が維持される
+        res_recalc = self.client.post(
+            overhead_url,
+            {"rate_percent": "15", "parent": str(h1.pk), "name": ""},
+            follow=True,
+        )
+        self.assertEqual(res_recalc.status_code, 200)
+        self.assertContains(res_recalc, "更新しました")
+        self.assertEqual(
+            QuotationItem.objects.filter(quotation=q, parent=h1, is_overhead=True).count(),
+            1,
+        )
+        ov.refresh_from_db()
+        self.assertEqual(ov.name, "管理諸経費（10%）")
+        self.assertEqual(ov.amount, Decimal("3000.00"))
+        self.assertEqual(
+            ov.overhead_meta,
+            {"rate_percent": "15", "parent_id": str(h1.pk), "base_amount": "20000"},
+        )
+
+        # 配下の明細単価を変更したうえで料率空送信しても、保存済み料率（15%）と既存品名を維持して再計算される
+        chapter_detail = QuotationItem.objects.get(quotation=q, parent=h1, name="第1章作業")
+        res_child_edit = self._post_json(
+            reverse("quotations:quotation_item_edit", kwargs={"pk": q.pk, "item_pk": chapter_detail.pk}),
+            {
+                "item_type": "detail",
+                "parent": str(h1.pk),
+                "edited_field": "unit_price",
+                "name": "第1章作業",
+                "quantity": "1",
+                "unit": "式",
+                "unit_price": "30000",
+                "tax_category": str(self.tax10.pk),
+            },
+        )
+        self.assertEqual(res_child_edit.status_code, 200)
+        res_recalc_stored = self.client.post(
+            overhead_url,
+            {"rate_percent": "", "parent": str(h1.pk), "name": ""},
+            follow=True,
+        )
+        self.assertEqual(res_recalc_stored.status_code, 200)
+        self.assertContains(res_recalc_stored, "更新しました")
+        ov.refresh_from_db()
+        self.assertEqual(ov.name, "管理諸経費（10%）")
+        self.assertEqual(ov.amount, Decimal("4500.00"))
+        self.assertEqual(
+            ov.overhead_meta,
+            {"rate_percent": "15", "parent_id": str(h1.pk), "base_amount": "30000"},
+        )
+
+        # パネル連動で同期された既存品名をそのままに料率を変更して更新しても、行は増えず品名が維持される
+        res_recalc_rate_only = self.client.post(
+            overhead_url,
+            {"rate_percent": "18", "parent": str(h1.pk), "name": "管理諸経費（10%）"},
+            follow=True,
+        )
+        self.assertEqual(res_recalc_rate_only.status_code, 200)
+        self.assertContains(res_recalc_rate_only, "更新しました")
+        self.assertEqual(
+            QuotationItem.objects.filter(quotation=q, parent=h1, is_overhead=True).count(),
+            1,
+        )
+        ov.refresh_from_db()
+        self.assertEqual(ov.name, "管理諸経費（10%）")
+        self.assertEqual(ov.amount, Decimal("5400.00"))
+        self.assertEqual(
+            ov.overhead_meta,
+            {"rate_percent": "18", "parent_id": str(h1.pk), "base_amount": "30000"},
+        )
 
     @override_settings(DEBUG=True)
     def test_item_search_and_pick_catalog_filters_active_and_currency(self):

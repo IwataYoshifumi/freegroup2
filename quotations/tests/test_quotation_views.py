@@ -669,11 +669,11 @@ class QuotationScreenTests(TestCase):
         self.client.force_login(self.sales_a)
         list_url = reverse("quotations:quotation_list")
 
-        # 2. 初期表示（アーカイブ済み以外のすべて）：下書き・受注・取消すべて表示される
+        # 2. 初期表示（アーカイブ済み以外のすべて）：下書き・受注・取消すべて表示される（「参考」表示なし）
         res_default = self.client.get(list_url)
         self.assertEqual(res_default.status_code, 200)
         self.assertContains(res_default, q_draft.display_number)
-        self.assertContains(res_default, "参考")
+        self.assertNotContains(res_default, "参考")
         self.assertContains(res_default, "¥22,000")
         self.assertContains(res_default, "var(--app-muted")
         self.assertContains(res_default, q_won.display_number)
@@ -779,7 +779,7 @@ class QuotationScreenTests(TestCase):
         self.assertContains(res_draft, "PDFを見る")
         self.assertContains(res_draft, "その他 ▾")
         self.assertContains(res_draft, "案件変更")
-        self.assertContains(res_draft, "複製")
+        self.assertContains(res_draft, "同じ内容で見積書を作成")
         self.assertContains(res_draft, "見積を取消")
         self.assertContains(res_draft, "qt-detail-card-icon-btn")
         self.assertContains(res_draft, "archiveConfirmModal")
@@ -838,7 +838,7 @@ class QuotationScreenTests(TestCase):
         res_won = self.client.get(detail_url)
         html_won = res_won.content.decode("utf-8")
         self.assertEqual(_links_by_class(html_won, "app-btn--success"), [])
-        self.assertEqual(_links_by_class(html_won, "app-btn--primary"), ["新規請求書"])
+        self.assertEqual(_links_by_class(html_won, "app-btn--primary"), ["同じ内容で請求書を作成"])
         self.assertContains(res_won, "受注の取り消し")
 
         # 取消済み見積：緑/青ボタンなし・案内表示・複製はその他メニュー内
@@ -857,9 +857,9 @@ class QuotationScreenTests(TestCase):
         html_can = res_can.content.decode("utf-8")
         self.assertEqual(_links_by_class(html_can, "app-btn--success"), [])
         self.assertEqual(_links_by_class(html_can, "app-btn--primary"), [])
-        self.assertContains(res_can, "取消済みです。複製して新しく作れます")
+        self.assertContains(res_can, "取消済みです。「その他」から同じ内容で見積書を作成、または改訂できます")
         self.assertContains(res_can, "その他 ▾")
-        self.assertContains(res_can, "複製")
+        self.assertContains(res_can, "同じ内容で見積書を作成")
 
         # 2. 請求書：下書き → 確定 → 発行済 → 取消
         BankAccount.objects.create(
@@ -1536,11 +1536,11 @@ class QuotationScreenTests(TestCase):
         # 戻るボタンが表示されており、back_stack 経由で戻る
         self.assertContains(res_lost_post, ">戻る</a>")
         self.assertIn("back_stack=", res_lost_post.redirect_chain[-1][0])
-        # 失注案内文があり、複製はその他メニュー内にある（外に独立青ボタンがない）
-        self.assertContains(res_lost_post, "失注です。複製して新しく作れます")
+        # 失注案内文があり、同じ内容で見積書を作成はその他メニュー内にある（外に独立青ボタンがない）
+        self.assertContains(res_lost_post, "失注です。「その他」から同じ内容で見積書を作成、または改訂できます")
         self.assertContains(res_lost_post, "その他 ▾")
         more_block = html_after_lost.split('class="js-detail-more-dropdown"')[1].split("</div>")[0]
-        self.assertIn("複製", more_block)
+        self.assertIn("同じ内容で見積書を作成", more_block)
 
     def test_draft_finalize_disabled_with_reason_and_enabled_when_ready(self):
         """下書きで確定条件未達時は確定ボタンが無効＋理由表示、条件達成時は緑の確定リンクが出ることを検証。"""
@@ -2037,3 +2037,345 @@ class QuotationScreenTests(TestCase):
             self.assertEqual(res_post.status_code, 200)
             q.refresh_from_db()
             self.assertEqual(q.status, QuotationStatus.SUBMITTED)
+
+    def test_list_row_menu_shows_copy_quotation_item_by_permission(self):
+        """一覧の行メニューに「同じ内容で見積書を作成」が出て、作成権限のない人には出ないこと。"""
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="行メニュー複製検証",
+        )
+        copy_url = reverse("quotations:quotation_copy", kwargs={"pk": q.pk})
+        list_url = reverse("quotations:quotation_list")
+
+        self.client.force_login(self.sales_a)
+        res = self.client.get(list_url)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "同じ内容で見積書を作成")
+        self.assertContains(res, copy_url)
+
+        self.client.force_login(self.viewer_u)
+        res_viewer = self.client.get(list_url)
+        self.assertNotContains(res_viewer, "同じ内容で見積書を作成")
+
+    def test_copy_from_lost_and_cancelled_creates_independent_draft(self):
+        """失注・取消の見積から複製しても、新見積は下書き・新番号・枝番1で、元の状態は変わらないこと。"""
+        from quotations.services.quotation_status import cancel_quotation, lose_quotation
+
+        def _make(title):
+            q = create_quotation(
+                self.sales_a,
+                deal=self.deal_a,
+                company=self.company,
+                person=self.person_a,
+                title=title,
+            )
+            add_quotation_item(
+                q,
+                self.sales_a,
+                item_type=DocumentItemType.HEADING,
+                name="見出し",
+            )
+            add_quotation_item(
+                q,
+                self.sales_a,
+                item_type=DocumentItemType.DETAIL,
+                name="品目",
+                quantity=Decimal("2"),
+                unit_price=Decimal("5000"),
+                tax_category=self.tax10,
+            )
+            return q
+
+        lost_src = finalize_quotation(_make("失注元"), self.sales_a)
+        lose_quotation(lost_src, self.sales_a, lost_reason="予算")
+        lost_src.refresh_from_db()
+        cancelled_src = _make("取消元")
+        cancel_quotation(cancelled_src, self.sales_a)
+        cancelled_src.refresh_from_db()
+
+        self.client.force_login(self.sales_a)
+        for src, expected_status in (
+            (lost_src, QuotationStatus.LOST),
+            (cancelled_src, QuotationStatus.CANCELLED),
+        ):
+            before_updated = src.updated_at
+            res = self.client.post(
+                reverse("quotations:quotation_copy", kwargs={"pk": src.pk}),
+                {"target_deal": str(self.deal_a.pk)},
+            )
+            self.assertEqual(res.status_code, 302)
+            new_q = Quotation.objects.filter(title=src.title).exclude(pk=src.pk).latest("created_at")
+            self.assertEqual(new_q.status, QuotationStatus.DRAFT)
+            self.assertEqual(new_q.branch_no, 1)
+            self.assertIsNone(new_q.revised_from)
+            self.assertNotEqual(new_q.number, src.number)
+            self.assertEqual(new_q.deal, self.deal_a)
+            self.assertEqual(new_q.items.count(), src.items.count())
+            self.assertEqual(new_q.attachments.count(), 0)
+
+            src.refresh_from_db()
+            self.assertEqual(src.status, expected_status)
+            self.assertEqual(src.updated_at, before_updated)
+
+    def test_revise_view_allows_draft_won_lost_cancelled_and_blocks_duplicate_draft(self):
+        """下書き・受注・失注・取消から改訂画面・POSTでき、同一番号の重複下書きは防がれること。"""
+        from quotations.services.quotation_order import (
+            OrderChannel,
+            register_internal_quotation_order,
+        )
+        from quotations.services.quotation_status import cancel_quotation, lose_quotation
+
+        self.client.force_login(self.sales_a)
+
+        def _make(title):
+            q = create_quotation(
+                self.sales_a,
+                deal=self.deal_a,
+                company=self.company,
+                person=self.person_a,
+                title=title,
+            )
+            add_quotation_item(
+                q,
+                self.sales_a,
+                item_type=DocumentItemType.DETAIL,
+                name="品目",
+                quantity=Decimal("1"),
+                unit_price=Decimal("5000"),
+                tax_category=self.tax10,
+            )
+            return q
+
+        q_draft = _make("下書き元")
+        q_won = finalize_quotation(_make("受注元"), self.sales_a)
+        register_internal_quotation_order(q_won, self.sales_a, order_channel=OrderChannel.EMAIL)
+        q_lost = finalize_quotation(_make("失注元"), self.sales_a)
+        lose_quotation(q_lost, self.sales_a, lost_reason="予算")
+        q_can = cancel_quotation(_make("取消元"), self.sales_a)
+
+        for src in (q_draft, q_won, q_lost, q_can):
+            detail_res = self.client.get(
+                reverse("quotations:quotation_detail", kwargs={"pk": src.pk})
+            )
+            revise_url = reverse("quotations:quotation_revise", kwargs={"pk": src.pk})
+            self.assertContains(detail_res, revise_url)
+
+            get_res = self.client.get(revise_url)
+            self.assertEqual(get_res.status_code, 200)
+            self.assertNotContains(get_res, "複製")
+
+            post_res = self.client.post(revise_url, follow=True)
+            self.assertEqual(post_res.status_code, 200)
+            rev = Quotation.objects.get(number=src.number, branch_no=2)
+            self.assertEqual(rev.revised_from_id, src.id)
+            self.assertEqual(rev.status, QuotationStatus.DRAFT)
+
+            # 同一番号に下書きが存在するため2重改訂はブロックされる
+            dup_res = self.client.post(revise_url, follow=True)
+            self.assertContains(dup_res, "同じ見積番号の改訂下書きがすでに存在します。")
+
+    def test_list_column_order_deal_toggle_and_no_row_pencil_icon(self):
+        """見積書一覧の列順・案件表示トグル・操作列の鉛筆アイコン削除を検証。"""
+        q = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="列順テスト見積",
+        )
+        self.client.force_login(self.sales_a)
+        res = self.client.get(reverse("quotations:quotation_list"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+
+        # 操作列に鉛筆アイコンがなく、⋮メニュー内に明細編集リンクがあること
+        self.assertNotIn("qt-row-action-btn", html)
+        self.assertNotIn("bi-pencil-fill", html)
+        self.assertIn("明細を編集", html)
+        self.assertIn(q.display_number, html)
+
+        # 案件表示・非表示トグルと列クラスが存在すること
+        self.assertIn("quotationDealColumnToggle", html)
+        self.assertIn("案件を表示", html)
+        self.assertIn("qt-col-deal", html)
+
+        # 列ヘッダの並び順（操作 → 見積番号 → 宛先 → 件名 → 状態 → 金額 → 案件 → 見積日 → 有効期限）
+        thead_html = html.split("<thead>")[1].split("</thead>")[0]
+        labels = ["操作", "見積番号", "宛先", "件名", "状態", "金額", "案件", "見積日", "有効期限"]
+        positions = [thead_html.index(lbl) for lbl in labels]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_list_header_sorting_preserves_filters_and_toggles_direction(self):
+        """列ヘッダーソートの昇順/降順切替と既存絞り込み・ページネーションパラメータ維持を検証。"""
+        from companies.models import Company
+
+        comp_a = Company.objects.create(organization="ア行商事")
+        comp_z = Company.objects.create(organization="ワ行物産")
+
+        q1 = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=comp_z,
+            person=self.person_a,
+            title="ベータ見積",
+            issued_on=date(2026, 12, 1),
+            valid_until=date(2027, 1, 10),
+        )
+        add_quotation_item(
+            q1,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="商品1",
+            quantity=Decimal("1"),
+            unit_price=Decimal("30000"),
+            tax_category=self.tax10,
+        )
+        q1 = finalize_quotation(q1, self.sales_a)
+
+        q2 = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=comp_a,
+            person=self.person_a,
+            title="アルファ見積",
+            issued_on=date(2026, 12, 5),
+            valid_until=date(2026, 12, 20),
+        )
+        add_quotation_item(
+            q2,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="商品2",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        q2 = finalize_quotation(q2, self.sales_a)
+
+        self.client.force_login(self.sales_a)
+        list_url = reverse("quotations:quotation_list")
+
+        # 既定 (-issued_on): q2 -> q1、かつ 見積日 の次リンクは sort=issued_on（昇順トグル）
+        res_def = self.client.get(
+            list_url,
+            {
+                "q": "見積",
+                "status": ["finalized", "submitted"],
+                "deal_filter": "assigned",
+                "date_from": "2026-12-01",
+                "date_to": "2026-12-31",
+                "filter_submitted": "1",
+                "page": "1",
+            },
+        )
+        self.assertEqual(res_def.status_code, 200)
+        self.assertEqual([q.pk for q in res_def.context["quotations"]], [q2.pk, q1.pk])
+        self.assertEqual(res_def.context["sort_headers"]["issued_on"]["next_sort"], "issued_on")
+        self.assertEqual(res_def.context["sort_headers"]["issued_on"]["indicator"], "▾")
+        html_def = res_def.content.decode("utf-8")
+        # ヘッダリンクが既存クエリを保持し page を落とすこと
+        self.assertIn("sort=recipient", html_def)
+        self.assertIn("status=finalized", html_def)
+        self.assertIn("status=submitted", html_def)
+        self.assertIn("deal_filter=assigned", html_def)
+        self.assertIn("date_from=2026-12-01", html_def)
+        self.assertNotIn("sort=recipient&amp;page=", html_def)
+
+        # 宛先 昇順/降順
+        res_rec_asc = self.client.get(list_url, {"sort": "recipient"})
+        self.assertEqual([q.pk for q in res_rec_asc.context["quotations"]], [q2.pk, q1.pk])
+        self.assertEqual(res_rec_asc.context["sort_headers"]["recipient"]["next_sort"], "-recipient")
+        res_rec_desc = self.client.get(list_url, {"sort": "-recipient"})
+        self.assertEqual([q.pk for q in res_rec_desc.context["quotations"]], [q1.pk, q2.pk])
+
+        # 件名・金額・有効期限・状態・案件・見積番号・不正キーフォールバック
+        res_title = self.client.get(list_url, {"sort": "title"})
+        self.assertEqual([q.pk for q in res_title.context["quotations"]], [q2.pk, q1.pk])
+        res_total_desc = self.client.get(list_url, {"sort": "-total"})
+        self.assertEqual([q.pk for q in res_total_desc.context["quotations"]], [q1.pk, q2.pk])
+        res_valid_asc = self.client.get(list_url, {"sort": "valid_until"})
+        self.assertEqual([q.pk for q in res_valid_asc.context["quotations"]], [q2.pk, q1.pk])
+        for key in ("status", "-status", "deal", "-deal", "number", "-number", "updated_at", "-updated_at", "invalid_key"):
+            r = self.client.get(list_url, {"sort": key})
+            self.assertEqual(r.status_code, 200)
+
+        # 別フォーム分離: sort + dir 指定で昇順/降順が切り替わり、フィルタ条件保持用の hidden 入力と独立フォームがあること
+        self.assertIn('class="qt-sort-form"', html_def)
+        self.assertIn('class="qt-sort-dir-form"', html_def)
+        res_dir_asc = self.client.get(
+            list_url,
+            {
+                "q": "見積",
+                "status": ["finalized", "submitted"],
+                "deal_filter": "assigned",
+                "filter_submitted": "1",
+                "sort": "issued_on",
+                "dir": "asc",
+            },
+        )
+        self.assertEqual(res_dir_asc.status_code, 200)
+        self.assertEqual([q.pk for q in res_dir_asc.context["quotations"]], [q1.pk, q2.pk])
+        self.assertEqual(res_dir_asc.context["current_sort"], "issued_on")
+        self.assertEqual(res_dir_asc.context["current_sort_dir"], "asc")
+        self.assertEqual(res_dir_asc.context["sort_headers"]["issued_on"]["next_sort"], "-issued_on")
+        self.assertNotIn("dir=asc", res_dir_asc.context["sort_headers"]["issued_on"]["next_sort"])
+        html_dir_asc = res_dir_asc.content.decode("utf-8")
+        self.assertNotIn("dir=asc", html_dir_asc.split('<table', 1)[1].split('</table>', 1)[0])
+
+        # 金額ソート: 下書き表示額（¥22,000 / ¥55,000）と明細なし下書き（— 末尾固定）を含めて正しく並ぶこと
+        q_draft_mid = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=comp_a,
+            person=self.person_a,
+            title="下書き中額見積",
+            issued_on=date(2026, 12, 3),
+        )
+        add_quotation_item(
+            q_draft_mid,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="商品M",
+            quantity=Decimal("1"),
+            unit_price=Decimal("20000"),
+            tax_category=self.tax10,
+        )
+        q_draft_high = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=comp_a,
+            person=self.person_a,
+            title="下書き高額見積",
+            issued_on=date(2026, 12, 2),
+        )
+        add_quotation_item(
+            q_draft_high,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="商品H",
+            quantity=Decimal("1"),
+            unit_price=Decimal("50000"),
+            tax_category=self.tax10,
+        )
+        q_draft_empty = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=comp_a,
+            person=self.person_a,
+            title="下書き空見積",
+            issued_on=date(2026, 12, 10),
+        )
+
+        res_total_asc_mix = self.client.get(list_url, {"sort": "total"})
+        self.assertEqual(
+            [q.pk for q in res_total_asc_mix.context["quotations"]],
+            [q2.pk, q_draft_mid.pk, q1.pk, q_draft_high.pk, q_draft_empty.pk],
+        )
+        res_total_desc_mix = self.client.get(list_url, {"sort": "total", "dir": "desc"})
+        self.assertEqual(
+            [q.pk for q in res_total_desc_mix.context["quotations"]],
+            [q_draft_high.pk, q1.pk, q_draft_mid.pk, q2.pk, q_draft_empty.pk],
+        )

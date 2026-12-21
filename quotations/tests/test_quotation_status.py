@@ -344,25 +344,101 @@ class QuotationReviseAndCopyTests(TestCase):
         self.assertEqual(q1.status, QuotationStatus.REVISED)
         self.assertEqual(q2.status, QuotationStatus.FINALIZED)
 
-    def test_revise_cannot_finalize_if_source_already_won_or_lost(self):
-        q1 = create_quotation(self.user, title="受注阻止テスト", company=self.company)
+    def test_revise_allowed_for_all_statuses_with_duplicate_draft_guard(self):
+        from quotations.services import cancel_quotation, lose_quotation
+
+        # 1) DRAFT からの改訂（同一番号に他 DRAFT がなければ枝番 2 を作成でき、2重の DRAFT 作成は拒否）
+        q_draft = create_quotation(self.user, title="下書き改訂元", company=self.company)
         add_quotation_item(
-            q1, self.user, item_type=DocumentItemType.DETAIL, name="A", quantity=Decimal("1"), unit_price=Decimal("1000"), tax_category=self.tax_10
+            q_draft,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="A",
+            quantity=Decimal("1"),
+            unit_price=Decimal("1000"),
+            tax_category=self.tax_10,
         )
-        q1 = finalize_quotation(q1, self.user)
-        q2 = revise_quotation(q1, self.user)
+        self.assertTrue(q_draft.can_be_revised)
+        q_draft_rev = revise_quotation(q_draft, self.user)
+        self.assertEqual(q_draft_rev.number, q_draft.number)
+        self.assertEqual(q_draft_rev.branch_no, 2)
+        self.assertEqual(q_draft_rev.revised_from_id, q_draft.id)
+        self.assertEqual(q_draft_rev.status, QuotationStatus.DRAFT)
 
-        # 下書き中に元見積が受注・失注になった想定
-        Quotation.objects.filter(pk=q1.pk).update(
-            status=QuotationStatus.WON, closed_at=timezone.now()
-        )
-        with self.assertRaises(ValidationError) as ctx:
-            finalize_quotation(q2, self.user)
-        self.assertIn("受注済み", str(ctx.exception))
-
-        # 受注済み見積は改訂自体不可
         with self.assertRaises(ValidationError):
-            revise_quotation(q1, self.user)
+            revise_quotation(q_draft, self.user)
+        with self.assertRaises(ValidationError):
+            revise_quotation(q_draft_rev, self.user)
+
+        # DRAFT 元から作った改訂版を確定しても、元 DRAFT の状態は維持される
+        q_draft_rev = finalize_quotation(q_draft_rev, self.user)
+        q_draft.refresh_from_db()
+        self.assertEqual(q_draft_rev.status, QuotationStatus.FINALIZED)
+        self.assertEqual(q_draft.status, QuotationStatus.DRAFT)
+
+        # 2) CANCELLED / LOST / WON / REVISED からも改訂でき、確定時に元状態を上書きしない
+        for status_kind in ("cancelled", "lost", "won"):
+            src = create_quotation(self.user, title=f"{status_kind}元", company=self.company)
+            add_quotation_item(
+                src,
+                self.user,
+                item_type=DocumentItemType.DETAIL,
+                name="品目",
+                quantity=Decimal("1"),
+                unit_price=Decimal("2000"),
+                tax_category=self.tax_10,
+            )
+            if status_kind == "cancelled":
+                src = cancel_quotation(src, self.user)
+                expected_status = QuotationStatus.CANCELLED
+            elif status_kind == "lost":
+                src = finalize_quotation(src, self.user)
+                src = lose_quotation(src, self.user, lost_reason="予算見送り")
+                expected_status = QuotationStatus.LOST
+            else:
+                src = finalize_quotation(src, self.user)
+                Quotation.objects.filter(pk=src.pk).update(
+                    status=QuotationStatus.WON, closed_at=timezone.now()
+                )
+                src.refresh_from_db()
+                expected_status = QuotationStatus.WON
+
+            rev = revise_quotation(src, self.user)
+            self.assertEqual(rev.number, src.number)
+            self.assertEqual(rev.branch_no, 2)
+            self.assertEqual(rev.revised_from_id, src.id)
+            self.assertEqual(rev.status, QuotationStatus.DRAFT)
+
+            # 同一番号で下書きがある間は重複作成不可
+            with self.assertRaises(ValidationError):
+                revise_quotation(src, self.user)
+
+            rev = finalize_quotation(rev, self.user)
+            src.refresh_from_db()
+            self.assertEqual(rev.status, QuotationStatus.FINALIZED)
+            self.assertEqual(src.status, expected_status)
+
+        # 3) REVISED からも改訂（枝番 3）を作成できる
+        q_fin = create_quotation(self.user, title="改訂済元", company=self.company)
+        add_quotation_item(
+            q_fin,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="B",
+            quantity=Decimal("1"),
+            unit_price=Decimal("3000"),
+            tax_category=self.tax_10,
+        )
+        q_fin = finalize_quotation(q_fin, self.user)
+        q_fin_2 = revise_quotation(q_fin, self.user)
+        q_fin_2 = finalize_quotation(q_fin_2, self.user)
+        q_fin.refresh_from_db()
+        self.assertEqual(q_fin.status, QuotationStatus.REVISED)
+
+        q_fin_3 = revise_quotation(q_fin, self.user)
+        self.assertEqual(q_fin_3.number, q_fin.number)
+        self.assertEqual(q_fin_3.branch_no, 3)
+        self.assertEqual(q_fin_3.revised_from_id, q_fin.id)
 
     def test_copy_to_another_deal_uses_current_profile_rounding_and_clears_previous_person(self):
         profile = CompanyProfile.load()

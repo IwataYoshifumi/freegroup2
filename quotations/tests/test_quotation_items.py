@@ -291,11 +291,52 @@ class QuotationItemServiceTests(TestCase):
         self.assertEqual(ov1.quantity, Decimal("1"))
         self.assertEqual(ov1.unit, "式")
         self.assertEqual(ov1.amount, Decimal("1000"))
+        self.assertEqual(
+            ov1.overhead_meta,
+            {"rate_percent": "10", "parent_id": str(h1.id), "base_amount": "10000"},
+        )
 
         # 全体へ 10% 諸経費 → 既存諸経費 ov1 は除き 10,000 + 20,000 = 30,000 の 10% = 3,000
         ov2 = add_overhead_item(q, self.user, rate_percent=Decimal("10"), parent=None)
         self.assertIsNone(ov2.parent_id)
         self.assertEqual(ov2.amount, Decimal("3000"))
+        self.assertEqual(
+            ov2.overhead_meta,
+            {"rate_percent": "10", "parent_id": "", "base_amount": "30000"},
+        )
+
+        # 同一範囲（h1）への再適用は新規作成せず既存行を更新し、変更した品名も保持する
+        update_quotation_item(ov1, self.user, name="管理諸経費")
+        ov1_updated = add_overhead_item(q, self.user, rate_percent=Decimal("20"), parent=h1)
+        self.assertEqual(ov1_updated.pk, ov1.pk)
+        self.assertEqual(ov1_updated.name, "管理諸経費")
+        self.assertEqual(ov1_updated.amount, Decimal("2000"))
+        self.assertEqual(
+            ov1_updated.overhead_meta,
+            {"rate_percent": "20", "parent_id": str(h1.id), "base_amount": "10000"},
+        )
+        self.assertEqual(
+            q.items.filter(is_overhead=True, parent=h1).count(), 1
+        )
+        self.assertEqual(
+            q.items.filter(is_overhead=True, parent__isnull=True).count(), 1
+        )
+
+        # 子明細の単価変更後、料率を省略して再計算すると保存済み料率（20%）を参照して更新する
+        grand_child = q.items.get(parent=h2, name="孫明細")
+        update_quotation_item(grand_child, self.user, unit_price=Decimal("15000"))
+        ov1_recalc = add_overhead_item(q, self.user, parent=h1)
+        self.assertEqual(ov1_recalc.pk, ov1.pk)
+        self.assertEqual(ov1_recalc.name, "管理諸経費")
+        self.assertEqual(ov1_recalc.amount, Decimal("3000"))
+        self.assertEqual(
+            ov1_recalc.overhead_meta,
+            {"rate_percent": "20", "parent_id": str(h1.id), "base_amount": "15000"},
+        )
+
+        # 既存の諸経費行が存在しない範囲で料率を省略した場合はエラーになる
+        with self.assertRaises(ValidationError):
+            add_overhead_item(q, self.user, parent=h2)
 
     def test_catalog_copy_and_price_refresh(self):
         q = self._new_draft()

@@ -223,16 +223,16 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             reassign_invoice_deal(inv_other, self.sales_a, new_deal=self.deal_other)
 
     def test_wizard_from_won_quotation_and_entries_smoke(self):
-        """見積詳細「新規請求書」・案件詳細「新規請求書」・一覧・ウィザード・明細編集画面・状態遷移画面のスモーク。"""
+        """見積詳細「同じ内容で請求書を作成」・案件詳細「新規請求書」・一覧・ウィザード・明細編集画面・状態遷移画面のスモーク。"""
         won_q = self._make_won_quotation(deal=self.deal_a)
         self.client.force_login(self.sales_a)
 
-        # 1) 受注した見積の詳細に「新規請求書」が出る
+        # 1) 受注した見積の詳細に「同じ内容で請求書を作成」が出る
         resp_qd = self.client.get(
             reverse("quotations:quotation_detail", kwargs={"pk": won_q.pk})
         )
         self.assertEqual(resp_qd.status_code, 200)
-        self.assertContains(resp_qd, "新規請求書")
+        self.assertContains(resp_qd, "同じ内容で請求書を作成")
 
         # 2) 案件詳細：請求書タイトルバーの「新規請求書」（app-btn--sm）と、受注見積の行メニュー（⋮）「同じ内容で請求書を作成」が出ること
         resp_deal = self.client.get(
@@ -462,7 +462,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             reverse("quotations:quotation_detail", kwargs={"pk": won_q.pk})
         )
         self.assertEqual(resp_qd.status_code, 200)
-        self.assertContains(resp_qd, "新規請求書")
+        self.assertContains(resp_qd, "同じ内容で請求書を作成")
 
         # 作成ウィザード経由で請求書作成し、詳細でも案件名は出るが案件詳細へのリンクは付かないこと
         self.client.get(reverse("quotations:invoice_create"), {"quotation_id": str(won_q.pk)})
@@ -516,7 +516,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             deal=self.deal_a,
             company=self.company,
             bank_accounts=[self.bank],
-            title="請求下書き参考テスト",
+            title="請求下書き額テスト",
         )
         add_invoice_item(
             inv_draft,
@@ -569,12 +569,13 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         self.client.force_login(self.sales_a)
         list_url = reverse("quotations:invoice_list")
 
-        # 初期表示（アーカイブ以外すべて）：下書き・入金済・取消は表示され、手動アーカイブだけ除かれる
+        # 初期表示（アーカイブ以外すべて）：下書き・入金済・取消は表示され、手動アーカイブだけ除かれる（「参考」表示なし）
         res_default = self.client.get(list_url)
         self.assertEqual(res_default.status_code, 200)
         self.assertContains(res_default, inv_draft.number)
-        self.assertContains(res_default, "参考")
+        self.assertNotContains(res_default, "参考")
         self.assertContains(res_default, "¥33,000")
+        self.assertContains(res_default, "var(--app-muted")
         self.assertContains(res_default, inv_paid.number)
         self.assertContains(res_default, "¥44,000")
         self.assertContains(res_default, inv_cancelled.number)
@@ -738,7 +739,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         won_link = reverse("quotations:invoice_create") + f"?quotation_id={won_q.pk}"
         draft_link = reverse("quotations:invoice_create") + f"?quotation_id={draft_q.pk}"
 
-        # sales_a: 請求書タイトルバーに「新規請求書」、受注見積のみメニューに「同じ内容で請求書を作成」が出る
+        # sales_a: 請求書タイトルバーに「新規請求書」、見積行メニューに「同じ内容で見積書を作成」、受注見積のみ「同じ内容で請求書を作成」が出る
         self.client.force_login(self.sales_a)
         res_deal = self.client.get(
             reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
@@ -750,6 +751,11 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             reverse("quotations:invoice_create") + f"?deal_id={self.deal_a.pk}",
         )
         self.assertContains(res_deal, "qt-row-menu")
+        self.assertContains(res_deal, "同じ内容で見積書を作成")
+        self.assertContains(
+            res_deal,
+            reverse("quotations:quotation_copy", kwargs={"pk": won_q.pk}),
+        )
         self.assertContains(res_deal, "同じ内容で請求書を作成")
         self.assertContains(res_deal, won_link)
         self.assertNotContains(res_deal, draft_link)
@@ -757,11 +763,12 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         res_list = self.client.get(reverse("quotations:quotation_list"))
         self.assertEqual(res_list.status_code, 200)
         self.assertContains(res_list, "qt-row-menu")
+        self.assertContains(res_list, "同じ内容で見積書を作成")
         self.assertContains(res_list, "同じ内容で請求書を作成")
         self.assertContains(res_list, won_link)
         self.assertNotContains(res_list, draft_link)
 
-        # viewer_u: 案件閲覧は可だが請求書作成権限がないため「新規請求書」「同じ内容で請求書を作成」は出ない
+        # viewer_u: 案件閲覧は可だが作成権限がないため「新規請求書」「同じ内容で見積書を作成」「同じ内容で請求書を作成」は出ない
         from deals.models import DealUser
 
         DealUser.objects.get_or_create(
@@ -773,11 +780,13 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         )
         self.assertEqual(res_deal_viewer.status_code, 200)
         self.assertNotContains(res_deal_viewer, "新規請求書")
+        self.assertNotContains(res_deal_viewer, "同じ内容で見積書を作成")
         self.assertNotContains(res_deal_viewer, "同じ内容で請求書を作成")
         self.assertContains(res_deal_viewer, "詳細を見る")
 
         res_list_viewer = self.client.get(reverse("quotations:quotation_list"))
         self.assertEqual(res_list_viewer.status_code, 200)
+        self.assertNotContains(res_list_viewer, "同じ内容で見積書を作成")
         self.assertNotContains(res_list_viewer, "同じ内容で請求書を作成")
         self.assertContains(res_list_viewer, "詳細を見る")
 
