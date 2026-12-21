@@ -18,6 +18,12 @@
          rel="noopener"
          class="qt-row-menu__item"
          role="menuitem">PDFを見る</a>
+      {% if can_create %}
+        {% url 'quotations:quotation_copy' pk=quotation.pk as q_copy_url %}
+        <a href="{% append_back_url q_copy_url back %}"
+           class="qt-row-menu__item"
+           role="menuitem">同じ内容で見積書を作成</a>
+      {% endif %}
       {% if can_create_invoice and quotation.status == 'won' and not quotation.is_archived %}
         {% if not quotation.deal_id or not quotation.deal.is_archived %}
           {% url 'quotations:invoice_create' as inv_create_url %}
@@ -32,13 +38,4 @@
       {% endif %}
     </div>
   </details>
-  {% if quotation.can_edit_row %}
-    {% url 'quotations:quotation_items' pk=quotation.pk as q_items_icon_url %}
-    <a href="{% append_back_url q_items_icon_url back %}"
-       class="app-icon-btn qt-row-action-btn"
-       title="編集（明細）"
-       aria-label="{{ quotation.display_number }} の明細を編集">
-      <i class="bi bi-pencil-fill" aria-hidden="true"></i>
-    </a>
-  {% endif %}
 </div>

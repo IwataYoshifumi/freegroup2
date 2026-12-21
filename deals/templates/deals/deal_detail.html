@@ -446,7 +446,7 @@
             {% for q in deal_quotations %}
               <tr {% if q.status == 'lost' or q.status == 'cancelled' %}style="color: var(--app-muted, #64748b);"{% endif %}>
                 <td style="text-align: left; white-space: nowrap;">
-                  {% include "quotations/_quotation_row_menu.html" with quotation=q back=back can_create_invoice=can_create_invoice %}
+                  {% include "quotations/_quotation_row_menu.html" with quotation=q back=back can_create=can_create_quotation can_create_invoice=can_create_invoice %}
                 </td>
                 <td style="white-space: nowrap;">
                   {% url 'quotations:quotation_detail' pk=q.pk as q_detail_url %}

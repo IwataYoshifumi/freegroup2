@@ -216,8 +216,8 @@ class Quotation(models.Model):
 
     @property
     def can_be_revised(self) -> bool:
-        """状態が確定・提出済（失効含む）なら True。"""
-        return self.status in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED)
+        """アーカイブ済みでなければ状態に関わらず改訂（枝番作成）が可能。"""
+        return not self.is_archived
 
     @property
     def currency_display(self) -> str:

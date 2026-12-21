@@ -247,10 +247,10 @@ class QuotationLoseForm(forms.Form):
 
 
 class QuotationCopyForm(forms.Form):
-    """別の案件（または案件なし）へ見積書をコピーするフォーム（§6.7 / 検索画面選択対応）。"""
+    """別の案件（または案件なし）へ同じ内容で見積書を作成するフォーム（§6.7 / 検索画面選択対応）。"""
 
     target_deal = forms.ModelChoiceField(
-        label="コピー先の案件",
+        label="作成先の案件",
         queryset=Deal.objects.none(),
         required=False,
         widget=forms.HiddenInput,

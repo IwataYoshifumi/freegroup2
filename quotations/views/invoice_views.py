@@ -686,7 +686,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                 return self._render_step1(
                     request,
                     state,
-                    error_message="コピー元の受注済み見積書を選択してください（または「空の請求書を作成」を選んでください）。",
+                    error_message="作成元の受注済み見積書を選択してください（または「空の請求書を作成」を選んでください）。",
                 )
             if not state.get("content_saved") and not state.get("title"):
                 state["title"] = quotation.title

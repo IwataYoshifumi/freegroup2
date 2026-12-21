@@ -139,7 +139,7 @@
               <td style="white-space: nowrap;">{{ inv.due_on|date:"Y-m-d"|default:"-" }}</td>
               <td style="text-align: right; white-space: nowrap;">
                 {% if inv.list_total_info.is_reference %}
-                  <span style="color: var(--app-muted, #64748b);"><span style="font-size: 11px; margin-right: 4px;">参考</span>{{ inv.list_total_info.text }}</span>
+                  <span style="color: var(--app-muted, #64748b);">{{ inv.list_total_info.text }}</span>
                 {% else %}
                   {{ inv.list_total_info.text }}
                 {% endif %}

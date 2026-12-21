@@ -81,7 +81,7 @@
 
       {# 4. その他メニュー #}
       {% if not invoice.is_archived %}
-        {% if actions.edit_header or actions.reassign_deal or actions.link_deal or actions.reissue or actions.unfinalize or actions.cancel_payment or actions.cancel or actions.send_mail and invoice.status == 'finalized' or actions.send_mail and invoice.status == 'issued' %}
+        {% if actions.reassign_deal or actions.link_deal or actions.reissue or actions.unfinalize or actions.cancel_payment or actions.cancel or actions.send_mail and invoice.status == 'finalized' or actions.send_mail and invoice.status == 'issued' %}
           <div class="js-detail-more-wrap" style="position: relative; display: inline-block;">
             <button type="button"
                     class="app-btn app-btn--outline-secondary js-detail-more-toggle"
@@ -89,10 +89,6 @@
             <div class="js-detail-more-dropdown"
                  hidden
                  style="position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 210px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left;">
-              {% if actions.edit_header %}
-                {% url 'quotations:invoice_edit' pk=invoice.pk as edit_url %}
-                <a href="{% append_back_url edit_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">ヘッダ編集</a>
-              {% endif %}
               {% if actions.reassign_deal %}
                 {% url 'quotations:invoice_reassign_deal' pk=invoice.pk as reassign_url %}
                 <a href="{% append_back_url reassign_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件変更</a>

@@ -218,6 +218,11 @@ def _clone_quotation_items(
                 target.currency,
             )
 
+        cloned_meta = {}
+        if isinstance(row.overhead_meta, dict) and row.overhead_meta:
+            cloned_meta = dict(row.overhead_meta)
+            cloned_meta["parent_id"] = str(new_parent.id) if new_parent else ""
+
         cloned = QuotationItem(
             quotation=target,
             parent=new_parent,
@@ -237,6 +242,7 @@ def _clone_quotation_items(
             item_cost_unit_price=row.item_cost_unit_price,
             margin_rate=row.margin_rate,
             is_overhead=row.is_overhead,
+            overhead_meta=cloned_meta,
         )
         cloned.save()
         id_map[row.id] = cloned
@@ -479,17 +485,6 @@ def validate_quotation_for_finalize(
     if revised_from is not None:
         if revised_from.is_archived:
             raise ValidationError(ARCHIVED_OPERATION_ERROR)
-        if revised_from.status == QuotationStatus.WON:
-            raise ValidationError(
-                "元の見積がすでに受注済みのため確定できません。追加見積を作成してください。"
-            )
-        if revised_from.status not in (
-            QuotationStatus.FINALIZED,
-            QuotationStatus.SUBMITTED,
-        ):
-            raise ValidationError(
-                "元の見積の状態が確定・提出済ではなくなっているため、改訂を確定できません。"
-            )
 
     if quotation.company_id is None and quotation.person_id is None:
         raise ValidationError("会社または相手先担当者のどちらかが必須です。")
@@ -579,7 +574,10 @@ def finalize_quotation(quotation_or_id, user) -> Quotation:
             ]
         )
 
-        if revised_from is not None:
+        if revised_from is not None and revised_from.status in (
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+        ):
             revised_from.status = QuotationStatus.REVISED
             revised_from.updated_by = user
             revised_from.save(update_fields=["status", "updated_by", "updated_at"])
@@ -824,7 +822,7 @@ def cancel_quotation(quotation_or_id, user) -> Quotation:
 
 
 def revise_quotation(source_or_id, user) -> Quotation:
-    """確定または提出済（失効含む）の見積書を改訂し、新しい枝番の下書きを作成する（§6.6 / §12.4）。"""
+    """見積書を改訂し、同じ見積番号で新しい枝番の下書きを作成する（§6.6 / §12.4）。"""
     src_id = source_or_id.id if isinstance(source_or_id, Quotation) else source_or_id
     profile = CompanyProfile.load()
 
@@ -834,17 +832,14 @@ def revise_quotation(source_or_id, user) -> Quotation:
             raise PermissionDenied("この見積書を改訂する権限がありません。")
         if source.is_archived:
             raise ValidationError(ARCHIVED_OPERATION_ERROR)
-        if source.status not in (
-            QuotationStatus.FINALIZED,
-            QuotationStatus.SUBMITTED,
-        ):
-            raise ValidationError(
-                "改訂できるのは確定または提出済の見積書だけです（受注済みの変更は追加見積を作成してください）。"
-            )
 
-        if Quotation.objects.filter(
-            number=source.number, status=QuotationStatus.DRAFT
-        ).exists():
+        if (
+            Quotation.objects.filter(
+                number=source.number, status=QuotationStatus.DRAFT
+            )
+            .exclude(pk=source.pk)
+            .exists()
+        ):
             raise ValidationError("同じ見積番号の改訂下書きがすでに存在します。")
 
         _validate_selected_company_and_person(
