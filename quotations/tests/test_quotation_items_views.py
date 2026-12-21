@@ -551,6 +551,7 @@ class QuotationItemsScreenTests(TestCase):
         self.assertContains(res_items_after, 'data-overhead-rate="10"')
         self.assertContains(res_items_after, 'data-overhead-base="¥20,000"')
         self.assertContains(res_items_after, "js-overhead-rate-badge")
+        self.assertNotContains(res_items_after, "js-overhead-unit-rate")
         self.assertContains(res_items_after, ">10%<")
         self.assertContains(res_items_after, "js-overhead-recalc-btn")
         self.assertContains(res_items_after, "bi-arrow-repeat")
@@ -573,6 +574,7 @@ class QuotationItemsScreenTests(TestCase):
         self.assertContains(res_detail, "管理諸経費（10%）")
         self.assertContains(res_detail, '<span class="app-badge app-badge--info">諸経費</span>')
         self.assertContains(res_detail, '<span class="app-badge app-badge--neutral">10%</span>')
+        self.assertNotContains(res_detail, "js-overhead-unit-rate")
         self.assertNotContains(res_detail, '<span class="app-badge app-badge--info" style="font-weight: 500;">諸経費</span>')
         res_pdf = self.client.get(reverse("quotations:quotation_pdf", kwargs={"pk": q.pk}))
         self.assertEqual(res_pdf.status_code, 200)
@@ -647,6 +649,16 @@ class QuotationItemsScreenTests(TestCase):
             ov.overhead_meta,
             {"rate_percent": "18", "parent_id": str(h1.pk), "base_amount": "30000"},
         )
+        # DB上の単位および編集・詳細画面の単位表示は「式」を維持し、料率は overhead_meta 側に保持・表示されること
+        self.assertEqual(ov.unit, "式")
+        res_items_18 = self.client.get(items_url)
+        self.assertNotContains(res_items_18, "js-overhead-unit-rate")
+        self.assertContains(res_items_18, "<td>式</td>", html=True)
+        self.assertContains(res_items_18, 'data-overhead-rate="18"')
+        res_detail_18 = self.client.get(reverse("quotations:quotation_detail", kwargs={"pk": q.pk}))
+        self.assertNotContains(res_detail_18, "js-overhead-unit-rate")
+        self.assertContains(res_detail_18, "<td>式</td>", html=True)
+        self.assertContains(res_detail_18, '<span class="app-badge app-badge--neutral">18%</span>')
 
     @override_settings(DEBUG=True)
     def test_item_search_and_pick_catalog_filters_active_and_currency(self):
