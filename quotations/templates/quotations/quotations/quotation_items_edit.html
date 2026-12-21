@@ -32,6 +32,26 @@
     box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
   }
 
+  textarea.misoca-note-textarea {
+    font-family: inherit;
+    flex: 1;
+    width: 100%;
+    min-height: 29px;
+    line-height: 1.45;
+    resize: none;
+    overflow: hidden;
+  }
+
+  textarea.misoca-note-textarea:focus {
+    min-height: 64px;
+    resize: vertical;
+    overflow-y: auto;
+  }
+
+  .js-click-focus-name {
+    cursor: text;
+  }
+
   .misoca-note-input {
     width: 100%;
     box-sizing: border-box;
@@ -427,27 +447,29 @@
         {% if show_quotation_item_tools %}
         <div id="fw-panel-overhead" hidden>
           <form method="post" action="{% url 'quotations:quotation_item_overhead' pk=quotation.pk %}"
+            id="overheadCalcForm"
             style="display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin: 0;">
             {% csrf_token %}
             {% hidden_back_field back %}
-            <div>
+            <div style="flex: 0 0 auto;">
               <label for="id_overhead_rate_percent" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px;">料率 (%)</label>
-              <input type="number" step="0.01" min="0.01" name="rate_percent" id="id_overhead_rate_percent" class="app-input" required placeholder="10" style="width: 110px; font-size: 14px; color: var(--app-text, #0f172a);">
+              <input type="number" step="0.01" min="0" name="rate_percent" id="id_overhead_rate_percent" class="app-input" placeholder="10" style="width: 100px; box-sizing: border-box; font-size: 14px; color: var(--app-text, #0f172a);">
             </div>
-            <div>
+            <div style="flex: 1 1 220px; min-width: 180px; max-width: 320px;">
+              <label for="id_overhead_name" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px;">項目名</label>
+              <input type="text" name="name" id="id_overhead_name" class="app-input" value="諸経費" placeholder="諸経費" style="width: 100%; box-sizing: border-box; font-size: 14px; color: var(--app-text, #0f172a);">
+            </div>
+            <div style="flex: 2 1 280px; min-width: 220px; max-width: 480px;">
               <label for="id_overhead_parent" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px;">対象範囲</label>
-              <select name="parent" id="id_overhead_parent" class="app-select app-input" style="font-size: 14px; color: var(--app-text, #0f172a);">
+              <select name="parent" id="id_overhead_parent" class="app-select app-input" style="width: 100%; box-sizing: border-box; font-size: 14px; color: var(--app-text, #0f172a);">
                 <option value="">全体（見積全体を対象）</option>
                 {% for h in heading_choices %}
                   <option value="{{ h.id }}">{{ h.name }} の配下のみ</option>
                 {% endfor %}
               </select>
             </div>
-            <div>
-              <label for="id_overhead_name" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px;">項目名</label>
-              <input type="text" name="name" id="id_overhead_name" class="app-input" value="諸経費" required style="width: 160px; font-size: 14px; color: var(--app-text, #0f172a);">
-            </div>
-            <button type="submit" class="app-btn app-btn--primary" style="font-size: 14px;">諸経費行を追加</button>
+            <button type="submit" id="btn-overhead-submit" class="app-btn app-btn--primary" style="flex: 0 0 auto; white-space: nowrap; font-size: 14px;">諸経費行を追加</button>
+            <div id="overhead-scope-hint" style="flex: 1 0 100%; width: 100%; font-size: 12px; color: var(--app-text, #0f172a);" hidden></div>
           </form>
         </div>
 
@@ -502,11 +524,12 @@
                 data-parent-id="{{ row.item.parent_id|default:'' }}"
                 data-indent-px="{{ row.indent_px }}"
                 data-is-overhead="{% if row.item.is_overhead %}1{% else %}0{% endif %}"
+                data-overhead-rate="{{ row.overhead_rate_percent }}"
+                data-overhead-base="{{ row.overhead_base_amount_display }}"
                 data-edit-url="{{ row.edit_url }}"
                 data-change-type-url="{{ row.change_type_url }}"
                 data-move-url="{{ row.move_url }}"
                 data-delete-url="{{ row.delete_url }}"
-                {% if can_edit_items %}draggable="true"{% endif %}
                 {% if row.is_heading %}style="background: #f8fafc;"{% endif %}>
               {% if can_edit_items %}
                 <td style="vertical-align: top;">
@@ -654,21 +677,30 @@
                     <i class="bi bi-plus-lg" aria-hidden="true"></i>
                   </button>
                 {% endif %}
+              {% elif row.item.is_overhead and show_quotation_item_tools %}
+                <button type="button"
+                        class="app-icon-btn js-overhead-recalc-btn"
+                        data-row-id="{{ row.item.pk }}"
+                        data-parent-id="{{ row.item.parent_id|default:'' }}"
+                        title="{% if row.overhead_rate_percent %}諸経費を更新（保存済み料率 {{ row.overhead_rate_percent }}% で再計算）{% else %}諸経費を更新（機能ウインドウで料率を指定）{% endif %}"
+                        aria-label="諸経費を更新"
+                        style="color: var(--app-color-primary, #2563eb); font-size: 16px; line-height: 1; padding: 2px 4px; display: inline-flex; align-items: center;">
+                  <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
+                </button>
               {% endif %}
               </div>
             </td>
             {% endif %}
 
             {% if row.is_note %}
-            <td colspan="6">
+            <td colspan="6"{% if row.is_editable_row %} class="js-click-focus-name"{% endif %}>
               <div class="js-indent-wrap" style="padding-left: {{ row.indent_px }}px;">
                 <div style="display: flex; align-items: flex-start; gap: 8px;">
-                  <span class="app-badge app-badge--neutral" style="flex-shrink: 0; margin-top: 4px;">{{ row.item.get_item_type_display }}</span>
+                  <span class="app-badge app-badge--neutral" style="flex-shrink: 0; margin-top: 3px;">{{ row.item.get_item_type_display }}</span>
                   {% if row.is_editable_row %}
-                  <textarea class="misoca-cell-input js-cell-input" data-field="name"
-                    data-last-saved="{{ row.item.name }}" rows="3" maxlength="255"
-                    placeholder="メモ内容を入力" aria-label="{{ row.item.get_item_type_display }}名"
-                    style="flex: 1; width: 100%; min-height: 64px; resize: vertical; line-height: 1.5; border: 1px solid #cbd5e1; background: #fff;">{{ row.item.name }}</textarea>
+                  <textarea class="misoca-cell-input misoca-note-textarea js-cell-input" data-field="name"
+                    data-last-saved="{{ row.item.name }}" rows="1" maxlength="255"
+                    placeholder="メモ内容を入力" aria-label="{{ row.item.get_item_type_display }}名">{{ row.item.name }}</textarea>
                   {% else %}
                   <span style="white-space: pre-wrap;">{{ row.item.name }}</span>
                   {% endif %}
@@ -688,7 +720,7 @@
             <td class="js-cost-col" style="text-align: right; white-space: nowrap;">-</td>
             {% endif %}
             {% else %}
-            <td>
+            <td{% if row.can_edit_name and row.item.is_overhead %} class="js-click-focus-name"{% endif %}>
               <div style="padding-left: {{ row.indent_px }}px;">
                 <div style="display: flex; align-items: center; gap: 6px;">
                   {% if row.is_heading %}
@@ -699,6 +731,11 @@
                   {% endif %}
                   {% if row.item.is_overhead %}
                   <span class="app-badge app-badge--info" style="flex-shrink: 0;">諸経費</span>
+                  {% if row.overhead_rate_percent %}
+                  <span class="app-badge app-badge--neutral js-overhead-rate-badge"
+                        style="flex-shrink: 0;"
+                        title="計算元料率: {{ row.overhead_rate_percent }}%{% if row.overhead_base_amount_display %}（前回基準額: {{ row.overhead_base_amount_display }}）{% endif %}">{{ row.overhead_rate_percent }}%</span>
+                  {% endif %}
                   {% endif %}
                   {% if row.is_editable_row %}
                   {% if row.is_detail %}
@@ -713,6 +750,10 @@
                     aria-label="{{ row.item.get_item_type_display }}名"
                     style="flex: 1; {% if row.is_heading %}font-weight: 700;{% endif %}">
                   {% endif %}
+                  {% elif row.can_edit_name %}
+                  <input type="text" class="misoca-cell-input js-cell-input" data-field="name"
+                    data-last-saved="{{ row.item.name }}" value="{{ row.item.name }}"
+                    aria-label="諸経費 品名" style="flex: 1;">
                   {% else %}
                   <span style="{% if row.is_heading %}font-weight: 700;{% endif %}">{{ row.item.name }}</span>
                   {% endif %}
@@ -1111,13 +1152,12 @@
         <i class="bi bi-x-lg" aria-hidden="true"></i>
       </button>
     </td>
-    <td colspan="6">
+    <td colspan="6" class="js-click-focus-name">
       <div class="js-indent-wrap">
         <div style="display: flex; align-items: flex-start; gap: 8px;">
-          <span class="app-badge app-badge--neutral" style="flex-shrink: 0; margin-top: 4px;">メモ</span>
-          <textarea class="misoca-cell-input js-cell-input" data-field="name" data-last-saved=""
-            rows="3" maxlength="255" placeholder="メモ内容を入力" aria-label="メモ名"
-            style="flex: 1; width: 100%; min-height: 64px; resize: vertical; line-height: 1.5; border: 1px solid #cbd5e1; background: #fff;"></textarea>
+          <span class="app-badge app-badge--neutral" style="flex-shrink: 0; margin-top: 3px;">メモ</span>
+          <textarea class="misoca-cell-input misoca-note-textarea js-cell-input" data-field="name" data-last-saved=""
+            rows="1" maxlength="255" placeholder="メモ内容を入力" aria-label="メモ名"></textarea>
         </div>
         <input type="text" class="misoca-note-input js-cell-input" data-field="note" data-last-saved="" value=""
           placeholder="備考（社外向け）">
@@ -1357,6 +1397,9 @@
       } catch (e) {}
       syncTitleBarTabButtons();
       updateStickyTheadOffset();
+      if (currentFwTab === 'overhead' && typeof syncOverheadPanelState === 'function') {
+        syncOverheadPanelState(false);
+      }
     }
 
     function activateFwTab(tabName) {
@@ -1368,6 +1411,9 @@
       });
       syncTitleBarTabButtons();
       updateStickyTheadOffset();
+      if (currentFwTab === 'overhead' && typeof syncOverheadPanelState === 'function') {
+        syncOverheadPanelState(false);
+      }
     }
 
     if (funcWindow && toggleFwBtn) {
@@ -1910,7 +1956,12 @@
       tr.setAttribute('data-change-type-url', row.change_type_url);
       tr.setAttribute('data-move-url', row.move_url);
       tr.setAttribute('data-delete-url', row.delete_url);
-      tr.setAttribute('draggable', 'true');
+      if (row.overhead_rate_percent !== undefined) {
+        tr.setAttribute('data-overhead-rate', row.overhead_rate_percent || '');
+      }
+      if (row.overhead_base_amount_display !== undefined) {
+        tr.setAttribute('data-overhead-base', row.overhead_base_amount_display || '');
+      }
       if (wasNew) {
         ensureSavedRowActionMenu(tr, row);
         var hmWrap = tr.querySelector('.js-heading-margin-wrap');
@@ -1974,6 +2025,162 @@
         var ohHas = Array.from(ohSel.options).some(function (o) { return o.value === ohCur; });
         ohSel.value = ohHas ? ohCur : '';
       }
+      if (typeof syncOverheadPanelState === 'function') {
+        syncOverheadPanelState(false);
+      }
+    }
+
+    var ohCalcForm = document.getElementById('overheadCalcForm');
+    var ohParentSel = document.getElementById('id_overhead_parent');
+    var ohRateInput = document.getElementById('id_overhead_rate_percent');
+    var ohNameInput = document.getElementById('id_overhead_name');
+    var ohSubmitBtn = document.getElementById('btn-overhead-submit');
+    var ohScopeHint = document.getElementById('overhead-scope-hint');
+    var ohNameTouched = false;
+    var ohRateTouched = false;
+    var ohSubmitting = false;
+
+    function getOverheadInfoByParent() {
+      var map = {};
+      if (!tbody) return map;
+      tbody.querySelectorAll('tr[data-is-overhead="1"]').forEach(function (rTr) {
+        var pid = rTr.getAttribute('data-parent-id') || '';
+        if (Object.prototype.hasOwnProperty.call(map, pid)) return;
+        var nameInp = rTr.querySelector('[data-field="name"]');
+        var rowName = nameInp ? nameInp.value.trim() : '';
+        if (!rowName) {
+          var spanEl = rTr.querySelector('td:nth-child(2) span:not(.app-badge)');
+          rowName = spanEl ? spanEl.textContent.trim() : '諸経費';
+        }
+        map[pid] = {
+          name: rowName || '諸経費',
+          rate: (rTr.getAttribute('data-overhead-rate') || '').trim(),
+          base: (rTr.getAttribute('data-overhead-base') || '').trim(),
+        };
+      });
+      return map;
+    }
+
+    function syncOverheadPanelState(forceReset) {
+      if (!ohParentSel || !ohSubmitBtn) return;
+      var map = getOverheadInfoByParent();
+      var selectedPid = ohParentSel.value || '';
+      if (Object.prototype.hasOwnProperty.call(map, selectedPid)) {
+        var info = map[selectedPid];
+        ohSubmitBtn.textContent = '諸経費を更新';
+        if (ohNameInput && (forceReset || !ohNameTouched)) {
+          ohNameInput.value = info.name;
+        }
+        if (ohRateInput) {
+          ohRateInput.required = !info.rate;
+          if (forceReset || !ohRateTouched) {
+            ohRateInput.value = info.rate || '';
+          }
+        }
+        if (ohScopeHint) {
+          var hintParts = [];
+          if (info.rate) hintParts.push('保存済み料率: ' + info.rate + '%');
+          if (info.base) hintParts.push('前回基準額: ' + info.base);
+          var metaSuffix = hintParts.length ? '（' + hintParts.join(' / ') + '）' : '';
+          ohScopeHint.textContent = '選択中の範囲には既存の諸経費行「' + info.name + '」があるため、金額を再計算して更新します。' + metaSuffix;
+          ohScopeHint.hidden = false;
+        }
+      } else {
+        ohSubmitBtn.textContent = '諸経費行を追加';
+        if (ohNameInput && (forceReset || !ohNameTouched)) {
+          ohNameInput.value = '諸経費';
+        }
+        if (ohRateInput) {
+          ohRateInput.required = true;
+          if (forceReset || !ohRateTouched) {
+            ohRateInput.value = '';
+          }
+        }
+        if (ohScopeHint) {
+          ohScopeHint.textContent = '';
+          ohScopeHint.hidden = true;
+        }
+      }
+    }
+
+    var activeOverheadRowId = null;
+
+    function syncOverheadPanelFromRow(tr, opts) {
+      if (!showQuotationItemTools || !tr || !ohParentSel || !ohCalcForm) return;
+      var pid = tr.getAttribute('data-parent-id') || '';
+      var rowId = tr.getAttribute('data-row-id') || '';
+      var isSameTarget = (activeOverheadRowId === rowId && (ohParentSel.value || '') === pid);
+      if (typeof setFuncWindowOpen === 'function' && funcWindow && funcWindow.hidden) {
+        setFuncWindowOpen(true);
+      }
+      if (typeof activateFwTab === 'function' && currentFwTab !== 'overhead') {
+        activateFwTab('overhead');
+      }
+      if (!isSameTarget || (opts && opts.forceReset)) {
+        ohParentSel.value = pid;
+        ohNameTouched = false;
+        ohRateTouched = false;
+        activeOverheadRowId = rowId;
+        syncOverheadPanelState(true);
+      } else {
+        syncOverheadPanelState(false);
+      }
+      if (opts && opts.focusRate && ohRateInput) {
+        ohRateInput.focus();
+      }
+    }
+
+    if (ohNameInput) {
+      ohNameInput.addEventListener('input', function () {
+        ohNameTouched = true;
+      });
+    }
+    if (ohRateInput) {
+      ohRateInput.addEventListener('input', function () {
+        ohRateTouched = true;
+      });
+    }
+    if (ohParentSel) {
+      ohParentSel.addEventListener('change', function () {
+        ohNameTouched = false;
+        ohRateTouched = false;
+        activeOverheadRowId = null;
+        syncOverheadPanelState(true);
+      });
+      syncOverheadPanelState(true);
+    }
+    if (ohCalcForm) {
+      ohCalcForm.addEventListener('submit', function (ev) {
+        if (ohSubmitting) return;
+        if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('js-cell-input')) {
+          document.activeElement.blur();
+        }
+        var hasDirty = false;
+        tbody.querySelectorAll('tr').forEach(function (rTr) {
+          if (rowHasChanges(rTr)) {
+            hasDirty = true;
+            saveRow(rTr, '');
+          }
+        });
+        if (!hasDirty) {
+          if (!ohNameTouched && typeof syncOverheadPanelState === 'function') {
+            syncOverheadPanelState(false);
+          }
+          return;
+        }
+        ev.preventDefault();
+        ohSubmitting = true;
+        if (ohSubmitBtn) ohSubmitBtn.disabled = true;
+        saveQueue.then(function () {
+          if (!ohNameTouched && typeof syncOverheadPanelState === 'function') {
+            syncOverheadPanelState(false);
+          }
+          ohCalcForm.submit();
+        }, function () {
+          ohSubmitting = false;
+          if (ohSubmitBtn) ohSubmitBtn.disabled = false;
+        });
+      });
     }
 
     function syncMoveButtonsInUI() {
@@ -2095,6 +2302,8 @@
       });
       if (row.item_type === 'heading' || wasNew) {
         syncHeadingChoicesInUI();
+      } else if (row.is_overhead && typeof syncOverheadPanelState === 'function') {
+        syncOverheadPanelState(false);
       }
       syncMoveButtonsInUI();
 
@@ -2391,9 +2600,35 @@
       saveRow(tr, field);
     });
 
+    function autoSizeNoteTextarea(ta) {
+      if (!ta || ta.tagName !== 'TEXTAREA') return;
+      ta.style.height = 'auto';
+      if (ta.scrollHeight > 0) {
+        ta.style.height = String(ta.scrollHeight) + 'px';
+      }
+    }
+
+    if (tbody) {
+      tbody.querySelectorAll('textarea.misoca-note-textarea').forEach(autoSizeNoteTextarea);
+      tbody.addEventListener('input', function (ev) {
+        var ta = ev.target.closest('textarea.misoca-note-textarea');
+        if (ta) autoSizeNoteTextarea(ta);
+        var nameInp = ev.target.closest('input[data-field="name"]');
+        if (nameInp && !ohNameTouched && ohParentSel) {
+          var ohInputRow = nameInp.closest('tr[data-is-overhead="1"]');
+          if (ohInputRow && (ohParentSel.value || '') === (ohInputRow.getAttribute('data-parent-id') || '')) {
+            syncOverheadPanelState(false);
+          }
+        }
+      });
+    }
+
     tbody.addEventListener('focusout', function (ev) {
       var inp = ev.target.closest('.js-cell-input');
       if (!inp) return;
+      if (inp.classList && inp.classList.contains('misoca-note-textarea')) {
+        autoSizeNoteTextarea(inp);
+      }
       var tr = inp.closest('tr');
       if (!tr) return;
       if (rowHasChanges(tr)) {
@@ -2432,6 +2667,68 @@
     });
 
     tbody.addEventListener('click', function (ev) {
+      var rateBadge = ev.target.closest('.js-overhead-rate-badge');
+      if (rateBadge) {
+        var rbRow = rateBadge.closest('tr[data-is-overhead="1"]');
+        if (rbRow) {
+          syncOverheadPanelFromRow(rbRow, { focusRate: true });
+          return;
+        }
+      }
+      var focusCell = ev.target.closest('.js-click-focus-name');
+      if (focusCell && !ev.target.closest('input, textarea, select, button, a, summary, .js-row-error')) {
+        var nameField = focusCell.querySelector('[data-field="name"]');
+        if (nameField) {
+          nameField.focus();
+          return;
+        }
+      }
+      var recalcBtn = ev.target.closest('.js-overhead-recalc-btn');
+      if (recalcBtn) {
+        var rRow = recalcBtn.closest('tr');
+        if (!rRow || !ohCalcForm) return;
+        var pid = rRow.getAttribute('data-parent-id') || '';
+        var storedRate = (rRow.getAttribute('data-overhead-rate') || '').trim();
+        if (!storedRate) {
+          syncOverheadPanelFromRow(rRow, { focusRate: true, forceReset: true });
+          return;
+        }
+        if (recalcBtn.disabled || ohSubmitting) return;
+        if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('js-cell-input')) {
+          document.activeElement.blur();
+        }
+        tbody.querySelectorAll('tr').forEach(function (dTr) {
+          if (rowHasChanges(dTr)) {
+            saveRow(dTr, '');
+          }
+        });
+        ohSubmitting = true;
+        recalcBtn.disabled = true;
+        saveQueue.then(function () {
+          var postForm = document.createElement('form');
+          postForm.method = 'post';
+          postForm.action = ohCalcForm.getAttribute('action') || '';
+          postForm.style.display = 'none';
+          var addField = function (fname, fval) {
+            var inp = document.createElement('input');
+            inp.type = 'hidden';
+            inp.name = fname;
+            inp.value = fval == null ? '' : String(fval);
+            postForm.appendChild(inp);
+          };
+          addField('csrfmiddlewaretoken', csrfToken);
+          if (backStackVal) addField('back_stack', backStackVal);
+          addField('parent', pid);
+          addField('rate_percent', '');
+          addField('name', '');
+          document.body.appendChild(postForm);
+          postForm.submit();
+        }, function () {
+          ohSubmitting = false;
+          recalcBtn.disabled = false;
+        });
+        return;
+      }
       var afterBtn = ev.target.closest('.js-insert-after, .js-quick-add-after');
       if (afterBtn) {
         var tr = afterBtn.closest('tr');
@@ -2537,6 +2834,14 @@
           tr3.remove();
           if (headingCollapse) headingCollapse.refresh();
         }
+        return;
+      }
+      var ohRowClick = ev.target.closest('tr[data-is-overhead="1"]');
+      if (
+        ohRowClick &&
+        !ev.target.closest('input, textarea, select, button, a, summary, .row-action-menu, .js-drag-handle, .js-click-focus-name, .js-row-error')
+      ) {
+        syncOverheadPanelFromRow(ohRowClick);
       }
     });
 
@@ -2632,6 +2937,7 @@
       var sellTotal = 0;
       var costTotal = 0;
       var hasMissingCost = false;
+      var overheadRates = [];
 
       tbody.querySelectorAll('tr[data-row-id]').forEach(function (rTr) {
         var cb = rTr.querySelector('.js-row-select-cb');
@@ -2639,6 +2945,12 @@
         var itype = rTr.getAttribute('data-item-type') || '';
         if (itype === 'heading') return;
         count += 1;
+        if (rTr.getAttribute('data-is-overhead') === '1') {
+          var ohRate = (rTr.getAttribute('data-overhead-rate') || '').trim();
+          if (ohRate && overheadRates.indexOf(ohRate + '%') === -1) {
+            overheadRates.push(ohRate + '%');
+          }
+        }
 
         if (itype === 'detail' || itype === 'discount') {
           var amtEl = rTr.querySelector('.js-row-amount');
@@ -2693,6 +3005,9 @@
         items.push('粗利額 ' + formatCurrencyDisplay(gp));
         items.push('粗利率 ' + gm);
       }
+      if (overheadRates.length) {
+        items.push('諸経費料率 ' + overheadRates.join(' / '));
+      }
       items.forEach(function (txt, idx) {
         var sp = document.createElement('span');
         if (idx === 0) sp.style.fontWeight = '700';
@@ -2722,6 +3037,9 @@
         }
         syncAllHeadingCheckboxStates();
         updateBulkMoveButton();
+        if (ev.target.checked && tr && tr.getAttribute('data-is-overhead') === '1') {
+          syncOverheadPanelFromRow(tr);
+        }
       }
     });
     updateBulkMoveButton();
@@ -3573,10 +3891,19 @@
       }
 
       tbody.addEventListener('mousedown', function (ev) {
+        if (armedRow && armedRow !== dragTr) {
+          armedRow.removeAttribute('draggable');
+        }
         var handle = ev.target.closest('.js-drag-handle');
         armedRow = handle ? handle.closest('tr') : null;
+        if (armedRow) {
+          armedRow.setAttribute('draggable', 'true');
+        }
       });
       document.addEventListener('mouseup', function () {
+        if (armedRow && armedRow !== dragTr) {
+          armedRow.removeAttribute('draggable');
+        }
         armedRow = null;
       });
 
@@ -3716,7 +4043,13 @@
       });
 
       tbody.addEventListener('dragend', function () {
-        if (dragTr) dragTr.classList.remove('misoca-dragging');
+        if (dragTr) {
+          dragTr.classList.remove('misoca-dragging');
+          dragTr.removeAttribute('draggable');
+        }
+        if (armedRow) {
+          armedRow.removeAttribute('draggable');
+        }
         clearDropMarkers();
         armedRow = null;
         dragTr = null;

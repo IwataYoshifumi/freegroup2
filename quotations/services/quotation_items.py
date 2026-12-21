@@ -1,7 +1,7 @@
 """見積項目（明細の編集・階層・粗利率・諸経費・品目コピー・単価更新）のサービス（仕様書 §7 / §14）。"""
 
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import logging
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -20,6 +20,7 @@ from quotations.models import (
     TaxCategory,
 )
 from quotations.permissions import can_edit_quotation
+from quotations.currencies import format_currency_amount
 from quotations.services.calculation import (
     apply_rounding,
     calc_cost_amount,
@@ -31,6 +32,31 @@ _UNSET = object()
 MIN_MARGIN_RATE = Decimal("-99999.99")
 MAX_MARGIN_RATE = Decimal("99999.99")
 logger = logging.getLogger(__name__)
+
+
+def get_overhead_meta_display(item: QuotationItem, currency: str) -> tuple[str, str]:
+    """諸経費行に保存された料率（表示・入力用文字列）と基準金額（表示用文字列）を返す。"""
+    if not item.is_overhead or not isinstance(item.overhead_meta, dict):
+        return "", ""
+    rate_display = ""
+    raw_rate = item.overhead_meta.get("rate_percent")
+    if raw_rate not in (None, ""):
+        try:
+            rate_dec = Decimal(str(raw_rate)).normalize()
+            text = format(rate_dec, "f")
+            if "." in text:
+                text = text.rstrip("0").rstrip(".")
+            rate_display = text
+        except (InvalidOperation, ValueError, TypeError):
+            rate_display = ""
+    base_display = ""
+    raw_base = item.overhead_meta.get("base_amount")
+    if raw_base not in (None, ""):
+        try:
+            base_display = format_currency_amount(Decimal(str(raw_base)), currency)
+        except (InvalidOperation, ValueError, TypeError):
+            base_display = ""
+    return rate_display, base_display
 
 
 def _delete_attachments_for_items(item_ids: list) -> int:
@@ -595,15 +621,15 @@ def add_overhead_item(
     quotation_or_id,
     user,
     *,
-    rate_percent: Decimal,
+    rate_percent: Decimal | None = None,
     parent: QuotationItem | None = None,
-    name: str = "諸経費",
+    name: str | None = None,
 ) -> QuotationItem:
-    """対象範囲（見積全体または親見出し配下の全子孫、諸経費行を除く）の明細金額から諸経費行を追加する（§7.5）。"""
-    rate = Decimal(rate_percent)
-    if rate < Decimal("0"):
-        raise ValidationError("諸経費料率は 0 以上を指定してください。")
+    """対象範囲（全体または親見出し配下、諸経費行を除く）の明細金額から諸経費行を追加・更新する（§7.5）。
 
+    同一の対象範囲（parent）に既存の諸経費行がある場合は新規追加せず、
+    保存済みの料率（rate_percent 未指定時）と最新の明細金額を使って再計算・上書き更新する。
+    """
     with transaction.atomic():
         quotation = _lock_draft_quotation(quotation_or_id, user)
 
@@ -616,7 +642,39 @@ def add_overhead_item(
             parent_obj = None
             parent_id = None
 
-        all_items = list(QuotationItem.objects.filter(quotation=quotation))
+        all_items = list(
+            QuotationItem.objects.filter(quotation=quotation).select_related("tax_category")
+        )
+        existing_overheads = sorted(
+            [
+                row
+                for row in all_items
+                if row.is_overhead and row.parent_id == parent_id
+            ],
+            key=lambda r: (r.sort_order, str(r.id)),
+        )
+
+        if rate_percent is not None:
+            rate = Decimal(rate_percent)
+        elif existing_overheads:
+            stored_meta = existing_overheads[0].overhead_meta
+            stored_rate = (
+                stored_meta.get("rate_percent") if isinstance(stored_meta, dict) else None
+            )
+            if stored_rate in (None, ""):
+                raise ValidationError("諸経費料率（%）を入力してください。")
+            try:
+                rate = Decimal(str(stored_rate))
+            except (InvalidOperation, ValueError, TypeError) as exc:
+                raise ValidationError(
+                    "保存されている諸経費料率が不正です。料率を入力してください。"
+                ) from exc
+        else:
+            raise ValidationError("諸経費料率（%）を入力してください。")
+
+        if rate < Decimal("0"):
+            raise ValidationError("諸経費料率は 0 以上を指定してください。")
+
         children_map: dict = {}
         for it in all_items:
             children_map.setdefault(it.parent_id, []).append(it)
@@ -643,10 +701,34 @@ def add_overhead_item(
             quotation.amount_rounding,
             quotation.currency,
         )
+        meta_payload = {
+            "rate_percent": format(rate.normalize(), "f"),
+            "parent_id": str(parent_id) if parent_id else "",
+            "base_amount": format(base_sum, "f"),
+        }
 
         default_tax = TaxCategory.objects.filter(is_default=True, is_active=True).first()
         if default_tax is None:
             raise ValidationError("有効な既定の税区分が存在しません。")
+
+        cleaned_name = (name or "").strip() if name is not None else ""
+        if existing_overheads:
+            existing = existing_overheads[0]
+            if cleaned_name:
+                existing.name = cleaned_name
+            existing.quantity = Decimal("1")
+            existing.unit = "式"
+            existing.unit_price = overhead_amount
+            existing.amount = overhead_amount
+            existing.overhead_meta = meta_payload
+            if existing.tax_category_id is None or not existing.tax_category.is_active:
+                existing.tax_category = default_tax
+                existing.tax_rate = default_tax.rate
+            _sync_detail_computed_fields(existing, quotation)
+            existing.full_clean()
+            existing.save()
+            _touch_quotation(quotation, user)
+            return existing
 
         max_sort = (
             QuotationItem.objects.filter(quotation=quotation, parent_id=parent_id).aggregate(
@@ -660,7 +742,7 @@ def add_overhead_item(
             parent=parent_obj,
             sort_order=next_sort,
             item_type=DocumentItemType.DETAIL,
-            name=name,
+            name=cleaned_name or "諸経費",
             quantity=Decimal("1"),
             unit="式",
             unit_price=overhead_amount,
@@ -668,6 +750,7 @@ def add_overhead_item(
             tax_category=default_tax,
             tax_rate=default_tax.rate,
             is_overhead=True,
+            overhead_meta=meta_payload,
         )
         overhead_row.full_clean()
         overhead_row.save()

@@ -58,7 +58,10 @@ from quotations.services import (
     serialize_item_master_detail,
     update_quotation_item,
 )
-from quotations.services.quotation_items import normalize_document_item_unit
+from quotations.services.quotation_items import (
+    get_overhead_meta_display,
+    normalize_document_item_unit,
+)
 from quotations.views.quotation_views import _QuotationObjectMixin
 
 INITIAL_EMPTY_ITEM_ROWS = 10
@@ -543,6 +546,7 @@ def _serialize_row_payload(
         amount_display = ""
 
     master_meta = _master_link_meta_for_row(row, can_view_item_flag=can_view_item_flag)
+    oh_rate_disp, oh_base_disp = get_overhead_meta_display(row, quotation.currency)
     payload = {
         "id": str(row.pk),
         "item_type": row.item_type,
@@ -559,6 +563,8 @@ def _serialize_row_payload(
         "note": row.note,
         "amount_display": amount_display,
         "is_overhead": bool(row.is_overhead),
+        "overhead_rate_percent": oh_rate_disp,
+        "overhead_base_amount_display": oh_base_disp,
         "has_price_changed": has_item_price_changed(row),
         **master_meta,
         "edit_url": reverse(
@@ -765,6 +771,7 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
             prev_heading = it
             prev_heading_depth = tr.depth
 
+        oh_rate_disp, oh_base_disp = get_overhead_meta_display(it, quotation.currency)
         rows.append(
             {
                 "item": it,
@@ -775,6 +782,9 @@ def _build_items_editor_context(request, quotation, *, back: BackNavigator):
                 "is_discount": is_discount,
                 "is_note": is_note,
                 "is_editable_row": can_edit_items and not it.is_overhead,
+                "can_edit_name": can_edit_items,
+                "overhead_rate_percent": oh_rate_disp,
+                "overhead_base_amount_display": oh_base_disp,
                 "can_add_child_heading": can_add_child_heading,
                 "indent_disabled_reason": indent_disabled_reason,
                 "quantity_input": format_decimal_for_input(it.quantity),
@@ -1236,6 +1246,91 @@ class QuotationItemEditView(_QuotationObjectMixin, View):
         row = get_object_or_404(QuotationItem, pk=item_pk, quotation=quotation)
         return redirect(_build_items_url(request, quotation, anchor_item_id=row.pk))
 
+    def _handle_overhead_name_edit(
+        self,
+        request,
+        quotation: Quotation,
+        row: QuotationItem,
+        data,
+        *,
+        edited_field: str,
+        is_ajax: bool,
+    ):
+        """諸経費行は品名（name）のみ編集を許可し、金額・数量・税区分等の変更は拒否する。"""
+        def _err_resp(msg: str, status_code: int = 400):
+            if is_ajax:
+                return JsonResponse({"ok": False, "error": msg}, status=status_code)
+            messages.error(request, msg)
+            return redirect(_build_items_url(request, quotation, anchor_item_id=row.pk))
+
+        forbidden_fields = (
+            "quantity",
+            "unit",
+            "unit_price",
+            "amount",
+            "tax_category",
+            "cost_unit_price",
+            "margin_rate",
+            "note",
+            "catalog_item_id",
+        )
+        req_parent = (data.get("parent") or "").strip()
+        cur_parent = str(row.parent_id) if row.parent_id else ""
+        req_item_type = (data.get("item_type") or row.item_type).strip()
+        if (
+            edited_field not in ("", "name")
+            or req_item_type != row.item_type
+            or req_parent != cur_parent
+            or any(f in data for f in forbidden_fields)
+        ):
+            return _err_resp("諸経費行は品名以外の項目を直接編集できません。")
+
+        new_name = (data.get("name") or "").strip()
+        if not new_name:
+            return _err_resp("名称・内容を入力してください。")
+        if len(new_name) > 255:
+            return _err_resp("名称・内容は255文字以内で入力してください。")
+
+        if quotation.status != QuotationStatus.DRAFT:
+            return _err_resp("確定済みの見積書の明細は変更できません。")
+
+        if (row.name or "") == new_name:
+            if is_ajax:
+                return JsonResponse({"ok": True, "unchanged": True})
+            return redirect(_build_items_url(request, quotation, anchor_item_id=row.pk))
+
+        try:
+            updated = update_quotation_item(row, request.user, name=new_name)
+        except ValidationError as exc:
+            return _err_resp(" / ".join(exc.messages))
+
+        if is_ajax:
+            can_view_cost_flag = can_view_cost(request.user, quotation)
+            summary_data = _serialize_summary_payload(
+                quotation, can_view_cost_flag=can_view_cost_flag
+            )
+            resp = {
+                "ok": True,
+                "message": "保存しました",
+                "reload": False,
+                "row": _serialize_row_payload(
+                    quotation,
+                    updated,
+                    totals_line_amounts=summary_data["totals"].line_amounts,
+                    can_view_cost_flag=can_view_cost_flag,
+                    can_view_item_flag=can_view_item_list(request.user),
+                ),
+                "heading_subtotals": summary_data["heading_subtotals"],
+                "totals": summary_data["totals_payload"],
+            }
+            if can_view_cost_flag:
+                resp["cost_info"] = summary_data["cost_payload"]
+                resp["heading_cost_summaries"] = summary_data["heading_cost_summaries"]
+            return JsonResponse(resp)
+
+        messages.success(request, f"明細行「{updated.name}」を更新しました。")
+        return redirect(_build_items_url(request, quotation, anchor_item_id=updated.pk))
+
     def post(self, request, pk, item_pk):
         is_ajax = _is_ajax_request(request)
         try:
@@ -1256,11 +1351,14 @@ class QuotationItemEditView(_QuotationObjectMixin, View):
         edited_field = (data.get("edited_field") or "").strip()
 
         if row.is_overhead:
-            err = "諸経費行は直接編集できません。"
-            if is_ajax:
-                return JsonResponse({"ok": False, "error": err}, status=400)
-            messages.error(request, err)
-            return redirect(_build_items_url(request, quotation, anchor_item_id=row.pk))
+            return self._handle_overhead_name_edit(
+                request,
+                quotation,
+                row,
+                data,
+                edited_field=edited_field,
+                is_ajax=is_ajax,
+            )
 
         can_view_cost_flag = can_view_cost(request.user, quotation)
         prev_margin = get_previous_detail_margin_rate(quotation)
@@ -1612,6 +1710,11 @@ class QuotationItemOverheadView(_QuotationObjectMixin, View):
         if form.is_valid():
             cd = form.cleaned_data
             try:
+                existed = QuotationItem.objects.filter(
+                    quotation=quotation,
+                    parent=cd["parent"],
+                    is_overhead=True,
+                ).exists()
                 overhead_row = add_overhead_item(
                     quotation,
                     request.user,
@@ -1619,10 +1722,12 @@ class QuotationItemOverheadView(_QuotationObjectMixin, View):
                     parent=cd["parent"],
                     name=cd["name"],
                 )
-                messages.success(
-                    request,
-                    f"諸経費行「{overhead_row.name}」を追加しました。",
+                msg = (
+                    f"諸経費行「{overhead_row.name}」を更新しました。"
+                    if existed
+                    else f"諸経費行「{overhead_row.name}」を追加しました。"
                 )
+                messages.success(request, msg)
                 return redirect(
                     _build_items_url(request, quotation, anchor_item_id=overhead_row.pk)
                 )

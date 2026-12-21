@@ -44,6 +44,7 @@ class QuotationItem(DocumentItemBase):
         blank=True,
     )
     is_overhead = models.BooleanField("諸経費行", default=False)
+    overhead_meta = models.JSONField("諸経費計算元データ", default=dict, blank=True)
 
     class Meta:
         ordering = ["parent_id", "sort_order", "id"]

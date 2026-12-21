@@ -274,6 +274,7 @@ class QuotationOverheadForm(forms.Form):
         max_digits=7,
         decimal_places=2,
         min_value=Decimal("0"),
+        required=False,
         widget=forms.NumberInput(
             attrs={"class": "app-input", "step": "0.01", "min": "0", "placeholder": "例: 10"}
         ),
@@ -288,8 +289,9 @@ class QuotationOverheadForm(forms.Form):
     name = forms.CharField(
         label="明細名称",
         max_length=255,
+        required=False,
         initial="諸経費",
-        widget=forms.TextInput(attrs={"class": "app-input"}),
+        widget=forms.TextInput(attrs={"class": "app-input", "placeholder": "諸経費"}),
     )
 
     def __init__(self, *args, quotation, **kwargs):
