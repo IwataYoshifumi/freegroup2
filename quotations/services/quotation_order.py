@@ -574,8 +574,10 @@ def cancel_quotation_order(quotation_or_id, user, *, reason: str) -> Quotation:
 
     q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
 
+    from quotations.services.quotation_status import lock_quotation_number_group
+
     with transaction.atomic():
-        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        quotation, _siblings = lock_quotation_number_group(q_id)
         if not can_edit_quotation(user, quotation):
             raise PermissionDenied("この見積書の受注を取り消す権限がありません。")
         ensure_not_archived(quotation)

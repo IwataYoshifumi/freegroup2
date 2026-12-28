@@ -1,6 +1,6 @@
 """請求書の作成・ヘッダ更新・状態遷移・訂正再発行のサービス（仕様書 §10 / §14 / §15）。"""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 import logging
 
@@ -51,6 +51,13 @@ INVOICE_COPY_MODE_SUMMARIZE_HEADINGS = "summarize_headings"
 
 
 MAX_INVOICE_BANK_ACCOUNTS = 5
+
+
+def end_of_next_month(base_date: date) -> date:
+    """基準日（請求日）の翌月末日を返す。"""
+    next_month_first = (base_date.replace(day=1) + timedelta(days=32)).replace(day=1)
+    month_after_first = (next_month_first + timedelta(days=32)).replace(day=1)
+    return month_after_first - timedelta(days=1)
 
 
 def _resolve_default_bank_accounts() -> list[BankAccount]:
@@ -1036,7 +1043,8 @@ def reissue_invoice(
 ) -> Invoice:
     """発行済の請求書を取り消して訂正用の新しい下書き請求書を作成する（§10.3 / §12.4）。
 
-    - 請求日は今日、取引日・支払期限・端数処理は元の請求書から引き継ぐ。
+    - 請求日は今日、取引日・端数処理は元の請求書から引き継ぐ。
+    - 支払期限は元の支払期限が新しい請求日より前なら請求日の翌月末、それ以外は元の期限を引き継ぐ。
     - 宛先3項目（recipient_*）は空で作る。previous_person は写さない。
     - 会社・請求先担当者は archived でも引き継ぎ、merged だけ拒否する。
     """
@@ -1064,6 +1072,11 @@ def reissue_invoice(
 
         today = timezone.localdate()
         new_number = issue_document_number(DocumentType.INVOICE, target_date=today)
+        next_due_on = (
+            end_of_next_month(today)
+            if source.due_on is not None and source.due_on < today
+            else source.due_on
+        )
 
         source.status = InvoiceStatus.CANCELLED
         source.cancel_reason = reason
@@ -1085,7 +1098,7 @@ def reissue_invoice(
             title=source.title,
             issued_on=today,
             transaction_on=source.transaction_on,
-            due_on=source.due_on,
+            due_on=next_due_on,
             currency=source.currency,
             status=InvoiceStatus.DRAFT,
             amount_rounding=source.amount_rounding,

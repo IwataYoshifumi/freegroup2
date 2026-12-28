@@ -2309,6 +2309,106 @@ class QuotationScreenTests(TestCase):
                 )
                 self.assertContains(res_direct, "複製")
 
+    def test_won_sibling_allows_cancel_and_unfinalize_while_blocking_finalize_and_mark_submitted(self):
+        """同番号に受注版がある場合でも残った下書き・確定版の取消・確定取消は可、確定・提出済は操作別文言で拒否されること。"""
+        from quotations.services.quotation_order import (
+            OrderChannel,
+            register_internal_quotation_order,
+        )
+        from quotations.services.quotation_status import revise_quotation
+
+        self.client.force_login(self.sales_a)
+
+        q1 = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="同番号受注ありテスト",
+        )
+        add_quotation_item(
+            q1,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="品目A",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        q1 = finalize_quotation(q1, self.sales_a)
+        # 確定版から改訂下書きを作ってから元を受注にする（下書き版が残る状態）
+        q_draft = revise_quotation(q1, self.sales_a)
+        q1 = register_internal_quotation_order(
+            q1, self.sales_a, order_channel=OrderChannel.EMAIL
+        ).quotation
+
+        # 残存確定版（枝番3相当）
+        q_fin = Quotation.objects.create(
+            deal=q1.deal,
+            number=q1.number,
+            branch_no=3,
+            revised_from=q1,
+            company=q1.company,
+            person=q1.person,
+            title=q1.title,
+            issued_on=q1.issued_on,
+            status=QuotationStatus.FINALIZED,
+            created_by=self.sales_a,
+            updated_by=self.sales_a,
+        )
+
+        # 1) 確定・提出済にするは拒否され、操作に合った文言（「改訂できません」ではない）になる
+        fin_url = reverse("quotations:quotation_finalize", kwargs={"pk": q_draft.pk})
+        res_fin_get = self.client.get(fin_url, follow=True)
+        self.assertRedirects(
+            res_fin_get, reverse("quotations:quotation_detail", kwargs={"pk": q_draft.pk})
+        )
+        self.assertContains(res_fin_get, "確定できません")
+        self.assertNotContains(res_fin_get, "改訂できません")
+
+        res_fin_post = self.client.post(fin_url, follow=True)
+        self.assertEqual(res_fin_post.status_code, 200)
+        self.assertContains(res_fin_post, "確定できません")
+        self.assertNotContains(res_fin_post, "改訂できません")
+        q_draft.refresh_from_db()
+        self.assertEqual(q_draft.status, QuotationStatus.DRAFT)
+
+        sub_url = reverse("quotations:quotation_mark_submitted", kwargs={"pk": q_fin.pk})
+        for res in (
+            self.client.get(sub_url, follow=True),
+            self.client.post(sub_url, follow=True),
+        ):
+            self.assertRedirects(
+                res, reverse("quotations:quotation_detail", kwargs={"pk": q_fin.pk})
+            )
+            self.assertContains(res, "提出済にできません")
+            self.assertNotContains(res, "改訂できません")
+
+        # 詳細の注意書きに確定・提出済への変更・改訂・受注不可が含まれること
+        det_fin = self.client.get(reverse("quotations:quotation_detail", kwargs={"pk": q_fin.pk}))
+        self.assertContains(det_fin, "確定・提出済への変更・改訂・受注できません")
+
+        # 2) 残った確定版の「確定取消」は画面から実行できる
+        unfin_url = reverse("quotations:quotation_unfinalize", kwargs={"pk": q_fin.pk})
+        self.assertEqual(self.client.get(unfin_url).status_code, 200)
+        res_unfin = self.client.post(unfin_url, follow=True)
+        self.assertRedirects(
+            res_unfin, reverse("quotations:quotation_detail", kwargs={"pk": q_fin.pk})
+        )
+        q_fin.refresh_from_db()
+        self.assertEqual(q_fin.status, QuotationStatus.DRAFT)
+
+        # 3) 残った下書きの「取消」も画面から実行できる
+        for q_target in (q_draft, q_fin):
+            can_url = reverse("quotations:quotation_cancel", kwargs={"pk": q_target.pk})
+            self.assertEqual(self.client.get(can_url).status_code, 200)
+            res_can = self.client.post(can_url, follow=True)
+            self.assertRedirects(
+                res_can, reverse("quotations:quotation_detail", kwargs={"pk": q_target.pk})
+            )
+            q_target.refresh_from_db()
+            self.assertEqual(q_target.status, QuotationStatus.CANCELLED)
+
     def test_quotation_item_views_imports_quotation_model(self):
         from quotations.views import quotation_item_views
 

@@ -1,6 +1,6 @@
 """請求書の作成・見出し単位まとめ・宛先スナップショット・確定条件・状態遷移・訂正再発行のテスト（Step 6a）。"""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -811,3 +811,83 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
         detail_res = self.client.get(reverse("quotations:invoice_detail", kwargs={"pk": inv_empty.pk}))
         self.assertContains(detail_res, "第2銀行")
         self.assertNotContains(detail_res, "改名後銀行")
+
+    def test_reissue_invoice_updates_overdue_due_on_and_keeps_valid_or_none(self):
+        """支払期限が過ぎた請求書の訂正再発行は新しい請求日の翌月末へ更新し、それ以外は元の期限を引き継ぐこと。"""
+        from quotations.services.invoice_status import end_of_next_month, mark_invoice_issued
+
+        today = timezone.localdate()
+
+        # 1) 支払期限が新しい請求日(today)より前の請求書 → 新しい請求日の翌月末が入る
+        overdue = create_invoice(
+            self.sales_user,
+            title="期限切れ請求書",
+            company=self.company,
+            issued_on=today - timedelta(days=20),
+            due_on=today - timedelta(days=5),
+            bank_accounts=[self.bank],
+        )
+        add_invoice_item(
+            overdue,
+            self.sales_user,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        overdue = finalize_invoice(overdue, self.sales_user)
+        overdue = mark_invoice_issued(overdue, self.sales_user)
+
+        reissued_overdue = reissue_invoice(overdue, self.sales_user)
+        self.assertEqual(reissued_overdue.issued_on, today)
+        self.assertEqual(reissued_overdue.due_on, end_of_next_month(today))
+
+        # 2) 支払期限が today 以降の請求書 → 元の支払期限を引き継ぐ
+        future_due = today + timedelta(days=10)
+        on_time = create_invoice(
+            self.sales_user,
+            title="期限内請求書",
+            company=self.company,
+            issued_on=today,
+            due_on=future_due,
+            bank_accounts=[self.bank],
+        )
+        add_invoice_item(
+            on_time,
+            self.sales_user,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        on_time = finalize_invoice(on_time, self.sales_user)
+        on_time = mark_invoice_issued(on_time, self.sales_user)
+
+        reissued_on_time = reissue_invoice(on_time, self.sales_user)
+        self.assertEqual(reissued_on_time.due_on, future_due)
+
+        # 3) 支払期限未設定(None)の請求書 → None を引き継ぐ
+        no_due = create_invoice(
+            self.sales_user,
+            title="期限未設定請求書",
+            company=self.company,
+            issued_on=today,
+            due_on=None,
+            bank_accounts=[self.bank],
+        )
+        add_invoice_item(
+            no_due,
+            self.sales_user,
+            item_type=DocumentItemType.DETAIL,
+            name="機器",
+            quantity=Decimal("1"),
+            unit_price=Decimal("10000"),
+            tax_category=self.tax10,
+        )
+        no_due = finalize_invoice(no_due, self.sales_user)
+        no_due = mark_invoice_issued(no_due, self.sales_user)
+
+        reissued_no_due = reissue_invoice(no_due, self.sales_user)
+        self.assertIsNone(reissued_no_due.due_on)

@@ -665,3 +665,54 @@ class QuotationReviseAndCopyTests(TestCase):
             with self.assertRaises(ValidationError) as cm:
                 revise_quotation(blocked, self.user)
             self.assertIn("複製", " ".join(cm.exception.messages))
+
+    def test_lock_quotation_number_group_rereads_and_mark_submitted_blocks_won_sibling(self):
+        """lock_quotation_number_group が再読込することと、受注済み同番号版があるとき mark_quotation_submitted が拒否すること。"""
+        from django.db import connection, transaction
+        from django.test.utils import CaptureQueriesContext
+        from quotations.services.quotation_order import register_internal_quotation_order
+        from quotations.services.quotation_status import (
+            lock_quotation_number_group,
+            mark_quotation_submitted,
+        )
+
+        q1 = create_quotation(
+            self.user, title="ロック再読込テスト", company=self.company, person=self.person
+        )
+        add_quotation_item(
+            q1,
+            self.user,
+            item_type=DocumentItemType.DETAIL,
+            name="P1",
+            quantity=Decimal("1"),
+            unit_price=Decimal("1000"),
+            tax_category=self.tax_10,
+        )
+        q1 = finalize_quotation(q1, self.user)
+
+        with transaction.atomic():
+            with CaptureQueriesContext(connection) as queries:
+                target, siblings = lock_quotation_number_group(q1.pk)
+        self.assertEqual(target.pk, q1.pk)
+        self.assertEqual([s.pk for s in siblings], [q1.pk])
+        # number 取得 + 初回 select_for_update + 確定再取得 select_for_update で最低3クエリ発行される
+        self.assertGreaterEqual(len(queries), 3)
+
+        q2 = Quotation.objects.create(
+            deal=q1.deal,
+            number=q1.number,
+            branch_no=2,
+            revised_from=q1,
+            company=q1.company,
+            person=q1.person,
+            title=q1.title,
+            issued_on=q1.issued_on,
+            status=QuotationStatus.FINALIZED,
+            created_by=self.user,
+            updated_by=self.user,
+        )
+        register_internal_quotation_order(q1, self.user, order_channel="email")
+
+        with self.assertRaises(ValidationError) as cm:
+            mark_quotation_submitted(q2, self.user)
+        self.assertIn("提出済にできません", " ".join(cm.exception.messages))

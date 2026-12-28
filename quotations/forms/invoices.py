@@ -1,6 +1,6 @@
 """請求書（ウィザード・ヘッダ編集・状態遷移・案件操作）のフォーム（仕様書 §10 / Step 6a）。"""
 
-from datetime import date, timedelta
+from datetime import date
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -18,13 +18,7 @@ from quotations.forms.quotations import (
     get_selectable_deals_queryset,
 )
 from quotations.models import BankAccount, CompanyProfile, Invoice, InvoiceStatus
-
-
-def end_of_next_month(base_date: date) -> date:
-    """基準日（請求日）の翌月末日を返す。"""
-    next_month_first = (base_date.replace(day=1) + timedelta(days=32)).replace(day=1)
-    month_after_first = (next_month_first + timedelta(days=32)).replace(day=1)
-    return month_after_first - timedelta(days=1)
+from quotations.services.invoice_status import end_of_next_month
 
 
 class InvoiceWizardContentForm(forms.Form):
@@ -231,14 +225,6 @@ class InvoiceHeaderForm(forms.Form):
         if len(accounts) > 5:
             raise ValidationError("振込先口座は最大5件まで選択できます。")
         return accounts
-
-    def clean(self):
-        cleaned = super().clean()
-        issued_on = cleaned.get("issued_on")
-        due_on = cleaned.get("due_on")
-        if due_on is not None and issued_on is not None and due_on < issued_on:
-            self.add_error("due_on", "支払期限は請求日以降の日付を指定してください。")
-        return cleaned
 
     def clean(self):
         cleaned = super().clean()

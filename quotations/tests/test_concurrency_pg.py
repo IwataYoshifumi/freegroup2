@@ -290,12 +290,12 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         self.assertEqual(unexpected, [])
         source.refresh_from_db()
         revision.refresh_from_db()
-        # 「新確定・元改訂済」か「新下書き・元失注」のどちらかの整合状態になる
+        # 「新確定・元改訂済」か「新確定・元失注」（元が失注でも改訂版は確定できる）のどちらかの整合状態になる
         self.assertIn(
             (revision.status, source.status),
             {
                 (QuotationStatus.FINALIZED, QuotationStatus.REVISED),
-                (QuotationStatus.DRAFT, QuotationStatus.LOST),
+                (QuotationStatus.FINALIZED, QuotationStatus.LOST),
             },
         )
 

@@ -45,11 +45,20 @@ def lock_quotation_number_group(q_id) -> tuple[Quotation, list[Quotation]]:
     number = Quotation.objects.filter(pk=q_id).values_list("number", flat=True).first()
     if number is None:
         raise Quotation.DoesNotExist("Quotation matching query does not exist.")
-    siblings = list(
-        Quotation.objects.select_for_update(of=("self",))
-        .filter(number=number)
-        .order_by("branch_no", "id")
-    )
+    # PostgreSQL READ COMMITTED では行ロック待機中に別トランザクションがINSERT/COMMITした行が
+    # 初回の SELECT ... FOR UPDATE 結果に含まれないため、取得PK集合が安定するまで再取得してロックする。
+    prev_pks: list = []
+    siblings: list[Quotation] = []
+    while True:
+        siblings = list(
+            Quotation.objects.select_for_update(of=("self",))
+            .filter(number=number)
+            .order_by("branch_no", "id")
+        )
+        curr_pks = [q.pk for q in siblings]
+        if not siblings or curr_pks == prev_pks:
+            break
+        prev_pks = curr_pks
     target = next((q for q in siblings if q.pk == q_id), None)
     if target is None:
         raise Quotation.DoesNotExist("Quotation matching query does not exist.")
@@ -845,13 +854,15 @@ def mark_quotation_submitted(quotation_or_id, user) -> Quotation:
     q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
 
     with transaction.atomic():
-        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        quotation, siblings = lock_quotation_number_group(q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書を提出済にする権限がありません。")
         if quotation.is_archived:
             raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if quotation.status != QuotationStatus.FINALIZED:
             raise ValidationError("確定状態の見積書のみ提出済にできます。")
+        if any(s.pk != quotation.pk and s.status == QuotationStatus.WON for s in siblings):
+            raise ValidationError("同じ見積番号に受注済みの版があるため提出済にできません。")
 
         quotation.status = QuotationStatus.SUBMITTED
         quotation.submitted_at = timezone.now()
