@@ -5,6 +5,7 @@ from activities.views import (
     ActivityAddUserView,
     ActivityArchiveView,
     ActivityCreateView,
+    ActivityUnarchiveView,
     ActivityDeletePersonView,
     ActivityDeleteUserView,
     ActivityDetailView,
@@ -26,6 +27,7 @@ urlpatterns = [
     path("<uuid:pk>/edit/", ActivityUpdateView.as_view(), name="activity_update"),
     path("<uuid:pk>/members/", ActivityMembersView.as_view(), name="activity_members"),
     path("<uuid:pk>/archive/", ActivityArchiveView.as_view(), name="activity_archive"),
+    path("<uuid:pk>/unarchive/", ActivityUnarchiveView.as_view(), name="activity_unarchive"),
     path(
         "campaigns/<uuid:campaign_id>/unfollowed/",
         CampaignUnfollowedListView.as_view(),

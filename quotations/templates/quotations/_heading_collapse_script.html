@@ -1,0 +1,89 @@
+<script>
+  (function () {
+    window.fgInitHeadingCollapse = function (tbody) {
+      if (!tbody) return null;
+      var collapsedIds = new Set();
+
+      function buildMaps() {
+        var byId = {};
+        var hasChildren = new Set();
+        var rows = Array.from(tbody.querySelectorAll('tr'));
+        rows.forEach(function (tr) {
+          var rid = tr.getAttribute('data-row-id') || '';
+          if (rid) byId[rid] = tr;
+          var pid = tr.getAttribute('data-parent-id') || '';
+          if (pid) hasChildren.add(pid);
+        });
+        return { rows: rows, byId: byId, hasChildren: hasChildren };
+      }
+
+      function refresh() {
+        var maps = buildMaps();
+        maps.rows.forEach(function (tr) {
+          var rid = tr.getAttribute('data-row-id') || '';
+          var isHeading = tr.getAttribute('data-item-type') === 'heading';
+          if (isHeading) {
+            var btn = tr.querySelector('.js-heading-collapse-btn');
+            if (btn) {
+              if (rid && maps.hasChildren.has(rid)) {
+                var isCollapsed = collapsedIds.has(rid);
+                btn.hidden = false;
+                btn.textContent = isCollapsed ? '▶' : '▼';
+                btn.title = isCollapsed ? '開く' : '閉じる';
+                btn.setAttribute('aria-label', isCollapsed ? '開く' : '閉じる');
+                btn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+              } else {
+                btn.hidden = true;
+                if (rid) collapsedIds.delete(rid);
+              }
+            }
+          }
+
+          var shouldHide = false;
+          var curPid = tr.getAttribute('data-parent-id') || '';
+          var guard = 0;
+          while (curPid && guard < 20) {
+            guard += 1;
+            if (collapsedIds.has(curPid)) {
+              shouldHide = true;
+              break;
+            }
+            var parentTr = maps.byId[curPid];
+            curPid = parentTr ? (parentTr.getAttribute('data-parent-id') || '') : '';
+          }
+          tr.hidden = shouldHide;
+        });
+      }
+
+      function expandAncestors(parentId) {
+        if (!parentId) return;
+        var maps = buildMaps();
+        var curPid = String(parentId);
+        var guard = 0;
+        while (curPid && guard < 20) {
+          guard += 1;
+          collapsedIds.delete(curPid);
+          var parentTr = maps.byId[curPid];
+          curPid = parentTr ? (parentTr.getAttribute('data-parent-id') || '') : '';
+        }
+      }
+
+      tbody.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('.js-heading-collapse-btn');
+        if (!btn) return;
+        var tr = btn.closest('tr');
+        var rid = tr ? (tr.getAttribute('data-row-id') || '') : '';
+        if (!rid) return;
+        if (collapsedIds.has(rid)) {
+          collapsedIds.delete(rid);
+        } else {
+          collapsedIds.add(rid);
+        }
+        refresh();
+      });
+
+      refresh();
+      return { refresh: refresh, expandAncestors: expandAncestors };
+    };
+  })();
+</script>

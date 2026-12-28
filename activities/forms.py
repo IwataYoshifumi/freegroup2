@@ -45,7 +45,7 @@ class ActivityForm(forms.ModelForm):
             "campaign": forms.Select(attrs={"class": "app-select app-input"}),
         }
 
-    def __init__(self, *args, company=None, **kwargs):
+    def __init__(self, *args, company=None, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         if not self.instance.pk and "occurred_at" not in self.initial:
             self.initial["occurred_at"] = timezone.localtime().strftime("%Y-%m-%dT%H:%M")

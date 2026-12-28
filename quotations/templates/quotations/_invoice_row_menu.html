@@ -1,0 +1,32 @@
+{% load back_tags %}
+<div class="qt-row-actions">
+  <details class="qt-row-menu">
+    <summary class="app-icon-btn qt-row-menu__trigger" title="行操作メニュー" aria-label="行操作メニュー">
+      <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+    </summary>
+    <div class="qt-row-menu__popover" role="menu">
+      {% url 'quotations:invoice_detail' pk=invoice.pk as inv_detail_url %}
+      <a href="{% append_back_url inv_detail_url back %}" class="qt-row-menu__item" role="menuitem">詳細を見る</a>
+      {% if invoice.can_edit_row %}
+        {% url 'quotations:invoice_items' pk=invoice.pk as inv_items_url %}
+        <a href="{% append_back_url inv_items_url back %}" class="qt-row-menu__item" role="menuitem">明細を編集</a>
+        {% url 'quotations:invoice_edit' pk=invoice.pk as inv_edit_url %}
+        <a href="{% append_back_url inv_edit_url back %}" class="qt-row-menu__item" role="menuitem">基本情報を編集</a>
+      {% endif %}
+      <a href="{% url 'quotations:invoice_pdf' pk=invoice.pk %}"
+         target="_blank"
+         rel="noopener"
+         class="qt-row-menu__item"
+         role="menuitem">PDFを見る</a>
+    </div>
+  </details>
+  {% if invoice.can_edit_row %}
+    {% url 'quotations:invoice_items' pk=invoice.pk as inv_items_icon_url %}
+    <a href="{% append_back_url inv_items_icon_url back %}"
+       class="app-icon-btn qt-row-action-btn"
+       title="編集（明細）"
+       aria-label="{{ invoice.number }} の明細を編集">
+      <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+    </a>
+  {% endif %}
+</div>

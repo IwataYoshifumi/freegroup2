@@ -1,0 +1,542 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ invoice.number }} {{ invoice.title }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<style>
+  @media (max-width: 900px) {
+    .qt-pc-only-edit-link {
+      display: none !important;
+    }
+  }
+</style>
+<div style="max-width: 1080px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div style="margin-bottom: 16px;">
+    <div class="app-page-header" style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <h1 style="font-size: 20px; font-weight: 700; margin: 0;">請求書詳細</h1>
+        <span class="app-badge" style="{{ invoice.status_badge_style }}">{{ invoice.display_status }}</span>
+        {% if invoice.is_archived %}
+          <span class="app-badge" style="background: #475569; color: #ffffff; border: 1px solid #334155; font-size: 13px; font-weight: 700; padding: 3px 10px; display: inline-flex; align-items: center; gap: 5px;">
+            <i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span>
+          </span>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if invoice.is_archived %}
+      {% include "_archive_banner.html" with banner_message="この請求書はアーカイブ済みです。一覧の初期表示には出ません。" modal_id="archiveConfirmModal" can_unarchive=actions.archive %}
+    {% endif %}
+
+    {# 状態の流れ #}
+    <div aria-label="請求状態の流れ" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; font-size: 15px; color: #334155;">
+      <span style="{% if invoice.status == 'draft' %}font-weight: 700; color: var(--app-text, #0f172a);{% endif %}">下書き</span>
+      <span aria-hidden="true">→</span>
+      <span style="{% if invoice.status == 'finalized' %}font-weight: 700; color: var(--app-text, #0f172a);{% endif %}">確定</span>
+      <span aria-hidden="true">→</span>
+      <span style="{% if invoice.status == 'issued' %}font-weight: 700; color: var(--app-text, #0f172a);{% endif %}">発行済</span>
+      <span aria-hidden="true">→</span>
+      <span style="{% if invoice.status == 'paid' %}font-weight: 700; color: var(--app-text, #0f172a);{% endif %}">入金済</span>
+    {% if invoice.status == 'cancelled' %}
+        <span style="margin-left: 8px; font-weight: 700; color: var(--app-text, #0f172a);">（現在: {{ invoice.display_status }}）</span>
+      {% endif %}
+    </div>
+
+    {% if invoice.status == 'cancelled' %}
+      <div class="app-alert app-alert--info" role="status" style="margin-bottom: 12px;">
+        取消済みです。
+      </div>
+    {% endif %}
+
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      {# 1. 状態ごとの主ボタン（1つだけ・青） #}
+      {% if not invoice.is_archived %}
+        {% if invoice.status == 'draft' and actions.finalize %}
+          {% if finalize_blocker %}
+            <button type="button"
+                    class="app-btn"
+                    disabled
+                    style="background: #e2e8f0; border-color: #cbd5e1; color: #334155; font-size: 14px; font-weight: 700; cursor: not-allowed; opacity: 1;">確定</button>
+            {% if finalize_blocker != "明細行が 1 行以上必要です。" %}
+              <span style="font-size: 13px; color: #334155; font-weight: 600;">{{ finalize_blocker }}</span>
+            {% endif %}
+          {% else %}
+            {% url 'quotations:invoice_finalize' pk=invoice.pk as finalize_url %}
+            <a href="{% append_back_url finalize_url back %}" class="app-btn app-btn--success">確定</a>
+          {% endif %}
+        {% elif invoice.status == 'finalized' and actions.mark_issued %}
+          {% url 'quotations:invoice_mark_issued' pk=invoice.pk as mark_issued_url %}
+          <a href="{% append_back_url mark_issued_url back %}" class="app-btn app-btn--success">発行済にする</a>
+        {% elif invoice.status == 'issued' and actions.mark_paid %}
+          {% url 'quotations:invoice_mark_paid' pk=invoice.pk as mark_paid_url %}
+          <a href="{% append_back_url mark_paid_url back %}" class="app-btn app-btn--success">入金済にする</a>
+        {% endif %}
+      {% endif %}
+
+      {# 2. PDFを見る #}
+      {% if actions.view_pdf %}
+        <a href="{% url 'quotations:invoice_pdf' pk=invoice.pk %}" target="_blank" rel="noopener" class="app-btn app-btn--outline-secondary">PDFを見る</a>
+      {% endif %}
+
+      {# 3. 案件詳細 #}
+      {% if invoice.deal_id and can_view_deal %}
+        {% url 'deals:deal_detail' pk=invoice.deal_id as deal_detail_url %}
+        <a href="{% append_back_url deal_detail_url back %}" class="app-btn app-btn--outline-secondary">案件詳細</a>
+      {% endif %}
+
+      {# 4. その他メニュー #}
+      {% if not invoice.is_archived %}
+        {% if actions.reassign_deal or actions.link_deal or actions.reissue or actions.unfinalize or actions.cancel_payment or actions.cancel or actions.send_mail and invoice.status == 'finalized' or actions.send_mail and invoice.status == 'issued' %}
+          <div class="js-detail-more-wrap" style="position: relative; display: inline-block;">
+            <button type="button"
+                    class="app-btn app-btn--outline-secondary js-detail-more-toggle"
+                    aria-expanded="false">その他 ▾</button>
+            <div class="js-detail-more-dropdown"
+                 hidden
+                 style="position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 210px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left;">
+              {% if actions.reassign_deal %}
+                {% url 'quotations:invoice_reassign_deal' pk=invoice.pk as reassign_url %}
+                <a href="{% append_back_url reassign_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件変更</a>
+              {% endif %}
+              {% if actions.link_deal %}
+                {% url 'quotations:invoice_link_deal' pk=invoice.pk as link_deal_url %}
+                <a href="{% append_back_url link_deal_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件紐づけ</a>
+              {% endif %}
+              {% if actions.send_mail and invoice.status == 'finalized' %}
+                {% url 'quotations:invoice_send' pk=invoice.pk as send_url %}
+                <a href="{% append_back_url send_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付</a>
+              {% elif actions.send_mail and invoice.status == 'issued' %}
+                {% url 'quotations:invoice_send' pk=invoice.pk as send_url %}
+                <a href="{% append_back_url send_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付（再送）</a>
+              {% endif %}
+              {% if actions.reissue %}
+                {% url 'quotations:invoice_reissue' pk=invoice.pk as reissue_url %}
+                <a href="{% append_back_url reissue_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">訂正して再発行</a>
+              {% endif %}
+              {% if actions.unfinalize %}
+                {% url 'quotations:invoice_unfinalize' pk=invoice.pk as unfinalize_url %}
+                <a href="{% append_back_url unfinalize_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">確定を戻す</a>
+              {% endif %}
+              {% if actions.cancel_payment %}
+                {% url 'quotations:invoice_cancel_payment' pk=invoice.pk as cancel_payment_url %}
+                <a href="{% append_back_url cancel_payment_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">入金の取り消し</a>
+              {% endif %}
+              {% if actions.cancel %}
+                <div style="border-top: 1px solid var(--app-border, #cbd5e1); margin: 4px 0;"></div>
+                {% url 'quotations:invoice_cancel' pk=invoice.pk as cancel_url %}
+                <a href="{% append_back_url cancel_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; font-weight: 600; color: #dc2626; text-decoration: none; white-space: nowrap;">請求書を取消</a>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
+      {% endif %}
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
+        {% if back.back_exist %}
+          {% back_all_link back %}
+          {% back_link back %}
+        {% else %}
+          <a href="{% url 'quotations:invoice_list' %}" class="app-btn app-btn--secondary">戻る</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {# 基本情報カード #}
+  {% if pdf_missing_error %}
+    <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+      {{ pdf_missing_error }}
+    </div>
+  {% endif %}
+  <section class="app-card" style="padding: 12px 20px; margin-bottom: 16px;">
+    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+      <h2 style="font-size: 16px; margin: 0;">基本情報</h2>
+      {% if actions.edit_header and not invoice.is_archived %}
+        {% url 'quotations:invoice_edit' pk=invoice.pk as edit_url %}
+        <a href="{% append_back_url edit_url back %}"
+           class="app-icon-btn"
+           title="基本情報を編集"
+           aria-label="基本情報を編集"
+           style="color: var(--app-text, #0f172a); text-decoration: none;">
+          <i class="bi bi-pencil-fill"></i>
+        </a>
+      {% endif %}
+      {% if actions.archive and not invoice.is_archived %}
+        <div style="margin: 0 0 0 auto;">
+          <button type="button"
+                  class="qt-detail-card-icon-btn"
+                  data-action="open-modal"
+                  data-target="archiveConfirmModal"
+                  title="アーカイブ"
+                  aria-label="アーカイブ">
+            <i class="bi bi-archive-fill" aria-hidden="true"></i>
+          </button>
+        </div>
+      {% endif %}
+    </div>
+
+    <dl class="app-detail-grid" style="margin: 0; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 16px;">
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">請求番号</dt>
+        <dd class="app-detail-value" style="margin: 0;">{{ invoice.number }}</dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">宛先会社</dt>
+        <dd class="app-detail-value" style="margin: 0;">
+          {% if invoice.company %}{{ invoice.company.organization }}{% if invoice.person %} {{ invoice.person }} 様{% endif %}{% elif invoice.person %}{{ invoice.person }} 様{% else %}-{% endif %}
+        </dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">案件</dt>
+        <dd class="app-detail-value" style="margin: 0;">
+          {% if invoice.deal_id %}
+            {% if can_view_deal %}
+              {% url 'deals:deal_detail' pk=invoice.deal_id as deal_url %}
+              <a href="{% append_back_url deal_url back %}">{{ invoice.deal.name }}</a>
+            {% else %}
+              {{ invoice.deal.name }}
+            {% endif %}
+          {% else %}
+            案件なし
+          {% endif %}
+        </dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">請求日</dt>
+        <dd class="app-detail-value" style="margin: 0;">{{ invoice.issued_on|date:"Y-m-d" }}</dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">支払期限</dt>
+        <dd class="app-detail-value" style="margin: 0;">{{ invoice.due_on|date:"Y-m-d"|default:"-" }}</dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">振込先口座</dt>
+        <dd class="app-detail-value" style="margin: 0;">
+          {% if invoice.status != 'draft' and invoice.bank_account_text %}
+            {{ invoice.bank_account_text|linebreaksbr }}
+          {% elif invoice_bank_accounts %}
+            {% for acc in invoice_bank_accounts %}
+              <div>{{ acc.bank_name }} {{ acc.branch_name }} {{ acc.get_account_type_display }} {{ acc.account_number }}</div>
+            {% endfor %}
+          {% else %}
+            <span style="color: #b91c1c; font-weight: 700;">未設定</span>
+          {% endif %}
+        </dd>
+      </div>
+    </dl>
+
+    <style>
+      .inv-detail-wide-item { grid-column: span 2; }
+      @media (max-width: 640px) {
+        .inv-detail-wide-item { grid-column: span 1; }
+      }
+    </style>
+    {% include "quotations/_detail_notes_collapsible.html" with note_text=invoice.note memo_text=invoice.memo %}
+
+    <div class="app-collapsible qt-detail-collapsible">
+      <button type="button"
+              class="app-collapsible__header"
+              data-action="toggle-collapsible"
+              aria-expanded="false">
+        <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+        <span>詳細</span>
+      </button>
+      <div class="app-collapsible-body" style="margin-top: 6px;">
+        <dl class="app-detail-grid" style="margin: 0; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 16px;">
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">取引日</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ invoice.transaction_on|date:"Y-m-d" }}</dd>
+          </div>
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">通貨</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ invoice.currency_display }}</dd>
+          </div>
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">端数処理</dt>
+            <dd class="app-detail-value" style="margin: 0;">金額: {{ invoice.get_amount_rounding_display }} / 消費税: {{ invoice.get_tax_rounding_display }}</dd>
+          </div>
+          {% if invoice.corrected_from_id %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">訂正元</dt>
+              <dd class="app-detail-value" style="margin: 0;">
+                {% if can_view_source %}
+                  {% url 'quotations:invoice_detail' pk=invoice.corrected_from_id as src_url %}
+                  <a href="{% append_back_url src_url back %}">{{ invoice.corrected_from.number }}</a>
+                {% else %}
+                  {{ invoice.corrected_from.number }}
+                {% endif %}
+              </dd>
+            </div>
+          {% endif %}
+          {% if correction_invoices %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">訂正後の請求書</dt>
+              <dd class="app-detail-value" style="margin: 0;">
+                {% for ci in correction_invoices %}
+                  {% url 'quotations:invoice_detail' pk=ci.pk as ci_url %}
+                  <a href="{% append_back_url ci_url back %}">{{ ci.number }}（{{ ci.display_status }}）</a>{% if not forloop.last %}、{% endif %}
+                {% endfor %}
+              </dd>
+            </div>
+          {% endif %}
+          {% if invoice.status != 'draft' and invoice.recipient_name %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">宛先（確定時）</dt>
+              <dd class="app-detail-value" style="margin: 0;">
+                {{ invoice.recipient_name }} {{ invoice.recipient_title }}
+                {% if invoice.recipient_address %}
+                  <div style="font-size: 12px; color: var(--app-muted, #64748b);">{{ invoice.recipient_address }}</div>
+                {% endif %}
+              </dd>
+            </div>
+          {% endif %}
+          {% if invoice.status != 'draft' %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">登録番号（確定時）</dt>
+              <dd class="app-detail-value" style="margin: 0;">{{ invoice.registration_number|default:"-" }}</dd>
+            </div>
+          {% endif %}
+          {% if invoice.issued_at %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">発行日時</dt>
+              <dd class="app-detail-value" style="margin: 0;">{{ invoice.issued_at|date:"Y-m-d H:i" }}</dd>
+            </div>
+          {% endif %}
+          {% if invoice.paid_on %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">入金日</dt>
+              <dd class="app-detail-value" style="margin: 0;">{{ invoice.paid_on|date:"Y-m-d" }}</dd>
+            </div>
+          {% endif %}
+          {% if invoice.cancel_reason %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">取消理由</dt>
+              <dd class="app-detail-value" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;">{{ invoice.cancel_reason }}</dd>
+            </div>
+          {% endif %}
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">作成者・日時</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ invoice.created_by|default:"-" }}（{{ invoice.created_at|date:"Y-m-d H:i" }}）</dd>
+          </div>
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">更新者・日時</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ invoice.updated_by|default:"-" }}（{{ invoice.updated_at|date:"Y-m-d H:i" }}）</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  {# 明細（階層表示・原価項目なし・下書き＆編集権限ありなら編集リンク付き） #}
+  <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px;">
+      <h2 style="font-size: 16px; margin: 0;">明細</h2>
+      {% if actions.edit_items and not invoice.is_archived %}
+        {% url 'quotations:invoice_items' pk=invoice.pk as items_edit_url %}
+        <a href="{% append_back_url items_edit_url back %}" class="app-btn app-btn--success app-btn--sm qt-pc-only-edit-link">明細を編集</a>
+      {% endif %}
+    </div>
+
+    {% if calc_error %}
+      <div class="app-alert app-alert--danger" style="margin-bottom: 12px;">{{ calc_error }}</div>
+    {% endif %}
+
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%;">
+        <thead>
+          <tr>
+            <th>種別</th>
+            <th>品名・項目</th>
+            <th style="text-align: right;">数量</th>
+            <th>単位</th>
+            <th style="text-align: right;">単価</th>
+            <th style="text-align: right;">金額</th>
+            <th>税区分</th>
+          </tr>
+        </thead>
+        <tbody id="invoice-detail-items-tbody">
+          {% for row in item_rows %}
+            <tr data-row-id="{{ row.item.pk }}"
+                data-item-type="{{ row.item.item_type }}"
+                data-parent-id="{{ row.item.parent_id|default:'' }}">
+              <td style="white-space: nowrap;">
+                <span class="app-badge app-badge--neutral">{{ row.item.get_item_type_display }}</span>
+              </td>
+              <td>
+                <div style="padding-left: {{ row.indent_px }}px; display: flex; align-items: center; gap: 6px; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                  {% if row.item.item_type == 'heading' %}
+                    {% include "quotations/_heading_collapse_btn.html" %}
+                  {% endif %}
+                  <span>{{ row.item.name }}</span>
+                </div>
+                {% if row.item.note %}
+                  <div style="padding-left: {{ row.indent_px }}px; font-size: 12px; color: var(--app-muted, #64748b);">{{ row.item.note }}</div>
+                {% endif %}
+              </td>
+              <td style="text-align: right;">
+                {% if row.item.item_type == 'detail' %}{{ row.item.quantity }}{% else %}-{% endif %}
+              </td>
+              <td>
+                {% if row.item.item_type == 'detail' %}{{ row.item.unit|default:"-" }}{% else %}-{% endif %}
+              </td>
+              <td style="text-align: right;">{{ row.unit_price_display|default:"-" }}</td>
+              <td style="text-align: right; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                {{ row.amount_display|default:"-" }}
+              </td>
+              <td>{{ row.item.tax_category.name|default:"-" }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="7" style="text-align: center; color: var(--app-muted, #64748b);">
+                明細行はまだ登録されていません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        {% include "quotations/_document_totals_tfoot.html" with label_colspan=5 trailing_colspan=1 subtotal_display=subtotal_display tax_display=tax_display total_display=total_display %}
+      </table>
+    </div>
+
+    {% include "quotations/_document_totals_notes.html" with status=invoice.status tax_breakdown=tax_breakdown %}
+  </section>
+
+  {# 添付ファイルセクション（§12.2） #}
+  <section class="app-card" style="padding: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <h2 style="font-size: 16px; margin: 0;">添付ファイル</h2>
+      {% if can_edit and not invoice.is_archived and perms.attachments.add_attachment %}
+        <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="attachmentUploadModal">ファイルをアップロード</button>
+      {% endif %}
+    </div>
+
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%; font-size: 13px;">
+        <thead>
+          <tr>
+            <th>ファイル名</th>
+            <th>種別・メモ</th>
+            <th>アップロード者</th>
+            <th>日時</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in attachment_rows %}
+            <tr>
+              <td>
+                {% include "attachments/_preview_icon.html" with attachment=row.attachment %}
+              </td>
+              <td>
+                {% if row.attachment.auto_generated_kind %}
+                  <span class="app-badge app-badge--neutral">{{ row.attachment.get_auto_generated_kind_display }}</span>
+                  {% if row.version_badge == "最新" %}
+                    <span class="app-badge" style="background: #dcfce7; color: #166534; font-weight: 700;">最新</span>
+                  {% elif row.version_badge == "旧版" %}
+                    <span class="app-badge" style="background: #f1f5f9; color: #64748b; font-weight: 500;">旧版</span>
+                  {% endif %}
+                {% endif %}
+                {{ row.attachment.memo|default:"-" }}
+              </td>
+              <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
+              <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
+              <td>
+                {% if invoice.is_archived %}
+                  {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=False next_url=request.get_full_path %}
+                {% else %}
+                  {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="5" style="text-align: center; color: var(--app-muted, #64748b);">
+                添付ファイルはありません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% include "quotations/_document_history_section.html" %}
+</div>
+
+{% if can_edit and perms.attachments.add_attachment %}
+  <div class="app-modal" id="attachmentUploadModal" hidden role="dialog" aria-modal="true" aria-labelledby="attachmentUploadModalTitle">
+    <div class="app-modal__panel" style="width: min(560px, 95vw);">
+      <form method="post" action="{% url 'attachments:attachment_upload' %}" enctype="multipart/form-data" style="margin: 0;">
+        {% csrf_token %}
+        <input type="hidden" name="invoice_id" value="{{ invoice.id }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <div class="app-modal__header">
+          <h2 id="attachmentUploadModalTitle" style="font-size: 16px; font-weight: 600; margin: 0;">ファイルを添付</h2>
+          <button type="button" class="app-btn app-btn--icon" data-action="close-modal" aria-label="閉じる">&times;</button>
+        </div>
+        <div class="app-modal__body" style="padding: 20px; display: flex; flex-direction: column; gap: 14px;">
+          <div>
+            <label class="app-field__label" for="id_invoice_files">ファイル（15MB以下・複数選択可）</label>
+            <input type="file" id="id_invoice_files" name="files" multiple required class="app-input">
+          </div>
+          <div>
+            <label class="app-field__label" for="id_invoice_att_memo">メモ・備考（任意）</label>
+            <input type="text" id="id_invoice_att_memo" name="memo" class="app-input" placeholder="メモ・備考">
+          </div>
+        </div>
+        <div class="app-modal__footer" style="padding: 12px 20px; display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="app-btn" data-action="close-modal">キャンセル</button>
+          <button type="submit" class="app-btn app-btn--primary">アップロード</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endif %}
+<script>
+  (function () {
+    function closeAllDetailMoreMenus(exceptWrap) {
+      document.querySelectorAll('.js-detail-more-wrap').forEach(function (wrap) {
+        if (exceptWrap && wrap === exceptWrap) return;
+        var dd = wrap.querySelector('.js-detail-more-dropdown');
+        var btn = wrap.querySelector('.js-detail-more-toggle');
+        if (dd) dd.hidden = true;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      });
+    }
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.js-detail-more-toggle');
+      if (btn) {
+        ev.stopPropagation();
+        var wrap = btn.closest('.js-detail-more-wrap');
+        var dd = wrap ? wrap.querySelector('.js-detail-more-dropdown') : null;
+        if (!dd) return;
+        var willOpen = dd.hidden;
+        closeAllDetailMoreMenus(wrap);
+        dd.hidden = !willOpen;
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        return;
+      }
+      if (!ev.target.closest('.js-detail-more-dropdown')) {
+        closeAllDetailMoreMenus(null);
+      }
+    });
+  })();
+</script>
+{% include "quotations/_heading_collapse_script.html" %}
+<script>
+  (function () {
+    if (window.fgInitHeadingCollapse) {
+      window.fgInitHeadingCollapse(document.getElementById('invoice-detail-items-tbody'));
+    }
+  })();
+</script>
+{% if actions.archive %}
+  {% url 'quotations:invoice_archive_toggle' pk=invoice.pk as archive_toggle_url %}
+  {% if invoice.is_archived %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="archiveConfirmModal" modal_title="アーカイブを解除しますか？" modal_body="請求書 "|add:invoice.number|add:" のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=archive_toggle_url confirm_label="解除する" extra_hidden_name="archived" extra_hidden_value="0" back=back %}
+  {% else %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="archiveConfirmModal" modal_title="アーカイブしますか？" modal_body="請求書 "|add:invoice.number|add:" をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。" form_action=archive_toggle_url confirm_label="アーカイブする" confirm_btn_class="app-btn--danger" extra_hidden_name="archived" extra_hidden_value="1" back=back %}
+  {% endif %}
+{% endif %}
+{% endblock %}

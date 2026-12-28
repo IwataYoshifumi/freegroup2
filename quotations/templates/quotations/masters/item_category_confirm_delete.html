@@ -1,0 +1,42 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}品目カテゴリーの削除 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 640px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">品目カテゴリーの削除</h1>
+    </div>
+    <div>
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 20px;">
+    {% if error_message %}
+      <div
+        role="alert"
+        style="color: var(--app-text, #1e293b); background-color: #f1f5f9; border-left: 3px solid #334155; padding: 10px 12px; margin-bottom: 16px; font-weight: 600; border-radius: 4px;"
+      >
+        {{ error_message }}
+      </div>
+    {% endif %}
+
+    <p style="margin: 0 0 8px 0; font-size: 16px; font-weight: 700; color: var(--app-text, #1e293b);">
+      「{{ category.display_hierarchy_name }}」を削除しますか？
+    </p>
+    <p style="margin: 0 0 20px 0; color: var(--app-text, #1e293b);">
+      この操作は元に戻せません。
+    </p>
+
+    {% url 'quotations:item_category_list' as list_url %}
+    <form method="post" style="display: flex; align-items: center; gap: 10px;">
+      {% csrf_token %}
+      <button type="submit" class="app-btn app-btn--danger">削除する</button>
+      <a href="{% if back.back_url %}{{ back.back_url }}{% else %}{{ list_url }}{% endif %}" class="app-btn">戻る</a>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -47,11 +47,27 @@
   </div>
 
   {% if messages %}
-    <section class="app-card" style="max-width:1100px;">
+    {% if tag.is_archived %}
+    {% if tag.category.is_archived %}
+      {% include "_archive_banner.html" with banner_message="このタグはアーカイブ済みです。" banner_style="max-width:1100px;" modal_id="tagUnarchiveModal" can_unarchive=True unarchive_disabled_reason="親カテゴリがアーカイブ済みのため操作できません" %}
+    {% else %}
+      {% include "_archive_banner.html" with banner_message="このタグはアーカイブ済みです。" banner_style="max-width:1100px;" modal_id="tagUnarchiveModal" can_unarchive=True %}
+    {% endif %}
+  {% endif %}
+
+  <section class="app-card" style="max-width:1100px;">
       {% for message in messages %}
         <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
       {% endfor %}
     </section>
+  {% endif %}
+
+  {% if tag.is_archived %}
+    {% if tag.category.is_archived %}
+      {% include "_archive_banner.html" with banner_message="このタグはアーカイブ済みです。" banner_style="max-width:1100px;" modal_id="tagUnarchiveModal" can_unarchive=True unarchive_disabled_reason="親カテゴリがアーカイブ済みのため操作できません" %}
+    {% else %}
+      {% include "_archive_banner.html" with banner_message="このタグはアーカイブ済みです。" banner_style="max-width:1100px;" modal_id="tagUnarchiveModal" can_unarchive=True %}
+    {% endif %}
   {% endif %}
 
   <section class="app-card" style="max-width:1100px;">
@@ -62,7 +78,7 @@
         <i class="bi bi-chevron-right" style="font-size:0.7em; color:#94a3b8;"></i>
         <span>{{ tag.name }}</span>
         {% if tag.is_archived %}
-          <span class="app-status-badge app-status-badge--muted">アーカイブ済み</span>
+          {% include "_archive_badge.html" %}
         {% endif %}
       </h2>
       <p class="app-muted" style="margin:0; font-size:14px;">{{ tag.description|default:"-" }}</p>
@@ -73,35 +89,20 @@
     <div class="app-action-area" style="justify-content: space-between; margin-bottom:16px;">
       <div style="display:flex; gap:var(--app-space-sm); flex-wrap:wrap;">
         {% if tag.is_archived %}
-          <span class="app-btn app-btn--success" style="opacity:0.5; pointer-events:none;" aria-disabled="true">編集</span>
+          <button type="button" class="app-btn" disabled style="background: #e2e8f0; border-color: #cbd5e1; color: #334155; cursor: not-allowed; opacity: 1;">編集</button>
         {% else %}
           <a href="{% append_back_url update_url back %}" class="app-btn app-btn--success">編集</a>
           <a href="{% url 'tags:bulk_tagging_for_tag' pk=tag.id %}" class="app-btn app-btn--primary">このタグを人に付与</a>
         {% endif %}
       </div>
       <div style="display:flex; gap:var(--app-space-sm); flex-wrap:wrap;">
-        {% if tag.is_archived %}
-          {% if tag.category.is_archived %}
-            <span class="app-btn app-btn--warning" style="opacity:0.5; pointer-events:none;" aria-disabled="true"
-                  title="親カテゴリがアーカイブ済みのため操作できません"><i class="bi bi-archive-fill"></i> 非アーカイブ化</span>
-          {% else %}
-            <form method="post" action="{% url 'tags:tag_unarchive' pk=tag.id %}" style="display:inline;"
-                  onsubmit="return confirm('「{{ tag.name }}」を非アーカイブ化します。よろしいですか？');">
-              {% csrf_token %}
-              {{ back.hidden_fields }}
-              <button type="submit" class="app-btn app-btn--warning">
-                <i class="bi bi-archive-fill"></i> 非アーカイブ化
-              </button>
-            </form>
-          {% endif %}
-        {% else %}
-          <form method="post" action="{% url 'tags:tag_delete' pk=tag.id %}" style="display:inline;"
-                onsubmit="return confirm('「{{ tag.name }}」をアーカイブ化します。よろしいですか？');">
-            {% csrf_token %}
-            <button type="submit" class="app-btn app-btn--warning">
-              <i class="bi bi-archive-fill"></i> アーカイブ化
-            </button>
-          </form>
+        {% if not tag.is_archived %}
+          <button type="button"
+                  class="app-btn app-btn--warning"
+                  data-action="open-modal"
+                  data-target="tagArchiveModal">
+            <i class="bi bi-archive-fill"></i> アーカイブ化
+          </button>
         {% endif %}
       </div>
     </div>
@@ -177,4 +178,11 @@
       }
     })();
   </script>
+  {% if tag.is_archived and not tag.category.is_archived %}
+    {% url 'tags:tag_unarchive' pk=tag.id as unarchive_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="tagUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="タグ「"|add:tag.name|add:"」のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=unarchive_url confirm_label="解除する" back=back back_mode="raw" %}
+  {% elif not tag.is_archived %}
+    {% url 'tags:tag_delete' pk=tag.id as archive_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="tagArchiveModal" modal_title="アーカイブしますか？" modal_body="タグ「"|add:tag.name|add:"」をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。" form_action=archive_url confirm_label="アーカイブする" %}
+  {% endif %}
 {% endblock %}

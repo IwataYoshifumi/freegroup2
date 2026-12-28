@@ -1,0 +1,777 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ quotation.title }} — 見積書詳細 — FreeGroup2{% endblock %}
+
+{% block content %}
+<style>
+  @media (max-width: 900px) {
+    .qt-pc-only-edit-link {
+      display: none !important;
+    }
+  }
+</style>
+<div style="max-width: 1400px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div style="margin-bottom: 16px;">
+    <div class="app-page-header" style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書詳細</h1>
+        <span class="app-badge" style="{{ quotation.status_badge_style }}">{{ quotation.display_status }}</span>
+        {% if quotation.is_archived %}
+          <span class="app-badge" style="background: #475569; color: #ffffff; border: 1px solid #334155; font-size: 13px; font-weight: 700; padding: 3px 10px; display: inline-flex; align-items: center; gap: 5px;">
+            <i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span>
+          </span>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if quotation.is_archived %}
+      {% include "_archive_banner.html" with banner_message="この見積書はアーカイブ済みです。一覧の初期表示には出ません。" modal_id="archiveConfirmModal" can_unarchive=actions.archive %}
+    {% endif %}
+
+    {# 状態の流れ #}
+    <div aria-label="見積状態の流れ" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; font-size: 15px; color: #334155;">
+      <span style="{% if quotation.status == 'draft' %}font-weight: 700; color: var(--app-text, #0f172a);{% endif %}">下書き</span>
+      <span aria-hidden="true">→</span>
+      <span style="{% if quotation.status == 'finalized' %}font-weight: 700; color: var(--app-text, #0f172a);{% endif %}">確定</span>
+      <span aria-hidden="true">→</span>
+      <span style="{% if quotation.status == 'submitted' %}font-weight: 700; color: var(--app-text, #0f172a);{% endif %}">提出済</span>
+      <span aria-hidden="true">→</span>
+      <span style="{% if quotation.status == 'won' %}font-weight: 700; color: var(--app-text, #0f172a);{% endif %}">受注</span>
+      {% if quotation.status == 'lost' or quotation.status == 'cancelled' or quotation.status == 'revised' %}
+        <span style="margin-left: 8px; font-weight: 700; color: var(--app-text, #0f172a);">（現在: {{ quotation.display_status }}）</span>
+      {% endif %}
+    </div>
+
+    {% if quotation.status == 'cancelled' %}
+      <div class="app-alert app-alert--info" role="status" style="margin-bottom: 12px;">
+        {% if has_won_sibling %}
+          取消済みです。同じ見積番号に受注済みの版があるため改訂できません。追加の見積は「その他」の「同じ内容で見積書を作成」（複製）から作成してください。
+        {% else %}
+          取消済みです。「その他」から同じ内容で見積書を作成、または改訂できます
+        {% endif %}
+      </div>
+    {% elif quotation.status == 'lost' %}
+      <div class="app-alert app-alert--info" role="status" style="margin-bottom: 12px;">
+        {% if has_won_sibling %}
+          失注です。同じ見積番号に受注済みの版があるため改訂できません。追加の見積は「その他」の「同じ内容で見積書を作成」（複製）から作成してください。
+        {% else %}
+          失注です。「その他」から同じ内容で見積書を作成、または改訂できます
+        {% endif %}
+      </div>
+    {% elif quotation.status == 'revised' %}
+      <div class="app-alert app-alert--info" role="status" style="margin-bottom: 12px;">
+        改訂済みです。「その他」から同じ内容で見積書を作成できます
+      </div>
+    {% elif has_won_sibling and quotation.status != 'won' %}
+      <div class="app-alert app-alert--info" role="status" style="margin-bottom: 12px;">
+        同じ見積番号に受注済みの版があるため、この版は確定・提出済への変更・改訂・受注できません。追加の見積は「その他」の「同じ内容で見積書を作成」（複製）から作成してください。
+      </div>
+    {% endif %}
+
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      {# 1. 状態ごとの主ボタン（1つだけ・青） #}
+      {% if not quotation.is_archived %}
+        {% if quotation.status == 'draft' and actions.finalize %}
+          {% if finalize_blocker %}
+            <button type="button"
+                    class="app-btn"
+                    disabled
+                    style="background: #e2e8f0; border-color: #cbd5e1; color: #334155; font-size: 14px; font-weight: 700; cursor: not-allowed; opacity: 1;">確定</button>
+            {% if finalize_blocker != "明細行が 1 行以上必要です。" %}
+              <span style="font-size: 13px; color: #334155; font-weight: 600;">{{ finalize_blocker }}</span>
+            {% endif %}
+          {% else %}
+            {% url 'quotations:quotation_finalize' pk=quotation.pk as finalize_url %}
+            <a href="{% append_back_url finalize_url back %}" class="app-btn app-btn--success">確定</a>
+          {% endif %}
+        {% elif quotation.status == 'finalized' and actions.mark_submitted %}
+          {% url 'quotations:quotation_mark_submitted' pk=quotation.pk as submitted_url %}
+          <a href="{% append_back_url submitted_url back %}" class="app-btn app-btn--success">提出済にする</a>
+        {% elif quotation.status == 'submitted' and actions.register_order or quotation.status == 'submitted' and actions.lose %}
+          {% url 'quotations:quotation_register_order' pk=quotation.pk as register_order_url %}
+          <a href="{% append_back_url register_order_url back %}" class="app-btn app-btn--success">受注・失注を登録</a>
+        {% elif quotation.status == 'won' and actions.create_invoice %}
+          {% url 'quotations:invoice_create' as inv_create_url %}
+          {% with q_id_str=quotation.pk|stringformat:"s" %}
+            {% with inv_from_q_url=inv_create_url|add:"?quotation_id="|add:q_id_str %}
+              <a href="{% append_back_url inv_from_q_url back %}" class="app-btn app-btn--primary">同じ内容で請求書を作成</a>
+            {% endwith %}
+          {% endwith %}
+        {% endif %}
+      {% endif %}
+
+      {# 2. PDFを見る #}
+      {% if actions.view_pdf %}
+        <a href="{% url 'quotations:quotation_pdf' pk=quotation.pk %}"
+           target="_blank"
+           rel="noopener"
+           class="app-btn app-btn--outline-secondary"
+           title="{% if quotation.status == 'draft' %}下書きプレビューPDFを開く{% else %}確定時のPDFを開く{% endif %}">PDFを見る</a>
+      {% endif %}
+
+      {# 3. 案件詳細 #}
+      {% if quotation.deal_id and can_view_deal %}
+        {% url 'deals:deal_detail' pk=quotation.deal_id as deal_detail_url %}
+        <a href="{% append_back_url deal_detail_url back %}" class="app-btn app-btn--outline-secondary">案件詳細</a>
+      {% endif %}
+
+      {# 4. その他メニュー #}
+      {% if actions.copy or not quotation.is_archived and actions.reassign_deal or not quotation.is_archived and actions.link_deal or not quotation.is_archived and actions.revise or not quotation.is_archived and actions.unfinalize or not quotation.is_archived and actions.cancel_order or not quotation.is_archived and actions.cancel or not quotation.is_archived and actions.send_mail and quotation.status == 'finalized' or not quotation.is_archived and actions.send_mail and quotation.status == 'submitted' or not quotation.is_archived and quotation.status == 'finalized' and actions.register_order or not quotation.is_archived and quotation.status == 'finalized' and actions.lose %}
+        <div class="js-detail-more-wrap" style="position: relative; display: inline-block;">
+          <button type="button"
+                  class="app-btn app-btn--outline-secondary js-detail-more-toggle"
+                  aria-expanded="false">その他 ▾</button>
+          <div class="js-detail-more-dropdown"
+               hidden
+               style="position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 210px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left;">
+            {% if not quotation.is_archived and actions.reassign_deal %}
+              {% url 'quotations:quotation_reassign_deal' pk=quotation.pk as reassign_url %}
+              <a href="{% append_back_url reassign_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件変更</a>
+            {% endif %}
+            {% if not quotation.is_archived and actions.link_deal %}
+              {% url 'quotations:quotation_link_deal' pk=quotation.pk as link_deal_url %}
+              <a href="{% append_back_url link_deal_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">案件紐づけ</a>
+            {% endif %}
+            {% if actions.copy %}
+              {% url 'quotations:quotation_copy' pk=quotation.pk as copy_url %}
+              <a href="{% append_back_url copy_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">同じ内容で見積書を作成</a>
+            {% endif %}
+            {% if not quotation.is_archived and actions.send_mail and quotation.status == 'finalized' %}
+              {% url 'quotations:quotation_send' pk=quotation.pk as send_mail_url %}
+              <a href="{% append_back_url send_mail_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付</a>
+            {% elif not quotation.is_archived and actions.send_mail and quotation.status == 'submitted' %}
+              {% url 'quotations:quotation_send' pk=quotation.pk as send_mail_url %}
+              <a href="{% append_back_url send_mail_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">メールで送付（再送）</a>
+            {% endif %}
+            {% if not quotation.is_archived and quotation.status == 'finalized' %}
+              {% if actions.register_order or actions.lose %}
+                {% url 'quotations:quotation_register_order' pk=quotation.pk as register_order_url %}
+                <a href="{% append_back_url register_order_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">受注・失注を登録</a>
+              {% endif %}
+            {% endif %}
+            {% if not quotation.is_archived and actions.revise %}
+              {% url 'quotations:quotation_revise' pk=quotation.pk as revise_url %}
+              <a href="{% append_back_url revise_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">改訂</a>
+            {% endif %}
+            {% if not quotation.is_archived and actions.unfinalize %}
+              {% url 'quotations:quotation_unfinalize' pk=quotation.pk as unfinalize_url %}
+              <a href="{% append_back_url unfinalize_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">確定を戻す</a>
+            {% endif %}
+            {% if not quotation.is_archived and actions.cancel_order %}
+              {% url 'quotations:quotation_cancel_order' pk=quotation.pk as cancel_order_url %}
+              <a href="{% append_back_url cancel_order_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">受注の取り消し</a>
+            {% endif %}
+            {% if not quotation.is_archived and actions.cancel %}
+              <div style="border-top: 1px solid var(--app-border, #cbd5e1); margin: 4px 0;"></div>
+              {% url 'quotations:quotation_cancel' pk=quotation.pk as cancel_url %}
+              <a href="{% append_back_url cancel_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; font-weight: 600; color: #dc2626; text-decoration: none; white-space: nowrap;">見積を取消</a>
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
+        {% if back.back_exist %}
+          {% back_all_link back %}
+          {% back_link back %}
+        {% else %}
+          <a href="{% url 'quotations:quotation_list' %}" class="app-btn app-btn--secondary">戻る</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if pdf_missing_error %}
+    <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+      {{ pdf_missing_error }}
+    </div>
+  {% endif %}
+
+  {# 基本情報カード #}
+  <section class="app-card" style="padding: 12px 20px; margin-bottom: 16px;">
+    <div class="qt-detail-card-header">
+      <h2 style="font-size: 16px; margin: 0;">{{ quotation.title }}</h2>
+      {% if actions.edit_header and not quotation.is_archived %}
+        {% url 'quotations:quotation_edit' pk=quotation.pk as edit_url %}
+        <a href="{% append_back_url edit_url back %}"
+           class="app-icon-btn"
+           title="基本情報を編集"
+           aria-label="基本情報を編集"
+           style="color: var(--app-text, #0f172a); text-decoration: none;">
+          <i class="bi bi-pencil-fill"></i>
+        </a>
+      {% endif %}
+      {% if not quotation.is_archived %}
+        {% if can_edit and perms.attachments.add_attachment or actions.archive %}
+          <div style="margin: 0 0 0 auto; display: flex; align-items: center; gap: 4px;">
+            {% if can_edit and perms.attachments.add_attachment %}
+              <button type="button"
+                      class="qt-detail-card-icon-btn"
+                      data-action="open-modal"
+                      data-target="attachmentUploadModal"
+                      title="ファイルをアップロード"
+                      aria-label="ファイルをアップロード">
+                <i class="bi bi-file-earmark-plus-fill" aria-hidden="true"></i>
+              </button>
+            {% endif %}
+            {% if actions.archive %}
+              <button type="button"
+                      class="qt-detail-card-icon-btn"
+                      data-action="open-modal"
+                      data-target="archiveConfirmModal"
+                      title="アーカイブ"
+                      aria-label="アーカイブ">
+                <i class="bi bi-archive-fill" aria-hidden="true"></i>
+              </button>
+            {% endif %}
+          </div>
+        {% endif %}
+      {% endif %}
+    </div>
+
+    <dl class="app-detail-grid" style="margin: 0; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 16px;">
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">見積番号</dt>
+        <dd class="app-detail-value" style="margin: 0;">{{ quotation.display_number }}</dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">見積日</dt>
+        <dd class="app-detail-value" style="margin: 0;">{{ quotation.issued_on|date:"Y-m-d" }}</dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">有効期限</dt>
+        <dd class="app-detail-value" style="margin: 0;">{{ quotation.valid_until|date:"Y-m-d"|default:"-" }}</dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">案件</dt>
+        <dd class="app-detail-value" style="margin: 0;">
+          {% if quotation.deal_id %}
+            {% if can_view_deal %}
+              {% url 'deals:deal_detail' pk=quotation.deal_id as deal_url %}
+              <a href="{% append_back_url deal_url back %}">{{ quotation.deal.name }}</a>
+            {% else %}
+              {{ quotation.deal.name }}
+            {% endif %}
+          {% else %}
+            案件なし
+          {% endif %}
+        </dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">宛先会社</dt>
+        <dd class="app-detail-value" style="margin: 0;">{{ quotation.company.organization|default:"-" }}</dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">相手先担当者</dt>
+        <dd class="app-detail-value" style="margin: 0;">{{ quotation.person|default:"-" }}</dd>
+      </div>
+    </dl>
+
+    {% if quotation.status == 'won' %}
+      <hr style="border: 0; border-top: 1px solid var(--app-border, #e2e8f0); margin: 10px 0;">
+      <style>
+        .q-order-comment-item { grid-column: span 2; }
+        @media (max-width: 640px) {
+          .q-order-comment-item { grid-column: span 1; }
+        }
+      </style>
+      <h3 style="font-size: 14px; font-weight: 700; margin: 0 0 8px; color: var(--app-text, #0f172a);">受注情報</h3>
+      <dl class="app-detail-grid" style="margin: 0; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 16px;">
+        <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+          <dt class="app-detail-label" style="margin: 0;">発注受付経路</dt>
+          <dd class="app-detail-value" style="margin: 0;">{{ quotation.get_order_channel_display|default:"-" }}</dd>
+        </div>
+        <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+          <dt class="app-detail-label" style="margin: 0;">受注日時</dt>
+          <dd class="app-detail-value" style="margin: 0;">{{ quotation.closed_at|date:"Y-m-d H:i"|default:"-" }}</dd>
+        </div>
+        <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+          <dt class="app-detail-label" style="margin: 0;">先方注文番号</dt>
+          <dd class="app-detail-value" style="margin: 0; overflow-wrap: anywhere;">{{ quotation.customer_order_number|default:"-" }}</dd>
+        </div>
+        <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+          <dt class="app-detail-label" style="margin: 0;">発注者氏名</dt>
+          <dd class="app-detail-value" style="margin: 0;">{{ quotation.orderer_name|default:"-" }}</dd>
+        </div>
+        <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+          <dt class="app-detail-label" style="margin: 0;">発注者会社名・部署</dt>
+          <dd class="app-detail-value" style="margin: 0; overflow-wrap: anywhere;">{{ quotation.orderer_organization|default:"-" }}</dd>
+        </div>
+        {% if can_edit %}
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">発注者電話</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ quotation.orderer_phone|default:"-" }}</dd>
+          </div>
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">発注者メール</dt>
+            <dd class="app-detail-value" style="margin: 0; overflow-wrap: anywhere; word-break: break-word;">{{ quotation.orderer_email|default:"-" }}</dd>
+          </div>
+        {% endif %}
+        <div class="app-detail-item q-order-comment-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+          <dt class="app-detail-label" style="margin: 0;">発注者コメント</dt>
+          <dd class="app-detail-value" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;">{{ quotation.orderer_comment|default:"-" }}</dd>
+        </div>
+        {% if can_edit and quotation.order_ip %}
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">発注元IPアドレス</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ quotation.order_ip }}</dd>
+          </div>
+        {% endif %}
+      </dl>
+    {% elif quotation.status == 'lost' and quotation.closed_at or quotation.status == 'lost' and quotation.lost_reason %}
+      <hr style="border: 0; border-top: 1px solid var(--app-border, #e2e8f0); margin: 10px 0;">
+      <h3 style="font-size: 14px; font-weight: 700; margin: 0 0 8px; color: var(--app-text, #0f172a);">失注情報</h3>
+      <dl class="app-detail-grid" style="margin: 0; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 16px;">
+        <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+          <dt class="app-detail-label" style="margin: 0;">失注日時</dt>
+          <dd class="app-detail-value" style="margin: 0;">{{ quotation.closed_at|date:"Y-m-d H:i"|default:"-" }}</dd>
+        </div>
+        <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+          <dt class="app-detail-label" style="margin: 0;">失注理由</dt>
+          <dd class="app-detail-value" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;">{{ quotation.lost_reason|default:"-" }}</dd>
+        </div>
+      </dl>
+    {% endif %}
+
+    {% include "quotations/_detail_notes_collapsible.html" with note_text=quotation.note memo_text=quotation.memo %}
+
+    <div class="app-collapsible qt-detail-collapsible">
+      <button type="button"
+              class="app-collapsible__header"
+              data-action="toggle-collapsible"
+              aria-expanded="false">
+        <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+        <span>詳細</span>
+      </button>
+      <div class="app-collapsible-body" style="margin-top: 6px;">
+        <dl class="app-detail-grid" style="margin: 0; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 16px;">
+          {% if quotation.revised_from_id %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">改訂元</dt>
+              <dd class="app-detail-value" style="margin: 0;">
+                {% if can_view_source %}
+                  {% url 'quotations:quotation_detail' pk=quotation.revised_from_id as src_url %}
+                  <a href="{% append_back_url src_url back %}">{{ quotation.revised_from.display_number }}</a>
+                {% else %}
+                  {{ quotation.revised_from.display_number }}
+                {% endif %}
+              </dd>
+            </div>
+          {% endif %}
+          {% if quotation.status != 'draft' and quotation.recipient_name %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">宛先（確定時）</dt>
+              <dd class="app-detail-value" style="margin: 0;">
+                {{ quotation.recipient_name }} {{ quotation.recipient_title }}
+                {% if quotation.recipient_address %}
+                  <div style="font-size: 12px; color: var(--app-muted, #64748b);">{{ quotation.recipient_address }}</div>
+                {% endif %}
+              </dd>
+            </div>
+          {% endif %}
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">納期</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ quotation.delivery_term|default:"-" }}</dd>
+          </div>
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">支払条件</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ quotation.payment_terms|default:"-" }}</dd>
+          </div>
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">通貨</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ quotation.currency_display }}</dd>
+          </div>
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">端数処理</dt>
+            <dd class="app-detail-value" style="margin: 0;">金額: {{ quotation.get_amount_rounding_display }} / 消費税: {{ quotation.get_tax_rounding_display }}</dd>
+          </div>
+          {% if quotation.submitted_at %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">提出日時</dt>
+              <dd class="app-detail-value" style="margin: 0;">{{ quotation.submitted_at|date:"Y-m-d H:i" }}</dd>
+            </div>
+          {% endif %}
+          {% if quotation.status == 'won' and quotation.closed_at %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">受注日時</dt>
+              <dd class="app-detail-value" style="margin: 0;">{{ quotation.closed_at|date:"Y-m-d H:i" }}</dd>
+            </div>
+          {% elif quotation.status == 'lost' and quotation.closed_at %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">失注日時</dt>
+              <dd class="app-detail-value" style="margin: 0;">{{ quotation.closed_at|date:"Y-m-d H:i" }}</dd>
+            </div>
+          {% endif %}
+          {% if quotation.lost_reason %}
+            <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+              <dt class="app-detail-label" style="margin: 0;">失注理由</dt>
+              <dd class="app-detail-value" style="margin: 0;">{{ quotation.lost_reason }}</dd>
+            </div>
+          {% endif %}
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">作成者・日時</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ quotation.created_by|default:"-" }}（{{ quotation.created_at|date:"Y-m-d H:i" }}）</dd>
+          </div>
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 96px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">更新者・日時</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ quotation.updated_by|default:"-" }}（{{ quotation.updated_at|date:"Y-m-d H:i" }}）</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+
+    {# 添付ファイル（1件以上または改訂元添付がある場合のみ基本情報枠に表示、他の折りたたみUIと統一、§12.2 / §6.6） #}
+    {% if attachment_rows or source_attachments %}
+      <div class="app-collapsible qt-detail-collapsible" aria-label="添付ファイル">
+        <button type="button"
+                class="app-collapsible__header"
+                data-action="toggle-collapsible"
+                aria-expanded="false">
+          <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+          <span>添付ファイル{% if attachment_rows %}（{{ attachment_rows|length }}件）{% endif %}</span>
+        </button>
+        <div class="app-collapsible-body" style="margin-top: 6px;">
+          {% if attachment_rows %}
+            <div class="app-table-wrapper">
+              <table class="app-table" style="width: 100%; font-size: 13px;">
+                <thead>
+                  <tr>
+                    <th>ファイル名</th>
+                    <th>種別・メモ</th>
+                    <th>アップロード者</th>
+                    <th>日時</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for row in attachment_rows %}
+                    <tr>
+                      <td>
+                        {% include "attachments/_preview_icon.html" with attachment=row.attachment %}
+                      </td>
+                      <td>
+                        {% if row.attachment.auto_generated_kind %}
+                          <span class="app-badge app-badge--neutral">{{ row.attachment.get_auto_generated_kind_display }}</span>
+                          {% if row.version_badge == "最新" %}
+                            <span class="app-badge" style="background: #dcfce7; color: #166534; font-weight: 700;">最新</span>
+                          {% elif row.version_badge == "旧版" %}
+                            <span class="app-badge" style="background: #f1f5f9; color: #64748b; font-weight: 500;">旧版</span>
+                          {% endif %}
+                        {% endif %}
+                        {{ row.attachment.memo|default:"-" }}
+                      </td>
+                      <td>{{ row.attachment.uploaded_by|default:"-" }}</td>
+                      <td>{{ row.attachment.created_at|date:"Y-m-d H:i" }}</td>
+                      <td>
+                        {% if quotation.is_archived %}
+                          {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=False next_url=request.get_full_path %}
+                        {% else %}
+                          {% include "attachments/_attachment_actions.html" with attachment=row.attachment can_delete=row.can_delete next_url=request.get_full_path %}
+                        {% endif %}
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% endif %}
+
+          {% if source_attachments %}
+            <div style="{% if attachment_rows %}margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--app-border, #e2e8f0);{% endif %}">
+              <h4 style="font-size: 13px; font-weight: 700; margin: 0 0 8px;">改訂元の添付ファイル</h4>
+              <ul style="margin: 0; padding-left: 18px; font-size: 13px;">
+                {% for att in source_attachments %}
+                  <li>
+                    {% include "attachments/_preview_icon.html" with attachment=att %}
+                    {% if att.memo %}（{{ att.memo }}）{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
+
+          {% if not quotation.is_archived and can_edit and perms.attachments.add_attachment %}
+            <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+              <button type="button"
+                      class="app-btn app-btn--outline-secondary app-btn--sm"
+                      data-action="open-modal"
+                      data-target="attachmentUploadModal"
+                      title="ファイルをアップロード"
+                      aria-label="ファイルをアップロード"
+                      style="display: inline-flex; align-items: center; gap: 4px;">
+                <i class="bi bi-file-earmark-plus-fill" aria-hidden="true"></i>
+                <span>ファイルを追加</span>
+              </button>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+
+  {# 明細（階層表示・下書き＆編集権限ありなら編集リンク付き）＋合計・原価 #}
+  <section class="app-card" style="padding: 20px; margin-bottom: 16px;">
+    <div class="qt-detail-card-header qt-detail-card-header--spacious">
+      <h2 style="font-size: 16px; margin: 0;">明細</h2>
+      {% if actions.edit_items and not quotation.is_archived %}
+        {% url 'quotations:quotation_items' pk=quotation.pk as items_edit_url %}
+        <a href="{% append_back_url items_edit_url back %}" class="app-btn app-btn--success app-btn--sm qt-pc-only-edit-link">明細を編集</a>
+      {% endif %}
+    </div>
+
+    {% if calc_error %}
+      <div class="app-alert app-alert--danger" style="margin-bottom: 12px;">{{ calc_error }}</div>
+    {% endif %}
+
+    {% if can_view_cost and cost_info %}
+      {% if cost_info.has_negative_margin or cost_info.is_gross_profit_negative %}
+        <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 12px;">
+          警告: 逆ざや（粗利率がマイナス）になっている明細または見積粗利があります。単価・仕入れ単価をご確認ください。
+        </div>
+      {% endif %}
+    {% endif %}
+
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%;">
+        <thead>
+          <tr>
+            <th>種別</th>
+            <th style="min-width: 240px;">品名・項目</th>
+            <th style="text-align: right; white-space: nowrap;">数量</th>
+            <th style="white-space: nowrap;">単位</th>
+            <th style="text-align: right; white-space: nowrap;">単価</th>
+            <th style="text-align: right; white-space: nowrap;">金額</th>
+            <th style="white-space: nowrap;">税区分</th>
+            {% if can_view_cost %}
+              <th style="text-align: right; white-space: nowrap;">仕入れ単価</th>
+              <th style="text-align: right; white-space: nowrap;">仕入れ金額</th>
+              <th style="text-align: right; white-space: nowrap;">粗利率</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody id="quotation-detail-items-tbody">
+          {% for row in item_rows %}
+            <tr data-row-id="{{ row.item.pk }}"
+                data-item-type="{{ row.item.item_type }}"
+                data-parent-id="{{ row.item.parent_id|default:'' }}">
+              <td style="white-space: nowrap;">
+                {% if row.item.is_overhead %}
+                  <span class="app-badge app-badge--info">諸経費</span>
+                  {% if row.overhead_rate_percent %}
+                    <span class="app-badge app-badge--neutral">{{ row.overhead_rate_percent }}%</span>
+                  {% endif %}
+                {% else %}
+                  <span class="app-badge app-badge--neutral">{{ row.item.get_item_type_display }}</span>
+                {% endif %}
+              </td>
+              <td>
+                <div style="padding-left: {{ row.indent_px }}px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                  {% if row.item.item_type == 'heading' %}
+                    {% include "quotations/_heading_collapse_btn.html" %}
+                  {% endif %}
+                  <span>{{ row.item.name }}</span>
+                  {% if can_view_cost and row.item.item_type == 'heading' %}
+                    {% if not quotation.is_archived %}
+                      {% url 'quotations:quotation_item_attachments' pk=quotation.pk item_pk=row.item.pk as heading_att_url %}
+                      <a href="{% append_back_url heading_att_url back %}"
+                         class="app-btn app-btn--sm"
+                         style="font-weight: 500;">添付 ({{ row.attachment_count }}件)</a>
+                    {% endif %}
+                    {% if row.attachment_count == 1 %}
+                      {% with att=row.attachments.0 %}
+                        <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
+                           onclick="window.open(this.href, '_blank', 'noopener'); return false;"
+                           title="添付ファイルを表示"
+                           aria-label="添付ファイルを表示"
+                           style="color: var(--app-text, #0f172a); text-decoration: none; display: inline-flex; align-items: center; margin-left: 4px; vertical-align: middle;">
+                          <i class="bi bi-file-earmark-text-fill"></i>
+                        </a>
+                      {% endwith %}
+                    {% elif row.attachment_count > 1 %}
+                      <span class="js-heading-att-menu-wrap" style="position: relative; display: inline-block; margin-left: 4px; vertical-align: middle;">
+                        <button type="button"
+                                class="app-icon-btn js-heading-att-toggle"
+                                title="添付ファイルを表示"
+                                aria-label="添付ファイルを表示"
+                                aria-expanded="false"
+                                style="color: var(--app-text, #0f172a); padding: 2px;">
+                          <i class="bi bi-file-earmark-text-fill"></i>
+                        </button>
+                        <div class="js-heading-att-dropdown"
+                             hidden
+                             style="position: absolute; top: 100%; right: 0; z-index: 50; min-width: 220px; max-width: 320px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left; font-weight: 400;">
+                          {% for att in row.attachments %}
+                            <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
+                               onclick="window.open(this.href, '_blank', 'noopener'); return false;"
+                               style="display: block; padding: 6px 12px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                              {{ att.original_filename }}
+                            </a>
+                          {% endfor %}
+                        </div>
+                      </span>
+                    {% endif %}
+                  {% endif %}
+                </div>
+                {% if row.item.note %}
+                  <div style="padding-left: {{ row.indent_px }}px; font-size: 12px; color: var(--app-muted, #64748b);">{{ row.item.note }}</div>
+                {% endif %}
+              </td>
+              <td style="text-align: right;">
+                {% if row.item.item_type == 'detail' %}{{ row.item.quantity }}{% else %}-{% endif %}
+              </td>
+              <td>
+                {% if row.item.item_type == 'detail' %}{{ row.item.unit|default:"-" }}{% else %}-{% endif %}
+              </td>
+              <td style="text-align: right; white-space: nowrap;">{{ row.unit_price_display|default:"-" }}</td>
+              <td style="text-align: right; white-space: nowrap; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                {{ row.amount_display|default:"-" }}
+              </td>
+              <td style="white-space: nowrap;">{{ row.item.tax_category.name|default:"-" }}</td>
+              {% if can_view_cost %}
+                <td style="text-align: right; white-space: nowrap;">{{ row.cost_unit_price_display|default:"-" }}</td>
+                <td style="text-align: right; white-space: nowrap; {% if row.item.item_type == 'heading' %}font-weight: 700;{% endif %}">
+                  {% if row.item.item_type == 'heading' %}
+                    {{ row.heading_cost_subtotal_display|default:"-" }}
+                  {% else %}
+                    {{ row.cost_amount_display|default:"-" }}
+                  {% endif %}
+                </td>
+                <td style="text-align: right; white-space: nowrap; {% if row.is_negative_margin or row.heading_is_gross_profit_negative %}color: #dc2626; font-weight: 700;{% endif %}">
+                  {% if row.item.item_type == 'heading' %}
+                    <span style="font-weight: 700;">
+                      {% if row.heading_gross_margin_rate is not None %}{{ row.heading_gross_margin_rate }}%{% else %}-{% endif %}
+                    </span>
+                  {% elif row.item.margin_rate is not None %}
+                    {{ row.item.margin_rate }}%
+                    {% if row.is_negative_margin %}（逆ざや）{% endif %}
+                  {% else %}-{% endif %}
+                </td>
+              {% endif %}
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="{% if can_view_cost %}10{% else %}7{% endif %}" style="text-align: center; color: var(--app-muted, #64748b);">
+                明細行はまだ登録されていません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        {% if can_view_cost %}
+          {% include "quotations/_document_totals_tfoot.html" with label_colspan=5 trailing_colspan=4 subtotal_display=subtotal_display tax_display=tax_display total_display=total_display can_view_cost=can_view_cost cost_info=cost_info %}
+        {% else %}
+          {% include "quotations/_document_totals_tfoot.html" with label_colspan=5 trailing_colspan=1 subtotal_display=subtotal_display tax_display=tax_display total_display=total_display %}
+        {% endif %}
+      </table>
+    </div>
+
+    {% include "quotations/_document_totals_notes.html" with status=quotation.status tax_breakdown=tax_breakdown can_view_cost=can_view_cost cost_info=cost_info %}
+  </section>
+
+  {% include "quotations/_document_history_section.html" with collapsible=True %}
+</div>
+
+{% if can_edit and perms.attachments.add_attachment %}
+  <div class="app-modal" id="attachmentUploadModal" hidden role="dialog" aria-modal="true" aria-labelledby="attachmentUploadModalTitle">
+    <div class="app-modal__panel" style="width: min(560px, 95vw);">
+      <form method="post" action="{% url 'attachments:attachment_upload' %}" enctype="multipart/form-data" style="margin: 0;">
+        {% csrf_token %}
+        <input type="hidden" name="quotation_id" value="{{ quotation.id }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <div class="app-modal__header">
+          <h2 id="attachmentUploadModalTitle" style="font-size: 16px; font-weight: 600; margin: 0;">ファイルを添付</h2>
+          <button type="button" class="app-btn app-btn--icon" data-action="close-modal" aria-label="閉じる">&times;</button>
+        </div>
+        <div class="app-modal__body" style="padding: 20px; display: flex; flex-direction: column; gap: 14px;">
+          <div>
+            <label class="app-field__label" for="id_quotation_files">ファイル（15MB以下・複数選択可）</label>
+            <input type="file" id="id_quotation_files" name="files" multiple required class="app-input">
+          </div>
+          <div>
+            <label class="app-field__label" for="id_quotation_att_memo">メモ・備考（任意）</label>
+            <input type="text" id="id_quotation_att_memo" name="memo" class="app-input" placeholder="メモ・備考">
+          </div>
+        </div>
+        <div class="app-modal__footer" style="padding: 12px 20px; display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="app-btn" data-action="close-modal">キャンセル</button>
+          <button type="submit" class="app-btn app-btn--primary">アップロード</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endif %}
+<script>
+  (function () {
+    function closeAllHeadingAttMenus(exceptWrap) {
+      document.querySelectorAll('.js-heading-att-menu-wrap').forEach(function (wrap) {
+        if (exceptWrap && wrap === exceptWrap) return;
+        var dd = wrap.querySelector('.js-heading-att-dropdown');
+        var btn = wrap.querySelector('.js-heading-att-toggle');
+        if (dd) dd.hidden = true;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      });
+    }
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.js-heading-att-toggle');
+      if (btn) {
+        ev.stopPropagation();
+        var wrap = btn.closest('.js-heading-att-menu-wrap');
+        var dd = wrap ? wrap.querySelector('.js-heading-att-dropdown') : null;
+        if (!dd) return;
+        var willOpen = dd.hidden;
+        closeAllHeadingAttMenus(wrap);
+        dd.hidden = !willOpen;
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        return;
+      }
+      if (!ev.target.closest('.js-heading-att-dropdown')) {
+        closeAllHeadingAttMenus(null);
+      }
+    });
+
+    function closeAllDetailMoreMenus(exceptWrap) {
+      document.querySelectorAll('.js-detail-more-wrap').forEach(function (wrap) {
+        if (exceptWrap && wrap === exceptWrap) return;
+        var dd = wrap.querySelector('.js-detail-more-dropdown');
+        var btn = wrap.querySelector('.js-detail-more-toggle');
+        if (dd) dd.hidden = true;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      });
+    }
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.js-detail-more-toggle');
+      if (btn) {
+        ev.stopPropagation();
+        var wrap = btn.closest('.js-detail-more-wrap');
+        var dd = wrap ? wrap.querySelector('.js-detail-more-dropdown') : null;
+        if (!dd) return;
+        var willOpen = dd.hidden;
+        closeAllDetailMoreMenus(wrap);
+        dd.hidden = !willOpen;
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        return;
+      }
+      if (!ev.target.closest('.js-detail-more-dropdown')) {
+        closeAllDetailMoreMenus(null);
+      }
+    });
+  })();
+</script>
+{% include "quotations/_heading_collapse_script.html" %}
+<script>
+  (function () {
+    if (window.fgInitHeadingCollapse) {
+      window.fgInitHeadingCollapse(document.getElementById('quotation-detail-items-tbody'));
+    }
+  })();
+</script>
+{% if actions.archive %}
+  {% url 'quotations:quotation_archive_toggle' pk=quotation.pk as archive_toggle_url %}
+  {% if quotation.is_archived %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="archiveConfirmModal" modal_title="アーカイブを解除しますか？" modal_body="見積書 "|add:quotation.display_number|add:" のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=archive_toggle_url confirm_label="解除する" extra_hidden_name="archived" extra_hidden_value="0" back=back %}
+  {% else %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="archiveConfirmModal" modal_title="アーカイブしますか？" modal_body="見積書 "|add:quotation.display_number|add:" をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。" form_action=archive_toggle_url confirm_label="アーカイブする" confirm_btn_class="app-btn--danger" extra_hidden_name="archived" extra_hidden_value="1" back=back %}
+  {% endif %}
+{% endif %}
+{% endblock %}

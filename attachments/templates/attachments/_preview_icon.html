@@ -1,0 +1,4 @@
+{% if icon_class %}<i class="bi {{ icon_class }}" aria-hidden="true" style="color: var(--app-text, #0f172a); margin-right: 6px; font-size: 16px; vertical-align: middle;"></i>{% endif %}<a href="{% url 'attachments:attachment_download' pk=attachment.pk %}?inline=1"
+   onclick="window.open(this.href, 'attachment_preview', 'width=900,height=700,resizable=yes,scrollbars=yes,noopener'); return false;"
+   title="別ウィンドウで表示"
+   aria-label="{{ attachment.original_filename }} を別ウィンドウで表示">{{ attachment.original_filename }}</a>

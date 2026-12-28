@@ -5,3 +5,9 @@ FreeGroup2 — 第三者ライセンス帰属一覧（NOTICE）
 名刺向き正位化モデル（cards/orientation/models/pp-lcnet_x1_0_doc_ori.onnx）:
 - PP-LCNet_x1_0_doc_ori — Apache-2.0, PaddlePaddle
 - pp-lcnet_x1_0_doc_ori.onnx（ONNX 変換物）— Apache-2.0, GreatV/oar-ocr
+
+見積書・請求書 PDF 用日本語フォント（quotations/assets/fonts/）:
+- BIZ UDGothic (BIZUDGothic-Regular.ttf, BIZUDGothic-Bold.ttf) — SIL Open Font License 1.1, Copyright 2022 The BIZ UDGothic Project Authors (https://github.com/googlefonts/morisawa-biz-ud-mincho). ライセンス全文は quotations/assets/fonts/OFL.txt を参照。
+
+帳票 PDF 生成ライブラリ（requirements.txt）:
+- ReportLab 5.1.3 — BSD-3-Clause, Copyright (c) 2000-2024, ReportLab Inc.

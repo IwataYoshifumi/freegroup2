@@ -39,9 +39,26 @@ def _expects_json(request) -> bool:
 def csrf_failure(request, reason=""):
     """CSRF 検証失敗時に素の 403 を出さず、案内付きリダイレクトまたは 403 JSON を返す。
 
+    公開発注確認ページ（/q/ 配下）ではログイン画面や社内トップへ飛ばさず、
+    公開ページ専用の案内画面を HTTP 403 で返す。
     失敗理由（reason）は画面にも JSON にも露出させない。
     django.security.csrf の WARNING ログは CsrfViewMiddleware 側で従来どおり出力される。
     """
+    if request.path.startswith("/q/"):
+        from quotations.views.public_views import render_public_csrf_failure
+
+        parts = [p for p in request.path.split("/") if p]
+        token = parts[1] if len(parts) >= 2 and parts[0] == "q" else ""
+        response = render_public_csrf_failure(request, token=token)
+        csrf_logger.warning(
+            "Forbidden (%s): %s",
+            reason,
+            request.path,
+            extra={"status_code": response.status_code, "request": request},
+        )
+        response._has_been_logged = True
+        return response
+
     if _expects_json(request):
         return JsonResponse(
             {

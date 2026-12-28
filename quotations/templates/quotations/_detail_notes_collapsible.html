@@ -1,0 +1,25 @@
+<div class="app-collapsible is-open qt-detail-collapsible qt-detail-collapsible--indented">
+  <button type="button"
+          class="app-collapsible__header"
+          data-action="toggle-collapsible"
+          aria-expanded="true">
+    <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+    <span>備考（社外向け）</span>
+  </button>
+  <div class="app-collapsible-body">
+    <div class="app-detail-value qt-detail-collapsible__text">{{ note_text|default:"-" }}</div>
+  </div>
+</div>
+
+<div class="app-collapsible is-open qt-detail-collapsible qt-detail-collapsible--indented">
+  <button type="button"
+          class="app-collapsible__header"
+          data-action="toggle-collapsible"
+          aria-expanded="true">
+    <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+    <span>社内メモ</span>
+  </button>
+  <div class="app-collapsible-body">
+    <div class="app-detail-value qt-detail-collapsible__text">{{ memo_text|default:"-" }}</div>
+  </div>
+</div>

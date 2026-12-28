@@ -3,7 +3,7 @@ from urllib.parse import quote
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -25,7 +25,14 @@ from attachments.permissions import (
     can_edit_attachment,
     can_view_attachment,
 )
-from attachments.services import delete_attachment
+from attachments.services import (
+    delete_attachment,
+    ensure_attachment_not_archived,
+    ensure_attachment_target_not_archived,
+    lock_and_ensure_attachment_target_not_archived,
+)
+from common.archive import format_validation_error
+from common.urls import resolve_safe_next_url
 from back_navigator.back_navigator import BackNavigator
 from deals.models import Deal
 from deals.permissions import can_edit_deal
@@ -52,21 +59,40 @@ class ProtectedFileDownloadView(LoginRequiredMixin, PermissionRequiredMixin, Vie
 
     def get(self, request, pk, model_name="attachments"):
         model, _permission = get_registry_entry(model_name)
-        obj = get_object_or_404(model, pk=pk)
+        if model is Attachment:
+            qs = model.objects.select_related(
+                "quotation_item__quotation",
+                "quotation",
+                "invoice",
+                "deal",
+                "activity",
+            )
+            obj = get_object_or_404(qs, pk=pk)
+        else:
+            obj = get_object_or_404(model, pk=pk)
 
         if not can_view_attachment(request.user, obj):
             raise PermissionDenied
 
+        import mimetypes
         from pathlib import Path
         quoted_filename = quote(obj.original_filename)
         ext = Path(obj.original_filename).suffix
         ascii_fallback = f"attachment{ext}"
+        mime_type, _ = mimetypes.guess_type(obj.original_filename)
+        allow_inline = (
+            request.GET.get("inline") == "1"
+            and mime_type is not None
+            and (mime_type == "application/pdf" or mime_type.startswith("image/"))
+        )
+        disposition_type = "inline" if allow_inline else "attachment"
         response = FileResponse(
             obj.file.open("rb"),
-            as_attachment=True,
+            as_attachment=not allow_inline,
+            content_type=mime_type or "application/octet-stream",
         )
         response["Content-Disposition"] = (
-            f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quoted_filename}'
+            f'{disposition_type}; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quoted_filename}'
         )
         return response
 
@@ -79,10 +105,30 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         deal_id = request.POST.get("deal_id") or request.GET.get("deal_id")
         activity_id = request.POST.get("activity_id") or request.GET.get("activity_id")
+        quotation_id = request.POST.get("quotation_id") or request.GET.get("quotation_id")
+        invoice_id = request.POST.get("invoice_id") or request.GET.get("invoice_id")
+        quotation_item_id = (
+            request.POST.get("quotation_item_id") or request.GET.get("quotation_item_id")
+        )
+
+        provided = [
+            x
+            for x in (deal_id, activity_id, quotation_id, invoice_id, quotation_item_id)
+            if x
+        ]
+        redirect_url = reverse("home")
+        if len(provided) == 0:
+            messages.error(request, "添付先の案件・活動・帳票・見積項目が指定されていません。")
+            return redirect(redirect_url)
+        if len(provided) > 1:
+            messages.error(request, "添付先は 1 つだけ指定してください。")
+            return redirect(redirect_url)
 
         deal = None
         activity = None
-        redirect_url = reverse("home")
+        quotation = None
+        invoice = None
+        quotation_item = None
 
         if deal_id:
             deal = get_object_or_404(Deal, pk=deal_id)
@@ -94,13 +140,48 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             if not can_edit_activity(request.user, activity):
                 raise PermissionDenied
             redirect_url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})
-        else:
-            messages.error(request, "添付先の案件または活動が指定されていません。")
-            return redirect(redirect_url)
+        elif quotation_id:
+            from quotations.models import Quotation
+            from quotations.permissions import can_edit_quotation
 
-        next_url = request.POST.get("next") or request.GET.get("next")
-        if next_url:
-            redirect_url = next_url
+            quotation = get_object_or_404(Quotation, pk=quotation_id)
+            if not can_edit_quotation(request.user, quotation):
+                raise PermissionDenied
+            redirect_url = reverse("quotations:quotation_detail", kwargs={"pk": quotation.pk})
+        elif invoice_id:
+            from quotations.models import Invoice
+            from quotations.permissions import can_edit_invoice
+
+            invoice = get_object_or_404(Invoice, pk=invoice_id)
+            if not can_edit_invoice(request.user, invoice):
+                raise PermissionDenied
+            redirect_url = reverse("quotations:invoice_detail", kwargs={"pk": invoice.pk})
+        elif quotation_item_id:
+            from quotations.models import QuotationItem
+            from quotations.permissions import can_edit_quotation
+
+            probe = get_object_or_404(QuotationItem, pk=quotation_item_id)
+            if not can_edit_quotation(request.user, probe.quotation):
+                raise PermissionDenied
+            if probe.item_type != "heading":
+                messages.error(request, "見積項目に添付できるのは見出し行だけです。")
+                return redirect(request.POST.get("next") or request.GET.get("next") or redirect_url)
+            quotation_item = probe
+            redirect_url = reverse("quotations:quotation_detail", kwargs={"pk": quotation_item.quotation_id})
+
+        redirect_url = resolve_safe_next_url(request, redirect_url)
+
+        try:
+            ensure_attachment_target_not_archived(
+                deal=deal,
+                activity=activity,
+                quotation=quotation,
+                invoice=invoice,
+                quotation_item=quotation_item,
+            )
+        except ValidationError as exc:
+            messages.error(request, format_validation_error(exc))
+            return redirect(redirect_url)
 
         files = request.FILES.getlist("files") or request.FILES.getlist("file")
         if not files:
@@ -126,6 +207,36 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
         created_attachments = []
         try:
             with transaction.atomic():
+                lock_and_ensure_attachment_target_not_archived(
+                    deal_id=deal.pk if deal else None,
+                    activity_id=activity.pk if activity else None,
+                    quotation_id=quotation.pk if quotation else None,
+                    invoice_id=invoice.pk if invoice else None,
+                    quotation_item_id=quotation_item_id or None,
+                )
+                if quotation_item_id:
+                    from quotations.models import Quotation, QuotationItem
+
+                    locked_q = Quotation.objects.select_for_update(of=("self",)).get(
+                        pk=quotation_item.quotation_id
+                    )
+                    quotation_item = QuotationItem.objects.filter(
+                        pk=quotation_item_id, quotation=locked_q
+                    ).first()
+                    if quotation_item is None or quotation_item.item_type != "heading":
+                        raise ValueError("添付先の見出し行が見つからないか種別が変更されています。")
+
+                if deal:
+                    target_type, target_id = "deal", str(deal.id)
+                elif activity:
+                    target_type, target_id = "activity", str(activity.id)
+                elif quotation:
+                    target_type, target_id = "quotation", str(quotation.id)
+                elif invoice:
+                    target_type, target_id = "invoice", str(invoice.id)
+                else:
+                    target_type, target_id = "quotation_item", str(quotation_item.id)
+
                 for f in files:
                     attachment = Attachment(
                         file=f,
@@ -135,13 +246,17 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     )
                     if deal:
                         attachment.deal = deal
-                    if activity:
+                    elif activity:
                         attachment.activity = activity
+                    elif quotation:
+                        attachment.quotation = quotation
+                    elif invoice:
+                        attachment.invoice = invoice
+                    elif quotation_item:
+                        attachment.quotation_item = quotation_item
                     attachment.save()
                     created_attachments.append(attachment)
 
-                    target_type = "deal" if deal else "activity"
-                    target_id = str(deal.id) if deal else str(activity.id)
                     ActionLog.record(
                         user=request.user,
                         action="attachment_uploaded",
@@ -153,7 +268,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                         },
                     )
         except Exception as e:
-            messages.error(request, f"ファイルのアップロード中にエラーが発生しました: {e}")
+            messages.error(request, f"ファイルのアップロード中にエラーが発生しました: {format_validation_error(e)}")
             return redirect(redirect_url)
 
         if len(created_attachments) == 1:
@@ -176,14 +291,19 @@ class AttachmentDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return super().dispatch(request, *args, **kwargs)
 
     def get_redirect_url(self):
-        next_url = self.request.POST.get("next") or self.request.GET.get("next")
-        if next_url:
-            return next_url
         if self.attachment.deal_id:
-            return reverse("deals:deal_detail", kwargs={"pk": self.attachment.deal_id})
+            fallback = reverse("deals:deal_detail", kwargs={"pk": self.attachment.deal_id})
         elif self.attachment.activity_id:
-            return reverse("activities:activity_detail", kwargs={"pk": self.attachment.activity_id})
-        return reverse("home")
+            fallback = reverse("activities:activity_detail", kwargs={"pk": self.attachment.activity_id})
+        elif self.attachment.quotation_id:
+            fallback = reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_id})
+        elif self.attachment.invoice_id:
+            fallback = reverse("quotations:invoice_detail", kwargs={"pk": self.attachment.invoice_id})
+        elif self.attachment.quotation_item_id:
+            fallback = reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_item.quotation_id})
+        else:
+            fallback = reverse("home")
+        return resolve_safe_next_url(self.request, fallback)
 
     def get(self, request, *args, **kwargs):
         return render(
@@ -198,8 +318,11 @@ class AttachmentDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         redirect_url = self.get_redirect_url()
         filename = self.attachment.original_filename
-        delete_attachment(self.attachment, user=request.user)
-        messages.success(request, f"ファイル「{filename}」を削除しました。")
+        try:
+            delete_attachment(self.attachment, user=request.user)
+            messages.success(request, f"ファイル「{filename}」を削除しました。")
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
         return redirect(redirect_url)
 
 class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View):
@@ -218,6 +341,32 @@ class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View
             or request.content_type == "application/json"
         )
 
+        try:
+            with transaction.atomic():
+                lock_and_ensure_attachment_target_not_archived(
+                    deal_id=attachment.deal_id,
+                    activity_id=attachment.activity_id,
+                    quotation_id=attachment.quotation_id,
+                    invoice_id=attachment.invoice_id,
+                    quotation_item_id=attachment.quotation_item_id,
+                )
+        except ValidationError as exc:
+            msg = format_validation_error(exc)
+            if is_ajax:
+                return JsonResponse({"status": "error", "message": msg}, status=400)
+            messages.error(request, msg)
+            if attachment.deal_id:
+                return redirect("deals:deal_detail", pk=attachment.deal_id)
+            if attachment.activity_id:
+                return redirect("activities:activity_detail", pk=attachment.activity_id)
+            if attachment.quotation_id:
+                return redirect("quotations:quotation_detail", pk=attachment.quotation_id)
+            if attachment.invoice_id:
+                return redirect("quotations:invoice_detail", pk=attachment.invoice_id)
+            if attachment.quotation_item_id:
+                return redirect("quotations:quotation_detail", pk=attachment.quotation_item.quotation_id)
+            return redirect("home")
+
         form = AttachmentMemoUpdateForm(request.POST, instance=attachment)
         if form.is_valid():
             form.save()
@@ -233,5 +382,11 @@ class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View
             return redirect("deals:deal_detail", pk=attachment.deal_id)
         elif attachment.activity_id:
             return redirect("activities:activity_detail", pk=attachment.activity_id)
+        elif attachment.quotation_id:
+            return redirect("quotations:quotation_detail", pk=attachment.quotation_id)
+        elif attachment.invoice_id:
+            return redirect("quotations:invoice_detail", pk=attachment.invoice_id)
+        elif attachment.quotation_item_id:
+            return redirect("quotations:quotation_detail", pk=attachment.quotation_item.quotation_id)
         return redirect("home")
 

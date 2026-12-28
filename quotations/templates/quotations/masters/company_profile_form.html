@@ -1,0 +1,133 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}自社設定 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 880px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">自社設定</h1>
+      <p style="font-size: 13px; color: var(--app-muted, #64748b); margin: 4px 0 0;">
+        見積書・請求書の発行者情報・印影・端数処理・採番接頭辞を設定します。
+      </p>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% url 'quotations:bank_account_list' as bank_list_url %}
+      <a href="{% append_back_url bank_list_url back %}" class="app-btn app-btn--secondary">自社口座を管理</a>
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% if email_missing_warning %}
+    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+      Web 受注の通知先がない場合があります（自社設定のメールアドレスが空です）。
+    </div>
+  {% endif %}
+
+  <section class="app-card" style="padding: 20px;">
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+        {% for field in form %}
+          <div class="app-field" {% if field.name == 'quotation_default_note' or field.name == 'invoice_default_note' or field.name == 'email_signature' or field.name == 'address' %}style="grid-column: 1 / -1;"{% endif %}>
+            <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {% if field.name == 'logo' %}
+              <div class="js-image-field-wrap" style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px;">
+                <div style="height: 110px; box-sizing: border-box; min-width: 110px; max-width: 240px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; display: inline-flex; align-items: center; justify-content: center;">
+                  <img
+                    class="js-image-preview"
+                    src="{% if profile.logo %}{% url 'quotations:company_profile_image' kind='logo' %}{% endif %}"
+                    alt="ロゴ"
+                    style="max-height: 92px; max-width: 222px; width: auto; height: auto; object-fit: contain; {% if profile.logo %}display: block;{% else %}display: none;{% endif %}"
+                  >
+                  <span class="js-image-empty" style="font-size: 14px; color: var(--app-muted, #64748b); {% if profile.logo %}display: none;{% else %}display: inline;{% endif %}">未登録</span>
+                </div>
+                <div style="min-height: 26px; display: flex; align-items: center;">
+                  {% if profile.logo %}
+                    <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--app-text, #1e293b); cursor: pointer;">
+                      <input type="checkbox" name="{{ field.html_name }}-clear" id="{{ field.html_name }}-clear_id" class="js-image-clear-checkbox">
+                      <span>画像を削除する</span>
+                    </label>
+                  {% endif %}
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; width: 100%;">
+                  <span style="font-size: 14px; font-weight: 600; color: var(--app-text, #1e293b); flex-shrink: 0; line-height: 1.2;">変更:</span>
+                  <input type="file" name="{{ field.html_name }}" accept="image/*" id="{{ field.id_for_label }}" class="app-input js-image-file-input" style="margin: 0;">
+                </div>
+              </div>
+            {% elif field.name == 'seal_image' %}
+              <div class="js-image-field-wrap" style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px;">
+                <div style="width: 110px; height: 110px; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; display: inline-flex; align-items: center; justify-content: center;">
+                  <img
+                    class="js-image-preview"
+                    src="{% if profile.seal_image %}{% url 'quotations:company_profile_image' kind='seal' %}{% endif %}"
+                    alt="角印"
+                    style="max-width: 92px; max-height: 92px; width: auto; height: auto; object-fit: contain; {% if profile.seal_image %}display: block;{% else %}display: none;{% endif %}"
+                  >
+                  <span class="js-image-empty" style="font-size: 14px; color: var(--app-muted, #64748b); {% if profile.seal_image %}display: none;{% else %}display: inline;{% endif %}">未登録</span>
+                </div>
+                <div style="min-height: 26px; display: flex; align-items: center;">
+                  {% if profile.seal_image %}
+                    <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--app-text, #1e293b); cursor: pointer;">
+                      <input type="checkbox" name="{{ field.html_name }}-clear" id="{{ field.html_name }}-clear_id" class="js-image-clear-checkbox">
+                      <span>画像を削除する</span>
+                    </label>
+                  {% endif %}
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; width: 100%;">
+                  <span style="font-size: 14px; font-weight: 600; color: var(--app-text, #1e293b); flex-shrink: 0; line-height: 1.2;">変更:</span>
+                  <input type="file" name="{{ field.html_name }}" accept="image/*" id="{{ field.id_for_label }}" class="app-input js-image-file-input" style="margin: 0;">
+                </div>
+              </div>
+            {% else %}
+              {{ field }}
+            {% endif %}
+            {% if field.errors %}
+              <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">
+                {{ field.errors }}
+              </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="submit" class="app-btn app-btn--primary">保存する</button>
+      </div>
+    </form>
+  </section>
+</div>
+<script>
+(function () {
+  document.querySelectorAll(".js-image-file-input").forEach(function (input) {
+    input.addEventListener("change", function () {
+      const wrap = input.closest(".js-image-field-wrap");
+      if (!wrap) return;
+      const preview = wrap.querySelector(".js-image-preview");
+      const emptyLabel = wrap.querySelector(".js-image-empty");
+      const clearCb = wrap.querySelector(".js-image-clear-checkbox");
+      const file = input.files && input.files[0];
+      if (!file || !preview) return;
+      if (preview.dataset.objectUrl) {
+        URL.revokeObjectURL(preview.dataset.objectUrl);
+      }
+      const objectUrl = URL.createObjectURL(file);
+      preview.dataset.objectUrl = objectUrl;
+      preview.src = objectUrl;
+      preview.style.display = "block";
+      if (emptyLabel) emptyLabel.style.display = "none";
+      if (clearCb) clearCb.checked = false;
+    });
+  });
+})();
+</script>
+{% endblock %}

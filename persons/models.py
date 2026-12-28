@@ -157,6 +157,13 @@ class Person(models.Model):
             previous_person=self,
         )
 
+        # 3. 見積書・請求書の相手先担当者付け替え（previous_person に self を記録、§12.4）
+        from quotations.services.merge_transfer import (
+            transfer_quotations_and_invoices_for_person,
+        )
+
+        transfer_quotations_and_invoices_for_person(self, surviving_person)
+
     def mark_as_merged(self, surviving_person):
         """自身の状態遷移：merged 化（仕様書 §10.4.1）。
 

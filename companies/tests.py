@@ -480,9 +480,9 @@ class CompanyViewTests(TestCase):
         self.assertContains(resp, 'title="会社を編集"')
         self.assertContains(resp, 'title="アーカイブ"')
 
-        # 4. 上部アクション導線（新規案件・活動記録）の存在
+        # 4. 上部アクション導線（新規案件・新規活動報告）の存在
         self.assertContains(resp, "新規案件")
-        self.assertContains(resp, "活動記録")
+        self.assertContains(resp, "新規活動報告")
 
         # 5. 電話番号の成型フォーマット表示（81561424300 -> 0561-42-4300）
         self.assertContains(resp, "0561-42-4300")
@@ -518,6 +518,43 @@ class CompanyViewTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         self.company.refresh_from_db()
         self.assertEqual(self.company.status, Company.Status.ARCHIVED)
+
+    def test_company_unarchive_view_and_permissions(self):
+        """アーカイブ済み会社の解除（権限拒否・有効復帰・ActionLog・詳細画面）を検証。"""
+        from actionlogs.models import ActionLog
+
+        self.company.status = Company.Status.ARCHIVED
+        self.company.save(update_fields=["status"])
+
+        unarchive_url = reverse(
+            "companies:company_unarchive", kwargs={"pk": self.company.pk}
+        )
+        detail_url = reverse(
+            "companies:company_detail", kwargs={"pk": self.company.pk}
+        )
+
+        # 権限なしユーザーは 403
+        no_perm_user = get_user_model().objects.create_user(
+            username="comp_no_perm", password="password"
+        )
+        self.client.login(username="comp_no_perm", password="password")
+        res_denied = self.client.post(unarchive_url)
+        self.assertEqual(res_denied.status_code, 403)
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.status, Company.Status.ARCHIVED)
+
+        # 権限ありユーザーで解除 → ACTIVE に戻り、操作ログ記録・詳細へ戻る
+        self.client.login(username="comp_user", password="password")
+        res_ok = self.client.post(unarchive_url, follow=True)
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertRedirects(res_ok, detail_url)
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.status, Company.Status.ACTIVE)
+        self.assertTrue(
+            ActionLog.objects.filter(
+                action="company_unarchived", object_id=str(self.company.id)
+            ).exists()
+        )
 
     def test_company_duplicate_candidate_list_and_permissions(self):
         # 権限なしユーザー
@@ -1028,9 +1065,9 @@ class CompanyDetailActionButtonsTests(TestCase):
         pattern_deal = rf'href="({re.escape(deal_create_base)}\?company={self.company.pk}&amp;back_stack=[^"]+|{re.escape(deal_create_base)}\?company={self.company.pk}&back_stack=[^"]+)"\s+class="app-btn app-btn--primary app-btn--sm">\s*新規案件\s*</a>'
         self.assertRegex(html, pattern_deal)
 
-        # 2. 活動記録ボタンの存在および app-btn--primary クラス検証（「＋」なし）
+        # 2. 新規活動報告ボタンの存在および app-btn--primary クラス検証（「＋」なし）
         act_create_base = reverse("activities:activity_create")
-        pattern_act = rf'href="({re.escape(act_create_base)}\?company={self.company.pk}&amp;back_stack=[^"]+|{re.escape(act_create_base)}\?company={self.company.pk}&back_stack=[^"]+)"\s+class="app-btn app-btn--primary app-btn--sm">\s*活動記録\s*</a>'
+        pattern_act = rf'href="({re.escape(act_create_base)}\?company={self.company.pk}&amp;back_stack=[^"]+|{re.escape(act_create_base)}\?company={self.company.pk}&back_stack=[^"]+)"\s+class="app-btn app-btn--primary app-btn--sm">\s*新規活動報告\s*</a>'
         self.assertRegex(html, pattern_act)
 
     def test_company_detail_table_links_have_back_stack(self):

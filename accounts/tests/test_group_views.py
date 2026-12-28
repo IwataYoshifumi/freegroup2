@@ -50,11 +50,12 @@ class GroupListTests(TestCase):
     def test_lists_all_groups(self):
         resp = self.client.get(reverse("accounts:group_list"))
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(len(resp.context["groups_info"]), 25)
+        self.assertEqual(len(resp.context["groups_info"]), 28)
         self.assertContains(resp, "person_admin")
         self.assertContains(resp, "card_viewer")
         self.assertContains(resp, "deal_admin")
         self.assertContains(resp, "company_viewer")
+        self.assertContains(resp, "document_admin")
 
     def test_admin_group_flagged(self):
         resp = self.client.get(reverse("accounts:group_list"))

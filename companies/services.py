@@ -412,8 +412,13 @@ def execute_company_merge(surviving_company: Company, target_companies: list[Com
     now = timezone.now()
 
     with transaction.atomic():
+        from quotations.services.merge_transfer import (
+            transfer_quotations_and_invoices_for_company,
+        )
+
         for comp in target_companies:
             comp.transfer_contacts_to_company(surviving_company)
+            transfer_quotations_and_invoices_for_company(comp, surviving_company)
 
         # マージセット内の pending ペアを 'merged' に更新
         merged_ids = list(

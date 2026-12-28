@@ -8,7 +8,7 @@
   <div class="app-page-header">
     <div>
       <div style="font-size:13px; color:var(--app-muted); margin-bottom:4px;">
-        活動: <strong>{{ activity }}</strong>
+        活動報告: <strong>{{ activity }}</strong>
         {% if activity.deal %}
           / 案件: <a href="{% url 'deals:deal_detail' pk=activity.deal.id %}">{{ activity.deal.name }}</a>
         {% endif %}
@@ -273,14 +273,14 @@
   {% if is_wizard %}
     <div class="app-card" style="margin-top:24px; padding:16px 20px; background:var(--app-bg-subtle, #f8fafc); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
       <div style="font-size:13px; color:var(--app-muted);">
-        参加者の追加・設定が完了したら「設定を完了して活動詳細へ」を押してください。後からいつでも変更できます。
+        参加者の追加・設定が完了したら「設定を完了して活動報告詳細へ」を押してください。後からいつでも変更できます。
       </div>
       <div style="display:flex; gap:12px; align-items:center;">
         <a href="{{ activity_detail_url }}" class="app-btn app-btn--ghost">
           今回はスキップして完了
         </a>
         <a href="{{ activity_detail_url }}" class="app-btn app-btn--primary">
-          設定を完了して活動詳細へ
+          設定を完了して活動報告詳細へ
         </a>
       </div>
     </div>

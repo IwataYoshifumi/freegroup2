@@ -1,0 +1,17 @@
+<div>{{ row.summary|default:"-" }}</div>
+{% if row.detail_items %}
+  <details class="qt-history-details">
+    <summary class="qt-history-details__summary">
+      <span class="qt-history-details__icon" aria-hidden="true">▶</span>
+      <span>受付内容</span>
+    </summary>
+    <dl class="qt-history-details__grid">
+      {% for label, value in row.detail_items %}
+        <div class="qt-history-details__item">
+          <dt class="qt-history-details__label">{{ label }}</dt>
+          <dd class="qt-history-details__value">{{ value }}</dd>
+        </div>
+      {% endfor %}
+    </dl>
+  </details>
+{% endif %}

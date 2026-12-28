@@ -2,16 +2,19 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from actionlogs.models import ActionLog
-from activities.models import Activity, ActivityPerson
+from activities.models import Activity, ActivityPerson, ActivityUser
 from activities.permissions import (
     can_archive_activity,
     can_edit_activity,
     can_view_activity,
     visible_activities_for,
 )
-from deals.models import PersonRole
+from common.archive import ARCHIVED_OPERATION_ERROR, ensure_not_archived
+from deals.models import PersonRole, UserRole
 from deals.services import GroupedPersonDisplay, group_persons_for_display
 from persons.models import Person
+
+ensure_activity_not_archived = ensure_not_archived
 
 
 def get_unfollowed_campaign_persons(campaign):
@@ -62,18 +65,22 @@ def add_activity_person(
     """活動関係者を手動追加する（previous_person の有無を問わず全行で重複チェック、active のみ許可）。"""
     if person is None or person.status != Person.Status.ACTIVE:
         raise ValidationError("有効（通常）状態のパーソン以外は追加できません。")
-    if activity.activity_persons.filter(person=person).exists():
-        raise ValidationError("この相手方はすでに登録されています。")
 
-    activity_person = ActivityPerson(
-        activity=activity,
-        person=person,
-        role=role,
-        memo=memo,
-    )
-    activity_person.full_clean()
-    activity_person.save()
-    return activity_person
+    with transaction.atomic():
+        locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+        ensure_not_archived(locked_activity)
+        if locked_activity.activity_persons.filter(person=person).exists():
+            raise ValidationError("この相手方はすでに登録されています。")
+
+        activity_person = ActivityPerson(
+            activity=locked_activity,
+            person=person,
+            role=role,
+            memo=memo,
+        )
+        activity_person.full_clean()
+        activity_person.save()
+        return activity_person
 
 
 def delete_activity_person(activity_or_row, person_or_user=None, user=None) -> int:
@@ -89,10 +96,42 @@ def delete_activity_person(activity_or_row, person_or_user=None, user=None) -> i
         person_id = person_or_user.id if isinstance(person_or_user, Person) else person_or_user
 
     with transaction.atomic():
-        rows = list(activity.activity_persons.filter(person_id=person_id))
+        locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+        ensure_not_archived(locked_activity)
+        rows = list(locked_activity.activity_persons.filter(person_id=person_id))
         for row in rows:
             row.delete()
         return len(rows)
+
+
+def add_activity_user(
+    activity: Activity,
+    user_obj,
+    role: str = UserRole.SUPPORT,
+    memo: str = "",
+) -> ActivityUser:
+    """活動の社内同席者を追加する（ロック後にアーカイブ状態を再確認）。"""
+    with transaction.atomic():
+        locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+        ensure_not_archived(locked_activity)
+        activity_user = ActivityUser(
+            activity=locked_activity,
+            user=user_obj,
+            role=role,
+            memo=memo,
+        )
+        activity_user.full_clean()
+        activity_user.save()
+        return activity_user
+
+
+def delete_activity_user(activity: Activity, user_rel_id) -> int:
+    """活動の社内同席者を削除する（ロック後にアーカイブ状態を再確認）。"""
+    with transaction.atomic():
+        locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
+        ensure_not_archived(locked_activity)
+        deleted_count, _ = locked_activity.activity_users.filter(pk=user_rel_id).delete()
+        return deleted_count
 
 
 def archive_activity(activity: Activity, user) -> Activity:
@@ -104,6 +143,22 @@ def archive_activity(activity: Activity, user) -> Activity:
         ActionLog.record(
             user=user,
             action="activity_archived",
+            content_object=activity,
+            object_repr=str(activity),
+            data={"activity_id": str(activity.id)},
+        )
+        return activity
+
+
+def unarchive_activity(activity: Activity, user) -> Activity:
+    """活動記録のアーカイブを解除する（archive_activity と対）。"""
+    with transaction.atomic():
+        activity.is_archived = False
+        activity.save(update_fields=["is_archived", "updated_at"])
+
+        ActionLog.record(
+            user=user,
+            action="activity_unarchived",
             content_object=activity,
             object_repr=str(activity),
             data={"activity_id": str(activity.id)},

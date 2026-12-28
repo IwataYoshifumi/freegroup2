@@ -1,0 +1,21 @@
+{% if status == 'draft' or tax_breakdown or can_view_cost and cost_info %}
+  <div class="app-doc-totals-notes">
+    {% if status == 'draft' or can_view_cost and cost_info %}
+      <div class="app-doc-totals-notes-left">
+        {% if status == 'draft' %}
+          <span>※ 下書きのため参考集計です。</span>
+        {% endif %}
+        {% if can_view_cost and cost_info %}
+          <span>原価未入力の明細（諸経費行除く）: {{ cost_info.missing_cost_count }} 行</span>
+        {% endif %}
+      </div>
+    {% endif %}
+    {% if tax_breakdown %}
+      <div class="app-doc-totals-breakdown">
+        {% for tb in tax_breakdown %}
+          <span>{{ tb.label }}対象 {{ tb.taxable_display }}（税 {{ tb.tax_display }}）</span>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+{% endif %}

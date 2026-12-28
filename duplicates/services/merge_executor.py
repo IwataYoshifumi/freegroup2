@@ -505,6 +505,13 @@ def Execute_Merge_Undo(merge_log, form, user):
             ActivityPerson, "activity_id", surviving_person, merged_person
         )
 
+        # 手順 4c (見積書DB 仕様書 §12.4): 見積書・請求書の相手先担当者を 1 段階復元
+        from quotations.services.merge_transfer import (  # 循環 import を避けるため遅延 import
+            restore_quotations_and_invoices_for_person_undo,
+        )
+
+        restore_quotations_and_invoices_for_person_undo(surviving_person, merged_person)
+
         # 手順 5: merged_person を active 化
         merged_person.mark_as_active()
 

@@ -1,0 +1,196 @@
+{% extends "quotations/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}請求書一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width: 1120px; margin-left: 0; margin-right: auto; width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">請求書一覧</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% if can_create %}
+        {% url 'quotations:invoice_create' as create_url %}
+        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規請求書</a>
+      {% endif %}
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+    <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+      <input type="hidden" name="filter_submitted" value="1">
+      <div>
+        <label style="display: block; font-size: 12px;">検索（番号・件名・会社・案件）</label>
+        <input type="text" name="q" value="{{ current_q }}" class="app-input" placeholder="キーワード">
+      </div>
+      <div class="js-status-filter-wrap" style="position: relative;">
+        <label style="display: block; font-size: 12px;">状態</label>
+        <button type="button"
+                class="app-input js-status-filter-toggle"
+                aria-expanded="false"
+                style="display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 160px; background: #fff; cursor: pointer; text-align: left;">
+          <span class="js-status-filter-summary">状態: {% if selected_status_count == 0 %}すべて{% else %}{{ selected_status_count }}件選択{% endif %}</span>
+          <span aria-hidden="true">▼</span>
+        </button>
+        <div class="js-status-filter-dropdown"
+             hidden
+             style="position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; min-width: 220px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 8px 12px;">
+          {% for val, label in status_choices %}
+            <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; cursor: pointer; white-space: nowrap;">
+              <input type="checkbox" name="status" value="{{ val }}" class="js-status-checkbox" {% if val in checked_statuses %}checked{% endif %}>
+              <span>{{ label }}</span>
+            </label>
+          {% endfor %}
+          <div style="border-top: 1px solid var(--app-border, #cbd5e1); margin: 6px 0;"></div>
+          <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; cursor: pointer; white-space: nowrap;">
+            <input type="checkbox" name="include_archived" value="1" {% if include_archived %}checked{% endif %}>
+            <i class="bi bi-archive-fill" aria-hidden="true" style="color: var(--app-text, #0f172a);"></i>
+            <span>アーカイブ済みも含める</span>
+          </label>
+        </div>
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">案件</label>
+        <select name="deal_filter" class="app-select app-input">
+          <option value="">すべて</option>
+          <option value="assigned" {% if current_deal_filter == 'assigned' %}selected{% endif %}>案件あり</option>
+          <option value="none" {% if current_deal_filter == 'none' %}selected{% endif %}>案件なし</option>
+        </select>
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">請求日（開始）</label>
+        <input type="date" name="date_from" value="{{ current_date_from }}" class="app-input app-input--date">
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">請求日（終了）</label>
+        <input type="date" name="date_to" value="{{ current_date_to }}" class="app-input app-input--date">
+      </div>
+      <div>
+        <label style="display: block; font-size: 12px;">並び替え</label>
+        <select name="sort" class="app-select app-input">
+          <option value="-issued_on" {% if current_sort == '-issued_on' %}selected{% endif %}>請求日が新しい順</option>
+          <option value="issued_on" {% if current_sort == 'issued_on' %}selected{% endif %}>請求日が古い順</option>
+          <option value="due_on" {% if current_sort == 'due_on' %}selected{% endif %}>支払期限が近い順</option>
+          <option value="-due_on" {% if current_sort == '-due_on' %}selected{% endif %}>支払期限が遠い順</option>
+          <option value="-total" {% if current_sort == '-total' %}selected{% endif %}>金額が高い順</option>
+          <option value="total" {% if current_sort == 'total' %}selected{% endif %}>金額が低い順</option>
+          <option value="-updated_at" {% if current_sort == '-updated_at' %}selected{% endif %}>更新が新しい順</option>
+          <option value="-number" {% if current_sort == '-number' %}selected{% endif %}>請求番号の降順</option>
+          <option value="number" {% if current_sort == 'number' %}selected{% endif %}>請求番号の昇順</option>
+        </select>
+      </div>
+      <button type="submit" class="app-btn app-btn--primary">絞り込む</button>
+    </form>
+  </section>
+
+  <section class="app-card" style="padding: 16px;">
+    <div class="app-table-wrapper">
+      <table class="app-table" style="width: 100%;">
+        <thead>
+          <tr>
+            <th style="width: 72px; text-align: left;">操作</th>
+            <th>請求番号</th>
+            <th>状態</th>
+            <th>件名</th>
+            <th>宛先</th>
+            <th>案件</th>
+            <th>請求日</th>
+            <th>支払期限</th>
+            <th style="text-align: right;">税込合計</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for inv in invoices %}
+            <tr>
+              <td style="text-align: left; white-space: nowrap;">
+                {% include "quotations/_invoice_row_menu.html" with invoice=inv back=back %}
+              </td>
+              <td style="white-space: nowrap;">
+                {% url 'quotations:invoice_detail' pk=inv.pk as detail_url %}
+                <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ inv.number }}</a>
+              </td>
+              <td style="white-space: nowrap;">
+                <span class="app-badge" style="{{ inv.status_badge_style }}">{{ inv.display_status }}</span>
+                {% if inv.is_archived %}
+                  <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
+                {% endif %}
+              </td>
+              <td>
+                {% url 'quotations:invoice_detail' pk=inv.pk as detail_url %}
+                <a href="{% append_back_url detail_url back %}">{{ inv.title }}</a>
+              </td>
+              <td>{{ inv.display_recipient|default:"-" }}</td>
+              <td>
+                {% if inv.deal_id %}
+                  {% if inv.deal_id in visible_deal_ids %}
+                    {% url 'deals:deal_detail' pk=inv.deal_id as deal_url %}
+                    <a href="{% append_back_url deal_url back %}">{{ inv.deal.name }}</a>
+                  {% else %}
+                    {{ inv.deal.name }}
+                  {% endif %}
+                {% else %}
+                  <span style="color: var(--app-muted, #64748b);">案件なし</span>
+                {% endif %}
+              </td>
+              <td style="white-space: nowrap;">{{ inv.issued_on|date:"Y-m-d" }}</td>
+              <td style="white-space: nowrap;">{{ inv.due_on|date:"Y-m-d"|default:"-" }}</td>
+              <td style="text-align: right; white-space: nowrap;">
+                {% if inv.list_total_info.is_reference %}
+                  <span style="color: var(--app-muted, #64748b);">{{ inv.list_total_info.text }}</span>
+                {% else %}
+                  {{ inv.list_total_info.text }}
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="9" style="text-align: center; color: var(--app-muted, #64748b);">
+                該当する請求書はありません。
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if is_paginated %}
+      {% include "persons/_pagination.html" %}
+    {% endif %}
+  </section>
+</div>
+<script>
+  (function () {
+    document.querySelectorAll('.js-status-filter-wrap').forEach(function (wrap) {
+      var btn = wrap.querySelector('.js-status-filter-toggle');
+      var dd = wrap.querySelector('.js-status-filter-dropdown');
+      var summary = wrap.querySelector('.js-status-filter-summary');
+      var checkboxes = wrap.querySelectorAll('.js-status-checkbox');
+      if (!btn || !dd) return;
+      function updateSummary() {
+        if (!summary) return;
+        var count = 0;
+        checkboxes.forEach(function (cb) { if (cb.checked) count += 1; });
+        summary.textContent = count === 0 ? '状態: すべて' : ('状態: ' + count + '件選択');
+      }
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var willOpen = dd.hidden;
+        dd.hidden = !willOpen;
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
+      checkboxes.forEach(function (cb) {
+        cb.addEventListener('change', updateSummary);
+      });
+      document.addEventListener('click', function (ev) {
+        if (!wrap.contains(ev.target)) {
+          dd.hidden = true;
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      });
+    });
+  })();
+</script>
+{% endblock %}

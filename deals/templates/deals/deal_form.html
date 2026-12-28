@@ -1,12 +1,12 @@
 {% extends "deals/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}案件新規作成 (1/4) 基本情報 — FreeGroup2{% else %}案件編集：{{ form.instance.name }} — FreeGroup2{% endif %}{% endblock %}
+{% block title %}{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}案件新規作成 (1/3) 基本情報 — FreeGroup2{% else %}案件編集：{{ form.instance.name }} — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
   <div class="app-page-header" style="max-width: 840px; margin-left: 0; margin-right: auto; margin-bottom: 16px;">
     <div>
-      <h1>{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}案件新規作成 (1/4) 基本情報{% else %}案件編集：{{ form.instance.name }}{% endif %}</h1>
+      <h1>{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}案件新規作成 (1/3) 基本情報{% else %}案件編集：{{ form.instance.name }}{% endif %}</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
@@ -21,8 +21,6 @@
       <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">2. 社外関係者</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
       <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">3. 社内担当者</span>
-      <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
-      <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">4. 添付ファイル</span>
     </div>
   {% endif %}
 
@@ -181,6 +179,11 @@
           {% if is_create or is_wizard or request.GET.wizard == "1" or not form.instance.pk %}次へ{% else %}保存する{% endif %}
         </button>
       </div>
+      {% if is_create or is_wizard or request.GET.wizard == "1" or not form.instance.pk %}
+        <p style="margin: 10px 0 0; font-size: 14px; color: var(--app-text, #0f172a);">
+          次へ進むと、案件は下書きの状態で保存されます。
+        </p>
+      {% endif %}
     </form>
   </section>
 

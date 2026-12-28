@@ -114,6 +114,7 @@ INSTALLED_APPS = [
     "deals",
     "activities",
     "attachments",
+    "quotations",
     "django_otp",
     "django_otp.plugins.otp_totp",
 ]
@@ -468,4 +469,24 @@ LOGGING = {
 # コンタクトのデフォルト国コード（ISO 3166-1 alpha-2）
 # CSVインポートの country 未入力時、および手動作成フォームの country 初期値に使用
 DEFAULT_CONTACT_COUNTRY = os.getenv("DEFAULT_CONTACT_COUNTRY", "JP")
+
+# ============================================================
+# 見積書DB 設定（明細の最大段数・使用通貨）
+# ============================================================
+_raw_doc_depth = os.getenv("DOCUMENT_ITEM_MAX_DEPTH", "5").strip()
+try:
+    DOCUMENT_ITEM_MAX_DEPTH = int(_raw_doc_depth)
+except ValueError:
+    DOCUMENT_ITEM_MAX_DEPTH = _raw_doc_depth
+
+ENABLED_CURRENCIES = [
+    c.strip().upper()
+    for c in os.getenv("ENABLED_CURRENCIES", "JPY").split(",")
+    if c.strip()
+]
+
+# FreeGroup2 公式ホームページ URL（公開ページ等のリンク先）
+FREEGROUP_HOMEPAGE_URL = os.getenv(
+    "FREEGROUP_HOMEPAGE_URL", "https://v2.freegroup.work/"
+).strip()
 

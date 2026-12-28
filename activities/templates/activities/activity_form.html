@@ -1,12 +1,12 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動記録作成 (1/4) 基本情報 — FreeGroup2{% else %}活動編集 — FreeGroup2{% endif %}{% endblock %}
+{% block title %}{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動報告の作成 (1/4) 基本情報 — FreeGroup2{% else %}活動報告の編集 — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
   <div class="app-page-header" style="max-width: 840px; margin-left: 0; margin-right: auto; margin-bottom: 16px;">
     <div>
-      <h1>{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動記録作成 (1/4) 基本情報{% else %}活動記録の編集{% endif %}</h1>
+      <h1>{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動報告の作成 (1/4) 基本情報{% else %}活動報告の編集{% endif %}</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}

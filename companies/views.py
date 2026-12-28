@@ -7,11 +7,13 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView, UpdateView
 
 from actionlogs.models import ActionLog
 from back_navigator.back_navigator import BackNavigator
+from common.urls import resolve_safe_next_url
 from companies.forms import CompanyForm, CompanyMergeConfirmForm
 from companies.models import Company, CompanyDuplicateCandidate
 from companies.services import execute_company_merge, mark_as_different_company, normalize_website
@@ -156,6 +158,39 @@ class CompanyArchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
         )
         messages.success(request, f"会社「{self.company.organization}」をアーカイブしました。")
         return redirect("companies:company_list")
+
+
+class CompanyUnarchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """会社アーカイブ解除エンドポイント（POST 専用）。"""
+
+    permission_required = "companies.change_company"
+    http_method_names = ["post"]
+
+    def dispatch(self, request, *args, **kwargs):
+        self.company = get_object_or_404(Company, pk=kwargs["pk"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        if self.company.status == Company.Status.ARCHIVED:
+            self.company.status = Company.Status.ACTIVE
+            self.company.save(update_fields=["status", "updated_at"])
+            ActionLog.record(
+                user=request.user,
+                action="company_unarchived",
+                content_object=self.company,
+                data={
+                    "organization": self.company.organization,
+                    "company_id": str(self.company.id),
+                },
+            )
+            messages.success(
+                request, f"会社「{self.company.organization}」のアーカイブを解除しました。"
+            )
+        detail_url = reverse("companies:company_detail", kwargs={"pk": self.company.pk})
+        back_param = (request.POST.get("back_stack") or "").strip()
+        if back_param:
+            return redirect(f"{detail_url}?back_stack={back_param}")
+        return redirect(detail_url)
 
 
 def _build_duplicate_groups():
@@ -580,10 +615,11 @@ class CompanyMergeView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     messages.error(request, "有効な処理対象会社が見つかりませんでした。")
                     return redirect("companies:company_candidate_list")
 
-                next_url = request.POST.get("next")
-                if next_url:
-                    return redirect(next_url)
-                return redirect("companies:company_candidate_list")
+                return redirect(
+                    resolve_safe_next_url(
+                        request, reverse("companies:company_candidate_list")
+                    )
+                )
         except Exception as e:
             messages.error(request, f"処理中にエラーが発生しました: {e}")
             return redirect("companies:company_candidate_list")

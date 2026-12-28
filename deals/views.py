@@ -4,19 +4,22 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
 from django.db.models import OuterRef, Q, Subquery
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import CreateView, DetailView, FormView, ListView, UpdateView
 
 from actionlogs.models import ActionLog
 from activities.models import Activity
 from back_navigator.back_navigator import BackNavigator
+from common.archive import ensure_not_archived, format_validation_error
+from common.urls import resolve_safe_next_url
 from companies.models import Company
 from deals.forms import (
     DealCloseForm,
@@ -39,7 +42,10 @@ from deals.permissions import (
 )
 from deals.services import (
     add_deal_person,
+    apply_won_quotations_to_deal_amount,
     archive_deal,
+    change_deal_stage,
+    ensure_deal_not_archived,
     close_deal,
     create_deal_with_primary_person,
     delete_deal_person,
@@ -47,6 +53,7 @@ from deals.services import (
     group_persons_for_display,
     reassign_deal_owner,
     reassign_deal_primary_person,
+    unarchive_deal,
 )
 from persons.models import Person
 
@@ -240,12 +247,154 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["deal_persons"] = group_persons_for_display(raw_deal_persons)
         context["deal_users"] = deal.deal_users.select_related("user").all()
         context["attachments"] = deal.attachments.select_related("uploaded_by").all()
-        context["can_edit"] = can_edit_deal(self.request.user, deal)
+        context["can_edit"] = can_edit_deal(self.request.user, deal) and not deal.is_archived
         context["can_archive"] = can_archive_deal(self.request.user, deal)
         context["can_reassign_owner"] = can_reassign_deal_owner(self.request.user, deal)
         context["can_reassign_primary_person"] = can_reassign_deal_primary_person(
             self.request.user, deal
         )
+        from quotations.models import InvoiceStatus, QuotationStatus
+        from quotations.permissions import can_view_deal_cost, is_document_admin
+        from quotations.services import (
+            build_deal_invoice_summary,
+            build_deal_quotation_summary,
+        )
+
+        is_doc_admin = is_document_admin(self.request.user)
+        can_view_quotations = self.request.user.has_perm(
+            "quotations.view_quotation"
+        ) or is_doc_admin
+        can_view_invoices = self.request.user.has_perm(
+            "quotations.view_invoice"
+        ) or is_doc_admin
+        can_view_cost_flag = can_view_deal_cost(self.request.user, deal)
+        can_edit_deal_flag = can_edit_deal(self.request.user, deal)
+        can_edit_deal_quotation = is_doc_admin or (
+            self.request.user.has_perm("quotations.change_quotation")
+            and can_edit_deal_flag
+        )
+        can_edit_deal_invoice = is_doc_admin or (
+            self.request.user.has_perm("quotations.change_invoice")
+            and can_edit_deal_flag
+        )
+
+        context["can_create_quotation"] = (
+            not deal.is_archived
+            and can_view_deal(self.request.user, deal)
+            and (
+                self.request.user.has_perm("quotations.add_quotation")
+                or is_doc_admin
+            )
+        )
+        context["can_create_invoice"] = (
+            not deal.is_archived
+            and can_view_deal(self.request.user, deal)
+            and (
+                self.request.user.has_perm("quotations.add_invoice")
+                or is_doc_admin
+            )
+        )
+        context["can_edit_deal"] = can_edit_deal_flag
+        context["open_stage_choices"] = Deal.Stage.active_choices()
+        context["can_change_open_stage"] = (
+            can_edit_deal_flag
+            and not deal.is_archived
+            and self.request.user.has_perm("deals.change_deal")
+            and deal.stage not in {Deal.Stage.WON, Deal.Stage.LOST}
+        )
+        context["can_view_quotations"] = can_view_quotations
+        context["can_view_invoices"] = can_view_invoices
+        context["can_view_deal_cost"] = can_view_cost_flag
+        show_archived_docs = self.request.GET.get("show_archived_docs") == "1"
+        show_cancelled_quotations = (
+            self.request.GET.get("show_cancelled_quotations") == "1"
+        )
+        show_cancelled_invoices = (
+            self.request.GET.get("show_cancelled_invoices") == "1"
+        )
+        context["show_archived_docs"] = show_archived_docs
+        context["show_cancelled_quotations"] = show_cancelled_quotations
+        context["show_cancelled_invoices"] = show_cancelled_invoices
+        has_archived_quotations = False
+        has_archived_invoices = False
+        has_cancelled_quotations = False
+        has_cancelled_invoices = False
+        if can_view_quotations:
+            summary = build_deal_quotation_summary(
+                deal, include_cost=can_view_cost_flag
+            )
+            context["quotation_summary"] = summary
+            has_archived_quotations = any(q.is_archived for q in summary.quotations)
+            has_cancelled_quotations = any(
+                q.status == QuotationStatus.CANCELLED
+                and (show_archived_docs or not q.is_archived)
+                for q in summary.quotations
+            )
+            deal_quotations = [
+                q
+                for q in summary.quotations
+                if (show_archived_docs or not q.is_archived)
+                and (show_cancelled_quotations or q.status != QuotationStatus.CANCELLED)
+            ]
+            for q in deal_quotations:
+                q.can_edit_row = (
+                    not q.is_archived
+                    and q.status == QuotationStatus.DRAFT
+                    and can_edit_deal_quotation
+                )
+            context["deal_quotations"] = deal_quotations
+            context["has_non_jpy_won_quotations"] = any(
+                wt.currency != "JPY" for wt in summary.won_totals
+            )
+        else:
+            context["deal_quotations"] = []
+            context["has_non_jpy_won_quotations"] = False
+        context["has_cancelled_quotations"] = has_cancelled_quotations
+        if can_view_invoices:
+            inv_summary = build_deal_invoice_summary(
+                deal, include_won_comparison=can_view_quotations
+            )
+            context["invoice_summary"] = inv_summary
+            has_archived_invoices = any(inv.is_archived for inv in inv_summary.invoices)
+            has_cancelled_invoices = any(
+                inv.status == InvoiceStatus.CANCELLED
+                and (show_archived_docs or not inv.is_archived)
+                for inv in inv_summary.invoices
+            )
+            deal_invoices = [
+                inv
+                for inv in inv_summary.invoices
+                if (show_archived_docs or not inv.is_archived)
+                and (show_cancelled_invoices or inv.status != InvoiceStatus.CANCELLED)
+            ]
+            for inv in deal_invoices:
+                inv.can_edit_row = (
+                    not inv.is_archived
+                    and inv.status == InvoiceStatus.DRAFT
+                    and can_edit_deal_invoice
+                )
+            context["deal_invoices"] = deal_invoices
+        else:
+            context["deal_invoices"] = []
+        context["has_archived_docs"] = has_archived_quotations or has_archived_invoices
+        context["has_cancelled_invoices"] = has_cancelled_invoices
+        show_apply_quotation_amount = False
+        if context["can_edit_deal"] and not deal.is_archived:
+            q_summary_for_amount = (
+                summary
+                if can_view_quotations
+                else build_deal_quotation_summary(deal, include_cost=False)
+            )
+            jpy_wt = next(
+                (wt for wt in q_summary_for_amount.won_totals if wt.currency == "JPY"),
+                None,
+            )
+            expected_jpy_amount = int(jpy_wt.subtotal) if jpy_wt is not None else 0
+            if deal.amount is None:
+                show_apply_quotation_amount = jpy_wt is not None
+            else:
+                show_apply_quotation_amount = int(deal.amount) != expected_jpy_amount
+        context["show_apply_quotation_amount"] = show_apply_quotation_amount
         from attachments.forms import AttachmentUploadForm
 
         context["attachment_form"] = AttachmentUploadForm()
@@ -385,6 +534,12 @@ class DealUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
 
     @transaction.atomic
     def form_valid(self, form):
+        try:
+            locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=self.object.pk)
+            ensure_not_archived(locked_deal)
+        except ValidationError as exc:
+            messages.error(self.request, format_validation_error(exc))
+            return redirect(_get_safe_deal_redirect_url(self.request, self.object))
         deal = form.save(commit=False)
         deal.updated_by = self.request.user
         deal.save()
@@ -466,13 +621,17 @@ class DealCloseView(LoginRequiredMixin, PermissionRequiredMixin, FormView):
         stage = form.cleaned_data["stage"]
         closed_at = form.cleaned_data["closed_at"]
         lost_reason = form.cleaned_data["lost_reason"]
-        close_deal(
-            deal=self.deal,
-            stage=stage,
-            user=self.request.user,
-            closed_at=closed_at,
-            lost_reason=lost_reason,
-        )
+        try:
+            close_deal(
+                deal=self.deal,
+                stage=stage,
+                user=self.request.user,
+                closed_at=closed_at,
+                lost_reason=lost_reason,
+            )
+        except (ValidationError, ValueError) as exc:
+            messages.error(self.request, format_validation_error(exc))
+            return redirect(_get_safe_deal_redirect_url(self.request, self.deal))
         messages.success(
             self.request,
             f"案件「{self.deal.name}」を「{self.deal.get_stage_display()}」に更新しました。",
@@ -509,11 +668,15 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
 
     def form_valid(self, form):
         new_owner = form.cleaned_data["new_owner"]
-        reassign_deal_owner(
-            deal=self.deal,
-            new_owner=new_owner,
-            user=self.request.user,
-        )
+        try:
+            reassign_deal_owner(
+                deal=self.deal,
+                new_owner=new_owner,
+                user=self.request.user,
+            )
+        except ValidationError as exc:
+            messages.error(self.request, format_validation_error(exc))
+            return redirect(_get_safe_deal_redirect_url(self.request, self.deal))
         messages.success(
             self.request,
             f"案件「{self.deal.name}」の担当者を「{new_owner}」に変更しました。",
@@ -579,11 +742,15 @@ class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
 
     def form_valid(self, form):
         new_person = form.cleaned_data["new_person"]
-        reassign_deal_primary_person(
-            deal=self.deal,
-            new_person=new_person,
-            user=self.request.user,
-        )
+        try:
+            reassign_deal_primary_person(
+                deal=self.deal,
+                new_person=new_person,
+                user=self.request.user,
+            )
+        except ValidationError as exc:
+            messages.error(self.request, format_validation_error(exc))
+            return redirect(_get_safe_deal_redirect_url(self.request, self.deal))
         messages.success(
             self.request,
             f"案件「{self.deal.name}」の相手方主担当者を「{new_person}」に変更しました。",
@@ -601,9 +768,10 @@ class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
 
 
 class DealArchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
-    """案件アーカイブ画面（仕様書 v1.5 §2.8, §7.1）。"""
+    """案件アーカイブエンドポイント（POST 専用、仕様書 v1.5 §2.8, §7.1）。"""
 
     permission_required = "deals.change_deal"
+    http_method_names = ["post"]
 
     def dispatch(self, request, *args, **kwargs):
         self.deal = get_object_or_404(Deal, pk=kwargs["pk"])
@@ -611,25 +779,28 @@ class DealArchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
-    def get(self, request, *args, **kwargs):
-        from django.shortcuts import render
-
-        return render(
-            request,
-            "deals/deal_confirm_archive.html",
-            {
-                "deal": self.deal,
-                "back": BackNavigator(request),
-                "active_menu": "deals:deal_list",
-            },
-        )
-
     def post(self, request, *args, **kwargs):
         archive_deal(self.deal, user=request.user)
         messages.success(request, f"案件「{self.deal.name}」をアーカイブしました。")
-        url = reverse("deals:deal_list")
-        back = BackNavigator(request)
-        return redirect(back.append_url(url))
+        return redirect(_get_safe_deal_redirect_url(request, self.deal))
+
+
+class DealUnarchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """案件アーカイブ解除エンドポイント（POST 専用）。"""
+
+    permission_required = "deals.change_deal"
+    http_method_names = ["post"]
+
+    def dispatch(self, request, *args, **kwargs):
+        self.deal = get_object_or_404(Deal, pk=kwargs["pk"])
+        if not can_archive_deal(request.user, self.deal):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        unarchive_deal(self.deal, user=request.user)
+        messages.success(request, f"案件「{self.deal.name}」のアーカイブを解除しました。")
+        return redirect(_get_safe_deal_redirect_url(request, self.deal))
 
 
 class DealAddPersonView(LoginRequiredMixin, View):
@@ -651,15 +822,16 @@ class DealAddPersonView(LoginRequiredMixin, View):
                 if not _is_wizard_request(request):
                     messages.success(request, f"関係者「{person_rel.person}」を追加しました。")
             except Exception as e:
-                messages.error(request, f"関係者の追加に失敗しました: {e}")
+                messages.error(request, f"関係者の追加に失敗しました: {format_validation_error(e)}")
         else:
             non_field = form.non_field_errors()
             messages.error(
                 request,
                 non_field[0] if non_field else "入力内容をご確認ください。",
             )
-        next_url = request.POST.get("next") or reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        return redirect(next_url)
+        return redirect(
+            resolve_safe_next_url(request, reverse("deals:deal_detail", kwargs={"pk": deal.pk}))
+        )
 
 
 class DealDeletePersonView(LoginRequiredMixin, View):
@@ -674,10 +846,11 @@ class DealDeletePersonView(LoginRequiredMixin, View):
             delete_deal_person(rel, request.user)
             if not _is_wizard_request(request):
                 messages.success(request, "関係者を解除しました。")
-        except ValueError as e:
-            messages.error(request, str(e))
-        next_url = request.POST.get("next") or reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        return redirect(next_url)
+        except (ValidationError, ValueError) as e:
+            messages.error(request, format_validation_error(e))
+        return redirect(
+            resolve_safe_next_url(request, reverse("deals:deal_detail", kwargs={"pk": deal.pk}))
+        )
 
 
 class DealAddUserView(LoginRequiredMixin, View):
@@ -692,16 +865,21 @@ class DealAddUserView(LoginRequiredMixin, View):
             user_rel = form.save(commit=False)
             user_rel.deal = deal
             try:
-                user_rel.full_clean()
-                user_rel.save()
+                with transaction.atomic():
+                    locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+                    ensure_not_archived(locked_deal)
+                    user_rel.deal = locked_deal
+                    user_rel.full_clean()
+                    user_rel.save()
                 if not _is_wizard_request(request):
                     messages.success(request, f"社内担当者「{user_rel.user}」を追加しました。")
             except Exception as e:
-                messages.error(request, f"社内担当者の追加に失敗しました: {e}")
+                messages.error(request, f"社内担当者の追加に失敗しました: {format_validation_error(e)}")
         else:
             messages.error(request, "入力内容をご確認ください。")
-        next_url = request.POST.get("next") or reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        return redirect(next_url)
+        return redirect(
+            resolve_safe_next_url(request, reverse("deals:deal_detail", kwargs={"pk": deal.pk}))
+        )
 
 
 class DealDeleteUserView(LoginRequiredMixin, View):
@@ -711,12 +889,20 @@ class DealDeleteUserView(LoginRequiredMixin, View):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
-        rel = get_object_or_404(DealUser, pk=user_rel_id, deal=deal)
-        rel.delete()
+        try:
+            with transaction.atomic():
+                locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
+                ensure_not_archived(locked_deal)
+                rel = get_object_or_404(DealUser, pk=user_rel_id, deal=locked_deal)
+                rel.delete()
+        except ValidationError as exc:
+            messages.error(request, format_validation_error(exc))
+            return redirect(_get_safe_deal_redirect_url(request, deal))
         if not _is_wizard_request(request):
             messages.success(request, "社内担当者を解除しました。")
-        next_url = request.POST.get("next") or reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        return redirect(next_url)
+        return redirect(
+            resolve_safe_next_url(request, reverse("deals:deal_detail", kwargs={"pk": deal.pk}))
+        )
 
 
 class DealPersonManageView(LoginRequiredMixin, View):
@@ -794,6 +980,11 @@ class DealPersonManageView(LoginRequiredMixin, View):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
+        try:
+            ensure_deal_not_archived(deal)
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+            return redirect(_get_safe_deal_redirect_url(request, deal))
 
         deal_persons = deal.deal_persons.all()
         updated_count = 0
@@ -911,6 +1102,11 @@ class DealUserManageView(LoginRequiredMixin, View):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
+        try:
+            ensure_deal_not_archived(deal)
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+            return redirect(_get_safe_deal_redirect_url(request, deal))
 
         deal_users = deal.deal_users.all()
         updated_count = 0
@@ -1028,6 +1224,11 @@ class DealMembersView(LoginRequiredMixin, View):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
+        try:
+            ensure_deal_not_archived(deal)
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+            return redirect(_get_safe_deal_redirect_url(request, deal))
 
         deal_persons = deal.deal_persons.all()
         updated_count = 0
@@ -1085,11 +1286,7 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
 
         back = BackNavigator(request)
         deal_detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        is_wizard = request.GET.get("wizard") == "1"
-        if not is_wizard:
-            back.push_current(title=f"添付ファイル: {deal.name}", keys=["wizard"])
-        else:
-            back.push_current(title=f"添付ファイル: {deal.name}", keys=["wizard"])
+        back.push_current(title=f"添付ファイル: {deal.name}", keys=["page"])
 
         return render(
             request,
@@ -1098,7 +1295,6 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
                 "deal": deal,
                 "attachments": attachments,
                 "can_edit": can_edit,
-                "is_wizard": is_wizard,
                 "back": back,
                 "deal_detail_url": deal_detail_url,
                 "active_menu": "deals:deal_list",
@@ -1110,11 +1306,15 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
+        try:
+            ensure_deal_not_archived(deal)
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+            return redirect(_get_safe_deal_redirect_url(request, deal))
 
         files = request.FILES.getlist("files") or request.FILES.getlist("file")
-        next_url = request.POST.get("next") or request.GET.get("next")
         default_redirect = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        redirect_url = next_url or default_redirect
+        redirect_url = resolve_safe_next_url(request, default_redirect)
 
         # ファイルが選択されていない場合はそのまま完了・リダイレクト
         if not files:
@@ -1140,8 +1340,7 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
         if errors:
             for error in errors:
                 messages.error(request, error)
-            step4_url = reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}) + "?wizard=1"
-            return redirect(step4_url)
+            return redirect(reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}))
 
         created_attachments = []
         try:
@@ -1168,9 +1367,8 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
                         },
                     )
         except Exception as e:
-            messages.error(request, f"ファイルのアップロード中にエラーが発生しました: {e}")
-            step4_url = reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}) + "?wizard=1"
-            return redirect(step4_url)
+            messages.error(request, f"ファイルのアップロード中にエラーが発生しました: {format_validation_error(e)}")
+            return redirect(reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}))
 
         if len(created_attachments) == 1:
             messages.success(request, "ファイルをアップロードしました。")
@@ -1178,5 +1376,58 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
             messages.success(request, f"{len(created_attachments)}件のファイルをアップロードしました。")
 
         return redirect(redirect_url)
+
+
+def _get_safe_deal_redirect_url(request, deal: Deal) -> str:
+    """案件連動操作後の安全なリダイレクト先を解決する。"""
+    url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
+    fallback = BackNavigator(request).append_url(url)
+    return resolve_safe_next_url(request, fallback)
+
+
+class DealChangeStageView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """オープンなステージ間の変更エンドポイント（見積書DB §11.1 / §16.1 #20）。"""
+
+    permission_required = "deals.change_deal"
+
+    def get(self, request, pk):
+        deal = get_object_or_404(Deal, pk=pk)
+        if not can_edit_deal(request.user, deal):
+            raise PermissionDenied
+        return redirect(_get_safe_deal_redirect_url(request, deal))
+
+    def post(self, request, pk):
+        deal = get_object_or_404(Deal, pk=pk)
+        if not can_edit_deal(request.user, deal):
+            raise PermissionDenied
+        target_stage = (request.POST.get("stage") or "").strip()
+        try:
+            updated = change_deal_stage(deal, target_stage, request.user)
+            messages.success(
+                request,
+                f"案件「{updated.name}」のステージを「{updated.get_stage_display()}」に変更しました。",
+            )
+        except (ValidationError, ValueError) as exc:
+            msg = "; ".join(exc.messages) if hasattr(exc, "messages") else str(exc)
+            messages.error(request, msg)
+        return redirect(_get_safe_deal_redirect_url(request, deal))
+
+
+class DealApplyQuotationAmountView(LoginRequiredMixin, View):
+    """円建て受注見積の税抜合計の案件金額反映エンドポイント。"""
+
+    def post(self, request, pk):
+        deal = get_object_or_404(Deal, pk=pk)
+        if not can_edit_deal(request.user, deal):
+            raise PermissionDenied
+        try:
+            updated = apply_won_quotations_to_deal_amount(deal, request.user)
+            messages.success(
+                request,
+                f"円建ての受注見積の税抜合計 ¥{updated.amount:,} を案件金額に反映しました。",
+            )
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+        return redirect(_get_safe_deal_redirect_url(request, deal))
 
 

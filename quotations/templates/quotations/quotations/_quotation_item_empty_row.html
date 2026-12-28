@@ -1,0 +1,63 @@
+<tr data-is-new="1" data-item-type="detail">
+  <td>
+    <button type="button"
+            class="app-icon-btn js-remove-unsaved"
+            style="color: var(--app-text, #0f172a);"
+            title="取り消す"
+            aria-label="取り消す">
+      <i class="bi bi-x-lg" aria-hidden="true"></i>
+    </button>
+  </td>
+  <td>
+    <div class="js-indent-wrap">
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <div class="item-suggest-wrap">
+          <input type="text" class="misoca-cell-input js-cell-input" data-field="name" data-last-saved="" value=""
+            placeholder="品名を入力" aria-label="明細 品名" autocomplete="off">
+        </div>
+      </div>
+      <input type="text" class="misoca-note-input js-cell-input" data-field="note" data-last-saved="" value=""
+        placeholder="備考（社外向け）">
+      <div class="js-row-error" style="color: #dc2626; font-size: 12px; display: none; margin-top: 2px;"></div>
+    </div>
+  </td>
+  <td style="text-align: right;">
+    <input type="number" step="any" min="0" class="misoca-cell-input misoca-num js-cell-input" data-field="quantity"
+      data-last-saved="1" value="1">
+  </td>
+  <td>
+    <input type="text" class="misoca-cell-input js-cell-input" data-field="unit" data-last-saved="式" value="式">
+  </td>
+  <td style="text-align: right;">
+    <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-currency"
+      data-field="unit_price" data-last-saved="0" value="0">
+  </td>
+  <td>
+    <select class="misoca-cell-input js-cell-input" data-field="tax_category" data-last-saved="{{ default_tax_id }}">
+      <option value="">---------</option>
+      {% for tax in active_taxes %}
+      <option value="{{ tax.pk }}" {% if tax.pk|stringformat:"s" == default_tax_id %}selected{% endif %}>{{ tax.name }}</option>
+      {% endfor %}
+    </select>
+  </td>
+  <td style="text-align: right; white-space: nowrap;">
+    <span class="js-row-amount">-</span>
+  </td>
+  {% if can_view_cost %}
+  <td class="js-cost-col" style="text-align: right;">
+    <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-currency"
+      data-field="cost_unit_price" data-last-saved="" value="" placeholder="-">
+  </td>
+  <td class="js-cost-col" style="text-align: right;">
+    <div style="display: flex; align-items: center; gap: 2px; justify-content: flex-end;">
+      <input type="text" inputmode="decimal" class="misoca-cell-input misoca-num js-cell-input js-fmt-percent" data-field="margin_rate"
+        data-last-saved="" value="" placeholder="-">
+      <span class="js-neg-badge"
+        style="color: #dc2626; font-size: 11px; font-weight: 700; white-space: nowrap;"></span>
+    </div>
+  </td>
+  <td class="js-cost-col" style="text-align: right; white-space: nowrap;">
+    <span class="js-row-cost-amount">-</span>
+  </td>
+  {% endif %}
+</tr>
