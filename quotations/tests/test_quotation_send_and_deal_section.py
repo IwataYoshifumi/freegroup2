@@ -304,7 +304,13 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertEqual(Activity.objects.count(), 0)
 
         self.assertEqual(ActionLog.objects.filter(action="quotation_sent").count(), 1)
+        sent_log = ActionLog.objects.get(action="quotation_sent")
+        self.assertEqual(sent_log.data.get("to_email"), "client-override@example.co.jp")
         self.assertEqual(ActionLog.objects.filter(action="quotation_submitted").count(), 1)
+        history_res = self.client.get(
+            reverse("quotations:quotation_history", kwargs={"pk": q.pk})
+        )
+        self.assertContains(history_res, "宛先: client-override@example.co.jp")
 
         # 送信だけでは案件ステージは自動で変わらないこと
         self.deal_early.refresh_from_db()
@@ -637,16 +643,19 @@ class QuotationSendAndDealSectionTests(TestCase):
         q_nodeal_won.save(update_fields=["status"])
 
         # サービス層サマリー検証
-        # JPY 対象: q_jpy_won(130,000, cost=60,000) + q_draft(99,999, cost=0) + q_expired(50,000, cost=0)
-        #         + q_rev_src(88,888, cost=6,000) + rev_draft(88,888, cost=6,000) = 457,775
-        # 失注(77,777)・取消(66,666)・案件なし(555,555)は除外
-        # 原価合計 = 72,000 -> 粗利 = 385,775、missing = 3 (諸経費行は除外)
+        # 受注の合計・見積粗利(JPY): q_jpy_won(130,000, cost=60,000) -> 粗利 70,000、missing = 1 (諸経費行は除外)
+        # 見込みの合計(JPY): q_jpy_won(130,000) + q_draft(99,999) + q_expired(50,000)
+        #                  + rev_draft(88,888) = 368,887
+        # 改訂元 q_rev_src(88,888, REVISED)・失注(77,777)・取消(66,666)・案件なし(555,555)は除外
         summary = build_deal_quotation_summary(deal, include_cost=True)
         jpy_gp = next(g for g in summary.gross_profits if g.currency == "JPY")
-        self.assertEqual(jpy_gp.won_subtotal_display, "¥457,775")
-        self.assertEqual(jpy_gp.cost_total_display, "¥72,000")
-        self.assertEqual(jpy_gp.gross_profit, Decimal("385775"))
-        self.assertEqual(jpy_gp.missing_cost_count, 3)
+        self.assertEqual(jpy_gp.won_subtotal_display, "¥130,000")
+        self.assertEqual(jpy_gp.cost_total_display, "¥60,000")
+        self.assertEqual(jpy_gp.gross_profit, Decimal("70000"))
+        self.assertEqual(jpy_gp.missing_cost_count, 1)
+
+        jpy_prospect = next(p for p in summary.prospect_totals if p.currency == "JPY")
+        self.assertEqual(jpy_prospect.subtotal_display, "¥368,887")
 
         usd_gp = next(g for g in summary.gross_profits if g.currency == "USD")
         self.assertEqual(usd_gp.won_subtotal_display, "$1,000.00")
@@ -656,19 +665,22 @@ class QuotationSendAndDealSectionTests(TestCase):
 
         deal_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
 
-        # 1. 閲覧のみユーザー（viewer_u: view_quotation あり → 一覧・合計・見積粗利すべて表示）
+        # 1. 閲覧のみユーザー（viewer_u: view_quotation あり → 一覧・受注合計・見込み合計・見積粗利すべて表示）
         self.client.force_login(self.viewer_u)
         res_viewer = self.client.get(deal_url)
         self.assertEqual(res_viewer.status_code, 200)
         self.assertContains(res_viewer, "見積書")
+        self.assertContains(res_viewer, "受注の合計")
+        self.assertContains(res_viewer, "見込みの合計（下書き・確定・提出済・受注）")
         self.assertContains(res_viewer, q_jpy_won.display_number)
         self.assertContains(res_viewer, q_draft.display_number)
         self.assertContains(res_viewer, "確定（失効）")
-        self.assertContains(res_viewer, "¥457,775")
+        self.assertContains(res_viewer, "¥130,000")
+        self.assertContains(res_viewer, "¥368,887")
         self.assertContains(res_viewer, "$1,000.00")
-        self.assertContains(res_viewer, "¥385,775")
+        self.assertContains(res_viewer, "¥70,000")
         self.assertNotContains(res_viewer, "原価未入力あり")
-        self.assertContains(res_viewer, "見積（失注・取消除く）の仕入れ単価から計算（請求の実績ではありません）")
+        self.assertContains(res_viewer, "受注した見積の仕入れ単価から計算（請求の実績ではありません）")
         self.assertNotContains(res_viewer, q_nodeal_won.display_number)
         self.assertNotContains(res_viewer, "¥555,555")
 
@@ -679,7 +691,7 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertNotContains(res_deal_only, "見積書")
         self.assertNotContains(res_deal_only, "見積粗利")
         self.assertNotContains(res_deal_only, q_jpy_won.display_number)
-        self.assertNotContains(res_deal_only, "¥385,775")
+        self.assertNotContains(res_deal_only, "¥70,000")
 
         # 3. 帳票管理者（can_view_deal が True でない＝can_view_deal_cost False、ここでは DealUser なし→そもそも DealDetail 403、
         #    can_view_deal_cost を False でモックした場合は見積粗利のみ非表示になることも検証）
@@ -688,6 +700,6 @@ class QuotationSendAndDealSectionTests(TestCase):
             res_no_cost = self.client.get(deal_url)
             self.assertEqual(res_no_cost.status_code, 200)
             self.assertContains(res_no_cost, "見積書")
-            self.assertContains(res_no_cost, "¥457,775")
+            self.assertContains(res_no_cost, "¥368,887")
             self.assertNotContains(res_no_cost, "見積粗利")
-            self.assertNotContains(res_no_cost, "¥385,775")
+            self.assertNotContains(res_no_cost, "¥70,000")

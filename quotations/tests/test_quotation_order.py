@@ -772,7 +772,7 @@ class QuotationOrderStep4aTests(TestCase):
         self.assertEqual(self.deal.lost_reason, "")
         self.assertEqual(self.deal.amount, Decimal("50000"))
 
-        # 2. 案件詳細に「見積の合計を金額に反映」ボタン＋外貨注記＋失注・取消のみ除外での反映
+        # 2. 案件詳細に「見積の合計を金額に反映」ボタン＋外貨注記＋受注見積のみの反映
         q_jpy_2 = self._create_finalized_quote(
             deal=self.deal, currency="JPY", unit_price=Decimal("25000"), title="追加JPY確定見積"
         )
@@ -797,21 +797,26 @@ class QuotationOrderStep4aTests(TestCase):
 
         self.client.force_login(self.sales_a)
         res_deal = self.client.get(deal_detail_url)
-        self.assertContains(res_deal, "見積もりの合計金額を反映")
-        self.assertContains(res_deal, "円以外の見積があるため")
+        self.assertContains(res_deal, "受注した見積の合計金額を反映")
+        self.assertContains(res_deal, "円以外の受注見積があるため")
 
         res_apply = self.client.post(apply_url, {"next": deal_detail_url}, follow=True)
         self.assertRedirects(res_apply, deal_detail_url)
+        self.assertContains(
+            res_apply,
+            "円建ての受注見積の税抜合計 ¥100,000 を案件金額に反映しました。",
+        )
+        self.assertNotContains(res_apply, "失注・取消除く")
         self.deal.refresh_from_db()
-        self.assertEqual(self.deal.amount, 125000)
-        # 差額がなくなった後は「見積もりの合計金額を反映」ボタンが非表示になること
-        self.assertNotContains(res_apply, "見積もりの合計金額を反映")
+        self.assertEqual(self.deal.amount, 100000)
+        # 差額がなくなった後は「受注した見積の合計金額を反映」ボタンが非表示になること
+        self.assertNotContains(res_apply, "受注した見積の合計金額を反映")
         amt_log = ActionLog.objects.filter(
             action="deal_amount_applied", object_id=str(self.deal.pk)
         ).first()
         self.assertIsNotNone(amt_log)
         self.assertEqual(amt_log.data["old_amount"], "50000")
-        self.assertEqual(amt_log.data["new_amount"], "125000")
+        self.assertEqual(amt_log.data["new_amount"], "100000")
 
         # 3. オープン案件に紐づく見積を失注・取消にしても、案件ステージは自動変更されず提案バナーも出ない
         open_deal = Deal.objects.create(

@@ -171,7 +171,7 @@ class QuotationDealAndActivitiesTests(TestCase):
         with self.assertRaises(PermissionDenied):
             change_deal_stage(self.deal_b, Stage.QUOTATION, self.user_a)
 
-        # 金額反映：失注（lost）・取消（cancelled）のみ除外し、他状態の円見積（アーカイブ含む）の税抜合計を加算（USD・案件なしは除外）
+        # 金額反映：受注（won）の円見積（アーカイブ含む）の税抜合計のみ加算（下書き・確定・提出済・改訂済・失注・取消・USD・案件なしは除外）
         Quotation.objects.create(
             deal=self.deal_1,
             number="Q-2026-7101",
@@ -205,7 +205,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             deal=self.deal_1,
             number="Q-2026-7103",
             company=self.company,
-            title="提出済（対象）",
+            title="提出済（除外）",
             issued_on=date(2026, 12, 13),
             currency="JPY",
             status=QuotationStatus.SUBMITTED,
@@ -216,11 +216,22 @@ class QuotationDealAndActivitiesTests(TestCase):
             deal=self.deal_1,
             number="Q-2026-7106",
             company=self.company,
-            title="下書き（明細から算出・対象）",
+            title="下書き（除外）",
             issued_on=date(2026, 12, 13),
             currency="JPY",
             status=QuotationStatus.DRAFT,
             subtotal=Decimal("20000"),
+            created_by=self.user_a,
+        )
+        Quotation.objects.create(
+            deal=self.deal_1,
+            number="Q-2026-7110",
+            company=self.company,
+            title="改訂済（除外）",
+            issued_on=date(2026, 12, 13),
+            currency="JPY",
+            status=QuotationStatus.REVISED,
+            subtotal=Decimal("40000"),
             created_by=self.user_a,
         )
         Quotation.objects.create(
@@ -272,25 +283,26 @@ class QuotationDealAndActivitiesTests(TestCase):
         )
 
         deal_after = apply_won_quotations_to_deal_amount(self.deal_1, self.user_a)
-        self.assertEqual(deal_after.amount, 200000)
+        self.assertEqual(deal_after.amount, 150000)
         self.assertTrue(ActionLog.objects.filter(action="deal_amount_applied").exists())
 
         # close_deal は deal.amount を自動上書きしないこと
         from deals.services import close_deal
 
         closed_deal = close_deal(deal_after, Stage.WON, self.user_a)
-        self.assertEqual(closed_deal.amount, 200000)
+        self.assertEqual(closed_deal.amount, 150000)
 
         # 負の合計になる場合は MinValueValidator(0) で ValidationError になること
         Quotation.objects.create(
             deal=self.deal_1,
             number="Q-2026-7109",
             company=self.company,
-            title="過大値引",
+            title="過大値引受注",
             issued_on=date(2026, 12, 13),
             currency="JPY",
-            status=QuotationStatus.FINALIZED,
+            status=QuotationStatus.WON,
             subtotal=Decimal("-500000"),
+            closed_at=timezone.now(),
             created_by=self.user_a,
         )
         with self.assertRaises(ValidationError):

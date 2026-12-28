@@ -246,14 +246,19 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             reverse("quotations:invoice_create") + f"?quotation_id={won_q.pk}",
         )
 
-        # 3) 受注見積からウィザードへ進む（1画面目を飛ばして Step2 へ直行 -> 作成）
+        # 3) 受注見積からウィザードへ進む（1画面目を飛ばして Step2 へ直行、Step1表示時の比較見出しも確認）
         step1_url = reverse("quotations:invoice_create")
         resp_s1 = self.client.get(step1_url, {"quotation_id": str(won_q.pk)})
         self.assertRedirects(resp_s1, reverse("quotations:invoice_create_step2"))
 
+        resp_s1_back = self.client.get(step1_url, {"keep": "1"})
+        self.assertEqual(resp_s1_back.status_code, 200)
+        self.assertContains(resp_s1_back, "受注見積合計（税抜）")
+        self.assertNotContains(resp_s1_back, "失注・取消除く")
+
         resp_s2 = self.client.get(reverse("quotations:invoice_create_step2"))
         self.assertEqual(resp_s2.status_code, 200)
-        self.assertContains(resp_s2, "見積合計（税抜・失注・取消除く）")
+        self.assertContains(resp_s2, "受注見積合計（税抜）")
         self.assertContains(resp_s2, 'name="copy_mode"')
 
         resp_s2_post = self.client.post(
@@ -983,3 +988,100 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         self.assertContains(res_show, "¥40,000")
         self.assertContains(res_show, "¥44,000")
         self.assertNotContains(res_show, "¥130,000")
+
+    def test_due_on_empty_save_and_finalize_while_default_is_next_month_end(self):
+        """支払期限の初期値は翌月末のままで、空のまま保存・編集・確定・PDF生成できること。"""
+        from quotations.forms.invoices import end_of_next_month
+        from quotations.services import finalize_invoice, generate_invoice_pdf_bytes
+
+        won_q = self._make_won_quotation(deal=self.deal_a)
+        self.client.force_login(self.sales_a)
+        self.client.get(reverse("quotations:invoice_create"), {"quotation_id": str(won_q.pk)})
+        step2_url = reverse("quotations:invoice_create_step2")
+        res_step2 = self.client.get(step2_url)
+        self.assertEqual(res_step2.status_code, 200)
+        self.assertEqual(
+            res_step2.context["form"].initial["due_on"],
+            end_of_next_month(timezone.localdate()),
+        )
+
+        # due_on を空にして請求書を作成
+        res_create = self.client.post(
+            step2_url,
+            {
+                "copy_mode": "all",
+                "title": "支払期限空作成テスト請求書",
+                "issued_on": "2026-12-20",
+                "transaction_on": "2026-12-20",
+                "due_on": "",
+                "bank_accounts": [str(self.bank.pk)],
+                "currency": "JPY",
+                "note": "",
+                "memo": "",
+                "wizard_action": "create",
+            },
+        )
+        inv = Invoice.objects.get(title="支払期限空作成テスト請求書")
+        self.assertRedirects(res_create, reverse("quotations:invoice_detail", kwargs={"pk": inv.pk}))
+        self.assertIsNone(inv.due_on)
+
+        # 基本情報編集でも due_on を空のまま保存できること
+        res_edit = self.client.post(
+            reverse("quotations:invoice_edit", kwargs={"pk": inv.pk}),
+            {
+                "company": str(inv.company_id) if inv.company_id else "",
+                "person": str(inv.person_id) if inv.person_id else "",
+                "title": "支払期限空作成テスト請求書（更新）",
+                "issued_on": "2026-12-20",
+                "transaction_on": "2026-12-20",
+                "due_on": "",
+                "bank_accounts": [str(self.bank.pk)],
+                "note": "",
+                "memo": "",
+            },
+        )
+        self.assertRedirects(res_edit, reverse("quotations:invoice_detail", kwargs={"pk": inv.pk}))
+        inv.refresh_from_db()
+        self.assertEqual(inv.title, "支払期限空作成テスト請求書（更新）")
+        self.assertIsNone(inv.due_on)
+
+        # 支払期限が空のまま確定・PDF生成できること
+        finalize_invoice(inv, self.sales_a)
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, InvoiceStatus.FINALIZED)
+        self.assertIsNone(inv.due_on)
+        pdf_bytes = generate_invoice_pdf_bytes(inv, watermark=False)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+
+    def test_build_deal_invoice_comparison_uses_won_quotations_only(self):
+        """請求書作成時の比較対象（build_deal_invoice_comparison）は受注見積のみを集計すること。"""
+        from quotations.services import build_deal_invoice_comparison
+
+        # 受注見積（100,000）
+        self._make_won_quotation(deal=self.deal_a)
+        # 下書き・確定・改訂済の見積は集計に入れない
+        q_draft = create_quotation(self.sales_a, deal=self.deal_a, company=self.company, title="下書き見積")
+        add_quotation_item(
+            q_draft,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="追加品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("50000"),
+            tax_category=self.tax10,
+        )
+        q_fin = create_quotation(self.sales_a, deal=self.deal_a, company=self.company, title="確定見積")
+        add_quotation_item(
+            q_fin,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="確定品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("70000"),
+            tax_category=self.tax10,
+        )
+        finalize_quotation(q_fin, self.sales_a)
+
+        comp = build_deal_invoice_comparison(self.deal_a)
+        jpy_row = next(r for r in comp if r.currency == "JPY")
+        self.assertEqual(jpy_row.won_quotation_subtotal_display, "¥100,000")

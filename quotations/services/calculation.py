@@ -1,7 +1,7 @@
 """金額計算・消費税・原価計算の共通サービス（仕様書 §5.6 / §5.7 / §7.1 / §7.3 / 付録A.3・A.11）。"""
 
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_DOWN, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
 
@@ -15,7 +15,7 @@ from quotations.models.choices import DocumentItemType, RoundingMethod, TaxCateg
 MAX_DOCUMENT_DECIMAL_AMOUNT = Decimal("9999999999999.99")
 
 ROUNDING_MODE_MAP = {
-    RoundingMethod.FLOOR: ROUND_FLOOR,
+    RoundingMethod.FLOOR: ROUND_DOWN,
     RoundingMethod.ROUND_HALF_UP: ROUND_HALF_UP,
     RoundingMethod.CEIL: ROUND_CEILING,
 }

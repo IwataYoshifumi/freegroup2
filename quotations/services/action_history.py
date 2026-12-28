@@ -31,6 +31,7 @@ ACTION_LABELS: dict[str, str] = {
     "quotation_lost": "失注を登録",
     "quotation_cancelled": "見積書を取消",
     "quotation_revised": "見積書を改訂",
+    "quotation_revision_reverted": "改訂元を元の状態に戻す",
     "quotation_copied": "見積書を複製",
     "quotation_archived": "見積書をアーカイブ",
     "quotation_unarchived": "見積書のアーカイブを解除",

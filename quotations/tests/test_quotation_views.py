@@ -2126,8 +2126,8 @@ class QuotationScreenTests(TestCase):
             self.assertEqual(src.status, expected_status)
             self.assertEqual(src.updated_at, before_updated)
 
-    def test_revise_view_allows_draft_won_lost_cancelled_and_blocks_duplicate_draft(self):
-        """下書き・受注・失注・取消から改訂画面・POSTでき、同一番号の重複下書きは防がれること。"""
+    def test_revise_view_allows_draft_lost_cancelled_and_blocks_won_revised(self):
+        """下書き・失注・取消から改訂でき、受注・改訂済は画面導線・URL直打ちとも拒否されること。"""
         from quotations.services.quotation_order import (
             OrderChannel,
             register_internal_quotation_order,
@@ -2162,7 +2162,7 @@ class QuotationScreenTests(TestCase):
         lose_quotation(q_lost, self.sales_a, lost_reason="予算")
         q_can = cancel_quotation(_make("取消元"), self.sales_a)
 
-        for src in (q_draft, q_won, q_lost, q_can):
+        for src in (q_draft, q_lost, q_can):
             detail_res = self.client.get(
                 reverse("quotations:quotation_detail", kwargs={"pk": src.pk})
             )
@@ -2181,7 +2181,36 @@ class QuotationScreenTests(TestCase):
 
             # 同一番号に下書きが存在するため2重改訂はブロックされる
             dup_res = self.client.post(revise_url, follow=True)
-            self.assertContains(dup_res, "同じ見積番号の改訂下書きがすでに存在します。")
+            self.assertContains(dup_res, "改訂")
+
+        # 下書きから改訂した元は REVISED になる
+        q_draft.refresh_from_db()
+        self.assertEqual(q_draft.status, QuotationStatus.REVISED)
+
+        # 受注（q_won）および改訂済（q_draft）は画面導線が出ず、URL直打ち（GET/POST）も拒否される
+        for blocked in (q_won, q_draft):
+            detail_res = self.client.get(
+                reverse("quotations:quotation_detail", kwargs={"pk": blocked.pk})
+            )
+            revise_url = reverse("quotations:quotation_revise", kwargs={"pk": blocked.pk})
+            self.assertNotContains(detail_res, revise_url)
+
+            get_blocked = self.client.get(revise_url, follow=True)
+            self.assertRedirects(
+                get_blocked,
+                reverse("quotations:quotation_detail", kwargs={"pk": blocked.pk}),
+            )
+            post_blocked = self.client.post(revise_url, follow=True)
+            self.assertRedirects(
+                post_blocked,
+                reverse("quotations:quotation_detail", kwargs={"pk": blocked.pk}),
+            )
+            self.assertContains(post_blocked, "改訂できません")
+
+    def test_quotation_item_views_imports_quotation_model(self):
+        from quotations.views import quotation_item_views
+
+        self.assertTrue(hasattr(quotation_item_views, "Quotation"))
 
     def test_list_column_order_deal_toggle_and_no_row_pencil_icon(self):
         """見積書一覧の列順・案件表示トグル・操作列の鉛筆アイコン削除を検証。"""

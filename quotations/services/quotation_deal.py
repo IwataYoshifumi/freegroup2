@@ -1,6 +1,6 @@
 """見積書の案件付け替え・案件紐づけ・案件なしにするサービス（仕様書 §6.7 / §12.1 / §14-32）。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -57,6 +57,7 @@ class DealQuotationSummary:
     quotations: list[Quotation]
     won_totals: list[DealCurrencyTotal]
     gross_profits: list[DealCurrencyGrossProfit]
+    prospect_totals: list[DealCurrencyTotal] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -172,14 +173,101 @@ def link_quotation_to_deal(
         )
 
 
+def _aggregate_quotations_by_currency(
+    quotations_subset: list[Quotation], *, include_cost: bool
+) -> tuple[list[DealCurrencyTotal], list[DealCurrencyGrossProfit]]:
+    """指定された見積リストを通貨別に集計し、(合計リスト, 粗利リスト) を返す。"""
+    by_currency: dict[str, list[Quotation]] = {}
+    for q in quotations_subset:
+        by_currency.setdefault(q.currency, []).append(q)
+
+    def _currency_sort_key(code: str):
+        return (0 if code == "JPY" else 1, code)
+
+    currency_totals: list[DealCurrencyTotal] = []
+    gross_profits: list[DealCurrencyGrossProfit] = []
+
+    for currency in sorted(by_currency.keys(), key=_currency_sort_key):
+        spec = get_currency_spec(currency)
+        sum_subtotal = Decimal("0").quantize(spec.quantum)
+        sum_total = Decimal("0").quantize(spec.quantum)
+        cost_total = Decimal("0").quantize(spec.quantum)
+        missing_cost_count = 0
+
+        for q in by_currency[currency]:
+            try:
+                q_calc = q.calculate_totals() if (q.subtotal is None or q.total is None) else None
+                q_sub = q.subtotal if q.subtotal is not None else q_calc.subtotal
+                q_tot = q.total if q.total is not None else q_calc.total
+            except ValidationError:
+                q_sub = Decimal("0").quantize(spec.quantum)
+                q_tot = Decimal("0").quantize(spec.quantum)
+            sum_subtotal += q_sub
+            sum_total += q_tot
+
+            if include_cost:
+                for row in q.items.all():
+                    if row.item_type != DocumentItemType.DETAIL:
+                        continue
+                    cost_amt = calc_cost_amount(row, q.amount_rounding, currency)
+                    if cost_amt is None:
+                        if not row.is_overhead:
+                            missing_cost_count += 1
+                    else:
+                        cost_total += cost_amt
+
+        gp_val = sum_subtotal - cost_total if include_cost else Decimal("0")
+        gp_rate = (
+            ((gp_val / sum_subtotal) * Decimal("100")).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            if include_cost and sum_subtotal > Decimal("0")
+            else None
+        )
+        currency_totals.append(
+            DealCurrencyTotal(
+                currency=currency,
+                currency_display=spec.name,
+                subtotal=sum_subtotal,
+                subtotal_display=format_currency_amount(sum_subtotal, currency),
+                total_display=format_currency_amount(sum_total, currency),
+                gross_profit_display=(
+                    format_currency_amount(gp_val, currency) if include_cost else ""
+                ),
+                gross_margin_rate=gp_rate,
+                is_negative=gp_val < Decimal("0") if include_cost else False,
+                has_missing_cost=missing_cost_count > 0 if include_cost else False,
+            )
+        )
+
+        if include_cost:
+            gross_profits.append(
+                DealCurrencyGrossProfit(
+                    currency=currency,
+                    currency_display=spec.name,
+                    won_subtotal_display=format_currency_amount(sum_subtotal, currency),
+                    cost_total_display=format_currency_amount(cost_total, currency),
+                    gross_profit=gp_val,
+                    gross_profit_display=format_currency_amount(gp_val, currency),
+                    is_negative=gp_val < Decimal("0"),
+                    gross_margin_rate=gp_rate,
+                    missing_cost_count=missing_cost_count,
+                )
+            )
+
+    return currency_totals, gross_profits
+
+
 def build_deal_quotation_summary(
     deal: Deal, *, include_cost: bool
 ) -> DealQuotationSummary:
-    """案件に紐づく見積一覧・通貨別合計・Python 計算の見積粗利を返す。
+    """案件に紐づく見積一覧・通貨別の受注合計／見込み合計・Python計算の見積粗利を返す。
 
     - 案件なしの見積は deal.quotations に含まれない。
     - 異なる通貨は合算せず通貨ごとに集計する。
-    - 失注（lost）・取消（cancelled）のみ除外し、それ以外（下書き・確定・提出済・受注等）は集計に含める。
+    - 改訂済（revised）・失注（lost）・取消（cancelled）はどの合計にも含めない。
+    - 受注の合計・見積粗利は受注（won）のみを対象とする。
+    - 見込みの合計は下書き・確定・提出済・受注（draft / finalized / submitted / won）を対象とする。
     - is_archived=True の見積も一覧の初期表示では隠すが、案件集計には含める。
     - 見積粗利は DB の SUM ではなく calc_cost_amount() を用いて Python で算出する。
       諸経費行（is_overhead）は原価未入力件数から除外する。
@@ -226,89 +314,29 @@ def build_deal_quotation_summary(
                 "has_missing_cost": q_missing > 0,
             }
 
-    won_by_currency: dict[str, list[Quotation]] = {}
-    for q in quotations:
-        if q.status not in (QuotationStatus.LOST, QuotationStatus.CANCELLED):
-            won_by_currency.setdefault(q.currency, []).append(q)
-
-    def _currency_sort_key(code: str):
-        return (0 if code == "JPY" else 1, code)
-
-    won_totals: list[DealCurrencyTotal] = []
-    gross_profits: list[DealCurrencyGrossProfit] = []
-
-    for currency in sorted(won_by_currency.keys(), key=_currency_sort_key):
-        spec = get_currency_spec(currency)
-        won_subtotal = Decimal("0").quantize(spec.quantum)
-        won_total = Decimal("0").quantize(spec.quantum)
-        cost_total = Decimal("0").quantize(spec.quantum)
-        missing_cost_count = 0
-
-        for q in won_by_currency[currency]:
-            try:
-                q_calc = q.calculate_totals() if (q.subtotal is None or q.total is None) else None
-                q_sub = q.subtotal if q.subtotal is not None else q_calc.subtotal
-                q_tot = q.total if q.total is not None else q_calc.total
-            except ValidationError:
-                q_sub = Decimal("0").quantize(spec.quantum)
-                q_tot = Decimal("0").quantize(spec.quantum)
-            won_subtotal += q_sub
-            won_total += q_tot
-
-            if include_cost:
-                for row in q.items.all():
-                    if row.item_type != DocumentItemType.DETAIL:
-                        continue
-                    cost_amt = calc_cost_amount(row, q.amount_rounding, currency)
-                    if cost_amt is None:
-                        if not row.is_overhead:
-                            missing_cost_count += 1
-                    else:
-                        cost_total += cost_amt
-
-        gp_val = won_subtotal - cost_total if include_cost else Decimal("0")
-        gp_rate = (
-            ((gp_val / won_subtotal) * Decimal("100")).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
-            if include_cost and won_subtotal > Decimal("0")
-            else None
+    won_quotations = [q for q in quotations if q.status == QuotationStatus.WON]
+    prospect_quotations = [
+        q
+        for q in quotations
+        if q.status
+        in (
+            QuotationStatus.DRAFT,
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+            QuotationStatus.WON,
         )
-        won_totals.append(
-            DealCurrencyTotal(
-                currency=currency,
-                currency_display=spec.name,
-                subtotal=won_subtotal,
-                subtotal_display=format_currency_amount(won_subtotal, currency),
-                total_display=format_currency_amount(won_total, currency),
-                gross_profit_display=(
-                    format_currency_amount(gp_val, currency) if include_cost else ""
-                ),
-                gross_margin_rate=gp_rate,
-                is_negative=gp_val < Decimal("0") if include_cost else False,
-                has_missing_cost=missing_cost_count > 0 if include_cost else False,
-            )
-        )
+    ]
 
-        if include_cost:
-            gross_profit = gp_val
-            margin_rate = gp_rate
-            gross_profits.append(
-                DealCurrencyGrossProfit(
-                    currency=currency,
-                    currency_display=spec.name,
-                    won_subtotal_display=format_currency_amount(won_subtotal, currency),
-                    cost_total_display=format_currency_amount(cost_total, currency),
-                    gross_profit=gross_profit,
-                    gross_profit_display=format_currency_amount(gross_profit, currency),
-                    is_negative=gross_profit < Decimal("0"),
-                    gross_margin_rate=margin_rate,
-                    missing_cost_count=missing_cost_count,
-                )
-            )
+    won_totals, gross_profits = _aggregate_quotations_by_currency(
+        won_quotations, include_cost=include_cost
+    )
+    prospect_totals, _ = _aggregate_quotations_by_currency(
+        prospect_quotations, include_cost=False
+    )
 
     return DealQuotationSummary(
         quotations=quotations,
         won_totals=won_totals,
         gross_profits=gross_profits,
+        prospect_totals=prospect_totals,
     )

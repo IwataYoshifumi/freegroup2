@@ -351,9 +351,9 @@ def change_deal_stage(deal: Deal, stage: str, user) -> Deal:
 
 
 def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
-    """案件に紐づく円建て見積（失注・取消のみ除外）の税抜合計の和を案件金額に反映する。
+    """案件に紐づく円建て受注見積（won）の税抜合計の和を案件金額に反映する。
 
-    - 失注（lost）・取消（cancelled）のみ除外し、下書き・確定・提出済・受注等を含める。
+    - 受注（won）のみを対象とし、下書き・確定・提出済・改訂済・失注・取消は除外する。
     - is_archived=True の見積も件別集計（build_deal_quotation_summary）と同様に集計対象に含める。
     - 異通貨を無言合算しないため currency='JPY' のみを対象とする。
     """
@@ -369,8 +369,7 @@ def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
             Quotation.objects.filter(
                 deal=locked_deal,
                 currency="JPY",
-            ).exclude(
-                status__in=(QuotationStatus.LOST, QuotationStatus.CANCELLED),
+                status=QuotationStatus.WON,
             )
         )
         total_subtotal = Decimal("0")

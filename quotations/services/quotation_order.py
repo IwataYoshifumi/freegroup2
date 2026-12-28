@@ -333,9 +333,11 @@ def _execute_quotation_order(
 
     profile = CompanyProfile.load()
 
+    from quotations.services.quotation_status import lock_quotation_number_group
+
     with transaction.atomic():
-        # 1. 見積行だけを排他取得し、状態・条件を検証する（§8.1 / §8.4 / §14-12）
-        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        # 1. 同じ見積番号の全版を排他取得し、状態・条件・二重受注を検証する（§8.1 / §8.4 / §14-12）
+        quotation, siblings = lock_quotation_number_group(q_id)
 
         if not is_web and not can_edit_quotation(acting_user, quotation):
             raise PermissionDenied("この見積書を受注登録する権限がありません。")
@@ -350,6 +352,11 @@ def _execute_quotation_order(
             QuotationStatus.SUBMITTED,
         ):
             raise ValidationError("確定済みまたは提出済みの見積書のみ受注できます。")
+
+        if any(s.pk != quotation.pk and s.status == QuotationStatus.WON for s in siblings):
+            if is_web:
+                raise ValidationError("この見積はすでに別の版で受注されているため発注できません。")
+            raise ValidationError("同じ見積番号で別の版がすでに受注されているため受注登録できません。")
 
         if is_web:
             if quotation.is_expired:

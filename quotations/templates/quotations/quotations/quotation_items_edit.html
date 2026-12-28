@@ -410,7 +410,7 @@
       {% if is_invoice %}
         <div><span style="color: var(--app-muted, #64748b);">請求日:</span> {{ doc.issued_on|date:"Y-m-d" }}</div>
         <div><span style="color: var(--app-muted, #64748b);">取引日:</span> {{ doc.transaction_on|date:"Y-m-d" }}</div>
-        <div><span style="color: var(--app-muted, #64748b);">支払期限:</span> {{ doc.due_on|date:"Y-m-d" }}</div>
+        <div><span style="color: var(--app-muted, #64748b);">支払期限:</span> {{ doc.due_on|date:"Y-m-d"|default:"-" }}</div>
       {% else %}
         <div><span style="color: var(--app-muted, #64748b);">見積日:</span> {{ doc.issued_on|date:"Y-m-d" }}</div>
         <div><span style="color: var(--app-muted, #64748b);">有効期限:</span> {% if doc.valid_until %}{{ doc.valid_until|date:"Y-m-d" }}{% else %}-{% endif %}</div>
@@ -1498,11 +1498,27 @@
       return inp.value;
     }
 
+    var numericSelectSelector = 'input.misoca-num, input[type="number"]';
+    var pendingMouseSelectInput = null;
+    var selectPendingInput = null;
+
+    function selectNumericInput(inp) {
+      if (!inp) return;
+      try {
+        inp.select();
+      } catch (e) {}
+    }
+
     function formatInputElement(inp, rawOverride) {
       if (!inp) return;
       var raw = rawOverride !== undefined ? parseRawNumeric(rawOverride) : parseRawNumeric(inp.value);
       if (document.activeElement === inp) {
-        inp.value = raw;
+        if (inp.value !== raw) {
+          inp.value = raw;
+        }
+        if (selectPendingInput === inp) {
+          selectNumericInput(inp);
+        }
         return;
       }
       if (inp.classList.contains('js-fmt-currency')) {
@@ -1516,15 +1532,84 @@
       formatInputElement(inp);
     });
 
+    card.addEventListener('mousedown', function (ev) {
+      if (window.fgIsItemsMobileBlocked()) return;
+      var numInp = ev.target.closest(numericSelectSelector);
+      if (numInp && document.activeElement !== numInp) {
+        pendingMouseSelectInput = numInp;
+        selectPendingInput = numInp;
+      } else {
+        pendingMouseSelectInput = null;
+        if (numInp && document.activeElement === numInp) {
+          selectPendingInput = null;
+        } else if (!numInp) {
+          selectPendingInput = null;
+        }
+      }
+    });
+
     card.addEventListener('focusin', function (ev) {
       if (window.fgIsItemsMobileBlocked()) return;
       var inp = ev.target.closest('.js-fmt-currency, .js-fmt-percent');
-      if (!inp) return;
-      inp.value = parseRawNumeric(inp.value);
+      if (inp) {
+        var raw = parseRawNumeric(inp.value);
+        if (inp.value !== raw) {
+          inp.value = raw;
+        }
+      }
+      var numInp = ev.target.closest(numericSelectSelector);
+      if (numInp) {
+        selectPendingInput = numInp;
+        if (pendingMouseSelectInput !== numInp) {
+          selectNumericInput(numInp);
+          requestAnimationFrame(function () {
+            if (window.fgIsItemsMobileBlocked()) return;
+            if (document.activeElement === numInp && selectPendingInput === numInp && pendingMouseSelectInput !== numInp) {
+              selectNumericInput(numInp);
+            }
+          });
+        }
+      } else {
+        selectPendingInput = null;
+      }
+    });
+
+    card.addEventListener('input', function (ev) {
+      if (selectPendingInput && ev.target === selectPendingInput) {
+        selectPendingInput = null;
+      }
+    });
+
+    card.addEventListener('keydown', function (ev) {
+      if (!selectPendingInput || ev.target !== selectPendingInput) return;
+      if (
+        ev.key === 'ArrowLeft' ||
+        ev.key === 'ArrowRight' ||
+        ev.key === 'ArrowUp' ||
+        ev.key === 'ArrowDown' ||
+        ev.key === 'Home' ||
+        ev.key === 'End'
+      ) {
+        selectPendingInput = null;
+      }
+    });
+
+    document.addEventListener('mouseup', function (ev) {
+      if (!pendingMouseSelectInput) return;
+      var targetInp = pendingMouseSelectInput;
+      pendingMouseSelectInput = null;
+      if (window.fgIsItemsMobileBlocked()) return;
+      if (ev.target === targetInp && document.activeElement === targetInp) {
+        ev.preventDefault();
+        selectNumericInput(targetInp);
+      }
     });
 
     card.addEventListener('focusout', function (ev) {
       if (window.fgIsItemsMobileBlocked()) return;
+      if (selectPendingInput && ev.target === selectPendingInput) {
+        selectPendingInput = null;
+      }
       var inp = ev.target.closest('.js-fmt-currency, .js-fmt-percent');
       if (!inp) return;
       var tr = inp.closest('tr');
@@ -2346,7 +2431,13 @@
         if (ohRateInput) {
           ohRateInput.required = !info.rate;
           if (forceReset || !ohRateTouched) {
-            ohRateInput.value = info.rate || '';
+            var nextRate = info.rate || '';
+            if (ohRateInput.value !== nextRate) {
+              ohRateInput.value = nextRate;
+            }
+            if (document.activeElement === ohRateInput && selectPendingInput === ohRateInput) {
+              selectNumericInput(ohRateInput);
+            }
           }
         }
         if (ohScopeHint) {
@@ -2365,7 +2456,12 @@
         if (ohRateInput) {
           ohRateInput.required = true;
           if (forceReset || !ohRateTouched) {
-            ohRateInput.value = '';
+            if (ohRateInput.value !== '') {
+              ohRateInput.value = '';
+            }
+            if (document.activeElement === ohRateInput && selectPendingInput === ohRateInput) {
+              selectNumericInput(ohRateInput);
+            }
           }
         }
         if (ohScopeHint) {
@@ -2611,7 +2707,13 @@
           if (inp.classList.contains('js-fmt-currency') || inp.classList.contains('js-fmt-percent')) {
             formatInputElement(inp, serverVal);
           } else {
-            inp.value = serverVal;
+            var nextStr = serverVal == null ? '' : String(serverVal);
+            if (inp.value !== nextStr) {
+              inp.value = nextStr;
+            }
+            if (document.activeElement === inp && selectPendingInput === inp) {
+              selectNumericInput(inp);
+            }
           }
         }
       });
@@ -2870,6 +2972,9 @@
         var prevM = card.getAttribute('data-prev-margin-rate') || '';
         if (mInp && mInp.value.trim() === '' && prevM) {
           mInp.value = prevM;
+          if (document.activeElement === mInp && selectPendingInput === mInp) {
+            selectNumericInput(mInp);
+          }
         }
       }
       saveRow(tr, field);

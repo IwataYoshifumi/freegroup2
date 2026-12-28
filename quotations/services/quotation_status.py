@@ -39,28 +39,76 @@ logger = logging.getLogger(__name__)
 _UNSET = object()
 
 
-def _restore_revised_from_if_no_active_revisions(quotation: Quotation, user) -> None:
-    """改訂版が取消・確定取消され、他に有効な改訂版がなくなった場合に改訂元を元の状態へ戻す。"""
+def lock_quotation_number_group(q_id) -> tuple[Quotation, list[Quotation]]:
+    """同じ見積番号の版を枝番・ID昇順で排他取得し、(対象見積, 全版リスト) を返す。"""
+    number = Quotation.objects.filter(pk=q_id).values_list("number", flat=True).first()
+    if number is None:
+        raise Quotation.DoesNotExist("Quotation matching query does not exist.")
+    siblings = list(
+        Quotation.objects.select_for_update(of=("self",))
+        .filter(number=number)
+        .order_by("branch_no", "id")
+    )
+    target = next((q for q in siblings if q.pk == q_id), None)
+    if target is None:
+        raise Quotation.DoesNotExist("Quotation matching query does not exist.")
+    return target, siblings
+
+
+def _restore_revised_from_if_no_active_revisions(
+    quotation: Quotation, user, *, siblings: list[Quotation] | None = None
+) -> None:
+    """改訂版が取消・確定取消され、他に有効な版がなくなった場合に改訂元を元の状態へ戻す。"""
     if not quotation.revised_from_id:
         return
-    source = Quotation.objects.select_for_update(of=("self",)).get(
-        pk=quotation.revised_from_id
-    )
+    if siblings is not None:
+        source = next(
+            (s for s in siblings if s.pk == quotation.revised_from_id), None
+        )
+        if source is None:
+            source = Quotation.objects.select_for_update(of=("self",)).get(
+                pk=quotation.revised_from_id
+            )
+    else:
+        source = Quotation.objects.select_for_update(of=("self",)).get(
+            pk=quotation.revised_from_id
+        )
     if source.is_archived or source.status != QuotationStatus.REVISED:
         return
-    has_other_active = (
-        Quotation.objects.filter(revised_from_id=source.id)
-        .exclude(pk=quotation.pk)
-        .exclude(status__in=(QuotationStatus.DRAFT, QuotationStatus.CANCELLED))
-        .exists()
-    )
+
+    if source.submitted_at is not None:
+        target_status = QuotationStatus.SUBMITTED
+    elif source.finalized_at is not None:
+        target_status = QuotationStatus.FINALIZED
+    else:
+        target_status = QuotationStatus.DRAFT
+
+    if siblings is not None:
+        others = [s for s in siblings if s.pk != source.pk]
+    else:
+        others = list(
+            Quotation.objects.filter(number=source.number).exclude(pk=source.pk)
+        )
+
+    if target_status == QuotationStatus.DRAFT:
+        has_other_active = any(
+            s.status not in (QuotationStatus.CANCELLED, QuotationStatus.REVISED)
+            for s in others
+        )
+    else:
+        has_other_active = any(
+            s.pk != quotation.pk
+            and s.status
+            in (
+                QuotationStatus.FINALIZED,
+                QuotationStatus.SUBMITTED,
+                QuotationStatus.WON,
+            )
+            for s in others
+        )
     if has_other_active:
         return
-    target_status = (
-        QuotationStatus.SUBMITTED
-        if source.submitted_at is not None
-        else QuotationStatus.FINALIZED
-    )
+
     source.status = target_status
     source.updated_by = user
     source.save(update_fields=["status", "updated_by", "updated_at"])
@@ -477,6 +525,7 @@ def validate_quotation_for_finalize(
     quotation: Quotation,
     *,
     revised_from: Quotation | None = None,
+    siblings: list[Quotation] | None = None,
 ):
     """見積書確定前の検証を行い、(items, totals) を返す。"""
     if quotation.status != QuotationStatus.DRAFT:
@@ -485,6 +534,28 @@ def validate_quotation_for_finalize(
     if revised_from is not None:
         if revised_from.is_archived:
             raise ValidationError(ARCHIVED_OPERATION_ERROR)
+
+    if siblings is None:
+        siblings = list(
+            Quotation.objects.filter(number=quotation.number).exclude(pk=quotation.pk)
+        )
+    else:
+        siblings = [s for s in siblings if s.pk != quotation.pk]
+
+    if any(s.status == QuotationStatus.WON for s in siblings):
+        raise ValidationError("同じ見積番号に受注済みの版があるため確定できません。")
+
+    if any(
+        s.is_archived
+        and s.status
+        in (
+            QuotationStatus.DRAFT,
+            QuotationStatus.FINALIZED,
+            QuotationStatus.SUBMITTED,
+        )
+        for s in siblings
+    ):
+        raise ValidationError(ARCHIVED_OPERATION_ERROR)
 
     if quotation.company_id is None and quotation.person_id is None:
         raise ValidationError("会社または相手先担当者のどちらかが必須です。")
@@ -521,23 +592,23 @@ def finalize_quotation(quotation_or_id, user) -> Quotation:
     q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
 
     with transaction.atomic():
-        # 改訂時はデッドロック防止のため「新しい見積 → 元の見積」の順で排他取得する（§14-12）
-        quotation = (
-            Quotation.objects.select_for_update(of=("self",))
-            .get(pk=q_id)
-        )
+        quotation, siblings = lock_quotation_number_group(q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書を確定する権限がありません。")
         if quotation.is_archived:
             raise ValidationError(ARCHIVED_OPERATION_ERROR)
         revised_from = None
         if quotation.revised_from_id is not None:
-            revised_from = Quotation.objects.select_for_update(of=("self",)).get(
-                pk=quotation.revised_from_id
+            revised_from = next(
+                (s for s in siblings if s.pk == quotation.revised_from_id), None
             )
+            if revised_from is None:
+                revised_from = Quotation.objects.select_for_update(of=("self",)).get(
+                    pk=quotation.revised_from_id
+                )
 
         _, totals = validate_quotation_for_finalize(
-            quotation, revised_from=revised_from
+            quotation, revised_from=revised_from, siblings=siblings
         )
 
         recipient_name, recipient_address, recipient_title = _snapshot_quotation_recipient(
@@ -574,13 +645,15 @@ def finalize_quotation(quotation_or_id, user) -> Quotation:
             ]
         )
 
-        if revised_from is not None and revised_from.status in (
-            QuotationStatus.FINALIZED,
-            QuotationStatus.SUBMITTED,
-        ):
-            revised_from.status = QuotationStatus.REVISED
-            revised_from.updated_by = user
-            revised_from.save(update_fields=["status", "updated_by", "updated_at"])
+        for sibling in siblings:
+            if sibling.pk != quotation.pk and sibling.status in (
+                QuotationStatus.DRAFT,
+                QuotationStatus.FINALIZED,
+                QuotationStatus.SUBMITTED,
+            ):
+                sibling.status = QuotationStatus.REVISED
+                sibling.updated_by = user
+                sibling.save(update_fields=["status", "updated_by", "updated_at"])
 
         ActionLog.record(
             user=user,
@@ -639,7 +712,7 @@ def unfinalize_quotation(quotation_or_id, user) -> Quotation:
     q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
 
     with transaction.atomic():
-        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        quotation, siblings = lock_quotation_number_group(q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書の確定を取り消す権限がありません。")
         if quotation.is_archived:
@@ -687,7 +760,7 @@ def unfinalize_quotation(quotation_or_id, user) -> Quotation:
                 "to_status": QuotationStatus.DRAFT,
             },
         )
-        _restore_revised_from_if_no_active_revisions(quotation, user)
+        _restore_revised_from_if_no_active_revisions(quotation, user, siblings=siblings)
         return quotation
 
 
@@ -790,7 +863,7 @@ def cancel_quotation(quotation_or_id, user) -> Quotation:
     q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
 
     with transaction.atomic():
-        quotation = Quotation.objects.select_for_update(of=("self",)).get(pk=q_id)
+        quotation, siblings = lock_quotation_number_group(q_id)
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書を取り消す権限がありません。")
         if quotation.is_archived:
@@ -816,8 +889,7 @@ def cancel_quotation(quotation_or_id, user) -> Quotation:
                 "to_status": QuotationStatus.CANCELLED,
             },
         )
-        if old_status != QuotationStatus.DRAFT:
-            _restore_revised_from_if_no_active_revisions(quotation, user)
+        _restore_revised_from_if_no_active_revisions(quotation, user, siblings=siblings)
         return quotation
 
 
@@ -827,18 +899,17 @@ def revise_quotation(source_or_id, user) -> Quotation:
     profile = CompanyProfile.load()
 
     with transaction.atomic():
-        source = Quotation.objects.select_for_update(of=("self",)).get(pk=src_id)
+        source, siblings = lock_quotation_number_group(src_id)
         if not can_finalize_quotation(user, source):
             raise PermissionDenied("この見積書を改訂する権限がありません。")
         if source.is_archived:
             raise ValidationError(ARCHIVED_OPERATION_ERROR)
+        if source.status in (QuotationStatus.WON, QuotationStatus.REVISED):
+            raise ValidationError("受注または改訂済みの見積書は改訂できません。")
 
-        if (
-            Quotation.objects.filter(
-                number=source.number, status=QuotationStatus.DRAFT
-            )
-            .exclude(pk=source.pk)
-            .exists()
+        if any(
+            s.pk != source.pk and s.status == QuotationStatus.DRAFT
+            for s in siblings
         ):
             raise ValidationError("同じ見積番号の改訂下書きがすでに存在します。")
 
@@ -897,6 +968,11 @@ def revise_quotation(source_or_id, user) -> Quotation:
             raise ValidationError("枝番の採番が競合したため改訂を作成できませんでした。")
 
         _clone_quotation_items(source, new_quotation, recompute_with_target_rounding=False)
+
+        if source.status == QuotationStatus.DRAFT:
+            source.status = QuotationStatus.REVISED
+            source.updated_by = user
+            source.save(update_fields=["status", "updated_by", "updated_at"])
 
         ActionLog.record(
             user=user,

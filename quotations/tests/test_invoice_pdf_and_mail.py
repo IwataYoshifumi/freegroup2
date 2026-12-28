@@ -515,6 +515,12 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
             ).count(),
             1,
         )
+        inv_sent_log = ActionLog.objects.get(action="invoice_sent", object_repr=inv.number)
+        self.assertEqual(inv_sent_log.data.get("to_email"), "hanako@client.example.com")
+        from quotations.services import get_document_history_rows
+
+        hist_rows, _ = get_document_history_rows(inv, limit=20)
+        self.assertTrue(any("宛先: hanako@client.example.com" in r.summary for r in hist_rows))
 
         # 発行済の再送：状態と発行日時は維持され、送付ログだけ増える
         res2 = send_invoice_email(
@@ -556,6 +562,12 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
             ).count(),
             1,
         )
+        inv_sent_log = ActionLog.objects.get(action="invoice_sent", object_repr=inv.number)
+        self.assertEqual(inv_sent_log.data.get("to_email"), "hanako@client.example.com")
+        from quotations.services import get_document_history_rows
+
+        hist_rows, _ = get_document_history_rows(inv, limit=20)
+        self.assertTrue(any("宛先: hanako@client.example.com" in r.summary for r in hist_rows))
 
     def test_send_failure_clears_lock_keeps_status_and_creates_no_activity(self):
         inv = self._create_sample_invoice(with_reduced=False, deal=self.deal)
@@ -929,11 +941,12 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
         self.client.force_login(self.admin_user)
         res_admin = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
         self.assertEqual(res_admin.status_code, 200)
-        self.assertContains(res_admin, "見積合計（失注・取消除く）")
+        self.assertContains(res_admin, "受注の合計")
+        self.assertContains(res_admin, "見込みの合計（下書き・確定・提出済・受注）")
         self.assertContains(res_admin, "見積粗利(粗利率)")
         self.assertNotContains(res_admin, "原価未入力あり")
         self.assertContains(res_admin, "請求合計（下書き・取消除く）")
-        self.assertContains(res_admin, "見積合計との差額（税抜）")
+        self.assertContains(res_admin, "受注見積との差額（税抜）")
         self.assertContains(res_admin, "+¥30,000")
         self.assertNotContains(res_admin, "請求合計・入金状況（下書き・取消を除く）")
 
@@ -954,7 +967,8 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
         self.assertContains(res_no_cost, "請求合計（下書き・取消除く）")
         self.assertNotContains(res_no_cost, "見積粗利(粗利率)")
         self.assertNotContains(res_no_cost, "見積番号")
-        self.assertNotContains(res_no_cost, "見積合計（失注・取消除く）")
+        self.assertNotContains(res_no_cost, "受注の合計")
+        self.assertNotContains(res_no_cost, "見込みの合計")
 
         # 見積・請求どちらの権限も持たないユーザーには「見積・請求」カード自体が出ない
         no_doc_user = User.objects.create_user(

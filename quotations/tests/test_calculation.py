@@ -64,6 +64,23 @@ class CurrencyAndRoundingTests(TestCase):
             apply_rounding(Decimal("10.121"), RoundingMethod.CEIL, "USD"),
             Decimal("10.13"),
         )
+        # 負の金額の切捨ては 0 の方向へ切り捨てる（−50.5円 → −50円）
+        self.assertEqual(
+            apply_rounding(Decimal("-50.5"), RoundingMethod.FLOOR, "JPY"),
+            Decimal("-50"),
+        )
+        self.assertEqual(
+            apply_rounding(Decimal("-50.9"), RoundingMethod.FLOOR, "JPY"),
+            Decimal("-50"),
+        )
+        self.assertEqual(
+            apply_rounding(Decimal("-10.129"), RoundingMethod.FLOOR, "USD"),
+            Decimal("-10.12"),
+        )
+        self.assertEqual(
+            calc_item_amount(Decimal("1"), Decimal("-50.5"), RoundingMethod.FLOOR, "JPY"),
+            Decimal("-50"),
+        )
 
     def test_overflow_raises_validation_error(self):
         with self.assertRaises(ValidationError):

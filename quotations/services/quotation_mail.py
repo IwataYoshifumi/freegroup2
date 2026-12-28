@@ -265,6 +265,7 @@ def send_quotation_email(
                     content_object=quotation,
                     object_repr=quotation.display_number,
                     data={
+                        "to_email": clean_to,
                         "status": quotation.status,
                         "resend": is_resend,
                         "concurrent_status_change": status_changed_concurrently,

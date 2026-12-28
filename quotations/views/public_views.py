@@ -147,6 +147,22 @@ def evaluate_public_quotation_state(quotation: Quotation) -> dict:
         }
 
     if st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED):
+        if (
+            Quotation.objects.filter(
+                number=quotation.number,
+                status=QuotationStatus.WON,
+            )
+            .exclude(pk=quotation.pk)
+            .exists()
+        ):
+            return {
+                "mode": "unavailable",
+                "message": "この見積は現在ご利用いただけません。担当者にお問い合わせください。",
+                "show_content": False,
+                "allow_quotation_pdf": False,
+                "allow_order_form_pdf": False,
+                "allow_order_button": False,
+            }
         if quotation.is_expired:
             return {
                 "mode": "expired",

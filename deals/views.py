@@ -1402,7 +1402,7 @@ class DealChangeStageView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
 
 class DealApplyQuotationAmountView(LoginRequiredMixin, View):
-    """見積合計（失注・取消除く）の案件金額反映エンドポイント。"""
+    """円建て受注見積の税抜合計の案件金額反映エンドポイント。"""
 
     def post(self, request, pk):
         deal = get_object_or_404(Deal, pk=pk)
@@ -1412,7 +1412,7 @@ class DealApplyQuotationAmountView(LoginRequiredMixin, View):
             updated = apply_won_quotations_to_deal_amount(deal, request.user)
             messages.success(
                 request,
-                f"見積（円建て・失注・取消除く）の税抜合計 ¥{updated.amount:,} を案件金額に反映しました。",
+                f"円建ての受注見積の税抜合計 ¥{updated.amount:,} を案件金額に反映しました。",
             )
         except ValidationError as exc:
             messages.error(request, "; ".join(exc.messages))

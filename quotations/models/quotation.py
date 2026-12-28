@@ -216,8 +216,11 @@ class Quotation(models.Model):
 
     @property
     def can_be_revised(self) -> bool:
-        """アーカイブ済みでなければ状態に関わらず改訂（枝番作成）が可能。"""
-        return not self.is_archived
+        """アーカイブ済み・受注・改訂済は改訂不可（§6.6）。"""
+        return not self.is_archived and self.status not in (
+            QuotationStatus.WON,
+            QuotationStatus.REVISED,
+        )
 
     @property
     def currency_display(self) -> str:

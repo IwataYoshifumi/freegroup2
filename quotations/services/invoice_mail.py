@@ -246,6 +246,7 @@ def send_invoice_email(
                     content_object=invoice,
                     object_repr=invoice.display_number,
                     data={
+                        "to_email": clean_to,
                         "status": invoice.status,
                         "is_resend": is_resend,
                         "status_changed_concurrently": status_changed_concurrently,

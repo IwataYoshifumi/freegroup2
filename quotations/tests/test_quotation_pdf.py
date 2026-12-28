@@ -712,6 +712,112 @@ class QuotationPdfTests(TestCase):
         self.assertEqual(res_pdf_missing.status_code, 200)
         self.assertContains(res_pdf_missing, "確定済みの見積書PDFが見つかりません")
 
+    def test_unfinalized_revised_and_cancelled_quotations_do_not_warn_missing_pdf(self):
+        """一度も確定していない改訂済・取消見積ではPDF欠損警告を出さず、PDF表示もエラーにならないこと。"""
+        from quotations.services import cancel_quotation
+
+        self.client.force_login(self.sales_a)
+
+        # 1) 下書き → 改訂（元は未確定のまま REVISED に）
+        q_draft = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_corp,
+            title="未確定改訂元テスト",
+        )
+        add_quotation_item(
+            q_draft,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="設定作業",
+            quantity=Decimal("1"),
+            unit_price=Decimal("20000"),
+            tax_category=self.tax10,
+        )
+        revise_quotation(q_draft, self.sales_a)
+        q_draft.refresh_from_db()
+        self.assertEqual(q_draft.status, QuotationStatus.REVISED)
+        self.assertIsNone(q_draft.finalized_at)
+
+        res_rev_detail = self.client.get(
+            reverse("quotations:quotation_detail", kwargs={"pk": q_draft.pk})
+        )
+        self.assertEqual(res_rev_detail.status_code, 200)
+        self.assertNotContains(res_rev_detail, "確定済みの見積書PDFが見つかりません")
+
+        res_rev_pdf = self.client.get(
+            reverse("quotations:quotation_pdf", kwargs={"pk": q_draft.pk})
+        )
+        self.assertEqual(res_rev_pdf.status_code, 200)
+        self.assertEqual(res_rev_pdf["Content-Type"], "application/pdf")
+        self.assertTrue(res_rev_pdf.content.startswith(b"%PDF"))
+
+        # 2) 下書き → 取消（未確定のまま CANCELLED）
+        q_cancel = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_corp,
+            title="未確定取消テスト",
+        )
+        cancel_quotation(q_cancel, self.sales_a)
+        q_cancel.refresh_from_db()
+        self.assertEqual(q_cancel.status, QuotationStatus.CANCELLED)
+        self.assertIsNone(q_cancel.finalized_at)
+
+        res_cancel_detail = self.client.get(
+            reverse("quotations:quotation_detail", kwargs={"pk": q_cancel.pk})
+        )
+        self.assertEqual(res_cancel_detail.status_code, 200)
+        self.assertNotContains(res_cancel_detail, "確定済みの見積書PDFが見つかりません")
+
+        res_cancel_pdf = self.client.get(
+            reverse("quotations:quotation_pdf", kwargs={"pk": q_cancel.pk})
+        )
+        self.assertEqual(res_cancel_pdf.status_code, 200)
+        self.assertEqual(res_cancel_pdf["Content-Type"], "application/pdf")
+        self.assertTrue(res_cancel_pdf.content.startswith(b"%PDF"))
+
+        # 3) 確定後に改訂済になった見積は正PDF欠損時に引き続き警告する
+        q_fin = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_corp,
+            title="確定済改訂元テスト",
+        )
+        add_quotation_item(
+            q_fin,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="機器一式",
+            quantity=Decimal("1"),
+            unit_price=Decimal("30000"),
+            tax_category=self.tax10,
+        )
+        q_fin = finalize_quotation(q_fin, self.sales_a)
+        q_fin_rev = revise_quotation(q_fin, self.sales_a)
+        finalize_quotation(q_fin_rev, self.sales_a)
+        q_fin.refresh_from_db()
+        self.assertEqual(q_fin.status, QuotationStatus.REVISED)
+        self.assertIsNotNone(q_fin.finalized_at)
+
+        canonical_fin = get_canonical_quotation_pdf_attachment(q_fin)
+        Attachment.objects.filter(pk=canonical_fin.pk).delete()
+
+        res_fin_detail = self.client.get(
+            reverse("quotations:quotation_detail", kwargs={"pk": q_fin.pk})
+        )
+        self.assertEqual(res_fin_detail.status_code, 200)
+        self.assertContains(res_fin_detail, "確定済みの見積書PDFが見つかりません")
+        with self.assertLogs("quotations.views.quotation_views", level="ERROR"):
+            res_fin_pdf = self.client.get(
+                reverse("quotations:quotation_pdf", kwargs={"pk": q_fin.pk}),
+                follow=True,
+            )
+        self.assertContains(res_fin_pdf, "確定済みの見積書PDFが見つかりません")
+
     def test_pagination_keeps_terms_totals_and_headings_together(self):
         """改ページ制御：空の条件行を省略し、条件表の分断・見出し行の孤立を防ぐこと。"""
         # 1. 明細が多く2ページ以上にわたり、かつ有効期限と備考のみ値があるケース

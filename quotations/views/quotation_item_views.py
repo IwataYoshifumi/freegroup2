@@ -29,6 +29,7 @@ from quotations.forms.quotation_items import (
 from quotations.models import (
     DocumentItemType,
     Item,
+    Quotation,
     QuotationItem,
     QuotationStatus,
     TaxCategory,

@@ -1085,17 +1085,19 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             and canonical_pdf_att.file
             and canonical_pdf_att.file.storage.exists(canonical_pdf_att.file.name)
         )
-        expects_finalized_pdf = quotation.finalized_at is not None or st in (
-            QuotationStatus.FINALIZED,
-            QuotationStatus.SUBMITTED,
-            QuotationStatus.WON,
-            QuotationStatus.LOST,
-            QuotationStatus.REVISED,
-        )
+        expects_finalized_pdf = _expects_finalized_quotation_pdf(quotation)
         pdf_missing_error = (
             "確定済みの見積書PDFが見つかりません。管理者にお問い合わせください。"
             if expects_finalized_pdf and not canonical_pdf_exists
             else ""
+        )
+        has_won_sibling = (
+            Quotation.objects.filter(
+                number=quotation.number,
+                status=QuotationStatus.WON,
+            )
+            .exclude(pk=quotation.pk)
+            .exists()
         )
         actions = {
             "view_pdf": st == QuotationStatus.DRAFT or canonical_pdf_exists or expects_finalized_pdf,
@@ -1106,7 +1108,8 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             "mark_submitted": can_finalize and st == QuotationStatus.FINALIZED,
             "send_mail": can_finalize
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
-            "revise": can_finalize,
+            "revise": can_finalize
+            and st not in (QuotationStatus.WON, QuotationStatus.REVISED),
             "lose": can_finalize
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
             "cancel": can_finalize
@@ -1126,7 +1129,8 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             ),
             "copy": can_copy,
             "register_order": can_edit
-            and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
+            and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED)
+            and not has_won_sibling,
             "cancel_order": can_edit and st == QuotationStatus.WON,
             "create_invoice": st == QuotationStatus.WON
             and (user.has_perm("quotations.add_invoice") or is_document_admin(user)),
@@ -1540,7 +1544,13 @@ class QuotationReviseView(_SimpleQuotationConfirmView):
         "確定・提出済の見積書を改訂した場合、新しい見積書を確定するまで元の見積書は有効なまま残ります。"
     )
     submit_label = "改訂の下書きを作成する"
-    allowed_statuses = ()
+    allowed_statuses = (
+        QuotationStatus.DRAFT,
+        QuotationStatus.FINALIZED,
+        QuotationStatus.SUBMITTED,
+        QuotationStatus.LOST,
+        QuotationStatus.CANCELLED,
+    )
 
     def perform_action(self, quotation, request):
         revised = revise_quotation(quotation, request.user)
@@ -1833,10 +1843,43 @@ class QuotationLinkDealView(_QuotationObjectMixin, View):
         return self._render_link(request, quotation, form)
 
 
+def _expects_finalized_quotation_pdf(quotation: Quotation) -> bool:
+    """確定済みの正PDFが存在すべき見積かどうかを返す（未確定のまま改訂済・取消になった版は除外）。"""
+    return quotation.finalized_at is not None or quotation.status in (
+        QuotationStatus.FINALIZED,
+        QuotationStatus.SUBMITTED,
+        QuotationStatus.WON,
+        QuotationStatus.LOST,
+    )
+
+
 class QuotationPdfView(_QuotationObjectMixin, View):
-    """見積書 PDF 表示（下書き：透かしプレビュー生成、確定後：保存済み正PDF配信、§5.8 / §16.1 #11）。"""
+    """見積書 PDF 表示（未確定：透かしプレビュー生成、確定後：保存済み正PDF配信、§5.8 / §16.1 #11）。"""
 
     required_permission_func = staticmethod(can_view_quotation)
+
+    def _build_preview_pdf_response(self, request, quotation: Quotation, disposition: str):
+        try:
+            pdf_bytes = generate_quotation_pdf_bytes(quotation, watermark=True)
+        except ValidationError as exc:
+            for msg in exc.messages:
+                messages.error(request, msg)
+            return _redirect_to_quotation_detail(request, quotation.pk)
+        except Exception as exc:
+            logger.exception(
+                "見積書プレビューPDFの生成に失敗しました: quotation_id=%s exception_type=%s",
+                quotation.pk,
+                type(exc).__name__,
+            )
+            messages.error(
+                request,
+                "見積書PDFの生成に失敗しました。明細や入力内容をご確認ください。",
+            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
+
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = disposition
+        return response
 
     def get(self, request, pk):
         quotation = self.get_quotation(pk)
@@ -1847,51 +1890,35 @@ class QuotationPdfView(_QuotationObjectMixin, View):
         )
 
         if quotation.status == QuotationStatus.DRAFT:
-            try:
-                pdf_bytes = generate_quotation_pdf_bytes(quotation, watermark=True)
-            except ValidationError as exc:
-                for msg in exc.messages:
-                    messages.error(request, msg)
-                return _redirect_to_quotation_detail(request, quotation.pk)
-            except Exception as exc:
-                logger.exception(
-                    "下書き見積書PDFの生成に失敗しました: quotation_id=%s exception_type=%s",
-                    quotation.pk,
-                    type(exc).__name__,
-                )
-                messages.error(
-                    request,
-                    "見積書PDFの生成に失敗しました。明細や入力内容をご確認ください。",
-                )
-                return _redirect_to_quotation_detail(request, quotation.pk)
-
-            response = HttpResponse(pdf_bytes, content_type="application/pdf")
-            response["Content-Disposition"] = disposition
-            return response
+            return self._build_preview_pdf_response(request, quotation, disposition)
 
         # 確定後は保存済みの「正」PDF のみを返し、その場での再生成は行わない（§14-15）
         canonical_att = get_canonical_quotation_pdf_attachment(quotation)
         if (
-            canonical_att is None
-            or not canonical_att.file
-            or not canonical_att.file.storage.exists(canonical_att.file.name)
+            canonical_att is not None
+            and canonical_att.file
+            and canonical_att.file.storage.exists(canonical_att.file.name)
         ):
-            logger.error(
-                "確定済み見積書の正PDFが見つかりません: quotation_id=%s",
-                quotation.pk,
+            response = FileResponse(
+                canonical_att.file.open("rb"),
+                content_type="application/pdf",
             )
-            messages.error(
-                request,
-                "確定済みの見積書PDFが見つかりません。管理者にお問い合わせください。",
-            )
-            return _redirect_to_quotation_detail(request, quotation.pk)
+            response["Content-Disposition"] = disposition
+            return response
 
-        response = FileResponse(
-            canonical_att.file.open("rb"),
-            content_type="application/pdf",
+        # 一度も確定していない見積（下書きから改訂済・取消になった版など）は警告せずプレビューPDFを返す
+        if not _expects_finalized_quotation_pdf(quotation):
+            return self._build_preview_pdf_response(request, quotation, disposition)
+
+        logger.error(
+            "確定済み見積書の正PDFが見つかりません: quotation_id=%s",
+            quotation.pk,
         )
-        response["Content-Disposition"] = disposition
-        return response
+        messages.error(
+            request,
+            "確定済みの見積書PDFが見つかりません。管理者にお問い合わせください。",
+        )
+        return _redirect_to_quotation_detail(request, quotation.pk)
 
 
 @method_decorator(transaction.non_atomic_requests, name="dispatch")
@@ -2003,9 +2030,19 @@ class QuotationRegisterOrderView(_QuotationObjectMixin, View):
                 )
         return warnings
 
+    def _has_won_sibling(self, quotation: Quotation) -> bool:
+        return (
+            Quotation.objects.filter(
+                number=quotation.number,
+                status=QuotationStatus.WON,
+            )
+            .exclude(pk=quotation.pk)
+            .exists()
+        )
+
     def _available_results(self, user, quotation: Quotation) -> list[tuple[str, str]]:
         opts: list[tuple[str, str]] = []
-        if can_edit_quotation(user, quotation):
+        if can_edit_quotation(user, quotation) and not self._has_won_sibling(quotation):
             opts.append(("won", "受注"))
         if can_finalize_quotation(user, quotation):
             opts.append(("lost", "失注"))
@@ -2055,6 +2092,9 @@ class QuotationRegisterOrderView(_QuotationObjectMixin, View):
             messages.error(request, "確定済みまたは提出済みの見積書のみ受注・失注登録できます。")
             return _redirect_to_quotation_detail(request, quotation.pk)
         available = self._available_results(request.user, quotation)
+        if not available:
+            messages.error(request, "同じ見積番号で別の版がすでに受注されているため受注登録できません。")
+            return _redirect_to_quotation_detail(request, quotation.pk)
         selected = self._resolve_selected_result(
             (request.GET.get("result") or "").strip(), available
         )
@@ -2076,6 +2116,9 @@ class QuotationRegisterOrderView(_QuotationObjectMixin, View):
             messages.error(request, "確定済みまたは提出済みの見積書のみ受注・失注登録できます。")
             return _redirect_to_quotation_detail(request, quotation.pk)
         available = self._available_results(request.user, quotation)
+        if not available:
+            messages.error(request, "同じ見積番号で別の版がすでに受注されているため受注登録できません。")
+            return _redirect_to_quotation_detail(request, quotation.pk)
         selected = self._resolve_selected_result(
             (request.POST.get("result") or "").strip(), available
         )
