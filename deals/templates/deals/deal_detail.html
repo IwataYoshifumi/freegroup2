@@ -52,12 +52,36 @@
   </div>
 
   {# 案件情報カード（幅 100% = 1040px） #}
+  <style>
+    .deal-info-row-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px dashed var(--app-border, #f1f5f9);
+    }
+    .deal-info-row-grid > div {
+      min-width: 0;
+    }
+    .owner-reassign-details summary::-webkit-details-marker { display: none; }
+    .owner-reassign-details[open] .toggle-arrow { transform: rotate(180deg); }
+    @media (max-width: 900px) {
+      .deal-info-row-grid {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      .deal-info-row-grid .qt-row-menu__popover {
+        left: auto;
+        right: 0;
+      }
+    }
+  </style>
   <section class="app-card" style="padding:16px 20px; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
     <div style="display:flex; flex-direction:column; gap:12px;">
 
       {# 1. 案件名行（全幅・flex・背景色付き見出し帯） #}
       <div class="qt-detail-card-header qt-detail-card-header--deal">
-        <div style="display:flex; align-items:center; gap:8px; flex:1;">
+        <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">案件名:</span>
           <span style="font-size:16px; font-weight:700; color:var(--app-text, #0f172a); word-break:break-word;">{{ deal.name }}</span>
           {% if can_edit %}
@@ -90,11 +114,11 @@
         </span>
       </div>
 
-      {# 3. 担当者 / ステージ / 確度（3列横並び） #}
-      <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; padding-bottom:8px; border-bottom:1px dashed var(--app-border, #f1f5f9);">
+      {# 3. 担当者 / ステージ / 確度（3列横並び、900px以下は1列） #}
+      <div class="deal-info-row-grid">
         <div style="display:flex; align-items:center; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">担当者:</span>
-          <div style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;">
+          <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;">
             <span style="word-break:break-word; font-size:13px; font-weight:500; color:var(--app-text, #0f172a);">
               {{ deal.owner.display_name|default:"-" }}
             </span>
@@ -108,16 +132,12 @@
                   担当者を変更
                 </a>
               </details>
-              <style>
-                .owner-reassign-details summary::-webkit-details-marker { display: none; }
-                .owner-reassign-details[open] .toggle-arrow { transform: rotate(180deg); }
-              </style>
             {% endif %}
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">ステージ:</span>
-          <div style="flex:1; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.get_stage_display }}</span>
             {% if can_change_open_stage %}
               <details class="qt-row-menu">
@@ -154,11 +174,11 @@
         </div>
       </div>
 
-      {# 4. 金額 / 受注予定日 / 成約確定日（3列横並び） #}
-      <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; padding-bottom:8px; border-bottom:1px dashed var(--app-border, #f1f5f9);">
+      {# 4. 金額 / 受注予定日 / 成約確定日（3列横並び、900px以下は1列） #}
+      <div class="deal-info-row-grid">
         <div style="display:flex; align-items:center; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">金額:</span>
-          <div style="flex:1; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span style="word-break:break-word; font-size:13px; font-weight:700; color:var(--app-text, #0f172a);">
               {% if deal.amount is not None %}¥{{ deal.amount|floatformat:"0g" }}{% else %}-{% endif %}
             </span>
@@ -187,8 +207,8 @@
         </div>
       </div>
 
-      {# 5. 種別 / 案件発生源 / 発生源キャンペーン（3列横並び） #}
-      <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; padding-bottom:8px; border-bottom:1px dashed var(--app-border, #f1f5f9);">
+      {# 5. 種別 / 案件発生源 / 発生源キャンペーン（3列横並び、900px以下は1列） #}
+      <div class="deal-info-row-grid">
         <div style="display:flex; align-items:baseline; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">種別:</span>
           <span style="flex:1; word-break:break-word; font-size:13px; color:var(--app-text, #0f172a);">{{ deal.get_deal_type_display|default:"-" }}</span>
