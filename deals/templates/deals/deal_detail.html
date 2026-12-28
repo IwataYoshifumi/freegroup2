@@ -467,15 +467,19 @@
                   {% endif %}
                 </td>
                 <td style="text-align: right; white-space: nowrap;">
-                  {{ q.list_subtotal_display }}
+                  {% if q.status == 'cancelled' %}—{% else %}{{ q.list_subtotal_display }}{% endif %}
                 </td>
                 <td style="text-align: right; white-space: nowrap;">
-                  {{ q.list_total_info.text }}
+                  {% if q.status == 'cancelled' %}—{% else %}{{ q.list_total_info.text }}{% endif %}
                 </td>
                 {% if can_view_deal_cost %}
-                  <td style="text-align: right; white-space: nowrap; {% if q.list_gross_profit_info.is_negative %}color: #dc2626;{% endif %}">
-                    {{ q.list_gross_profit_info.display }}
-                    {% if q.list_gross_profit_info.rate is not None %}（{{ q.list_gross_profit_info.rate }}%）{% endif %}
+                  <td style="text-align: right; white-space: nowrap; {% if q.status != 'cancelled' and q.list_gross_profit_info.is_negative %}color: #dc2626;{% endif %}">
+                    {% if q.status == 'cancelled' %}
+                      —
+                    {% else %}
+                      {{ q.list_gross_profit_info.display }}
+                      {% if q.list_gross_profit_info.rate is not None %}（{{ q.list_gross_profit_info.rate }}%）{% endif %}
+                    {% endif %}
                   </td>
                 {% endif %}
               </tr>
@@ -606,10 +610,10 @@
                       {% endif %}
                     </td>
                     <td style="text-align: right; white-space: nowrap;">
-                      {{ inv.list_subtotal_display }}
+                      {% if inv.status == 'cancelled' %}—{% else %}{{ inv.list_subtotal_display }}{% endif %}
                     </td>
                     <td style="text-align: right; white-space: nowrap;">
-                      {{ inv.list_total_info.text }}
+                      {% if inv.status == 'cancelled' %}—{% else %}{{ inv.list_total_info.text }}{% endif %}
                     </td>
                     <td style="white-space: nowrap;">{{ inv.paid_on|date:"Y-m-d"|default:"—" }}</td>
                   </tr>
