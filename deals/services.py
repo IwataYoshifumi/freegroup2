@@ -303,7 +303,7 @@ def unarchive_deal(deal: Deal, user) -> Deal:
         deal.is_archived = False
         update_fields = ["is_archived", "updated_by", "updated_at"]
         if not deal.stage:
-            deal.stage = Deal.Stage.LEAD
+            deal.stage = Deal.Stage.INITIAL_MEETING
             update_fields.append("stage")
         deal.updated_by = user
         deal.save(update_fields=update_fields)

@@ -1085,3 +1085,94 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         comp = build_deal_invoice_comparison(self.deal_a)
         jpy_row = next(r for r in comp if r.currency == "JPY")
         self.assertEqual(jpy_row.won_quotation_subtotal_display, "¥100,000")
+
+    def test_due_on_before_issued_on_rejected_everywhere_while_same_day_and_empty_allowed(self):
+        """支払期限が請求日より前の場合は保存・編集・確定が拒否され、同日および空は許可されること。"""
+        from django.core.exceptions import ValidationError
+        from quotations.forms.invoices import InvoiceHeaderForm, InvoiceWizardContentForm
+        from quotations.services import (
+            create_invoice as create_empty_invoice,
+            finalize_invoice,
+            update_invoice_header,
+        )
+
+        # 1) 新規作成（サービス層・モデル clean）
+        with self.assertRaises(ValidationError):
+            create_empty_invoice(
+                self.sales_a,
+                deal=self.deal_a,
+                company=self.company,
+                bank_accounts=[self.bank],
+                title="期限逆転NG",
+                issued_on=date(2026, 12, 20),
+                due_on=date(2026, 12, 19),
+            )
+
+        # 同日・空は作成可能
+        inv_same = create_empty_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            bank_accounts=[self.bank],
+            title="同日OK",
+            issued_on=date(2026, 12, 20),
+            due_on=date(2026, 12, 20),
+        )
+        add_invoice_item(
+            inv_same, self.sales_a, item_type=DocumentItemType.DETAIL,
+            name="作業", quantity=Decimal("1"), unit_price=Decimal("10000"), tax_category=self.tax10,
+        )
+        finalize_invoice(inv_same, self.sales_a)
+
+        # 2) ヘッダ更新でも逆転不可
+        inv_edit = create_empty_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            bank_accounts=[self.bank],
+            title="更新確認",
+            issued_on=date(2026, 12, 20),
+            due_on=None,
+        )
+        add_invoice_item(
+            inv_edit, self.sales_a, item_type=DocumentItemType.DETAIL,
+            name="作業", quantity=Decimal("1"), unit_price=Decimal("10000"), tax_category=self.tax10,
+        )
+        with self.assertRaises(ValidationError):
+            update_invoice_header(
+                inv_edit, self.sales_a, issued_on=date(2026, 12, 20), due_on=date(2026, 12, 10)
+            )
+
+        # 3) フォーム（ウィザード Step2・ヘッダ編集）でエラーになること
+        f_wiz = InvoiceWizardContentForm(
+            data={
+                "title": "W",
+                "issued_on": "2026-12-20",
+                "transaction_on": "2026-12-20",
+                "due_on": "2026-12-19",
+                "bank_accounts": [str(self.bank.pk)],
+                "currency": "JPY",
+            }
+        )
+        self.assertFalse(f_wiz.is_valid())
+        self.assertIn("due_on", f_wiz.errors)
+
+        f_hdr = InvoiceHeaderForm(
+            data={
+                "company": str(self.company.pk),
+                "title": "H",
+                "issued_on": "2026-12-20",
+                "transaction_on": "2026-12-20",
+                "due_on": "2026-12-19",
+                "bank_accounts": [str(self.bank.pk)],
+            },
+            invoice=inv_edit,
+        )
+        self.assertFalse(f_hdr.is_valid())
+        self.assertIn("due_on", f_hdr.errors)
+
+        # 4) DB上に逆転データがある場合は確定も拒否されること
+        Invoice.objects.filter(pk=inv_edit.pk).update(due_on=date(2026, 12, 1))
+        inv_edit.refresh_from_db()
+        with self.assertRaises(ValidationError):
+            finalize_invoice(inv_edit, self.sales_a)

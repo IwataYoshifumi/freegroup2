@@ -411,6 +411,13 @@
               <a href="{% querystring show_archived_docs=1 %}" class="app-btn app-btn--outline-secondary app-btn--sm">アーカイブ済みも表示</a>
             {% endif %}
           {% endif %}
+          {% if has_cancelled_quotations %}
+            {% if show_cancelled_quotations %}
+              <a href="{% querystring show_cancelled_quotations=None %}" class="app-btn app-btn--outline-secondary app-btn--sm">取消を隠す</a>
+            {% else %}
+              <a href="{% querystring show_cancelled_quotations=1 %}" class="app-btn app-btn--outline-secondary app-btn--sm">取消も表示</a>
+            {% endif %}
+          {% endif %}
           {% if can_create_quotation %}
             {% url 'quotations:quotation_create' as card_q_create_url %}
             {% with deal_id_str=deal.id|stringformat:"s" %}

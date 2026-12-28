@@ -121,6 +121,14 @@ class InvoiceWizardContentForm(forms.Form):
             raise ValidationError("振込先口座は最大5件まで選択できます。")
         return accounts
 
+    def clean(self):
+        cleaned = super().clean()
+        issued_on = cleaned.get("issued_on")
+        due_on = cleaned.get("due_on")
+        if due_on is not None and issued_on is not None and due_on < issued_on:
+            self.add_error("due_on", "支払期限は請求日以降の日付を指定してください。")
+        return cleaned
+
 
 class InvoiceHeaderForm(forms.Form):
     """下書き請求書のヘッダ編集フォーム（§10.1 / 検索画面選択対応）。"""
@@ -226,8 +234,20 @@ class InvoiceHeaderForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
+        issued_on = cleaned.get("issued_on")
+        due_on = cleaned.get("due_on")
+        if due_on is not None and issued_on is not None and due_on < issued_on:
+            self.add_error("due_on", "支払期限は請求日以降の日付を指定してください。")
+        return cleaned
+
+    def clean(self):
+        cleaned = super().clean()
         if cleaned.get("company") is None and cleaned.get("person") is None:
             raise ValidationError("会社または請求先担当者のどちらかを指定してください。")
+        issued_on = cleaned.get("issued_on")
+        due_on = cleaned.get("due_on")
+        if due_on is not None and issued_on is not None and due_on < issued_on:
+            self.add_error("due_on", "支払期限は請求日以降の日付を指定してください。")
         return cleaned
 
 

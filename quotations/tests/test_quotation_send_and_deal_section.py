@@ -703,3 +703,15 @@ class QuotationSendAndDealSectionTests(TestCase):
             self.assertContains(res_no_cost, "¥368,887")
             self.assertNotContains(res_no_cost, "見積粗利")
             self.assertNotContains(res_no_cost, "¥70,000")
+
+        # 4. 取消の見積（q_cancel）は初期表示で隠れ、?show_cancelled_quotations=1 で表示されること
+        res_default_cancel = self.client.get(deal_url)
+        self.assertEqual(res_default_cancel.status_code, 200)
+        self.assertNotContains(res_default_cancel, q_cancel.display_number)
+        self.assertContains(res_default_cancel, "show_cancelled_quotations=1")
+
+        res_show_cancel = self.client.get(deal_url, {"show_cancelled_quotations": "1"})
+        self.assertEqual(res_show_cancel.status_code, 200)
+        self.assertContains(res_show_cancel, q_cancel.display_number)
+        self.assertContains(res_show_cancel, "¥130,000")
+        self.assertContains(res_show_cancel, "¥368,887")

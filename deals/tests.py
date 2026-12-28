@@ -874,6 +874,15 @@ class DealViewTests(TestCase):
             ).exists()
         )
 
+        # stage が空文字のレガシー案件を解除した場合は初回商談（INITIAL_MEETING）に補完されること
+        Deal.objects.filter(pk=self.deal.pk).update(stage="", is_archived=True)
+        self.deal.refresh_from_db()
+        res_empty_stage = self.client.post(unarchive_url, follow=True)
+        self.assertEqual(res_empty_stage.status_code, 200)
+        self.deal.refresh_from_db()
+        self.assertFalse(self.deal.is_archived)
+        self.assertEqual(self.deal.stage, Deal.Stage.INITIAL_MEETING)
+
     def test_archived_deal_direct_post_blocked_and_allowed_after_unarchive(self):
         """アーカイブ済み案件への編集・ステージ変更・金額反映 POST が拒否され、解除後は通ること。"""
         from deals.services import archive_deal, unarchive_deal

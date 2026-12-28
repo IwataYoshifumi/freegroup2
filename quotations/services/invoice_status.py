@@ -661,6 +661,12 @@ def validate_invoice_for_finalize(invoice: Invoice):
     """請求書確定前の検証を行い、(items, totals) を返す。"""
     if invoice.status != InvoiceStatus.DRAFT:
         raise ValidationError("下書き状態の請求書のみ確定できます。")
+    if (
+        invoice.due_on is not None
+        and invoice.issued_on is not None
+        and invoice.due_on < invoice.issued_on
+    ):
+        raise ValidationError("支払期限は請求日以降の日付を指定してください。")
 
     if invoice.company_id is None and invoice.person_id is None:
         raise ValidationError("会社または請求先担当者のどちらかが必須です。")

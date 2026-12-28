@@ -264,7 +264,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         summary = build_deal_quotation_summary(self.deal, include_cost=True)
         # 受注の合計・見積粗利(JPY) = q_won_jpy(120,000) のみ。原価合計(JPY) = 2 * 30,000 = 60,000、原価未入力 = 1行
         # 粗利(JPY) = 120,000 - 60,000 = 60,000 (50.00%)
-        # 見込みの合計(JPY) = q_won_jpy(120,000) + q_rev_src(77,000) + q_rev_new(154,000) + q_expired(55,000) = 406,000
+        # 見込みの合計(JPY) = q_won_jpy(120,000) + q_rev_src(77,000: 同番号で確定が下書きに優先) + q_expired(55,000) = 252,000
         # 取消(99,000)・失注(88,000)・案件なし(111,111)は除外
         self.assertEqual(len(summary.won_totals), 2)
         jpy_wt = next(wt for wt in summary.won_totals if wt.currency == "JPY")
@@ -273,7 +273,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         self.assertEqual(usd_wt.subtotal, Decimal("500.00"))
 
         jpy_pt = next(pt for pt in summary.prospect_totals if pt.currency == "JPY")
-        self.assertEqual(jpy_pt.subtotal, Decimal("406000"))
+        self.assertEqual(jpy_pt.subtotal, Decimal("252000"))
 
         jpy_gp = next(gp for gp in summary.gross_profits if gp.currency == "JPY")
         usd_gp = next(gp for gp in summary.gross_profits if gp.currency == "USD")
@@ -300,23 +300,68 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         self.assertContains(res, "受注した見積の仕入れ単価から計算（請求の実績ではありません）")
         self.assertNotContains(res, "原価未入力あり")
         self.assertContains(res, "¥120,000")
-        self.assertContains(res, "¥406,000")
+        self.assertContains(res, "¥252,000")
         self.assertContains(res, "$500.00")
         self.assertContains(res, "確定（失効）")
         self.assertContains(res, "¥60,000")
         self.assertNotContains(res, "案件なし見積")
 
-        # q_rev_new を確定すると q_rev_src は REVISED になり、どの合計にも含まれないこと
+        # q_rev_new を確定すると q_rev_src は REVISED になり、q_rev_new(154,000) が見込みに入る
         finalize_quotation(q_rev_new.pk, self.sales_user)
         summary_after_rev = build_deal_quotation_summary(self.deal, include_cost=False)
         jpy_pt_after = next(pt for pt in summary_after_rev.prospect_totals if pt.currency == "JPY")
-        self.assertEqual(jpy_pt_after.subtotal, Decimal("329000"))  # 406,000 - 77,000(REVISED)
+        self.assertEqual(jpy_pt_after.subtotal, Decimal("329000"))  # 120,000 + 154,000 + 55,000
 
         # 相互導線：案件詳細→見積詳細のリンクに back が付き、見積詳細から案件詳細へ戻れるリンクがある
         q_detail_url = reverse("quotations:quotation_detail", kwargs={"pk": q_won_jpy.pk})
         self.assertContains(res, q_detail_url)
         q_res = self.client.get(q_detail_url)
         self.assertContains(q_res, reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
+
+    def test_prospect_totals_deduplicates_same_number_by_priority_and_branch(self):
+        """見込みの合計は同一番号につき1版のみ数え、受注 > 確定・提出済 > 下書き、同区分は枝番大を採ること。"""
+        from quotations.models import Quotation, QuotationStatus
+
+        # 1) 確定・提出済 vs 下書き → 確定・提出済（10,000）を採る
+        q_s1 = create_quotation(self.sales_user, company=self.company, deal=self.deal, title="番号A")
+        add_quotation_item(q_s1, self.sales_user, item_type=DocumentItemType.DETAIL, name="P1", quantity=Decimal("1"), unit_price=Decimal("10000"), tax_category=self.tax10)
+        q_s1 = finalize_quotation(q_s1.pk, self.sales_user)
+        q_s2 = revise_quotation(q_s1.pk, self.sales_user)
+        add_quotation_item(q_s2, self.sales_user, item_type=DocumentItemType.DETAIL, name="P2", quantity=Decimal("1"), unit_price=Decimal("90000"), tax_category=self.tax10)
+        s1 = build_deal_quotation_summary(self.deal, include_cost=False)
+        self.assertEqual(next(p for p in s1.prospect_totals if p.currency == "JPY").subtotal, Decimal("10000"))
+
+        # 2) 同区分（確定・提出済が複数）→ 枝番が大きい方（30,000）を採る
+        Quotation.objects.create(
+            deal=self.deal, number=q_s1.number, branch_no=3, company=self.company,
+            title="番号A-3", issued_on=q_s1.issued_on, status=QuotationStatus.SUBMITTED,
+            subtotal=Decimal("30000"), tax_amount=Decimal("3000"), total=Decimal("33000"),
+            created_by=self.sales_user, updated_by=self.sales_user,
+        )
+        s2 = build_deal_quotation_summary(self.deal, include_cost=False)
+        self.assertEqual(next(p for p in s2.prospect_totals if p.currency == "JPY").subtotal, Decimal("30000"))
+
+        # 3) 受注 vs 提出済・下書き → 受注（5,000）が優先される
+        Quotation.objects.create(
+            deal=self.deal, number=q_s1.number, branch_no=4, company=self.company,
+            title="番号A-4", issued_on=q_s1.issued_on, status=QuotationStatus.WON,
+            subtotal=Decimal("5000"), tax_amount=Decimal("500"), total=Decimal("5500"),
+            created_by=self.sales_user, updated_by=self.sales_user,
+        )
+        s3 = build_deal_quotation_summary(self.deal, include_cost=False)
+        self.assertEqual(next(p for p in s3.prospect_totals if p.currency == "JPY").subtotal, Decimal("5000"))
+
+        # 4) 複数下書きのみ → 枝番が大きい方を採る
+        q_d1 = create_quotation(self.sales_user, company=self.company, deal=self.deal, title="番号B-1")
+        add_quotation_item(q_d1, self.sales_user, item_type=DocumentItemType.DETAIL, name="D1", quantity=Decimal("1"), unit_price=Decimal("2000"), tax_category=self.tax10)
+        q_d2 = Quotation.objects.create(
+            deal=self.deal, number=q_d1.number, branch_no=2, company=self.company,
+            title="番号B-2", issued_on=q_d1.issued_on, status=QuotationStatus.DRAFT,
+            created_by=self.sales_user, updated_by=self.sales_user,
+        )
+        add_quotation_item(q_d2, self.sales_user, item_type=DocumentItemType.DETAIL, name="D2", quantity=Decimal("1"), unit_price=Decimal("7000"), tax_category=self.tax10)
+        s4 = build_deal_quotation_summary(self.deal, include_cost=False)
+        self.assertEqual(next(p for p in s4.prospect_totals if p.currency == "JPY").subtotal, Decimal("12000"))  # 5,000 + 7,000
 
     def test_cost_and_won_quotation_hidden_without_quotation_view_permission(self):
         # 受注見積があっても請求書が 0 件の場合、view_invoice のみの利用者へ見積情報は一切出ない

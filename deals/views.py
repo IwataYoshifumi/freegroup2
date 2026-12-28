@@ -306,13 +306,18 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["can_view_invoices"] = can_view_invoices
         context["can_view_deal_cost"] = can_view_cost_flag
         show_archived_docs = self.request.GET.get("show_archived_docs") == "1"
+        show_cancelled_quotations = (
+            self.request.GET.get("show_cancelled_quotations") == "1"
+        )
         show_cancelled_invoices = (
             self.request.GET.get("show_cancelled_invoices") == "1"
         )
         context["show_archived_docs"] = show_archived_docs
+        context["show_cancelled_quotations"] = show_cancelled_quotations
         context["show_cancelled_invoices"] = show_cancelled_invoices
         has_archived_quotations = False
         has_archived_invoices = False
+        has_cancelled_quotations = False
         has_cancelled_invoices = False
         if can_view_quotations:
             summary = build_deal_quotation_summary(
@@ -320,11 +325,17 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             )
             context["quotation_summary"] = summary
             has_archived_quotations = any(q.is_archived for q in summary.quotations)
-            deal_quotations = (
-                summary.quotations
-                if show_archived_docs
-                else [q for q in summary.quotations if not q.is_archived]
+            has_cancelled_quotations = any(
+                q.status == QuotationStatus.CANCELLED
+                and (show_archived_docs or not q.is_archived)
+                for q in summary.quotations
             )
+            deal_quotations = [
+                q
+                for q in summary.quotations
+                if (show_archived_docs or not q.is_archived)
+                and (show_cancelled_quotations or q.status != QuotationStatus.CANCELLED)
+            ]
             for q in deal_quotations:
                 q.can_edit_row = (
                     not q.is_archived
@@ -338,6 +349,7 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         else:
             context["deal_quotations"] = []
             context["has_non_jpy_won_quotations"] = False
+        context["has_cancelled_quotations"] = has_cancelled_quotations
         if can_view_invoices:
             inv_summary = build_deal_invoice_summary(
                 deal, include_won_comparison=can_view_quotations

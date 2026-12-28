@@ -45,15 +45,27 @@
 
     {% if quotation.status == 'cancelled' %}
       <div class="app-alert app-alert--info" role="status" style="margin-bottom: 12px;">
-        取消済みです。「その他」から同じ内容で見積書を作成、または改訂できます
+        {% if has_won_sibling %}
+          取消済みです。同じ見積番号に受注済みの版があるため改訂できません。追加の見積は「その他」の「同じ内容で見積書を作成」（複製）から作成してください。
+        {% else %}
+          取消済みです。「その他」から同じ内容で見積書を作成、または改訂できます
+        {% endif %}
       </div>
     {% elif quotation.status == 'lost' %}
       <div class="app-alert app-alert--info" role="status" style="margin-bottom: 12px;">
-        失注です。「その他」から同じ内容で見積書を作成、または改訂できます
+        {% if has_won_sibling %}
+          失注です。同じ見積番号に受注済みの版があるため改訂できません。追加の見積は「その他」の「同じ内容で見積書を作成」（複製）から作成してください。
+        {% else %}
+          失注です。「その他」から同じ内容で見積書を作成、または改訂できます
+        {% endif %}
       </div>
     {% elif quotation.status == 'revised' %}
       <div class="app-alert app-alert--info" role="status" style="margin-bottom: 12px;">
         改訂済みです。「その他」から同じ内容で見積書を作成できます
+      </div>
+    {% elif has_won_sibling and quotation.status != 'won' %}
+      <div class="app-alert app-alert--info" role="status" style="margin-bottom: 12px;">
+        同じ見積番号に受注済みの版があるため、この版は確定・改訂・受注できません。追加の見積は「その他」の「同じ内容で見積書を作成」（複製）から作成してください。
       </div>
     {% endif %}
 
@@ -287,19 +299,21 @@
           <dt class="app-detail-label" style="margin: 0;">発注者会社名・部署</dt>
           <dd class="app-detail-value" style="margin: 0; overflow-wrap: anywhere;">{{ quotation.orderer_organization|default:"-" }}</dd>
         </div>
-        <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
-          <dt class="app-detail-label" style="margin: 0;">発注者電話</dt>
-          <dd class="app-detail-value" style="margin: 0;">{{ quotation.orderer_phone|default:"-" }}</dd>
-        </div>
-        <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
-          <dt class="app-detail-label" style="margin: 0;">発注者メール</dt>
-          <dd class="app-detail-value" style="margin: 0; overflow-wrap: anywhere; word-break: break-word;">{{ quotation.orderer_email|default:"-" }}</dd>
-        </div>
+        {% if can_edit %}
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">発注者電話</dt>
+            <dd class="app-detail-value" style="margin: 0;">{{ quotation.orderer_phone|default:"-" }}</dd>
+          </div>
+          <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+            <dt class="app-detail-label" style="margin: 0;">発注者メール</dt>
+            <dd class="app-detail-value" style="margin: 0; overflow-wrap: anywhere; word-break: break-word;">{{ quotation.orderer_email|default:"-" }}</dd>
+          </div>
+        {% endif %}
         <div class="app-detail-item q-order-comment-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
           <dt class="app-detail-label" style="margin: 0;">発注者コメント</dt>
           <dd class="app-detail-value" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;">{{ quotation.orderer_comment|default:"-" }}</dd>
         </div>
-        {% if quotation.order_ip %}
+        {% if can_edit and quotation.order_ip %}
           <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
             <dt class="app-detail-label" style="margin: 0;">発注元IPアドレス</dt>
             <dd class="app-detail-value" style="margin: 0;">{{ quotation.order_ip }}</dd>

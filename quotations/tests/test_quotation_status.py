@@ -574,3 +574,94 @@ class QuotationReviseAndCopyTests(TestCase):
         self.assertEqual(copied.amount_rounding, RoundingMethod.FLOOR)
         # コピー先の FLOOR で 1.5 * 1001 = 1501.5 -> 1501 に丸め直される
         self.assertEqual(copied.items.first().amount, Decimal("1501"))
+
+    def test_revise_supersedes_log_restores_superseded_on_cancel_unfinalize_and_blocks_archived_or_won_sibling(self):
+        """確定/改訂で改訂済にした版がログ記録され、取消/確定取消で元に戻ること・アーカイブ済復元拒否・受注版ありで失注/取消からの改訂不可を検証。"""
+        from django.contrib.contenttypes.models import ContentType
+        from quotations.services import (
+            cancel_quotation,
+            lose_quotation,
+            mark_quotation_submitted,
+            register_internal_quotation_order,
+            set_quotation_archived,
+            unfinalize_quotation,
+        )
+
+        # 1) 枝番1を提出済 → 枝番2(下書き)を取消 → 枝番2から改訂した枝番3を確定 → 枝番3を取消 → 枝番1が提出済に戻る
+        b1 = create_quotation(self.user, title="枝番1提出済", company=self.company, person=self.person)
+        add_quotation_item(b1, self.user, item_type=DocumentItemType.DETAIL, name="P1", quantity=Decimal("1"), unit_price=Decimal("10000"), tax_category=self.tax_10)
+        b1 = finalize_quotation(b1, self.user)
+        b1 = mark_quotation_submitted(b1, self.user)
+
+        b2 = revise_quotation(b1, self.user)
+        b2 = cancel_quotation(b2, self.user)
+
+        b3 = revise_quotation(b2, self.user)
+        self.assertEqual(b3.branch_no, 3)
+        self.assertEqual(b3.revised_from_id, b2.id)
+
+        b3 = finalize_quotation(b3, self.user)
+        b1.refresh_from_db()
+        b2.refresh_from_db()
+        self.assertEqual(b1.status, QuotationStatus.REVISED)
+        self.assertEqual(b2.status, QuotationStatus.CANCELLED)
+
+        ct = ContentType.objects.get_for_model(Quotation)
+        fin_log = ActionLog.objects.filter(
+            content_type=ct, object_id=str(b3.id), action="quotation_finalized"
+        ).order_by("-created_at", "-id").first()
+        self.assertIsNotNone(fin_log)
+        self.assertEqual(
+            [e["quotation_id"] for e in fin_log.data.get("superseded_versions", [])],
+            [str(b1.id)],
+        )
+
+        # 戻し先 b1 がアーカイブ済みの場合は取消も確定取消も拒否され、b3 の状態はロールバックで変わらない
+        set_quotation_archived(b1, self.user, archived=True)
+        with self.assertRaises(ValidationError) as ctx_unfin:
+            unfinalize_quotation(b3, self.user)
+        self.assertIn("アーカイブを解除", " ".join(ctx_unfin.exception.messages))
+        b3.refresh_from_db()
+        self.assertEqual(b3.status, QuotationStatus.FINALIZED)
+
+        with self.assertRaises(ValidationError) as ctx_cancel:
+            cancel_quotation(b3, self.user)
+        self.assertIn("アーカイブを解除", " ".join(ctx_cancel.exception.messages))
+        b3.refresh_from_db()
+        self.assertEqual(b3.status, QuotationStatus.FINALIZED)
+
+        # アーカイブ解除後に確定取消 → 枝番1が提出済に戻る、再確定→取消でも枝番1が提出済に戻る
+        set_quotation_archived(b1, self.user, archived=False)
+        b3 = unfinalize_quotation(b3, self.user)
+        b1.refresh_from_db()
+        self.assertEqual(b3.status, QuotationStatus.DRAFT)
+        self.assertEqual(b1.status, QuotationStatus.SUBMITTED)
+
+        b3 = finalize_quotation(b3, self.user)
+        b1.refresh_from_db()
+        self.assertEqual(b1.status, QuotationStatus.REVISED)
+        b3 = cancel_quotation(b3, self.user)
+        b1.refresh_from_db()
+        b2.refresh_from_db()
+        self.assertEqual(b1.status, QuotationStatus.SUBMITTED)
+        self.assertEqual(b2.status, QuotationStatus.CANCELLED)
+
+        # 2) 同じ番号に受注の版がある場合、失注・取消の版からも改訂できない
+        q_lost = create_quotation(self.user, title="失注・取消改訂ブロック", company=self.company, person=self.person)
+        add_quotation_item(q_lost, self.user, item_type=DocumentItemType.DETAIL, name="X", quantity=Decimal("1"), unit_price=Decimal("1000"), tax_category=self.tax_10)
+        q_lost = finalize_quotation(q_lost, self.user)
+        q_lost = lose_quotation(q_lost, self.user, lost_reason="一旦失注")
+
+        q_can = revise_quotation(q_lost, self.user)
+        q_can = cancel_quotation(q_can, self.user)
+
+        q_won = revise_quotation(q_lost, self.user)
+        q_won = finalize_quotation(q_won, self.user)
+        register_internal_quotation_order(q_won, self.user, order_channel="email")
+
+        for blocked in (q_lost, q_can):
+            blocked.refresh_from_db()
+            self.assertFalse(blocked.can_be_revised)
+            with self.assertRaises(ValidationError) as cm:
+                revise_quotation(blocked, self.user)
+            self.assertIn("複製", " ".join(cm.exception.messages))

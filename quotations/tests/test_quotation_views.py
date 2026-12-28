@@ -1248,6 +1248,65 @@ class QuotationScreenTests(TestCase):
         self.assertIn("他社決定のため", lost_card)
         self.assertLess(lost_card.index("失注情報"), lost_card.index("<span>詳細</span>"))
 
+    def test_order_info_contact_and_ip_visible_only_to_editors(self):
+        """見積詳細「受注情報」の発注者メール・電話・発注元IPアドレスは編集可能者のみに表示されること。"""
+        from quotations.services import finalize_quotation, register_web_quotation_order
+
+        q_web = create_quotation(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            person=self.person_a,
+            title="Web受注連絡先表示権限定義テスト",
+        )
+        add_quotation_item(
+            q_web,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="商品",
+            quantity=Decimal("1"),
+            unit_price=Decimal("20000"),
+            tax_category=self.tax10,
+        )
+        finalize_quotation(q_web, self.sales_a)
+        register_web_quotation_order(
+            q_web,
+            orderer_name="発注一郎",
+            orderer_organization="テスト株式会社 購買部",
+            orderer_email="secret-buyer@example.jp",
+            orderer_phone="052-999-8888",
+            customer_order_number="PO-WEB-777",
+            orderer_comment="至急手配",
+            order_ip="198.51.100.42",
+        )
+        detail_url = reverse("quotations:quotation_detail", kwargs={"pk": q_web.pk})
+
+        # 編集できるユーザー（sales_a）：連絡先・IPが表示される
+        self.client.force_login(self.sales_a)
+        res_edit = self.client.get(detail_url)
+        self.assertEqual(res_edit.status_code, 200)
+        self.assertContains(res_edit, "発注者電話")
+        self.assertContains(res_edit, "052-999-8888")
+        self.assertContains(res_edit, "発注者メール")
+        self.assertContains(res_edit, "secret-buyer@example.jp")
+        self.assertContains(res_edit, "発注元IPアドレス")
+        self.assertContains(res_edit, "198.51.100.42")
+
+        # 閲覧のみのユーザー（viewer_u）：一般受注項目は見えるが、メール・電話・IPは見えない
+        self.client.force_login(self.viewer_u)
+        res_view = self.client.get(detail_url)
+        self.assertEqual(res_view.status_code, 200)
+        self.assertContains(res_view, "受注情報")
+        self.assertContains(res_view, "発注一郎")
+        self.assertContains(res_view, "PO-WEB-777")
+        self.assertContains(res_view, "至急手配")
+        self.assertNotContains(res_view, "発注者電話")
+        self.assertNotContains(res_view, "052-999-8888")
+        self.assertNotContains(res_view, "発注者メール")
+        self.assertNotContains(res_view, "secret-buyer@example.jp")
+        self.assertNotContains(res_view, "発注元IPアドレス")
+        self.assertNotContains(res_view, "198.51.100.42")
+
     def test_confirm_action_screens_hig_button_colors(self):
         """見積書・請求書の全状態変更確認画面の実行ボタン色が HIG に合致すること。"""
         from quotations.models import BankAccount, BankAccountType, OrderChannel
@@ -1990,13 +2049,22 @@ class QuotationScreenTests(TestCase):
             finalize_quotation(rev, self.sales_a)
         self.assertIn("アーカイブ済みのため、この操作はできません。", str(cm.exception))
 
-        # 改訂元が REVISED かつアーカイブ済みの状態で確定版を取消しても改訂元は書き換わらない
+        # 改訂元が REVISED かつアーカイブ済みの状態で確定版を取消すると拒否されて案内が出てロールバックされる
         set_quotation_archived(src, self.sales_a, archived=False)
         rev = finalize_quotation(rev, self.sales_a)
         set_quotation_archived(src, self.sales_a, archived=True)
+        with self.assertRaises(ValidationError) as cm_cancel:
+            cancel_quotation(rev, self.sales_a)
+        self.assertIn("先にアーカイブを解除", " ".join(cm_cancel.exception.messages))
+        src.refresh_from_db()
+        rev.refresh_from_db()
+        self.assertEqual(src.status, QuotationStatus.REVISED)
+        self.assertEqual(rev.status, QuotationStatus.FINALIZED)
+
+        set_quotation_archived(src, self.sales_a, archived=False)
         cancel_quotation(rev, self.sales_a)
         src.refresh_from_db()
-        self.assertEqual(src.status, QuotationStatus.REVISED)
+        self.assertEqual(src.status, QuotationStatus.FINALIZED)
 
     def test_quotation_send_mail_warns_when_public_base_url_empty_but_allows_send(self):
         """公開URLベース設定が空のとき送付画面に警告が出るがメール送付自体は通ること。"""
@@ -2068,7 +2136,11 @@ class QuotationScreenTests(TestCase):
 
     def test_copy_from_lost_and_cancelled_creates_independent_draft(self):
         """失注・取消の見積から複製しても、新見積は下書き・新番号・枝番1で、元の状態は変わらないこと。"""
-        from quotations.services.quotation_status import cancel_quotation, lose_quotation
+        from quotations.services.quotation_status import (
+            cancel_quotation,
+            lose_quotation,
+            revise_quotation,
+        )
 
         def _make(title):
             q = create_quotation(
@@ -2132,7 +2204,11 @@ class QuotationScreenTests(TestCase):
             OrderChannel,
             register_internal_quotation_order,
         )
-        from quotations.services.quotation_status import cancel_quotation, lose_quotation
+        from quotations.services.quotation_status import (
+            cancel_quotation,
+            lose_quotation,
+            revise_quotation,
+        )
 
         self.client.force_login(self.sales_a)
 
@@ -2206,6 +2282,32 @@ class QuotationScreenTests(TestCase):
                 reverse("quotations:quotation_detail", kwargs={"pk": blocked.pk}),
             )
             self.assertContains(post_blocked, "改訂できません")
+
+        # 同一見積番号に受注版がある場合、失注・取消の版からも改訂不可となり複製案内が出る
+        q_multi_lost = finalize_quotation(_make("失注+受注番号テスト"), self.sales_a)
+        lose_quotation(q_multi_lost, self.sales_a, lost_reason="一旦失注")
+        q_multi_can = cancel_quotation(
+            revise_quotation(q_multi_lost, self.sales_a), self.sales_a
+        )
+        q_multi_won = finalize_quotation(
+            revise_quotation(q_multi_lost, self.sales_a), self.sales_a
+        )
+        register_internal_quotation_order(q_multi_won, self.sales_a, order_channel=OrderChannel.EMAIL)
+
+        for blocked in (q_multi_lost, q_multi_can):
+            det = self.client.get(reverse("quotations:quotation_detail", kwargs={"pk": blocked.pk}))
+            rev_url = reverse("quotations:quotation_revise", kwargs={"pk": blocked.pk})
+            self.assertNotContains(det, rev_url)
+            self.assertContains(det, "複製")
+            for res_direct in (
+                self.client.get(rev_url, follow=True),
+                self.client.post(rev_url, follow=True),
+            ):
+                self.assertRedirects(
+                    res_direct,
+                    reverse("quotations:quotation_detail", kwargs={"pk": blocked.pk}),
+                )
+                self.assertContains(res_direct, "複製")
 
     def test_quotation_item_views_imports_quotation_model(self):
         from quotations.views import quotation_item_views

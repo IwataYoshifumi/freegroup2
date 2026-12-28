@@ -5,6 +5,7 @@ from decimal import Decimal
 import logging
 import secrets
 
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
@@ -55,74 +56,137 @@ def lock_quotation_number_group(q_id) -> tuple[Quotation, list[Quotation]]:
     return target, siblings
 
 
+def _default_restore_status(source: Quotation) -> str:
+    if source.submitted_at is not None:
+        return QuotationStatus.SUBMITTED
+    if source.finalized_at is not None:
+        return QuotationStatus.FINALIZED
+    return QuotationStatus.DRAFT
+
+
+def _collect_superseded_restore_candidates(
+    quotation: Quotation, *, action_kind: str
+) -> list[tuple[str, str]]:
+    """取消・確定取消する版の操作ログから、その版が改訂済にした対象 (id, 元の状態) を返す。"""
+    ct = ContentType.objects.get_for_model(Quotation)
+    logs = list(
+        ActionLog.objects.filter(
+            content_type=ct,
+            object_id=str(quotation.pk),
+            action__in=("quotation_finalized", "quotation_revised"),
+        ).order_by("-created_at", "-id")
+    )
+    finalized_log = next(
+        (lg for lg in logs if lg.action == "quotation_finalized"), None
+    )
+    revised_log = next((lg for lg in logs if lg.action == "quotation_revised"), None)
+
+    candidates: list[tuple[str, str]] = []
+    seen_ids: set[str] = set()
+    has_recorded_key = False
+
+    def _add_entries(log_obj: ActionLog | None):
+        nonlocal has_recorded_key
+        if log_obj is None or not isinstance(log_obj.data, dict):
+            return
+        if "superseded_versions" not in log_obj.data:
+            return
+        has_recorded_key = True
+        raw_list = log_obj.data.get("superseded_versions") or []
+        if not isinstance(raw_list, list):
+            return
+        for entry in raw_list:
+            if not isinstance(entry, dict):
+                continue
+            qid = str(entry.get("quotation_id") or "").strip()
+            from_st = str(entry.get("from_status") or "").strip()
+            if qid and from_st and qid not in seen_ids:
+                seen_ids.add(qid)
+                candidates.append((qid, from_st))
+
+    if action_kind == "unfinalize":
+        _add_entries(finalized_log)
+    else:
+        _add_entries(finalized_log)
+        _add_entries(revised_log)
+
+    if not has_recorded_key and quotation.revised_from_id:
+        # 旧形式ログ（superseded_versions 未記録）互換フォールバック
+        candidates.append((str(quotation.revised_from_id), ""))
+
+    return candidates
+
+
 def _restore_revised_from_if_no_active_revisions(
-    quotation: Quotation, user, *, siblings: list[Quotation] | None = None
+    quotation: Quotation,
+    user,
+    *,
+    siblings: list[Quotation] | None = None,
+    action_kind: str = "cancel",
 ) -> None:
-    """改訂版が取消・確定取消され、他に有効な版がなくなった場合に改訂元を元の状態へ戻す。"""
-    if not quotation.revised_from_id:
+    """改訂版が取消・確定取消され有効な版がなくなる場合、その版により改訂済になった版を元に戻す。"""
+    candidates = _collect_superseded_restore_candidates(
+        quotation, action_kind=action_kind
+    )
+    if not candidates:
         return
-    if siblings is not None:
-        source = next(
-            (s for s in siblings if s.pk == quotation.revised_from_id), None
-        )
+
+    all_siblings = (
+        list(siblings)
+        if siblings is not None
+        else list(Quotation.objects.filter(number=quotation.number))
+    )
+    by_id_str = {str(s.pk): s for s in all_siblings}
+
+    for target_id_str, recorded_from_status in candidates:
+        source = by_id_str.get(target_id_str)
         if source is None:
             source = Quotation.objects.select_for_update(of=("self",)).get(
-                pk=quotation.revised_from_id
+                pk=target_id_str
             )
-    else:
-        source = Quotation.objects.select_for_update(of=("self",)).get(
-            pk=quotation.revised_from_id
-        )
-    if source.is_archived or source.status != QuotationStatus.REVISED:
-        return
+        if source.status != QuotationStatus.REVISED:
+            continue
 
-    if source.submitted_at is not None:
-        target_status = QuotationStatus.SUBMITTED
-    elif source.finalized_at is not None:
-        target_status = QuotationStatus.FINALIZED
-    else:
-        target_status = QuotationStatus.DRAFT
-
-    if siblings is not None:
-        others = [s for s in siblings if s.pk != source.pk]
-    else:
-        others = list(
-            Quotation.objects.filter(number=source.number).exclude(pk=source.pk)
-        )
-
-    if target_status == QuotationStatus.DRAFT:
-        has_other_active = any(
-            s.status not in (QuotationStatus.CANCELLED, QuotationStatus.REVISED)
-            for s in others
-        )
-    else:
-        has_other_active = any(
-            s.pk != quotation.pk
-            and s.status
-            in (
-                QuotationStatus.FINALIZED,
-                QuotationStatus.SUBMITTED,
-                QuotationStatus.WON,
+        target_status = recorded_from_status or _default_restore_status(source)
+        others = [s for s in all_siblings if s.pk != source.pk]
+        if target_status == QuotationStatus.DRAFT:
+            has_other_active = any(
+                s.status not in (QuotationStatus.CANCELLED, QuotationStatus.REVISED)
+                for s in others
             )
-            for s in others
-        )
-    if has_other_active:
-        return
+        else:
+            has_other_active = any(
+                s.pk != quotation.pk
+                and s.status
+                in (
+                    QuotationStatus.FINALIZED,
+                    QuotationStatus.SUBMITTED,
+                    QuotationStatus.WON,
+                )
+                for s in others
+            )
+        if has_other_active:
+            continue
 
-    source.status = target_status
-    source.updated_by = user
-    source.save(update_fields=["status", "updated_by", "updated_at"])
-    ActionLog.record(
-        user=user,
-        action="quotation_revision_reverted",
-        content_object=source,
-        object_repr=source.display_number,
-        data={
-            "from_status": QuotationStatus.REVISED,
-            "to_status": target_status,
-            "triggered_by_quotation_id": str(quotation.id),
-        },
-    )
+        if source.is_archived:
+            raise ValidationError(
+                f"元の状態に戻す見積書（{source.display_number}）がアーカイブ済みのため操作できません。先にアーカイブを解除してください。"
+            )
+
+        source.status = target_status
+        source.updated_by = user
+        source.save(update_fields=["status", "updated_by", "updated_at"])
+        ActionLog.record(
+            user=user,
+            action="quotation_revision_reverted",
+            content_object=source,
+            object_repr=source.display_number,
+            data={
+                "from_status": QuotationStatus.REVISED,
+                "to_status": target_status,
+                "triggered_by_quotation_id": str(quotation.id),
+            },
+        )
 
 
 def _truncate_to_minute(dt):
@@ -645,15 +709,24 @@ def finalize_quotation(quotation_or_id, user) -> Quotation:
             ]
         )
 
+        superseded_versions: list[dict[str, str]] = []
         for sibling in siblings:
             if sibling.pk != quotation.pk and sibling.status in (
                 QuotationStatus.DRAFT,
                 QuotationStatus.FINALIZED,
                 QuotationStatus.SUBMITTED,
             ):
+                prev_st = sibling.status
                 sibling.status = QuotationStatus.REVISED
                 sibling.updated_by = user
                 sibling.save(update_fields=["status", "updated_by", "updated_at"])
+                superseded_versions.append(
+                    {
+                        "quotation_id": str(sibling.id),
+                        "display_number": sibling.display_number,
+                        "from_status": prev_st,
+                    }
+                )
 
         ActionLog.record(
             user=user,
@@ -665,6 +738,7 @@ def finalize_quotation(quotation_or_id, user) -> Quotation:
                 "to_status": QuotationStatus.FINALIZED,
                 "total": str(quotation.total),
                 "revised_from_id": str(revised_from.id) if revised_from else None,
+                "superseded_versions": superseded_versions,
             },
         )
 
@@ -760,7 +834,9 @@ def unfinalize_quotation(quotation_or_id, user) -> Quotation:
                 "to_status": QuotationStatus.DRAFT,
             },
         )
-        _restore_revised_from_if_no_active_revisions(quotation, user, siblings=siblings)
+        _restore_revised_from_if_no_active_revisions(
+            quotation, user, siblings=siblings, action_kind="unfinalize"
+        )
         return quotation
 
 
@@ -889,7 +965,9 @@ def cancel_quotation(quotation_or_id, user) -> Quotation:
                 "to_status": QuotationStatus.CANCELLED,
             },
         )
-        _restore_revised_from_if_no_active_revisions(quotation, user, siblings=siblings)
+        _restore_revised_from_if_no_active_revisions(
+            quotation, user, siblings=siblings, action_kind="cancel"
+        )
         return quotation
 
 
@@ -906,6 +984,11 @@ def revise_quotation(source_or_id, user) -> Quotation:
             raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if source.status in (QuotationStatus.WON, QuotationStatus.REVISED):
             raise ValidationError("受注または改訂済みの見積書は改訂できません。")
+
+        if any(s.pk != source.pk and s.status == QuotationStatus.WON for s in siblings):
+            raise ValidationError(
+                "同じ見積番号に受注済みの版があるため改訂できません。追加の見積は複製（「同じ内容で見積書を作成」）で作成してください。"
+            )
 
         if any(
             s.pk != source.pk and s.status == QuotationStatus.DRAFT
@@ -969,10 +1052,18 @@ def revise_quotation(source_or_id, user) -> Quotation:
 
         _clone_quotation_items(source, new_quotation, recompute_with_target_rounding=False)
 
+        superseded_versions: list[dict[str, str]] = []
         if source.status == QuotationStatus.DRAFT:
             source.status = QuotationStatus.REVISED
             source.updated_by = user
             source.save(update_fields=["status", "updated_by", "updated_at"])
+            superseded_versions.append(
+                {
+                    "quotation_id": str(source.id),
+                    "display_number": source.display_number,
+                    "from_status": QuotationStatus.DRAFT,
+                }
+            )
 
         ActionLog.record(
             user=user,
@@ -983,6 +1074,7 @@ def revise_quotation(source_or_id, user) -> Quotation:
                 "revised_from_id": str(source.id),
                 "number": new_quotation.number,
                 "branch_no": new_quotation.branch_no,
+                "superseded_versions": superseded_versions,
             },
         )
         return new_quotation

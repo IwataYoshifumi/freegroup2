@@ -212,6 +212,8 @@ class Invoice(models.Model):
         self.currency = currency
         if currency not in CURRENCIES:
             errors["currency"] = f"未対応の通貨コードです: {currency}"
+        if self.due_on is not None and self.issued_on is not None and self.due_on < self.issued_on:
+            errors["due_on"] = "支払期限は請求日以降の日付を指定してください。"
         if self.status == InvoiceStatus.PAID and self.paid_on is None:
             errors["paid_on"] = "入金済の請求書には入金日が必須です。"
         if errors:

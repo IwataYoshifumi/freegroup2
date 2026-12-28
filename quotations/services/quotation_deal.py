@@ -314,18 +314,37 @@ def build_deal_quotation_summary(
                 "has_missing_cost": q_missing > 0,
             }
 
+    def _prospect_tier(q: Quotation) -> int:
+        if q.status == QuotationStatus.WON:
+            return 3
+        if q.status in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED):
+            return 2
+        return 1
+
     won_quotations = [q for q in quotations if q.status == QuotationStatus.WON]
-    prospect_quotations = [
-        q
-        for q in quotations
-        if q.status
-        in (
+    prospect_by_number: dict[str, Quotation] = {}
+    for q in quotations:
+        if q.status not in (
             QuotationStatus.DRAFT,
             QuotationStatus.FINALIZED,
             QuotationStatus.SUBMITTED,
             QuotationStatus.WON,
+        ):
+            continue
+        existing = prospect_by_number.get(q.number)
+        if existing is None:
+            prospect_by_number[q.number] = q
+            continue
+        cur_key = (_prospect_tier(q), q.branch_no or 0, q.created_at, str(q.pk))
+        prev_key = (
+            _prospect_tier(existing),
+            existing.branch_no or 0,
+            existing.created_at,
+            str(existing.pk),
         )
-    ]
+        if cur_key > prev_key:
+            prospect_by_number[q.number] = q
+    prospect_quotations = list(prospect_by_number.values())
 
     won_totals, gross_profits = _aggregate_quotations_by_currency(
         won_quotations, include_cost=include_cost

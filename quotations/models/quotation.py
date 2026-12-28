@@ -216,11 +216,18 @@ class Quotation(models.Model):
 
     @property
     def can_be_revised(self) -> bool:
-        """アーカイブ済み・受注・改訂済は改訂不可（§6.6）。"""
-        return not self.is_archived and self.status not in (
+        """アーカイブ済み・受注・改訂済・同一番号に受注版がある場合は改訂不可（§6.6）。"""
+        if self.is_archived or self.status in (
             QuotationStatus.WON,
             QuotationStatus.REVISED,
-        )
+        ):
+            return False
+        if self.number and Quotation.objects.filter(
+            number=self.number,
+            status=QuotationStatus.WON,
+        ).exclude(pk=self.pk).exists():
+            return False
+        return True
 
     @property
     def currency_display(self) -> str:

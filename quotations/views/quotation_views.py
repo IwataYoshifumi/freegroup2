@@ -1109,7 +1109,8 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             "send_mail": can_finalize
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
             "revise": can_finalize
-            and st not in (QuotationStatus.WON, QuotationStatus.REVISED),
+            and st not in (QuotationStatus.WON, QuotationStatus.REVISED)
+            and not has_won_sibling,
             "lose": can_finalize
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
             "cancel": can_finalize
@@ -1141,7 +1142,11 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             else None
         )
 
-        history_rows, history_total = get_document_history_rows(quotation, limit=10)
+        history_rows, history_total = get_document_history_rows(
+            quotation,
+            limit=10,
+            include_sensitive_order_fields=can_edit,
+        )
         history_url = reverse(
             "quotations:quotation_history", kwargs={"pk": quotation.pk}
         )
@@ -1154,6 +1159,7 @@ class QuotationDetailView(_QuotationObjectMixin, View):
                 "back": back,
                 "active_menu": "quotations:quotation_list",
                 "can_edit": can_edit,
+                "has_won_sibling": has_won_sibling,
                 "can_view_cost": can_view_cost_flag,
                 "can_view_deal": can_view_deal_flag,
                 "can_view_source": can_view_source,
@@ -1410,6 +1416,25 @@ class QuotationFinalizeView(_SimpleQuotationConfirmView):
             warnings.append("単価が 0 の明細行があります。このまま確定してもよろしいですか？")
         return warnings
 
+    def _check_status_or_redirect(self, request, quotation: Quotation):
+        redir = super()._check_status_or_redirect(request, quotation)
+        if redir is not None:
+            return redir
+        if (
+            Quotation.objects.filter(
+                number=quotation.number,
+                status=QuotationStatus.WON,
+            )
+            .exclude(pk=quotation.pk)
+            .exists()
+        ):
+            messages.error(
+                request,
+                "同じ見積番号に受注済みの版があるため改訂できません。追加の見積は複製（「同じ内容で見積書を作成」）で作成してください。",
+            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
+        return None
+
     def perform_action(self, quotation, request):
         updated = finalize_quotation(quotation, request.user)
         return updated, f"見積書「{updated.display_number}」を確定しました。"
@@ -1474,6 +1499,25 @@ class QuotationUnfinalizeView(_SimpleQuotationConfirmView):
     submit_btn_class = "app-btn--success"
     allowed_statuses = (QuotationStatus.FINALIZED,)
 
+    def _check_status_or_redirect(self, request, quotation: Quotation):
+        redir = super()._check_status_or_redirect(request, quotation)
+        if redir is not None:
+            return redir
+        if (
+            Quotation.objects.filter(
+                number=quotation.number,
+                status=QuotationStatus.WON,
+            )
+            .exclude(pk=quotation.pk)
+            .exists()
+        ):
+            messages.error(
+                request,
+                "同じ見積番号に受注済みの版があるため改訂できません。追加の見積は複製（「同じ内容で見積書を作成」）で作成してください。",
+            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
+        return None
+
     def perform_action(self, quotation, request):
         updated = unfinalize_quotation(quotation, request.user)
         return updated, f"見積書「{updated.display_number}」を下書きに戻しました。"
@@ -1491,6 +1535,25 @@ class QuotationMarkSubmittedView(_SimpleQuotationConfirmView):
     submit_btn_class = "app-btn--success"
     allowed_statuses = (QuotationStatus.FINALIZED,)
 
+    def _check_status_or_redirect(self, request, quotation: Quotation):
+        redir = super()._check_status_or_redirect(request, quotation)
+        if redir is not None:
+            return redir
+        if (
+            Quotation.objects.filter(
+                number=quotation.number,
+                status=QuotationStatus.WON,
+            )
+            .exclude(pk=quotation.pk)
+            .exists()
+        ):
+            messages.error(
+                request,
+                "同じ見積番号に受注済みの版があるため改訂できません。追加の見積は複製（「同じ内容で見積書を作成」）で作成してください。",
+            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
+        return None
+
     def perform_action(self, quotation, request):
         updated = mark_quotation_submitted(quotation, request.user)
         return updated, f"見積書「{updated.display_number}」を提出済にしました。"
@@ -1507,6 +1570,25 @@ class QuotationCancelView(_SimpleQuotationConfirmView):
     submit_label = "取り消す"
     submit_btn_class = "app-btn--danger"
     allowed_statuses = (QuotationStatus.DRAFT, QuotationStatus.FINALIZED)
+
+    def _check_status_or_redirect(self, request, quotation: Quotation):
+        redir = super()._check_status_or_redirect(request, quotation)
+        if redir is not None:
+            return redir
+        if (
+            Quotation.objects.filter(
+                number=quotation.number,
+                status=QuotationStatus.WON,
+            )
+            .exclude(pk=quotation.pk)
+            .exists()
+        ):
+            messages.error(
+                request,
+                "同じ見積番号に受注済みの版があるため改訂できません。追加の見積は複製（「同じ内容で見積書を作成」）で作成してください。",
+            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
+        return None
 
     def perform_action(self, quotation, request):
         updated = cancel_quotation(quotation, request.user)
@@ -1551,6 +1633,25 @@ class QuotationReviseView(_SimpleQuotationConfirmView):
         QuotationStatus.LOST,
         QuotationStatus.CANCELLED,
     )
+
+    def _check_status_or_redirect(self, request, quotation: Quotation):
+        redir = super()._check_status_or_redirect(request, quotation)
+        if redir is not None:
+            return redir
+        if (
+            Quotation.objects.filter(
+                number=quotation.number,
+                status=QuotationStatus.WON,
+            )
+            .exclude(pk=quotation.pk)
+            .exists()
+        ):
+            messages.error(
+                request,
+                "同じ見積番号に受注済みの版があるため改訂できません。追加の見積は複製（「同じ内容で見積書を作成」）で作成してください。",
+            )
+            return _redirect_to_quotation_detail(request, quotation.pk)
+        return None
 
     def perform_action(self, quotation, request):
         revised = revise_quotation(quotation, request.user)
@@ -2261,7 +2362,13 @@ class QuotationHistoryView(_QuotationObjectMixin, View):
         back = BackNavigator(request)
         paginator = Paginator(get_document_history_queryset(quotation), 30)
         page_obj = paginator.get_page(request.GET.get("page"))
-        history_rows = [format_action_log_row(log) for log in page_obj.object_list]
+        include_sensitive = can_edit_quotation(request.user, quotation)
+        history_rows = [
+            format_action_log_row(
+                log, include_sensitive_order_fields=include_sensitive
+            )
+            for log in page_obj.object_list
+        ]
         return render(
             request,
             self.template_name,

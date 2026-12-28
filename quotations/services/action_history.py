@@ -135,7 +135,9 @@ def _format_money(raw: Any, currency: str) -> str:
     return format_currency_amount(dec, currency or "JPY")
 
 
-def _format_order_detail_items(log: ActionLog) -> tuple[tuple[str, str], ...]:
+def _format_order_detail_items(
+    log: ActionLog, *, include_sensitive_order_fields: bool = False
+) -> tuple[tuple[str, str], ...]:
     if log.action not in ORDER_DETAIL_ACTION_KEYS:
         return ()
     data = log.data if isinstance(log.data, dict) else {}
@@ -149,19 +151,33 @@ def _format_order_detail_items(log: ActionLog) -> tuple[tuple[str, str], ...]:
         ("受付経路", _format_order_channel(channel_raw)),
         ("発注者氏名", (data.get("orderer_name") or "").strip() or "-"),
         ("会社名・部署", (data.get("orderer_organization") or "").strip() or "-"),
-        ("発注者メール", (data.get("orderer_email") or "").strip() or "-"),
-        ("発注者電話", (data.get("orderer_phone") or "").strip() or "-"),
-        ("先方注文番号", (data.get("customer_order_number") or "").strip() or "-"),
-        ("発注者コメント", (data.get("orderer_comment") or "").strip() or "-"),
-        ("接続元IP", (data.get("order_ip") or "").strip() or "-"),
-        ("宛先（名称）", (data.get("recipient_name") or "").strip() or "-"),
-        ("宛先（住所）", (data.get("recipient_address") or "").strip() or "-"),
-        ("宛先（敬称）", (data.get("recipient_title") or "").strip() or "-"),
-        ("小計（税抜）", _format_money(data.get("subtotal"), currency)),
-        ("消費税額", _format_money(data.get("tax_amount"), currency)),
-        ("合計（税込）", _format_money(data.get("total"), currency)),
-        ("通貨", currency_disp),
     ]
+    if include_sensitive_order_fields:
+        rows.extend(
+            [
+                ("発注者メール", (data.get("orderer_email") or "").strip() or "-"),
+                ("発注者電話", (data.get("orderer_phone") or "").strip() or "-"),
+            ]
+        )
+    rows.extend(
+        [
+            ("先方注文番号", (data.get("customer_order_number") or "").strip() or "-"),
+            ("発注者コメント", (data.get("orderer_comment") or "").strip() or "-"),
+        ]
+    )
+    if include_sensitive_order_fields:
+        rows.append(("接続元IP", (data.get("order_ip") or "").strip() or "-"))
+    rows.extend(
+        [
+            ("宛先（名称）", (data.get("recipient_name") or "").strip() or "-"),
+            ("宛先（住所）", (data.get("recipient_address") or "").strip() or "-"),
+            ("宛先（敬称）", (data.get("recipient_title") or "").strip() or "-"),
+            ("小計（税抜）", _format_money(data.get("subtotal"), currency)),
+            ("消費税額", _format_money(data.get("tax_amount"), currency)),
+            ("合計（税込）", _format_money(data.get("total"), currency)),
+            ("通貨", currency_disp),
+        ]
+    )
     if log.action == "quotation_order_cancelled":
         reason_disp = (
             (data.get("reason") or log.note or "").strip() or "-"
@@ -170,13 +186,17 @@ def _format_order_detail_items(log: ActionLog) -> tuple[tuple[str, str], ...]:
     return tuple(rows)
 
 
-def format_action_log_row(log: ActionLog) -> DocumentHistoryRow:
+def format_action_log_row(
+    log: ActionLog, *, include_sensitive_order_fields: bool = False
+) -> DocumentHistoryRow:
     return DocumentHistoryRow(
         created_at=log.created_at,
         actor_display=_format_actor(log),
         action_label=ACTION_LABELS.get(log.action, log.action),
         summary=_format_summary(log),
-        detail_items=_format_order_detail_items(log),
+        detail_items=_format_order_detail_items(
+            log, include_sensitive_order_fields=include_sensitive_order_fields
+        ),
     )
 
 
@@ -190,9 +210,17 @@ def get_document_history_queryset(obj: Any) -> QuerySet[ActionLog]:
 
 
 def get_document_history_rows(
-    obj: Any, *, limit: int | None = None
+    obj: Any,
+    *,
+    limit: int | None = None,
+    include_sensitive_order_fields: bool = False,
 ) -> tuple[list[DocumentHistoryRow], int]:
     qs = get_document_history_queryset(obj)
     total = qs.count()
     logs = qs[:limit] if limit is not None else qs
-    return [format_action_log_row(log) for log in logs], total
+    return [
+        format_action_log_row(
+            log, include_sensitive_order_fields=include_sensitive_order_fields
+        )
+        for log in logs
+    ], total
