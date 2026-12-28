@@ -843,3 +843,143 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         self.assertEqual(res_detail.status_code, 200)
         res_list = self.client.get(reverse("quotations:invoice_list"))
         self.assertEqual(res_list.status_code, 200)
+
+    def test_invoice_wizard_due_on_initial_next_month_end_and_no_overwrite(self):
+        """請求書作成時の支払期限初期値が請求日の翌月末になり、入力済み・クリア値は上書きされないこと。"""
+        from quotations.forms.invoices import InvoiceWizardContentForm, end_of_next_month
+
+        # 翌月末計算（年跨ぎ・うるう年・平年・30日月）
+        self.assertEqual(end_of_next_month(date(2026, 12, 28)), date(2027, 1, 31))
+        self.assertEqual(end_of_next_month(date(2024, 1, 31)), date(2024, 2, 29))
+        self.assertEqual(end_of_next_month(date(2025, 1, 31)), date(2025, 2, 28))
+        self.assertEqual(end_of_next_month(date(2026, 3, 15)), date(2026, 4, 30))
+
+        # フォーム単体：due_on 未指定なら issued_on の翌月末、指定済みなら上書きしない
+        form_default = InvoiceWizardContentForm(initial={"issued_on": date(2026, 5, 10)})
+        self.assertEqual(form_default.initial["due_on"], date(2026, 6, 30))
+
+        form_keep = InvoiceWizardContentForm(
+            initial={"issued_on": date(2026, 5, 10), "due_on": date(2026, 5, 25)}
+        )
+        self.assertEqual(form_keep.initial["due_on"], date(2026, 5, 25))
+
+        form_keep_blank = InvoiceWizardContentForm(
+            initial={"issued_on": date(2026, 5, 10), "due_on": ""}
+        )
+        self.assertEqual(form_keep_blank.initial["due_on"], "")
+
+        # 画面フロー：Step2 初期表示で今日の翌月末が初期入力されている
+        won_q = self._make_won_quotation(deal=self.deal_a)
+        self.client.force_login(self.sales_a)
+        self.client.get(reverse("quotations:invoice_create"), {"quotation_id": str(won_q.pk)})
+        step2_url = reverse("quotations:invoice_create_step2")
+        res_step2 = self.client.get(step2_url)
+        self.assertEqual(res_step2.status_code, 200)
+        expected_default = end_of_next_month(timezone.localdate())
+        self.assertEqual(res_step2.context["form"].initial["due_on"], expected_default)
+
+        # 手変更した値を持って Step1 へ戻ってから Step2 へ戻っても上書きされない
+        self.client.post(
+            step2_url,
+            {
+                "copy_mode": "all",
+                "title": "手変更テスト請求書",
+                "issued_on": "2026-12-20",
+                "transaction_on": "2026-12-20",
+                "due_on": "2027-02-15",
+                "bank_accounts": [str(self.bank.pk)],
+                "currency": "JPY",
+                "note": "",
+                "memo": "",
+                "wizard_action": "back",
+            },
+        )
+        res_step2_back = self.client.get(step2_url)
+        self.assertEqual(res_step2_back.context["form"].initial["due_on"], date(2027, 2, 15))
+
+        # そのまま作成すると手変更値で保存される
+        res_create = self.client.post(
+            step2_url,
+            {
+                "copy_mode": "all",
+                "title": "手変更テスト請求書",
+                "issued_on": "2026-12-20",
+                "transaction_on": "2026-12-20",
+                "due_on": "2027-02-15",
+                "bank_accounts": [str(self.bank.pk)],
+                "currency": "JPY",
+                "note": "",
+                "memo": "",
+                "wizard_action": "create",
+            },
+        )
+        inv = Invoice.objects.get(title="手変更テスト請求書")
+        self.assertRedirects(
+            res_create, reverse("quotations:invoice_detail", kwargs={"pk": inv.pk})
+        )
+        self.assertEqual(inv.due_on, date(2027, 2, 15))
+
+    def test_deal_detail_hides_cancelled_invoices_by_default_and_toggles_without_changing_totals(self):
+        """案件詳細の請求書一覧は初期状態で取消請求書を隠し、取消も表示で表示、集計は不変であること。"""
+        from quotations.services import cancel_invoice, finalize_invoice, mark_invoice_issued
+
+        inv_active = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            bank_accounts=[self.bank],
+            title="有効請求書テスト",
+        )
+        add_invoice_item(
+            inv_active,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="稼働費",
+            quantity=Decimal("1"),
+            unit_price=Decimal("40000"),
+            tax_category=self.tax10,
+        )
+        finalize_invoice(inv_active, self.sales_a)
+        mark_invoice_issued(inv_active, self.sales_a)
+
+        inv_cancelled = create_invoice(
+            self.sales_a,
+            deal=self.deal_a,
+            company=self.company,
+            bank_accounts=[self.bank],
+            title="取消請求書テスト案件詳細",
+        )
+        add_invoice_item(
+            inv_cancelled,
+            self.sales_a,
+            item_type=DocumentItemType.DETAIL,
+            name="取消品目",
+            quantity=Decimal("1"),
+            unit_price=Decimal("90000"),
+            tax_category=self.tax10,
+        )
+        finalize_invoice(inv_cancelled, self.sales_a)
+        cancel_invoice(inv_cancelled, self.sales_a, cancel_reason="金額誤り")
+
+        self.client.force_login(self.sales_a)
+        deal_url = reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk})
+
+        # 初期状態：有効請求書のみ表示し、取消請求書は隠し、「取消も表示」を出す。集計は ¥40,000 / ¥44,000 のみ
+        res_default = self.client.get(deal_url)
+        self.assertEqual(res_default.status_code, 200)
+        self.assertContains(res_default, inv_active.number)
+        self.assertNotContains(res_default, inv_cancelled.number)
+        self.assertContains(res_default, "取消も表示")
+        self.assertContains(res_default, "¥40,000")
+        self.assertContains(res_default, "¥44,000")
+        self.assertNotContains(res_default, "¥90,000")
+
+        # 「取消も表示」（show_cancelled_invoices=1）：取消請求書が出て「取消を隠す」に切り替わるが、集計は不変
+        res_show = self.client.get(deal_url, {"show_cancelled_invoices": "1"})
+        self.assertEqual(res_show.status_code, 200)
+        self.assertContains(res_show, inv_active.number)
+        self.assertContains(res_show, inv_cancelled.number)
+        self.assertContains(res_show, "取消を隠す")
+        self.assertContains(res_show, "¥40,000")
+        self.assertContains(res_show, "¥44,000")
+        self.assertNotContains(res_show, "¥130,000")

@@ -306,9 +306,14 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["can_view_invoices"] = can_view_invoices
         context["can_view_deal_cost"] = can_view_cost_flag
         show_archived_docs = self.request.GET.get("show_archived_docs") == "1"
+        show_cancelled_invoices = (
+            self.request.GET.get("show_cancelled_invoices") == "1"
+        )
         context["show_archived_docs"] = show_archived_docs
+        context["show_cancelled_invoices"] = show_cancelled_invoices
         has_archived_quotations = False
         has_archived_invoices = False
+        has_cancelled_invoices = False
         if can_view_quotations:
             summary = build_deal_quotation_summary(
                 deal, include_cost=can_view_cost_flag
@@ -339,11 +344,17 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             )
             context["invoice_summary"] = inv_summary
             has_archived_invoices = any(inv.is_archived for inv in inv_summary.invoices)
-            deal_invoices = (
-                inv_summary.invoices
-                if show_archived_docs
-                else [inv for inv in inv_summary.invoices if not inv.is_archived]
+            has_cancelled_invoices = any(
+                inv.status == InvoiceStatus.CANCELLED
+                and (show_archived_docs or not inv.is_archived)
+                for inv in inv_summary.invoices
             )
+            deal_invoices = [
+                inv
+                for inv in inv_summary.invoices
+                if (show_archived_docs or not inv.is_archived)
+                and (show_cancelled_invoices or inv.status != InvoiceStatus.CANCELLED)
+            ]
             for inv in deal_invoices:
                 inv.can_edit_row = (
                     not inv.is_archived
@@ -354,6 +365,7 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         else:
             context["deal_invoices"] = []
         context["has_archived_docs"] = has_archived_quotations or has_archived_invoices
+        context["has_cancelled_invoices"] = has_cancelled_invoices
         show_apply_quotation_amount = False
         if context["can_edit_deal"] and not deal.is_archived:
             q_summary_for_amount = (

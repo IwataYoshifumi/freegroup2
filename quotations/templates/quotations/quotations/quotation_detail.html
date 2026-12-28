@@ -4,6 +4,13 @@
 {% block title %}{{ quotation.title }} — 見積書詳細 — FreeGroup2{% endblock %}
 
 {% block content %}
+<style>
+  @media (max-width: 900px) {
+    .qt-pc-only-edit-link {
+      display: none !important;
+    }
+  }
+</style>
 <div style="max-width: 1400px; margin-left: 0; margin-right: auto; width: 100%;">
   <div style="margin-bottom: 16px;">
     <div class="app-page-header" style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
@@ -99,7 +106,7 @@
       {% endif %}
 
       {# 4. その他メニュー #}
-      {% if actions.copy or not quotation.is_archived and actions.reassign_deal or not quotation.is_archived and actions.link_deal or not quotation.is_archived and actions.revise or not quotation.is_archived and actions.unfinalize or not quotation.is_archived and actions.regenerate_order_receipt or not quotation.is_archived and actions.cancel_order or not quotation.is_archived and actions.cancel or not quotation.is_archived and actions.send_mail and quotation.status == 'finalized' or not quotation.is_archived and actions.send_mail and quotation.status == 'submitted' or not quotation.is_archived and quotation.status == 'finalized' and actions.register_order or not quotation.is_archived and quotation.status == 'finalized' and actions.lose %}
+      {% if actions.copy or not quotation.is_archived and actions.reassign_deal or not quotation.is_archived and actions.link_deal or not quotation.is_archived and actions.revise or not quotation.is_archived and actions.unfinalize or not quotation.is_archived and actions.cancel_order or not quotation.is_archived and actions.cancel or not quotation.is_archived and actions.send_mail and quotation.status == 'finalized' or not quotation.is_archived and actions.send_mail and quotation.status == 'submitted' or not quotation.is_archived and quotation.status == 'finalized' and actions.register_order or not quotation.is_archived and quotation.status == 'finalized' and actions.lose %}
         <div class="js-detail-more-wrap" style="position: relative; display: inline-block;">
           <button type="button"
                   class="app-btn app-btn--outline-secondary js-detail-more-toggle"
@@ -139,10 +146,6 @@
             {% if not quotation.is_archived and actions.unfinalize %}
               {% url 'quotations:quotation_unfinalize' pk=quotation.pk as unfinalize_url %}
               <a href="{% append_back_url unfinalize_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">確定を戻す</a>
-            {% endif %}
-            {% if not quotation.is_archived and actions.regenerate_order_receipt %}
-              {% url 'quotations:quotation_regenerate_order_receipt' pk=quotation.pk as regen_receipt_url %}
-              <a href="{% append_back_url regen_receipt_url back %}" style="display: block; padding: 8px 14px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap;">発注受付記録 PDF を作り直す</a>
             {% endif %}
             {% if not quotation.is_archived and actions.cancel_order %}
               {% url 'quotations:quotation_cancel_order' pk=quotation.pk as cancel_order_url %}
@@ -500,7 +503,7 @@
       <h2 style="font-size: 16px; margin: 0;">明細</h2>
       {% if actions.edit_items and not quotation.is_archived %}
         {% url 'quotations:quotation_items' pk=quotation.pk as items_edit_url %}
-        <a href="{% append_back_url items_edit_url back %}" class="app-btn app-btn--success app-btn--sm">明細を編集</a>
+        <a href="{% append_back_url items_edit_url back %}" class="app-btn app-btn--success app-btn--sm qt-pc-only-edit-link">明細を編集</a>
       {% endif %}
     </div>
 

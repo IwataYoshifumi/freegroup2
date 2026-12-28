@@ -784,7 +784,10 @@ class QuotationScreenTests(TestCase):
         self.assertContains(res_draft, "qt-detail-card-icon-btn")
         self.assertContains(res_draft, "archiveConfirmModal")
         self.assertNotContains(res_draft, 'class="app-btn app-btn--warning"')
-        self.assertContains(res_draft, 'class="app-btn app-btn--success app-btn--sm">明細を編集</a>')
+        self.assertContains(
+            res_draft,
+            'class="app-btn app-btn--success app-btn--sm qt-pc-only-edit-link">明細を編集</a>',
+        )
 
         # 取消確認画面（元に戻せない・欠番で残る・最終ボタンのみ赤）
         cancel_url = reverse("quotations:quotation_cancel", kwargs={"pk": q.pk})
@@ -897,7 +900,10 @@ class QuotationScreenTests(TestCase):
         self.assertContains(res_inv_d, "qt-detail-card-icon-btn")
         self.assertContains(res_inv_d, "archiveConfirmModal")
         self.assertNotContains(res_inv_d, 'class="app-btn app-btn--warning"')
-        self.assertContains(res_inv_d, 'class="app-btn app-btn--success app-btn--sm">明細を編集</a>')
+        self.assertContains(
+            res_inv_d,
+            'class="app-btn app-btn--success app-btn--sm qt-pc-only-edit-link">明細を編集</a>',
+        )
         self.assertContains(res_inv_d, "請求書を取消")
 
         finalize_invoice(inv, self.sales_a)

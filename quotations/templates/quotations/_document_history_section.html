@@ -36,12 +36,12 @@
       </thead>
       <tbody>
         {% for row in history_rows %}
-          <tr>
-            <td style="white-space: nowrap;">{{ row.created_at|date:"Y-m-d H:i" }}</td>
-            <td style="white-space: nowrap;">{{ row.actor_display }}</td>
-            <td style="white-space: nowrap; font-weight: 600;">{{ row.action_label }}</td>
-            <td>{{ row.summary|default:"-" }}</td>
-          </tr>
+            <tr>
+              <td style="white-space: nowrap;">{{ row.created_at|date:"Y-m-d H:i" }}</td>
+              <td style="white-space: nowrap;">{{ row.actor_display }}</td>
+              <td style="white-space: nowrap; font-weight: 600;">{{ row.action_label }}</td>
+              <td>{% include "quotations/_history_summary_cell.html" with row=row %}</td>
+            </tr>
         {% empty %}
           <tr>
             <td colspan="4" style="text-align: center; color: var(--app-muted, #475569);">

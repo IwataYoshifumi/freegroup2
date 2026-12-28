@@ -5,6 +5,50 @@
 
 {% block content %}
 <style>
+  .misoca-table-card {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .misoca-table-wrapper {
+    display: block !important;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  #quotation-items-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  #quotation-items-table th,
+  #quotation-items-table td {
+    padding: 8px 6px;
+  }
+
+  #quotation-items-table input[data-field="quantity"] {
+    min-width: 86px;
+  }
+
+  #quotation-items-table input[data-field="unit"] {
+    min-width: 42px;
+  }
+
+  #quotation-items-table input[data-field="unit_price"],
+  #quotation-items-table input[data-field="amount"] {
+    min-width: 92px;
+  }
+
+  #quotation-items-table input[data-field="cost_unit_price"] {
+    min-width: 84px;
+  }
+
+  #quotation-items-table select[data-field="tax_category"] {
+    min-width: 132px;
+  }
+
   .misoca-table-card.hide-cost .js-cost-col {
     display: none;
   }
@@ -107,11 +151,11 @@
     position: absolute;
     left: 0;
     top: 100%;
-    z-index: 60;
+    z-index: 260;
     min-width: 190px;
     max-width: calc(100vw - 32px);
-    max-height: 260px;
-    overflow-y: auto;
+    max-height: none;
+    overflow-y: visible;
     background: #fff;
     border: 1px solid var(--app-border, #cbd5e1);
     border-radius: 8px;
@@ -205,6 +249,37 @@
     box-shadow: inset 0 -1px 0 var(--app-border, #cbd5e1);
   }
 
+  @media (min-width: 1440px) {
+    .app-table-wrapper.misoca-table-wrapper {
+      overflow: visible;
+    }
+  }
+
+  @media (max-width: 1439px) {
+    .app-table-wrapper.misoca-table-wrapper {
+      overflow-x: auto;
+    }
+
+    #quotation-items-table thead th {
+      position: static;
+      top: auto;
+    }
+  }
+
+  .misoca-mobile-only-notice {
+    display: none;
+  }
+
+  @media (max-width: 900px) {
+    .misoca-pc-only-editor {
+      display: none !important;
+    }
+
+    .misoca-mobile-only-notice {
+      display: block !important;
+    }
+  }
+
   .fw-panel {
     margin-top: 8px;
     padding: 12px;
@@ -255,18 +330,18 @@
   }
 
   .item-suggest-menu {
-    position: absolute;
-    top: 100%;
+    position: fixed;
+    top: 0;
     left: 0;
-    right: 0;
-    z-index: 45;
+    z-index: 260;
+    max-width: calc(100vw - 16px);
     max-height: 240px;
     overflow-y: auto;
+    box-sizing: border-box;
     background: #fff;
     border: 1px solid var(--app-border, #cbd5e1);
     border-radius: 6px;
     box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
-    margin-top: 2px;
     padding: 4px 0;
   }
 
@@ -308,7 +383,7 @@
   .misoca-drag-over-into { background: #eff6ff !important; outline: 2px solid #2563eb; }
 </style>
 
-<div style="max-width: 1400px; margin-left: 0; margin-right: auto; width: 100%;">
+<div style="max-width: 1400px; margin-left: 0; margin-right: auto; width: 100%; min-width: 0; box-sizing: border-box;">
   <div class="app-page-header" style="margin-bottom: 12px;">
     <div>
       <h1 style="font-size: 22px; font-weight: 700; margin: 0; color: var(--app-text, #0f172a);">{% if is_invoice %}請求書 明細編集{% else %}見積書 明細編集{% endif %}</h1>
@@ -362,7 +437,19 @@
   </div>
   {% endif %}
 
-  <section id="items-editor-card" class="app-card misoca-table-card" style="padding: 16px; margin-bottom: 20px;"
+  <section id="pc-only-items-notice" class="app-card misoca-mobile-only-notice" role="status" aria-live="polite"
+    style="padding: 20px; margin-bottom: 20px;">
+    <p style="margin: 0 0 14px; font-size: 15px; font-weight: 600; color: var(--app-text, #0f172a);">
+      明細の編集はパソコンで行ってください
+    </p>
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <a href="{% append_back_url doc_detail_url back %}" class="app-btn app-btn--primary">{{ doc_detail_label }}</a>
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </section>
+
+  <section id="items-editor-card" class="app-card misoca-table-card misoca-pc-only-editor" style="padding: 16px; margin-bottom: 20px;"
     data-add-url="{{ item_add_url }}" data-default-tax-id="{{ default_tax_id }}"
     data-bulk-move-url="{{ bulk_move_url }}"
     data-reorder-url="{{ reorder_url }}"
@@ -382,7 +469,7 @@
         <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px;">
           <h2 style="font-size: 16px; font-weight: 700; margin: 0; color: #ffffff; white-space: nowrap;">明細一覧</h2>
           {% if doc.title %}
-            <span title="{{ doc.title }}" style="font-size: 15px; font-weight: 700; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px;">{{ doc.title }}</span>
+            <span title="{{ doc.title }}" style="font-size: 15px; font-weight: 700; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(360px, 100%);">{{ doc.title }}</span>
           {% endif %}
           <span style="font-size: 14px; color: #e2e8f0; white-space: nowrap;">{{ doc.display_number }}</span>
           <span id="autosave-status" style="font-size: 13px; font-weight: 700; color: #e2e8f0; white-space: nowrap;"></span>
@@ -496,23 +583,23 @@
     <div id="selection-summary-bar"
          style="display: none; margin: 10px 0; padding: 8px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; font-size: 14px; color: var(--app-text, #0f172a); flex-wrap: wrap; gap: 6px 16px; align-items: baseline;"></div>
 
-    <div class="app-table-wrapper" style="overflow: visible;">
+    <div class="app-table-wrapper misoca-table-wrapper">
       <table class="app-table" id="quotation-items-table" style="width: 100%; font-size: 13px;">
         <thead>
           <tr>
             {% if can_edit_items %}
-            <th style="width: 105px;">操作・選択</th>
+            <th style="min-width: 104px; width: 104px; white-space: nowrap;">操作・選択</th>
             {% endif %}
-            <th style="min-width: 240px;">品名・項目（備考）</th>
-            <th style="width: 90px; text-align: right;">数量</th>
-            <th style="width: 80px;">単位</th>
-            <th style="width: 120px; text-align: right;">単価 / 値引</th>
-            <th style="width: 145px;">税区分</th>
-            <th style="width: 120px; text-align: right;">金額 / 小計</th>
+            <th style="min-width: 170px; white-space: nowrap;">品名・項目（備考）</th>
+            <th style="min-width: 98px; width: 98px; text-align: right; white-space: nowrap;">数量</th>
+            <th style="min-width: 54px; width: 54px; white-space: nowrap;">単位</th>
+            <th style="min-width: 104px; width: 104px; text-align: right; white-space: nowrap;">単価 / 値引</th>
+            <th style="min-width: 144px; width: 144px; white-space: nowrap;">税区分</th>
+            <th style="min-width: 104px; width: 104px; text-align: right; white-space: nowrap;">金額 / 小計</th>
             {% if can_view_cost %}
-            <th class="js-cost-col" style="width: 115px; text-align: right;">仕入れ単価</th>
-            <th class="js-cost-col" style="width: 105px; text-align: right;">粗利率(%)</th>
-            <th class="js-cost-col" style="width: 115px; text-align: right;">仕入れ金額</th>
+            <th class="js-cost-col" style="min-width: 96px; width: 96px; text-align: right; white-space: nowrap;">仕入れ単価</th>
+            <th class="js-cost-col" style="min-width: 82px; width: 82px; text-align: right; white-space: nowrap;">粗利率(%)</th>
+            <th class="js-cost-col" style="min-width: 94px; width: 94px; text-align: right; white-space: nowrap;">仕入れ金額</th>
             {% endif %}
           </tr>
         </thead>
@@ -533,7 +620,7 @@
                 {% if row.is_heading %}style="background: #f8fafc;"{% endif %}>
               {% if can_edit_items %}
                 <td style="vertical-align: top;">
-                  <div style="display: flex; align-items: center; gap: 6px;">
+                  <div style="display: flex; align-items: center; gap: 4px;">
                     <span class="js-drag-handle"
                           title="ドラッグして並べ替え"
                           aria-label="ドラッグして並べ替え"
@@ -790,11 +877,11 @@
                         </button>
                         <div class="js-heading-att-dropdown"
                              hidden
-                             style="position: absolute; top: 100%; right: 0; z-index: 50; min-width: 220px; max-width: 320px; background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); padding: 4px 0; text-align: left; font-weight: 400;">
+                             style="position: fixed; top: 0; left: 0; z-index: 260; min-width: 220px; width: max-content; max-width: calc(100vw - 16px); background: #fff; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18); padding: 4px 0; text-align: left; font-weight: 400;">
                           {% for att in row.attachments %}
                             <a href="{% url 'attachments:attachment_download' pk=att.pk %}?inline=1"
                                onclick="window.open(this.href, '_blank', 'noopener'); return false;"
-                               style="display: block; padding: 6px 12px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                               style="display: block; padding: 6px 12px; font-size: 13px; color: var(--app-text, #0f172a); text-decoration: none; white-space: normal; overflow-wrap: anywhere; word-break: break-word;">
                               {{ att.original_filename }}
                             </a>
                           {% endfor %}
@@ -977,7 +1064,7 @@
   <div class="misoca-bottom-bar">
     <div
       style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 16px; font-size: 13px; color: var(--app-text, #0f172a);">
-      <div style="flex: 1 1 540px; display: flex; flex-direction: column; gap: 6px;">
+      <div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline;">
           <div><span>税抜小計:</span> <strong id="totals-subtotal">{{ subtotal_display }}</strong></div>
           <div><span>消費税:</span> <strong id="totals-tax">{{ tax_display }}</strong></div>
@@ -1241,6 +1328,114 @@
 
 {% include "quotations/_heading_collapse_script.html" %}
 <script>
+  window.fgIsItemsMobileBlocked = function () {
+    return window.matchMedia ? window.matchMedia('(max-width: 900px)').matches : window.innerWidth <= 900;
+  };
+
+  window.fgResetFloatingPopup = function (popupEl) {
+    if (!popupEl) return;
+    popupEl.classList.remove('is-dropup');
+    popupEl.style.position = '';
+    popupEl.style.left = '';
+    popupEl.style.top = '';
+    popupEl.style.bottom = '';
+    popupEl.style.right = '';
+    popupEl.style.zIndex = '';
+    popupEl.style.width = '';
+    popupEl.style.minWidth = '';
+    popupEl.style.maxWidth = '';
+    popupEl.style.maxHeight = '';
+    popupEl.style.overflowY = '';
+    popupEl.style.marginTop = '';
+    popupEl.style.marginBottom = '';
+  };
+
+  window.fgPositionFloatingPopup = function (anchorEl, popupEl, opts) {
+    if (!anchorEl || !popupEl || window.fgIsItemsMobileBlocked()) return;
+    opts = opts || {};
+
+    popupEl.classList.remove('is-dropup');
+    popupEl.style.position = 'fixed';
+    popupEl.style.zIndex = '260';
+    popupEl.style.left = '0px';
+    popupEl.style.top = '0px';
+    popupEl.style.right = 'auto';
+    popupEl.style.bottom = 'auto';
+    popupEl.style.marginTop = '0';
+    popupEl.style.marginBottom = '0';
+    popupEl.style.maxHeight = 'none';
+    popupEl.style.overflowY = 'visible';
+    popupEl.style.maxWidth = 'calc(100vw - 16px)';
+
+    var vw = Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth);
+    var vh = Math.min(window.innerHeight, document.documentElement.clientHeight || window.innerHeight);
+
+    var anchorRect = anchorEl.getBoundingClientRect();
+    if (opts.widthMode === 'anchor-or-min') {
+      var targetW = Math.min(Math.max(Math.ceil(anchorRect.width), opts.minWidth || 260), vw - 16);
+      popupEl.style.width = targetW + 'px';
+      popupEl.style.minWidth = '';
+    } else if (opts.widthMode === 'max-content') {
+      popupEl.style.width = 'max-content';
+      popupEl.style.minWidth = (opts.minWidth || 220) + 'px';
+    } else {
+      popupEl.style.width = '';
+      popupEl.style.minWidth = (opts.minWidth || 190) + 'px';
+    }
+
+    var popupRect = popupEl.getBoundingClientRect();
+    var popupWidth = Math.ceil(popupRect.width || popupEl.offsetWidth || opts.minWidth || 190);
+    var left = Math.max(8, Math.min(anchorRect.left, vw - popupWidth - 8));
+    popupEl.style.left = Math.round(left) + 'px';
+
+    var spaceBelow = Math.max(0, vh - anchorRect.bottom - 8);
+    var spaceAbove = Math.max(0, anchorRect.top - 8);
+    var naturalHeight = Math.ceil(Math.max(popupEl.scrollHeight || 0, popupRect.height || 0));
+    var maxCap = opts.maxCap || null;
+    var desiredHeight = maxCap ? Math.min(naturalHeight, maxCap) : naturalHeight;
+
+    var fitsBelow = spaceBelow >= desiredHeight;
+    var fitsAbove = spaceAbove >= desiredHeight;
+    var openUpward = false;
+    var scrollMaxHeight = null;
+
+    if (fitsBelow) {
+      openUpward = false;
+      if (maxCap && naturalHeight > maxCap) {
+        scrollMaxHeight = maxCap;
+      }
+    } else if (fitsAbove) {
+      openUpward = true;
+      if (maxCap && naturalHeight > maxCap) {
+        scrollMaxHeight = maxCap;
+      }
+    } else if (spaceAbove > spaceBelow) {
+      openUpward = true;
+      scrollMaxHeight = Math.max(48, Math.floor(spaceAbove));
+    } else {
+      openUpward = false;
+      scrollMaxHeight = Math.max(48, Math.floor(spaceBelow));
+    }
+
+    if (openUpward) {
+      popupEl.classList.add('is-dropup');
+      popupEl.style.top = 'auto';
+      popupEl.style.bottom = Math.round(Math.max(8, vh - anchorRect.top + 4)) + 'px';
+    } else {
+      popupEl.classList.remove('is-dropup');
+      popupEl.style.bottom = 'auto';
+      popupEl.style.top = Math.round(Math.min(anchorRect.bottom + 4, vh - 48)) + 'px';
+    }
+
+    if (scrollMaxHeight !== null) {
+      popupEl.style.maxHeight = scrollMaxHeight + 'px';
+      popupEl.style.overflowY = 'auto';
+    } else {
+      popupEl.style.maxHeight = 'none';
+      popupEl.style.overflowY = 'visible';
+    }
+  };
+
   (function () {
     var card = document.getElementById('items-editor-card');
     if (!card) return;
@@ -1322,12 +1517,14 @@
     });
 
     card.addEventListener('focusin', function (ev) {
+      if (window.fgIsItemsMobileBlocked()) return;
       var inp = ev.target.closest('.js-fmt-currency, .js-fmt-percent');
       if (!inp) return;
       inp.value = parseRawNumeric(inp.value);
     });
 
     card.addEventListener('focusout', function (ev) {
+      if (window.fgIsItemsMobileBlocked()) return;
       var inp = ev.target.closest('.js-fmt-currency, .js-fmt-percent');
       if (!inp) return;
       var tr = inp.closest('tr');
@@ -1335,6 +1532,7 @@
         saveRow(tr, inp.getAttribute('data-field') || '');
       }
       setTimeout(function () {
+        if (window.fgIsItemsMobileBlocked()) return;
         if (document.activeElement !== inp) {
           formatInputElement(inp);
         }
@@ -1344,6 +1542,10 @@
     var bulkMarginForm = document.getElementById('bulkMarginForm');
     if (bulkMarginForm) {
       bulkMarginForm.addEventListener('submit', function (ev) {
+        if (window.fgIsItemsMobileBlocked()) {
+          ev.preventDefault();
+          return;
+        }
         var checkedDetails = tbody.querySelectorAll('.js-bulk-margin-cb:checked').length;
         if (checkedDetails === 0) {
           ev.preventDefault();
@@ -1604,40 +1806,110 @@
     }
 
     // 他の行操作メニューを閉じる・上向き配置の調整・Escで閉じる
+    var tableWrapperEl = card.querySelector('.misoca-table-wrapper');
+
+    function resetPopoverPosition(det) {
+      var pop = det && det.querySelector ? det.querySelector('.row-action-popover') : null;
+      window.fgResetFloatingPopup(pop);
+    }
+
+    function closeOpenRowActionMenus(exceptDet) {
+      document.querySelectorAll('details.row-action-menu[open]').forEach(function (other) {
+        if (other !== exceptDet) {
+          other.removeAttribute('open');
+          resetPopoverPosition(other);
+        }
+      });
+    }
+
+    function syncPcOnlyViewportState() {
+      var blocked = window.fgIsItemsMobileBlocked();
+      if (blocked) {
+        if (document.activeElement && card.contains(document.activeElement) && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
+        closeOpenRowActionMenus(null);
+        card.querySelectorAll('input, select, textarea, button').forEach(function (el) {
+          if (!el.disabled) {
+            el.disabled = true;
+            el.setAttribute('data-pc-only-disabled', '1');
+          }
+        });
+      } else {
+        card.querySelectorAll('[data-pc-only-disabled="1"]').forEach(function (el) {
+          el.disabled = false;
+          el.removeAttribute('data-pc-only-disabled');
+        });
+      }
+    }
+
+    syncPcOnlyViewportState();
+    window.addEventListener('resize', syncPcOnlyViewportState);
+    if (window.matchMedia) {
+      var mobileMq = window.matchMedia('(max-width: 900px)');
+      if (mobileMq.addEventListener) {
+        mobileMq.addEventListener('change', syncPcOnlyViewportState);
+      }
+    }
+
     document.addEventListener('toggle', function (ev) {
       var det = ev.target;
-      if (!det || !det.classList || !det.classList.contains('row-action-menu') || !det.open) return;
-      document.querySelectorAll('details.row-action-menu[open]').forEach(function (other) {
-        if (other !== det) other.removeAttribute('open');
-      });
+      if (!det || !det.classList || !det.classList.contains('row-action-menu')) return;
+      if (!det.open) {
+        resetPopoverPosition(det);
+        return;
+      }
+      if (window.fgIsItemsMobileBlocked()) {
+        det.removeAttribute('open');
+        resetPopoverPosition(det);
+        return;
+      }
+      closeOpenRowActionMenus(det);
       var pop = det.querySelector('.row-action-popover');
       var sum = det.querySelector('summary');
       if (pop && sum) {
-        pop.classList.remove('is-dropup');
-        var sumRect = sum.getBoundingClientRect();
-        var bottomBar = document.querySelector('.misoca-bottom-bar');
-        var bottomLimit = bottomBar ? bottomBar.getBoundingClientRect().top : window.innerHeight;
-        var spaceBelow = bottomLimit - sumRect.bottom - 8;
-        var popHeight = Math.min(pop.scrollHeight || 220, 260);
-        if (spaceBelow < popHeight && sumRect.top > spaceBelow) {
-          pop.classList.add('is-dropup');
-        }
+        window.fgPositionFloatingPopup(sum, pop, {
+          widthMode: 'auto',
+          minWidth: 190,
+          maxCap: null
+        });
       }
     }, true);
 
     document.addEventListener('click', function (ev) {
       document.querySelectorAll('details.row-action-menu[open]').forEach(function (d) {
-        if (!d.contains(ev.target)) d.removeAttribute('open');
+        if (!d.contains(ev.target)) {
+          d.removeAttribute('open');
+          resetPopoverPosition(d);
+        }
       });
     });
 
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
-        document.querySelectorAll('details.row-action-menu[open]').forEach(function (d) {
-          d.removeAttribute('open');
-        });
+        closeOpenRowActionMenus(null);
       }
     });
+
+    if (tableWrapperEl) {
+      tableWrapperEl.addEventListener('scroll', function () {
+        closeOpenRowActionMenus(null);
+      }, { passive: true });
+    }
+
+    window.addEventListener('resize', function () {
+      closeOpenRowActionMenus(null);
+    }, { passive: true });
+
+    window.addEventListener('scroll', function () {
+      document.querySelectorAll('details.row-action-menu[open]').forEach(function (d) {
+        var pop = d.querySelector('.row-action-popover');
+        if (pop && pop.style.position === 'fixed') {
+          d.removeAttribute('open');
+          resetPopoverPosition(d);
+        }
+      });
+    }, { passive: true });
 
     // 数値入力欄でマウスホイールによる値変更を防ぐ
     document.addEventListener('wheel', function (ev) {
@@ -2400,6 +2672,7 @@
     }
 
     function saveRow(tr, editedField) {
+      if (window.fgIsItemsMobileBlocked()) return Promise.resolve();
       if (!tr || !tr.isConnected || !rowHasChanges(tr)) return Promise.resolve();
 
       var st = getRowSaveState(tr);
@@ -2414,7 +2687,7 @@
 
       var runTask = function() {
         if (st.queuedSig === sig) st.queuedSig = null;
-        if (!tr.isConnected || mySeq !== st.seq || !rowHasChanges(tr)) {
+        if (window.fgIsItemsMobileBlocked() || !tr.isConnected || mySeq !== st.seq || !rowHasChanges(tr)) {
           return Promise.resolve();
         }
 
@@ -2513,6 +2786,7 @@
     }
 
     function insertNewRow(opts) {
+      if (window.fgIsItemsMobileBlocked()) return null;
       var isHeading = opts && opts.itemType === 'heading';
       var isNote = opts && opts.itemType === 'note';
       var tpl = isHeading ? newHeadingRowTpl : (isNote ? newNoteRowTpl : newRowTpl);
@@ -2585,6 +2859,7 @@
     }
 
     tbody.addEventListener('change', function (ev) {
+      if (window.fgIsItemsMobileBlocked()) return;
       var inp = ev.target.closest('.js-cell-input');
       if (!inp) return;
       var tr = inp.closest('tr');
@@ -2611,6 +2886,7 @@
     if (tbody) {
       tbody.querySelectorAll('textarea.misoca-note-textarea').forEach(autoSizeNoteTextarea);
       tbody.addEventListener('input', function (ev) {
+        if (window.fgIsItemsMobileBlocked()) return;
         var ta = ev.target.closest('textarea.misoca-note-textarea');
         if (ta) autoSizeNoteTextarea(ta);
         var nameInp = ev.target.closest('input[data-field="name"]');
@@ -2624,6 +2900,7 @@
     }
 
     tbody.addEventListener('focusout', function (ev) {
+      if (window.fgIsItemsMobileBlocked()) return;
       var inp = ev.target.closest('.js-cell-input');
       if (!inp) return;
       if (inp.classList && inp.classList.contains('misoca-note-textarea')) {
@@ -2637,6 +2914,7 @@
     });
 
     tbody.addEventListener('keydown', function (ev) {
+      if (window.fgIsItemsMobileBlocked()) return;
       var inp = ev.target.closest('.js-cell-input');
       if (!inp) return;
       var tr = inp.closest('tr');
@@ -2667,6 +2945,7 @@
     });
 
     tbody.addEventListener('click', function (ev) {
+      if (window.fgIsItemsMobileBlocked()) return;
       var rateBadge = ev.target.closest('.js-overhead-rate-badge');
       if (rateBadge) {
         var rbRow = rateBadge.closest('tr[data-is-overhead="1"]');
@@ -3826,6 +4105,7 @@
     var saveReturnBtn = document.getElementById('btn-save-and-return');
     if (saveReturnBtn) {
       saveReturnBtn.addEventListener('click', function () {
+        if (window.fgIsItemsMobileBlocked()) return;
         var returnUrl = saveReturnBtn.getAttribute('data-return-url') || '';
         if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('js-cell-input')) {
           document.activeElement.blur();
@@ -4138,7 +4418,7 @@
 
       function renderSuggestMenu(wrap, tr, items) {
         closeSuggestMenu();
-        if (!items || !items.length) return;
+        if (window.fgIsItemsMobileBlocked() || !items || !items.length) return;
         var menu = document.createElement('div');
         menu.className = 'item-suggest-menu';
         menu.setAttribute('role', 'listbox');
@@ -4176,6 +4456,12 @@
         });
 
         wrap.appendChild(menu);
+        var anchorInp = wrap.querySelector('[data-field="name"]') || wrap;
+        window.fgPositionFloatingPopup(anchorInp, menu, {
+          widthMode: 'anchor-or-min',
+          minWidth: 260,
+          maxCap: 240
+        });
         suggestMenu = menu;
         suggestWrap = wrap;
         suggestTr = tr;
@@ -4183,7 +4469,17 @@
         suggestIdx = -1;
       }
 
+      if (tableWrapperEl) {
+        tableWrapperEl.addEventListener('scroll', closeSuggestMenu, { passive: true });
+      }
+      window.addEventListener('scroll', closeSuggestMenu, { passive: true });
+      window.addEventListener('resize', closeSuggestMenu, { passive: true });
+
       tbody.addEventListener('input', function (ev) {
+        if (window.fgIsItemsMobileBlocked()) {
+          closeSuggestMenu();
+          return;
+        }
         var inp = ev.target.closest('[data-field="name"]');
         if (!inp) return;
         var tr = inp.closest('tr');
@@ -4201,6 +4497,10 @@
         if (suggestTimer) clearTimeout(suggestTimer);
         var mySeq = ++suggestSeq;
         suggestTimer = setTimeout(function () {
+          if (window.fgIsItemsMobileBlocked()) {
+            closeSuggestMenu();
+            return;
+          }
           var sep = suggestUrl.indexOf('?') >= 0 ? '&' : '?';
           fetch(suggestUrl + sep + 'q=' + encodeURIComponent(q), {
             headers: {
@@ -4211,7 +4511,7 @@
             .then(function (res) { return res.ok ? res.json() : null; })
             .then(function (data) {
               if (mySeq !== suggestSeq) return;
-              if (!data || !data.ok || !Array.isArray(data.items) || document.activeElement !== inp) {
+              if (window.fgIsItemsMobileBlocked() || !data || !data.ok || !Array.isArray(data.items) || document.activeElement !== inp) {
                 closeSuggestMenu();
                 return;
               }
@@ -4262,14 +4562,21 @@
         if (exceptWrap && wrap === exceptWrap) return;
         var dd = wrap.querySelector('.js-heading-att-dropdown');
         var btn = wrap.querySelector('.js-heading-att-toggle');
-        if (dd) dd.hidden = true;
+        if (dd) {
+          dd.hidden = true;
+          window.fgResetFloatingPopup(dd);
+        }
         if (btn) btn.setAttribute('aria-expanded', 'false');
       });
     }
+
     document.addEventListener('click', function (ev) {
       var btn = ev.target.closest('.js-heading-att-toggle');
       if (btn) {
-        ev.stopPropagation();
+        if (window.fgIsItemsMobileBlocked()) {
+          closeAllHeadingAttMenus(null);
+          return;
+        }
         var wrap = btn.closest('.js-heading-att-menu-wrap');
         var dd = wrap ? wrap.querySelector('.js-heading-att-dropdown') : null;
         if (!dd) return;
@@ -4277,12 +4584,40 @@
         closeAllHeadingAttMenus(wrap);
         dd.hidden = !willOpen;
         btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        if (willOpen) {
+          window.fgPositionFloatingPopup(btn, dd, {
+            widthMode: 'max-content',
+            minWidth: 220,
+            maxCap: null
+          });
+        } else {
+          window.fgResetFloatingPopup(dd);
+        }
         return;
       }
       if (!ev.target.closest('.js-heading-att-dropdown')) {
         closeAllHeadingAttMenus(null);
       }
     });
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        closeAllHeadingAttMenus(null);
+      }
+    });
+
+    var wrapperEl = document.querySelector('.misoca-table-wrapper');
+    if (wrapperEl) {
+      wrapperEl.addEventListener('scroll', function () {
+        closeAllHeadingAttMenus(null);
+      }, { passive: true });
+    }
+    window.addEventListener('resize', function () {
+      closeAllHeadingAttMenus(null);
+    }, { passive: true });
+    window.addEventListener('scroll', function () {
+      closeAllHeadingAttMenus(null);
+    }, { passive: true });
   })();
 </script>
 {% endblock %}

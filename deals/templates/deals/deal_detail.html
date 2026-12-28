@@ -525,13 +525,20 @@
           <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
           <span>請求書</span>
         </button>
-        {% if not can_view_quotations and has_archived_docs or can_create_invoice %}
+        {% if not can_view_quotations and has_archived_docs or has_cancelled_invoices or can_create_invoice %}
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             {% if not can_view_quotations and has_archived_docs %}
               {% if show_archived_docs %}
                 <a href="{% querystring show_archived_docs=None %}" class="app-btn app-btn--outline-secondary app-btn--sm">アーカイブ済みを隠す</a>
               {% else %}
                 <a href="{% querystring show_archived_docs=1 %}" class="app-btn app-btn--outline-secondary app-btn--sm">アーカイブ済みも表示</a>
+              {% endif %}
+            {% endif %}
+            {% if has_cancelled_invoices %}
+              {% if show_cancelled_invoices %}
+                <a href="{% querystring show_cancelled_invoices=None %}" class="app-btn app-btn--outline-secondary app-btn--sm">取消を隠す</a>
+              {% else %}
+                <a href="{% querystring show_cancelled_invoices=1 %}" class="app-btn app-btn--outline-secondary app-btn--sm">取消も表示</a>
               {% endif %}
             {% endif %}
             {% if can_create_invoice %}
@@ -647,36 +654,36 @@
       <table class="app-table" style="font-size: 13px;">
         <thead>
           <tr>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">実施日時</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">タイトル</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">種別</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">方向</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">実施者</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">参加者</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">内容メモ</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">操作</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">実施日時</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">タイトル</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">種別</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">方向</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">実施者</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">参加者</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">内容メモ</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">操作</th>
           </tr>
         </thead>
         <tbody>
           {% for activity in activities %}
             <tr>
-              <td>{{ activity.occurred_at|date:"Y-m-d H:i" }}</td>
+              <td style="white-space: nowrap;">{{ activity.occurred_at|date:"Y-m-d H:i" }}</td>
               <td>
                 {% url 'activities:activity_detail' pk=activity.id as act_detail_url %}
                 <a href="{% append_back_url act_detail_url back %}" style="font-size: 13px; font-weight:600; color:var(--app-text, #0f172a); text-decoration:none;">{{ activity.title|default:"（タイトルなし）" }}</a>
               </td>
-              <td><span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ activity.get_activity_type_display }}</span></td>
-              <td>{{ activity.get_direction_display|default:"-" }}</td>
-              <td>{{ activity.user|default:"-" }}</td>
+              <td style="white-space: nowrap;"><span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; white-space: nowrap;">{{ activity.get_activity_type_display }}</span></td>
+              <td style="white-space: nowrap;">{{ activity.get_direction_display|default:"-" }}</td>
+              <td style="white-space: nowrap;">{{ activity.user|default:"-" }}</td>
               <td>
                 {% for ap in activity.grouped_activity_persons %}
                   {{ ap.person }}{% if not forloop.last %}, {% endif %}
                 {% empty %}-{% endfor %}
               </td>
               <td>{{ activity.memo|truncatechars:40|default:"-" }}</td>
-              <td>
+              <td style="white-space: nowrap;">
                 {% url 'activities:activity_detail' pk=activity.id as act_detail_url %}
-                <a href="{% append_back_url act_detail_url back %}" class="app-btn app-btn--ghost app-btn--sm">詳細</a>
+                <a href="{% append_back_url act_detail_url back %}" class="app-btn app-btn--ghost app-btn--sm" style="white-space: nowrap;">詳細</a>
               </td>
             </tr>
           {% empty %}

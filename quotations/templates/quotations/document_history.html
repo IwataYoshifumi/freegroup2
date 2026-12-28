@@ -43,7 +43,7 @@
               <td style="white-space: nowrap;">{{ row.created_at|date:"Y-m-d H:i" }}</td>
               <td style="white-space: nowrap;">{{ row.actor_display }}</td>
               <td style="white-space: nowrap; font-weight: 600;">{{ row.action_label }}</td>
-              <td>{{ row.summary|default:"-" }}</td>
+              <td>{% include "quotations/_history_summary_cell.html" with row=row %}</td>
             </tr>
           {% empty %}
             <tr>

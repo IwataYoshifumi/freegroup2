@@ -74,13 +74,11 @@ from quotations.services import (
     get_document_history_rows,
     get_quotation_finalize_blocker,
     generate_quotation_pdf_bytes,
-    get_canonical_order_receipt_attachment,
     get_canonical_quotation_pdf_attachment,
     link_quotation_to_deal,
     lose_quotation,
     mark_quotation_submitted,
     reassign_quotation_deal,
-    regenerate_order_receipt_pdf,
     register_internal_quotation_order,
     revise_quotation,
     send_quotation_email,
@@ -1130,11 +1128,6 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             "register_order": can_edit
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED),
             "cancel_order": can_edit and st == QuotationStatus.WON,
-            "regenerate_order_receipt": can_edit
-            and st == QuotationStatus.WON
-            and quotation.order_channel == OrderChannel.WEB
-            and quotation.closed_at is not None
-            and get_canonical_order_receipt_attachment(quotation) is None,
             "create_invoice": st == QuotationStatus.WON
             and (user.has_perm("quotations.add_invoice") or is_document_admin(user)),
         }
@@ -2209,39 +2202,6 @@ class QuotationCancelOrderView(_QuotationObjectMixin, View):
                 form.add_error(None, str(exc) or "この操作を行う権限がありません。")
 
         return self._render_cancel(request, quotation, form)
-
-
-class QuotationRegenerateOrderReceiptView(_SimpleQuotationConfirmView):
-    """発注受付記録 PDF の作り直し画面（§8.5 / §16.1 #19-5）。"""
-
-    required_permission_func = staticmethod(can_edit_quotation)
-    action_title = "発注受付記録 PDF を作り直す"
-    action_description = (
-        "Web 発注時に記録された元の受付日時・発注者情報・接続元 IP アドレスをもとに、"
-        "発注受付記録 PDF を再生成して添付ファイルとして保存します（欄外に本日の作成日が印字されます）。"
-    )
-    submit_label = "作り直す"
-    allowed_statuses = (QuotationStatus.WON,)
-
-    def _check_status_or_redirect(self, request, quotation: Quotation):
-        redir = super()._check_status_or_redirect(request, quotation)
-        if redir is not None:
-            return redir
-        if (
-            quotation.order_channel != OrderChannel.WEB
-            or quotation.closed_at is None
-            or get_canonical_order_receipt_attachment(quotation) is not None
-        ):
-            messages.error(
-                request,
-                "現在この見積書で発注受付記録 PDF を作り直す必要はありません。",
-            )
-            return _redirect_to_quotation_detail(request, quotation.pk)
-        return None
-
-    def perform_action(self, quotation, request):
-        regenerate_order_receipt_pdf(quotation, request.user)
-        return quotation, "発注受付記録 PDF を作り直しました。"
 
 
 class QuotationHistoryView(_QuotationObjectMixin, View):

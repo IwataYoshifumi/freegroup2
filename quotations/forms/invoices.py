@@ -1,9 +1,12 @@
 """請求書（ウィザード・ヘッダ編集・状態遷移・案件操作）のフォーム（仕様書 §10 / Step 6a）。"""
 
+from datetime import date, timedelta
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 
 from companies.models import Company
 from deals.models import Deal
@@ -15,6 +18,13 @@ from quotations.forms.quotations import (
     get_selectable_deals_queryset,
 )
 from quotations.models import BankAccount, CompanyProfile, Invoice, InvoiceStatus
+
+
+def end_of_next_month(base_date: date) -> date:
+    """基準日（請求日）の翌月末日を返す。"""
+    next_month_first = (base_date.replace(day=1) + timedelta(days=32)).replace(day=1)
+    month_after_first = (next_month_first + timedelta(days=32)).replace(day=1)
+    return month_after_first - timedelta(days=1)
 
 
 class InvoiceWizardContentForm(forms.Form):
@@ -82,6 +92,15 @@ class InvoiceWizardContentForm(forms.Form):
             today = timezone.localdate()
             self.initial.setdefault("issued_on", today)
             self.initial.setdefault("transaction_on", today)
+            raw_issued_on = self.initial.get("issued_on")
+            if isinstance(raw_issued_on, date):
+                base_issued_on = raw_issued_on
+            elif isinstance(raw_issued_on, str):
+                base_issued_on = parse_date(raw_issued_on) or today
+            else:
+                base_issued_on = today
+            if "due_on" not in self.initial:
+                self.initial["due_on"] = end_of_next_month(base_issued_on)
             default_banks = list(
                 active_accounts.filter(is_default=True).values_list("pk", flat=True)[:5]
             )

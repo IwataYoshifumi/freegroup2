@@ -2,12 +2,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import QuerySet
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from actionlogs.models import ActionLog
+from quotations.currencies import CURRENCIES, format_currency_amount
+from quotations.models.choices import OrderChannel
+
+ORDER_DETAIL_ACTION_KEYS = (
+    "quotation_web_ordered",
+    "quotation_won",
+    "quotation_order_cancelled",
+)
 
 ACTION_LABELS: dict[str, str] = {
     "quotation_created": "見積書を作成",
@@ -48,6 +59,7 @@ class DocumentHistoryRow:
     actor_display: str
     action_label: str
     summary: str
+    detail_items: tuple[tuple[str, str], ...] = ()
 
 
 def _format_actor(log: ActionLog) -> str:
@@ -83,12 +95,78 @@ def _format_summary(log: ActionLog) -> str:
     if reason:
         parts.append(f"理由: {reason}")
 
-    if log.note:
+    if log.note and str(log.note) != str(reason or ""):
         parts.append(str(log.note))
 
     if parts:
         return " / ".join(parts)
     return "-"
+
+
+def _format_datetime_iso(raw: Any) -> str:
+    if not raw:
+        return "-"
+    dt = parse_datetime(str(raw))
+    if dt is None:
+        return str(raw)
+    if timezone.is_aware(dt):
+        dt = timezone.localtime(dt)
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _format_order_channel(raw: Any) -> str:
+    val = (str(raw) if raw is not None else "").strip()
+    if not val:
+        return "-"
+    try:
+        return OrderChannel(val).label
+    except ValueError:
+        return val
+
+
+def _format_money(raw: Any, currency: str) -> str:
+    if raw is None or raw == "":
+        return "-"
+    try:
+        dec = Decimal(str(raw))
+    except (InvalidOperation, ValueError, TypeError):
+        return str(raw)
+    return format_currency_amount(dec, currency or "JPY")
+
+
+def _format_order_detail_items(log: ActionLog) -> tuple[tuple[str, str], ...]:
+    if log.action not in ORDER_DETAIL_ACTION_KEYS:
+        return ()
+    data = log.data if isinstance(log.data, dict) else {}
+    currency = (str(data.get("currency") or "")).strip().upper()
+    spec = CURRENCIES.get(currency)
+    currency_disp = spec.name if spec is not None else (currency or "-")
+    closed_raw = data.get("closed_at") or data.get("previous_closed_at")
+    channel_raw = data.get("order_channel") or data.get("previous_order_channel")
+    rows: list[tuple[str, str]] = [
+        ("受注日時", _format_datetime_iso(closed_raw)),
+        ("受付経路", _format_order_channel(channel_raw)),
+        ("発注者氏名", (data.get("orderer_name") or "").strip() or "-"),
+        ("会社名・部署", (data.get("orderer_organization") or "").strip() or "-"),
+        ("発注者メール", (data.get("orderer_email") or "").strip() or "-"),
+        ("発注者電話", (data.get("orderer_phone") or "").strip() or "-"),
+        ("先方注文番号", (data.get("customer_order_number") or "").strip() or "-"),
+        ("発注者コメント", (data.get("orderer_comment") or "").strip() or "-"),
+        ("接続元IP", (data.get("order_ip") or "").strip() or "-"),
+        ("宛先（名称）", (data.get("recipient_name") or "").strip() or "-"),
+        ("宛先（住所）", (data.get("recipient_address") or "").strip() or "-"),
+        ("宛先（敬称）", (data.get("recipient_title") or "").strip() or "-"),
+        ("小計（税抜）", _format_money(data.get("subtotal"), currency)),
+        ("消費税額", _format_money(data.get("tax_amount"), currency)),
+        ("合計（税込）", _format_money(data.get("total"), currency)),
+        ("通貨", currency_disp),
+    ]
+    if log.action == "quotation_order_cancelled":
+        reason_disp = (
+            (data.get("reason") or log.note or "").strip() or "-"
+        )
+        rows.append(("取消理由", reason_disp))
+    return tuple(rows)
 
 
 def format_action_log_row(log: ActionLog) -> DocumentHistoryRow:
@@ -97,6 +175,7 @@ def format_action_log_row(log: ActionLog) -> DocumentHistoryRow:
         actor_display=_format_actor(log),
         action_label=ACTION_LABELS.get(log.action, log.action),
         summary=_format_summary(log),
+        detail_items=_format_order_detail_items(log),
     )
 
 

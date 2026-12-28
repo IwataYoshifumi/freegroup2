@@ -210,7 +210,7 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
             order_ip="203.0.113.10",
         )
 
-        # 詳細画面で日本語ラベル・Web発注システム表記・日時降順を確認
+        # 詳細画面で日本語ラベル・Web発注システム表記・日時降順・折りたたみ受付内容を確認
         self.client.force_login(self.sales_user)
         detail_url = reverse("quotations:quotation_detail", kwargs={"pk": q.pk})
         res = self.client.get(detail_url)
@@ -221,6 +221,9 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
         self.assertContains(res, ACTION_LABELS["quotation_web_ordered"])
         self.assertContains(res, "システム（お客様のWeb発注）")
         self.assertContains(res, "Web発注太郎")
+        self.assertContains(res, "qt-history-details")
+        self.assertContains(res, "203.0.113.10")
+        self.assertContains(res, "web@example.jp")
         self.assertNotContains(res, "すべて見る")
 
         # 35件になるよう履歴を追加し、詳細画面では10件＋「すべて見る」、一覧画面は30件ページングを確認
