@@ -264,6 +264,90 @@
       position: static;
       top: auto;
     }
+
+    .misoca-sticky-headings {
+      display: none !important;
+    }
+  }
+
+  .misoca-heading-depth {
+    color: #000000;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+    min-width: 1em;
+    text-align: center;
+  }
+
+  .misoca-sticky-headings {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 0;
+    z-index: 20;
+    background: #eff6ff;
+    border-left: 1px solid #cbd5e1;
+    border-right: 1px solid #cbd5e1;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    box-sizing: border-box;
+  }
+
+  .misoca-sticky-heading-row {
+    appearance: none;
+    border: none;
+    border-bottom: 1px solid #cbd5e1;
+    background: #eff6ff;
+    color: #0f172a;
+    width: 100%;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    font-size: 13px;
+    box-sizing: border-box;
+  }
+
+  .misoca-sticky-heading-row:hover {
+    background: #dbeafe;
+  }
+
+  .misoca-sticky-heading-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .misoca-sticky-heading-arrow {
+    color: #0f172a;
+    font-size: 12px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  .misoca-sticky-heading-title {
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .misoca-sticky-heading-subtotal {
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
   }
 
   .misoca-mobile-only-notice {
@@ -609,6 +693,7 @@
                 data-row-id="{{ row.item.pk }}"
                 data-item-type="{{ row.item.item_type }}"
                 data-parent-id="{{ row.item.parent_id|default:'' }}"
+                data-depth="{{ row.depth }}"
                 data-indent-px="{{ row.indent_px }}"
                 data-is-overhead="{% if row.item.is_overhead %}1{% else %}0{% endif %}"
                 data-overhead-rate="{{ row.overhead_rate_percent }}"
@@ -812,6 +897,7 @@
                 <div style="display: flex; align-items: center; gap: 6px;">
                   {% if row.is_heading %}
                     {% include "quotations/_heading_collapse_btn.html" %}
+                    <span class="misoca-heading-depth js-heading-depth" aria-label="階層 {{ row.depth }}">{{ row.depth }}</span>
                   {% endif %}
                   {% if row.is_discount %}
                     <span class="app-badge app-badge--neutral" style="flex-shrink: 0;">{{ row.item.get_item_type_display }}</span>
@@ -842,7 +928,7 @@
                     data-last-saved="{{ row.item.name }}" value="{{ row.item.name }}"
                     aria-label="諸経費 品名" style="flex: 1;">
                   {% else %}
-                  <span style="{% if row.is_heading %}font-weight: 700;{% endif %}">{{ row.item.name }}</span>
+                  <span {% if row.is_heading %}class="js-heading-name-text" {% endif %}style="{% if row.is_heading %}font-weight: 700;{% endif %}">{{ row.item.name }}</span>
                   {% endif %}
                 </div>
                 {% if row.is_editable_row %}
@@ -1051,6 +1137,8 @@
       </table>
     </div>
 
+    <div id="sticky-heading-stack" class="misoca-sticky-headings" hidden aria-label="表示中区分の見出し一覧"></div>
+
     {% if can_edit_items %}
     <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap;">
       <button type="button" id="btn-add-bottom-row" class="app-btn app-btn--secondary app-btn--sm">＋ 行の追加</button>
@@ -1197,6 +1285,7 @@
       <div class="js-indent-wrap">
         <div style="display: flex; align-items: center; gap: 6px;">
           {% include "quotations/_heading_collapse_btn.html" %}
+          <span class="misoca-heading-depth js-heading-depth" aria-label="階層 1">1</span>
           <input type="text" class="misoca-cell-input js-cell-input" data-field="name" data-last-saved="" value=""
             placeholder="見出しを入力" aria-label="見出し名" style="flex: 1; font-weight: 700;">
         </div>
@@ -1648,15 +1737,262 @@
 
     // 固定タイトル行の高さに合わせて thead の top 位置を調整
     var stickyHeaderEl = document.getElementById('items-sticky-header');
+    var tableEl = document.getElementById('quotation-items-table');
+    var theadEl = tableEl ? tableEl.querySelector('thead') : null;
+    var stickyHeadingStackEl = document.getElementById('sticky-heading-stack');
+    var bottomBarEl = document.querySelector('.misoca-bottom-bar');
+    var STICKY_HEADING_ROW_H = 28;
+    var stickyHeadingRafId = 0;
+    var lastStickySignature = '';
+
+    function syncHeadingDepthBadges() {
+      if (!tbody) return;
+      var maxDepthVal = parseInt(card.getAttribute('data-max-depth') || '5', 10) || 5;
+      var rows = Array.from(tbody.querySelectorAll('tr'));
+      var byId = {};
+      rows.forEach(function (r) {
+        var rid = r.getAttribute('data-row-id') || '';
+        if (rid) byId[rid] = r;
+      });
+      rows.forEach(function (r) {
+        var depth = 1;
+        var curPid = r.getAttribute('data-parent-id') || '';
+        var guard = 0;
+        while (curPid && guard < maxDepthVal) {
+          depth += 1;
+          guard += 1;
+          var pTr = byId[curPid];
+          curPid = pTr ? (pTr.getAttribute('data-parent-id') || '') : '';
+        }
+        if (depth > maxDepthVal) depth = maxDepthVal;
+        r.setAttribute('data-depth', String(depth));
+        if (r.getAttribute('data-item-type') === 'heading') {
+          var badge = r.querySelector('.js-heading-depth');
+          if (badge) {
+            badge.textContent = String(depth);
+            badge.setAttribute('aria-label', '階層 ' + depth);
+          }
+        }
+      });
+    }
+
+    function getHeadingDisplayName(hTr) {
+      if (!hTr) return '';
+      var inp = hTr.querySelector('[data-field="name"]');
+      if (inp) {
+        return (inp.value || '').trim() || '（見出し）';
+      }
+      var sp = hTr.querySelector('.js-heading-name-text');
+      if (sp) return (sp.textContent || '').trim() || '（見出し）';
+      return '（見出し）';
+    }
+
+    function getHeadingSubtotalText(hTr) {
+      if (!hTr) return '';
+      var amtEl = hTr.querySelector('.js-row-amount');
+      return amtEl ? (amtEl.textContent || '').trim() : '';
+    }
+
+    function hideStickyHeadingStack() {
+      if (!stickyHeadingStackEl) return;
+      if (!stickyHeadingStackEl.hidden) {
+        stickyHeadingStackEl.hidden = true;
+      }
+      if (lastStickySignature !== '') {
+        stickyHeadingStackEl.textContent = '';
+        lastStickySignature = '';
+      }
+    }
+
+    function getStickyTheadBottom() {
+      if (!theadEl) return 0;
+      var anchor = theadEl.querySelector('th') || theadEl;
+      return anchor.getBoundingClientRect().bottom;
+    }
+
+    function updateStickyHeadingStack() {
+      stickyHeadingRafId = 0;
+      if (!stickyHeadingStackEl || !tbody || !tableEl || !theadEl) return;
+      if (window.innerWidth < 1440 || window.fgIsItemsMobileBlocked()) {
+        hideStickyHeadingStack();
+        return;
+      }
+
+      var tableRect = tableEl.getBoundingClientRect();
+      var headerBottom = getStickyTheadBottom();
+      var bottomBarRect = bottomBarEl ? bottomBarEl.getBoundingClientRect() : null;
+      if (
+        tableRect.width <= 0 ||
+        tableRect.bottom <= headerBottom + 8 ||
+        (bottomBarRect && bottomBarRect.top <= headerBottom + STICKY_HEADING_ROW_H + 8)
+      ) {
+        hideStickyHeadingStack();
+        return;
+      }
+
+      var rows = Array.from(tbody.querySelectorAll('tr'));
+      var byId = {};
+      rows.forEach(function (r) {
+        var rid = r.getAttribute('data-row-id') || '';
+        if (rid) byId[rid] = r;
+      });
+
+      var firstVisibleTr = null;
+      for (var idx = 0; idx < rows.length; idx++) {
+        var r = rows[idx];
+        if (r.hidden) continue;
+        var rect = r.getBoundingClientRect();
+        if (rect.height <= 0) continue;
+        if (rect.bottom > headerBottom + 2) {
+          firstVisibleTr = r;
+          break;
+        }
+      }
+      if (!firstVisibleTr) {
+        hideStickyHeadingStack();
+        return;
+      }
+
+      var chain = [];
+      if (firstVisibleTr.getAttribute('data-item-type') === 'heading') {
+        chain.push(firstVisibleTr);
+      }
+      var curPid = firstVisibleTr.getAttribute('data-parent-id') || '';
+      var guard = 0;
+      while (curPid && guard < 10) {
+        guard += 1;
+        var parentTr = byId[curPid];
+        if (!parentTr) break;
+        if (parentTr.getAttribute('data-item-type') === 'heading') {
+          chain.unshift(parentTr);
+        }
+        curPid = parentTr.getAttribute('data-parent-id') || '';
+      }
+
+      if (!chain.length) {
+        hideStickyHeadingStack();
+        return;
+      }
+
+      var stickyHeadings = [];
+      for (var i = 0; i < chain.length; i++) {
+        var hTr = chain[i];
+        var thresholdY = headerBottom + i * STICKY_HEADING_ROW_H;
+        var hRect = hTr.getBoundingClientRect();
+        if (hRect.top < thresholdY - 2) {
+          stickyHeadings.push(hTr);
+        } else {
+          break;
+        }
+      }
+
+      if (!stickyHeadings.length) {
+        hideStickyHeadingStack();
+        return;
+      }
+
+      stickyHeadingStackEl.style.top = Math.round(headerBottom) + 'px';
+      stickyHeadingStackEl.style.left = Math.round(tableRect.left) + 'px';
+      stickyHeadingStackEl.style.width = Math.round(tableRect.width) + 'px';
+      var maxBottomLimit = bottomBarRect ? Math.min(tableRect.bottom, bottomBarRect.top) : tableRect.bottom;
+      var availableClipH = Math.max(0, Math.floor(maxBottomLimit - headerBottom));
+      stickyHeadingStackEl.style.maxHeight = availableClipH + 'px';
+      stickyHeadingStackEl.style.overflow = 'hidden';
+
+      var itemsData = stickyHeadings.map(function (hTr, stackIdx) {
+        var depthStr = hTr.getAttribute('data-depth') || String(stackIdx + 1);
+        return {
+          tr: hTr,
+          rowId: hTr.getAttribute('data-row-id') || ('idx-' + stackIdx),
+          depth: parseInt(depthStr, 10) || (stackIdx + 1),
+          title: getHeadingDisplayName(hTr),
+          subtotal: getHeadingSubtotalText(hTr),
+          stackIdx: stackIdx
+        };
+      });
+
+      var sig = itemsData.map(function (it) {
+        return it.rowId + ':' + it.depth + ':' + it.title + ':' + it.subtotal;
+      }).join('|');
+
+      if (sig !== lastStickySignature) {
+        lastStickySignature = sig;
+        stickyHeadingStackEl.textContent = '';
+        itemsData.forEach(function (it) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'misoca-sticky-heading-row';
+          btn.setAttribute('title', '元の見出し行へ移動');
+
+          var left = document.createElement('span');
+          left.className = 'misoca-sticky-heading-left';
+          if (it.depth > 1) {
+            left.style.paddingLeft = String((it.depth - 1) * 16) + 'px';
+          }
+
+          var arrow = document.createElement('span');
+          arrow.className = 'misoca-sticky-heading-arrow';
+          arrow.setAttribute('aria-hidden', 'true');
+          arrow.textContent = '▼';
+          left.appendChild(arrow);
+
+          var depthEl = document.createElement('span');
+          depthEl.className = 'misoca-heading-depth';
+          depthEl.textContent = String(it.depth);
+          left.appendChild(depthEl);
+
+          var titleEl = document.createElement('span');
+          titleEl.className = 'misoca-sticky-heading-title';
+          titleEl.textContent = it.title;
+          left.appendChild(titleEl);
+
+          btn.appendChild(left);
+
+          var subEl = document.createElement('span');
+          subEl.className = 'misoca-sticky-heading-subtotal';
+          subEl.textContent = it.subtotal;
+          btn.appendChild(subEl);
+
+          btn.addEventListener('click', function () {
+            if (!it.tr || !it.tr.isConnected || !theadEl) return;
+            var curTheadBottom = getStickyTheadBottom();
+            var targetViewportTop = curTheadBottom + it.stackIdx * STICKY_HEADING_ROW_H + 4;
+            var curRowTop = it.tr.getBoundingClientRect().top;
+            var targetScrollY = Math.max(0, window.scrollY + curRowTop - targetViewportTop);
+            window.scrollTo({ top: targetScrollY, behavior: 'smooth' });
+          });
+
+          stickyHeadingStackEl.appendChild(btn);
+        });
+      }
+
+      stickyHeadingStackEl.hidden = false;
+    }
+
+    function scheduleStickyHeadingUpdate() {
+      if (stickyHeadingRafId) return;
+      stickyHeadingRafId = requestAnimationFrame(updateStickyHeadingStack);
+    }
+
     function updateStickyTheadOffset() {
       if (!stickyHeaderEl) return;
       var topbar = document.querySelector('.app-topbar');
       var topbarH = topbar ? topbar.getBoundingClientRect().height : 56;
       var headerH = stickyHeaderEl.getBoundingClientRect().height;
       card.style.setProperty('--misoca-thead-top', (topbarH + headerH) + 'px');
+      scheduleStickyHeadingUpdate();
     }
+    syncHeadingDepthBadges();
     updateStickyTheadOffset();
     window.addEventListener('resize', updateStickyTheadOffset);
+    window.addEventListener('scroll', scheduleStickyHeadingUpdate, { passive: true });
+    if (tbody) {
+      tbody.addEventListener('click', function (ev) {
+        if (ev.target.closest('.js-heading-collapse-btn')) {
+          scheduleStickyHeadingUpdate();
+        }
+      });
+    }
     if (window.ResizeObserver && stickyHeaderEl) {
       new ResizeObserver(updateStickyTheadOffset).observe(stickyHeaderEl);
     }
@@ -1885,6 +2221,7 @@
         var show = costSwitch.checked;
         card.classList.toggle('hide-cost', !show);
         if (summaryBox) summaryBox.style.display = show ? 'flex' : 'none';
+        scheduleStickyHeadingUpdate();
       }
       costSwitch.addEventListener('change', applyCostToggle);
       applyCostToggle();
@@ -2073,6 +2410,7 @@
       if (typeof updateSelectionSummary === 'function') {
         updateSelectionSummary();
       }
+      scheduleStickyHeadingUpdate();
     }
 
     var rowSaveStates = new WeakMap();
@@ -2329,6 +2667,8 @@
       if (headingCollapse) {
         headingCollapse.refresh();
       }
+      syncHeadingDepthBadges();
+      scheduleStickyHeadingUpdate();
     }
 
     function syncHeadingChoicesInUI() {
@@ -2568,6 +2908,8 @@
           if (downBtn) downBtn.disabled = (idx === lastIdx);
         });
       });
+      syncHeadingDepthBadges();
+      scheduleStickyHeadingUpdate();
     }
 
     function syncRowMasterMeta(tr, row) {
@@ -2953,6 +3295,8 @@
         }
         headingCollapse.refresh();
       }
+      syncHeadingDepthBadges();
+      scheduleStickyHeadingUpdate();
       tr.querySelectorAll('.js-fmt-currency, .js-fmt-percent').forEach(function (inp) {
         formatInputElement(inp);
       });
@@ -2995,10 +3339,16 @@
         var ta = ev.target.closest('textarea.misoca-note-textarea');
         if (ta) autoSizeNoteTextarea(ta);
         var nameInp = ev.target.closest('input[data-field="name"]');
-        if (nameInp && !ohNameTouched && ohParentSel) {
-          var ohInputRow = nameInp.closest('tr[data-is-overhead="1"]');
-          if (ohInputRow && (ohParentSel.value || '') === (ohInputRow.getAttribute('data-parent-id') || '')) {
-            syncOverheadPanelState(false);
+        if (nameInp) {
+          var nameRow = nameInp.closest('tr');
+          if (nameRow && nameRow.getAttribute('data-item-type') === 'heading') {
+            scheduleStickyHeadingUpdate();
+          }
+          if (!ohNameTouched && ohParentSel) {
+            var ohInputRow = nameInp.closest('tr[data-is-overhead="1"]');
+            if (ohInputRow && (ohParentSel.value || '') === (ohInputRow.getAttribute('data-parent-id') || '')) {
+              syncOverheadPanelState(false);
+            }
           }
         }
       });
@@ -3217,6 +3567,8 @@
         if (tr3 && tr3.getAttribute('data-is-new') === '1') {
           tr3.remove();
           if (headingCollapse) headingCollapse.refresh();
+          syncHeadingDepthBadges();
+          scheduleStickyHeadingUpdate();
         }
         return;
       }
