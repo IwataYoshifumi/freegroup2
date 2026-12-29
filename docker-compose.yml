@@ -29,6 +29,7 @@ services:
              gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3"
     volumes:
       - ./media:/app/media
+      - ./protected_media:/app/protected_media
       - static_data:/app/staticfiles
     depends_on:
       db:
@@ -66,6 +67,7 @@ services:
     command: ["/app/docker/cron/entrypoint.sh"]
     volumes:
       - ./media:/app/media
+      - ./protected_media:/app/protected_media
       - static_data:/app/staticfiles
     depends_on:
       db:

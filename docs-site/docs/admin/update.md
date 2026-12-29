@@ -19,12 +19,15 @@ FreeGroup2 を新しいバージョンに更新する手順と、更新時に注
 
 ## 1. 事前準備：バックアップ
 
-アップデート前に必ず DB とメディアファイルをバックアップしてください。万が一マイグレーションに失敗した場合、ここに戻すしかありません。
+アップデート前に必ず DB・メディアファイル（`media/`）・保護メディアファイル（`protected_media/`）をバックアップしてください。万が一マイグレーションに失敗した場合、ここに戻すしかありません。
 
 ```bash
 sqlite3 db.sqlite3 ".backup '/backup/db_before_update.sqlite3'"
 tar czf /backup/media_before_update.tar.gz media/
+tar czf /backup/protected_media_before_update.tar.gz protected_media/
 ```
+
+Docker で `protected_media` の永続化設定がまだないサーバーでは、コンテナを作り直す前にコンテナ内の `protected_media` をホスト側へ写す必要があります（先に作り直すとファイルが消えて戻せません）。手順はリポジトリルートの `README.md`（「Docker 運用とデータ永続化（`protected_media`）」）を参照してください。
 
 詳細は [バックアップ](backup.md) を参照してください。
 
@@ -127,6 +130,7 @@ python manage.py runserver 0.0.0.0:8000
 - ログインできる
 - コンタクト一覧が表示される
 - 既存の名刺画像が見える
+- 添付ファイルと会社ロゴが開ける
 - 新しい名刺をアップロードして OCR が走る
 
 問題なければ、メンテナンスモードを解除して本番運用に戻します。
@@ -172,8 +176,9 @@ pip install -r requirements.txt
 sqlite3 db.sqlite3 ".restore '/backup/db_before_update.sqlite3'"
 # あるいは
 mysql -u user -p freegroup2 < /backup/before_update.sql
-# 5. メディアを復元（必要なら）
+# 5. メディア・保護メディアを復元（必要なら）
 tar xzf /backup/media_before_update.tar.gz
+tar xzf /backup/protected_media_before_update.tar.gz
 # 6. 動作確認のうえ本番再開
 ```
 
@@ -182,7 +187,8 @@ DB だけ新バージョンのスキーマに進めて、ソースだけ古い�
 ## アップデート前後のチェックリスト
 
 - [ ] DB バックアップを取得した
-- [ ] メディアファイルのバックアップを取得した
+- [ ] メディアファイル（`media/`）のバックアップを取得した
+- [ ] 保護メディアファイル（`protected_media/`）のバックアップを取得した
 - [ ] `.env` をバックアップした
 - [ ] メンテナンスモードに切り替えた
 - [ ] `git pull` で新バージョンを取得した
