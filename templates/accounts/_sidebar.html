@@ -1,6 +1,6 @@
 {# ユーザ管理（アクセス管理・ユーザーグループ統合）サイドバー部品（include 専用）。 #}
 <nav class="app-sidebar app-sidebar--grouped" aria-label="ユーザ管理メニュー">
-  {% if perms.accounts.retire_user or can_access_user_group_menu %}
+  {% if perms.accounts.retire_user or can_access_user_group_menu or perms.accounts.view_department or perms.accounts.add_department or perms.accounts.change_department or perms.accounts.delete_department %}
     <div class="app-sidebar__section" data-sidebar-section="people">
       <button type="button"
               class="app-sidebar__group-toggle"
@@ -16,6 +16,9 @@
         {% endif %}
         {% if can_access_user_group_menu %}
           <a href="{% url 'user_groups:user_group_list' %}" {% if active_menu == 'user_groups:user_group_list' %}class="is-active"{% endif %}>ユーザーグループ</a>
+        {% endif %}
+        {% if perms.accounts.view_department or perms.accounts.add_department or perms.accounts.change_department or perms.accounts.delete_department %}
+          <a href="{% url 'accounts:department_list' %}" {% if active_menu == 'accounts:department_list' %}class="is-active"{% endif %}>部署</a>
         {% endif %}
       </div>
     </div>

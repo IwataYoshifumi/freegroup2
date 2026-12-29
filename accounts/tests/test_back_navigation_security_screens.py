@@ -37,12 +37,12 @@ def _extract_link_href(html: str, target_path: str) -> str:
 
 def _extract_back_href(html: str, label: str = "戻る") -> str:
     pattern = re.compile(
-        rf'<a\s+class="app-btn app-btn--secondary"\s+href="([^"]+)">{re.escape(label)}</a>'
+        rf'<a\s+(?:class="app-btn app-btn--secondary"\s+href="([^"]+)"|href="([^"]+)"\s+class="app-btn app-btn--secondary")>{re.escape(label)}</a>'
     )
     match = pattern.search(html)
     if not match:
         raise AssertionError(f"Back link ({label}) not found in HTML.")
-    return match.group(1)
+    return match.group(1) or match.group(2)
 
 
 def _extract_hidden_back_value(html: str) -> str:
@@ -191,9 +191,14 @@ class BackNavigationSecurityScreensTests(TestCase):
         reset_url = reverse(
             "accounts:two_factor_reset", kwargs={"user_id": self.target.pk}
         )
+        user_list_url = reverse("accounts:user_list")
         resp_reset_plain = self.client.get(reset_url)
         self.assertEqual(resp_reset_plain.status_code, 200)
-        self.assertNotContains(resp_reset_plain, ">戻る</a>")
+        self.assertEqual(
+            _extract_back_href(resp_reset_plain.content.decode("utf-8"), "戻る"),
+            user_list_url,
+        )
+        self.assertNotContains(resp_reset_plain, ">最初に戻る</a>")
         self.assertNotContains(resp_reset_plain, ">キャンセル</a>")
 
         resp_detail = self.client.get(detail_url)
@@ -202,7 +207,8 @@ class BackNavigationSecurityScreensTests(TestCase):
         self.assertEqual(resp_reset.status_code, 200)
         reset_html = resp_reset.content.decode("utf-8")
         self.assertEqual(_extract_back_href(reset_html, "戻る"), detail_url)
-        self.assertEqual(_extract_back_href(reset_html, "キャンセル"), detail_url)
+        self.assertEqual(reset_html.count(">戻る</a>"), 2)
+        self.assertNotIn(">キャンセル</a>", reset_html)
 
     def test_post_forms_keep_hidden_back_field_and_preserve_back_on_error(self):
         # 1) 未登録 setup の start フォーム
@@ -291,7 +297,8 @@ class BackNavigationSecurityScreensTests(TestCase):
         self.assertEqual(resp_reset_err.status_code, 400)
         reset_err_html = resp_reset_err.content.decode("utf-8")
         self.assertEqual(_extract_back_href(reset_err_html, "戻る"), detail_url)
-        self.assertEqual(_extract_back_href(reset_err_html, "キャンセル"), detail_url)
+        self.assertEqual(reset_err_html.count(">戻る</a>"), 2)
+        self.assertNotIn(">キャンセル</a>", reset_err_html)
         self.assertEqual(_extract_hidden_back_value(reset_err_html), hidden_reset)
 
     def test_forced_enrollment_redirect_has_no_back_button_and_returns_200(self):

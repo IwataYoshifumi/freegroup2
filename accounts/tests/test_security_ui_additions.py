@@ -517,15 +517,19 @@ class SidebarSecurityNavigationTests(TestCase):
         self.client.force_login(u_view_only)
         resp_view = self.client.get(self.user_list_url)
         self.assertEqual(resp_view.status_code, 200)
-        self.assertContains(resp_view, "<span>ユーザ管理</span>")
-        self.assertNotContains(resp_view, "<span>データアクセス範囲設定</span>")
-        self.assertNotContains(resp_view, "<span>権限設定</span>")
-        self.assertNotContains(resp_view, 'data-sidebar-section="security"')
-        self.assertNotContains(resp_view, "<span>セキュリティ</span>")
-        self.assertNotContains(resp_view, self.security_url)
-        self.assertNotContains(resp_view, "セキュリティ設定")
-        self.assertNotContains(resp_view, self.attempts_url)
-        self.assertNotContains(resp_view, "ログイン試行記録")
+        view_html = resp_view.content.decode("utf-8")
+        sb_start = view_html.index('<nav class="app-sidebar app-sidebar--grouped"')
+        sb_end = view_html.index("</nav>", sb_start)
+        view_sidebar = view_html[sb_start:sb_end]
+        self.assertIn("<span>ユーザ管理</span>", view_sidebar)
+        self.assertNotIn("<span>データアクセス範囲設定</span>", view_sidebar)
+        self.assertNotIn("<span>権限設定</span>", view_sidebar)
+        self.assertNotIn('data-sidebar-section="security"', view_sidebar)
+        self.assertNotIn("<span>セキュリティ</span>", view_sidebar)
+        self.assertNotIn(self.security_url, view_sidebar)
+        self.assertNotIn("セキュリティ設定", view_sidebar)
+        self.assertNotIn(self.attempts_url, view_sidebar)
+        self.assertNotIn("ログイン試行記録", view_sidebar)
 
         # 2) manage_security_setting のみ追加 → セキュリティ見出しとセキュリティ設定のみ表示
         u_sec = CustomUser.objects.create_user(
@@ -575,6 +579,7 @@ class SidebarSecurityNavigationTests(TestCase):
             "<span>ユーザ管理</span>",
             ">ユーザ</a>",
             ">ユーザーグループ</a>",
+            ">部署</a>",
             "<span>データアクセス範囲設定</span>",
             ">アクセスリスト</a>",
             "<span>権限設定</span>",

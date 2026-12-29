@@ -180,15 +180,24 @@ def _emit_missing_change_perm_warning(request: HttpRequest, acl: AccessList) -> 
 
 
 def _post_acl_fallback_url(
-    request: HttpRequest, back: BackNavigator, acl: AccessList | None = None
+    request: HttpRequest,
+    back: BackNavigator,
+    acl: AccessList | None = None,
+    *,
+    deleted_detail_url: str = "",
 ) -> str:
     """操作後に閲覧権を失った場合でも 403 に遷移しない安全な戻り先を返す。"""
     if acl is not None and AccessListService.can_view_access_list(request.user, acl):
         detail_url = reverse("permissions:access_list_detail", kwargs={"pk": acl.pk})
-        return back.append_url(detail_url)
-    if AccessListService.can_use_access_list_menu(request.user):
-        return reverse("permissions:access_list_list")
-    return reverse("home")
+        return back.redirect_to_detail(detail_url)
+    fallback = (
+        reverse("permissions:access_list_list")
+        if AccessListService.can_use_access_list_menu(request.user)
+        else reverse("home")
+    )
+    if deleted_detail_url:
+        return back.redirect_after_delete(deleted_detail_url, fallback)
+    return fallback
 
 
 def _post_hidden_pairs(request: HttpRequest, *, exclude_keys: set[str] | None = None) -> list[tuple[str, str]]:
@@ -517,7 +526,7 @@ class AccessListUpdateView(LoginRequiredMixin, View):
                 detail_url = reverse(
                     "permissions:access_list_detail", kwargs={"pk": acl.pk}
                 )
-                return redirect(back.append_url(detail_url))
+                return redirect(back.redirect_to_detail(detail_url))
 
         return render(
             request,
@@ -598,7 +607,14 @@ class AccessListDeleteView(LoginRequiredMixin, View):
             )
 
         messages.success(request, f"アクセスリスト「{acl_name}」を削除しました。")
-        return redirect(_post_acl_fallback_url(request, BackNavigator(request)))
+        deleted_detail_url = reverse(
+            "permissions:access_list_detail", kwargs={"pk": pk}
+        )
+        return redirect(
+            _post_acl_fallback_url(
+                request, BackNavigator(request), deleted_detail_url=deleted_detail_url
+            )
+        )
 
 
 class ACLEntryCreateView(LoginRequiredMixin, View):
@@ -695,7 +711,7 @@ class ACLEntryCreateView(LoginRequiredMixin, View):
                 detail_url = reverse(
                     "permissions:access_list_detail", kwargs={"pk": acl.pk}
                 )
-                return redirect(back.append_url(detail_url))
+                return redirect(back.redirect_to_detail(detail_url))
 
         return render(
             request,
@@ -1009,7 +1025,7 @@ class ACLEntryReorderView(LoginRequiredMixin, View):
             if is_json:
                 return JsonResponse({"error": " ".join(exc.messages)}, status=400)
             messages.error(request, " ".join(exc.messages))
-            return redirect(back.append_url(detail_url))
+            return redirect(back.redirect_to_detail(detail_url))
 
         # 保存前確認が未実施の場合は試算・検証のみ行い確認表示を返す（§2.3.1 No.9）
         if not confirmed:
@@ -1022,7 +1038,7 @@ class ACLEntryReorderView(LoginRequiredMixin, View):
                 if is_json:
                     return JsonResponse({"error": msg}, status=400)
                 messages.error(request, msg)
-                return redirect(back.append_url(detail_url))
+                return redirect(back.redirect_to_detail(detail_url))
 
             lacking = AccessListService.find_admins_without_change_accesslist(
                 preview.effective_admin_user_ids
@@ -1143,15 +1159,16 @@ class ACLEntryReorderView(LoginRequiredMixin, View):
 
         messages.success(request, "アクセスリスト行の並び順を保存しました。")
         _emit_missing_change_perm_warning(request, acl)
+        redirect_target = back.redirect_to_detail(detail_url)
         if is_json:
             return JsonResponse(
                 {
                     "status": "ok",
                     "operator_lost_admin": res.operator_lost_admin,
-                    "redirect_url": back.append_url(detail_url),
+                    "redirect_url": redirect_target,
                 }
             )
-        return redirect(back.append_url(detail_url))
+        return redirect(redirect_target)
 
 
 class AccessListRebuildView(LoginRequiredMixin, View):
@@ -1174,7 +1191,7 @@ class AccessListRebuildView(LoginRequiredMixin, View):
             messages.success(
                 request, f"アクセスリスト「{acl.name}」の権限を再計算しました。"
             )
-        return redirect(back.append_url(detail_url))
+        return redirect(back.redirect_to_detail(detail_url))
 
 
 class AccessListRebuildAllView(LoginRequiredMixin, View):
@@ -1206,7 +1223,7 @@ class AccessListRebuildAllView(LoginRequiredMixin, View):
                 detail_url = reverse(
                     "permissions:access_list_detail", kwargs={"pk": target_uuid}
                 )
-                return redirect(back.append_url(detail_url))
+                return redirect(back.redirect_to_detail(detail_url))
             except (TypeError, ValueError):
                 pass
         return redirect("permissions:access_list_list")

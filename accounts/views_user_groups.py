@@ -34,15 +34,24 @@ def _format_user_label(u: CustomUser) -> str:
 
 
 def _post_user_group_fallback_url(
-    request: HttpRequest, back: BackNavigator, ug: UserGroup | None = None
+    request: HttpRequest,
+    back: BackNavigator,
+    ug: UserGroup | None = None,
+    *,
+    deleted_detail_url: str = "",
 ) -> str:
     """操作後に閲覧権を失った場合でも 403 に遷移しない安全な戻り先を返す。"""
     if ug is not None and AccessListService.can_view_user_group(request.user, ug):
         detail_url = reverse("user_groups:user_group_detail", kwargs={"pk": ug.pk})
-        return back.append_url(detail_url)
-    if AccessListService.can_use_user_group_menu(request.user):
-        return reverse("user_groups:user_group_list")
-    return reverse("home")
+        return back.redirect_to_detail(detail_url)
+    fallback = (
+        reverse("user_groups:user_group_list")
+        if AccessListService.can_use_user_group_menu(request.user)
+        else reverse("home")
+    )
+    if deleted_detail_url:
+        return back.redirect_after_delete(deleted_detail_url, fallback)
+    return fallback
 
 
 def _annotate_usage_display(usage: dict) -> dict:
@@ -429,7 +438,7 @@ class UserGroupUpdateView(LoginRequiredMixin, View):
                 detail_url = reverse(
                     "user_groups:user_group_detail", kwargs={"pk": updated.pk}
                 )
-                return redirect(back.append_url(detail_url))
+                return redirect(back.redirect_to_detail(detail_url))
 
         return render(
             request,
@@ -512,7 +521,12 @@ class UserGroupDeleteView(LoginRequiredMixin, View):
             )
 
         messages.success(request, f"ユーザーグループ「{ug_name}」を削除しました。")
-        return redirect(_post_user_group_fallback_url(request, BackNavigator(request)))
+        deleted_detail_url = reverse("user_groups:user_group_detail", kwargs={"pk": pk})
+        return redirect(
+            _post_user_group_fallback_url(
+                request, BackNavigator(request), deleted_detail_url=deleted_detail_url
+            )
+        )
 
 
 class UserGroupAddMemberView(LoginRequiredMixin, View):
@@ -646,11 +660,10 @@ class UserGroupAddMemberView(LoginRequiredMixin, View):
             request,
             f"「{ug.name}」にメンバー {len(target_users)} 名を追加しました。",
         )
+        redirect_target = back.redirect_to_detail(detail_url)
         if is_json:
-            return JsonResponse(
-                {"status": "ok", "redirect_url": back.append_url(detail_url)}
-            )
-        return redirect(back.append_url(detail_url))
+            return JsonResponse({"status": "ok", "redirect_url": redirect_target})
+        return redirect(redirect_target)
 
 
 class UserGroupRemoveMemberView(LoginRequiredMixin, View):

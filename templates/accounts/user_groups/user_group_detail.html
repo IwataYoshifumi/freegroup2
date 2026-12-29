@@ -4,32 +4,36 @@
 {% block title %}{{ ug.name }} — ユーザーグループ詳細 — FreeGroup2{% endblock %}
 
 {% block content %}
-  <div style="max-width:1040px; margin-left:0; margin-right:auto; width:100%;">
-    <div style="margin-bottom:16px;">
-      <div class="app-page-header" style="margin-bottom:10px;">
-        <div>
+  <div class="app-detail-page">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
           <h1>{{ ug.name }}</h1>
+        </div>
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'user_groups:user_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
         </div>
       </div>
 
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          {% if can_view_acl %}
+      {% if can_view_acl %}
+        <div class="app-detail-page__actions">
+          <div class="app-detail-page__actions-left">
             {% url 'permissions:access_list_detail' pk=ug.access_list_id as acl_detail_url %}
             <a href="{% append_back_url acl_detail_url back %}" class="app-btn app-btn--outline-secondary">管理用アクセスリストを見る</a>
-          {% endif %}
+          </div>
         </div>
-        <div style="display:flex; align-items:center; gap:8px; margin-left:auto;">
-          {% back_all_link back %}
-          {% back_link back %}
-        </div>
-      </div>
+      {% endif %}
     </div>
 
     {# §4.4: グループが ACL で使われている警告（グループの ACL 管理者とスーパーユーザーだけに表示） #}
     {% if can_manage and usage and usage.total_count > 0 %}
-      <section class="app-card" style="margin-bottom:20px; border-left:4px solid var(--app-color-warning, #f59e0b);">
-        <div class="app-alert app-alert--warning" role="alert" style="margin-bottom:12px;">
+      <section class="app-card" style="border-left:4px solid var(--app-color-warning, #f59e0b);">
+        <div class="app-alert app-alert--warning" role="alert">
           <strong>このユーザーグループは {{ usage.total_count }} 件のACLで使われています。</strong>
           {% if usage.has_unset_anywhere %}
             <div>注意: 「未設定」の行として使われているアクセスリストが含まれます。メンバーを外すと閲覧対象が変わる場合があります。</div>
@@ -67,10 +71,10 @@
     {% endif %}
 
     {# 基本情報カード #}
-    <section class="app-card" style="margin-bottom:20px;">
-      <div class="app-section__header" style="margin-bottom:12px;">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <h2 style="margin:0;">基本情報</h2>
+    <section class="app-card">
+      <div class="app-section__header">
+        <div class="app-section__header-title">
+          <h2>基本情報</h2>
           {% if can_manage %}
             {% url 'user_groups:user_group_update' pk=ug.pk as update_url %}
             <a href="{% append_back_url update_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="グループを編集" aria-label="グループを編集">
@@ -119,15 +123,15 @@
 
     {# メンバー一覧（ACL 閲覧者以上に見せる）＋ メンバー追加・除外（ACL 管理者とスーパーユーザーのみ） #}
     <section class="app-card">
-      <div class="app-section__header" style="margin-bottom:12px;">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <h2 style="margin:0;">メンバー一覧</h2>
+      <div class="app-section__header">
+        <div class="app-section__header-title">
+          <h2>メンバー一覧</h2>
           <span class="app-muted">全 {{ total_member_count }} 名{% if q %}（表示対象 {{ filtered_member_count }} 名）{% endif %}</span>
         </div>
       </div>
 
       {% if can_manage and add_form %}
-        <form method="post" action="{% url 'user_groups:user_group_add_member' pk=ug.pk %}" class="app-form-grid" style="margin-bottom:16px; align-items:flex-end;">
+        <form method="post" action="{% url 'user_groups:user_group_add_member' pk=ug.pk %}" class="app-form-grid">
           {% csrf_token %}
           {% hidden_back_field back %}
           <div class="app-form__group" style="margin-bottom:0;">
@@ -140,7 +144,7 @@
         </form>
       {% endif %}
 
-      <form method="get" class="app-form-grid" style="margin-bottom:16px; align-items:flex-end;">
+      <form method="get" class="app-form-grid">
         <div class="app-form__group" style="margin-bottom:0;">
           <label class="app-form__label" for="id_member_q">メンバー検索</label>
           <input type="text" id="id_member_q" name="q" value="{{ q }}" class="app-input" placeholder="氏名・ユーザー名">
@@ -204,5 +208,16 @@
         {% include "persons/_pagination.html" %}
       {% endif %}
     </section>
+
+    <div class="app-detail-page__footer">
+      <div class="app-detail-page__actions-left">
+        {% if back.back_exist %}
+          {% back_all_link back %}
+          {% back_link back %}
+        {% else %}
+          <a href="{% url 'user_groups:user_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+        {% endif %}
+      </div>
+    </div>
   </div>
 {% endblock %}

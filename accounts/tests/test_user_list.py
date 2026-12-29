@@ -230,8 +230,10 @@ class UserListPersonNameDisplayTests(TestCase):
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
-        # Person 未紐付けで氏名あり: full_name が表示される
-        self.assertContains(resp, self.user_with_name_only.get_full_name())
+        # Person 未紐付けで氏名あり: 「姓 名」順で表示される
+        self.assertContains(
+            resp, f"{self.user_with_name_only.last_name} {self.user_with_name_only.first_name}"
+        )
 
     def test_queryset_select_related_optimization(self):
         from accounts.views import UserListView

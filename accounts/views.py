@@ -4,7 +4,18 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import (
+    Case,
+    CharField,
+    Count,
+    Exists,
+    F,
+    OuterRef,
+    Q,
+    Value,
+    When,
+)
+from django.db.models.functions import Coalesce, Concat, NullIf, Trim
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -16,7 +27,8 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 from back_navigator.back_navigator import BackNavigator
 from persons.models import Person
 
-from .constants import ADMIN_ROLE_CODE
+from .constants import ADMIN_ROLE_CODE, AuthSource
+from .department_forms import UserDepartmentChangeForm
 from .forms import RoleCreateForm, RoleUpdateForm, UserSignatureForm
 from .login_security.login_service import (
     COMMON_LOGIN_ERROR_MESSAGE,
@@ -36,6 +48,8 @@ from .models import AccountLock, CustomUser, LoginAttempt, Role
 from .security_status import count_active_admins
 from .services import (
     assign_role_to_user,
+    can_change_user_department,
+    change_user_department,
     create_role,
     delete_role,
     is_self_link_email_match,
@@ -336,20 +350,97 @@ class UnlinkUserPersonView(LoginRequiredMixin, View):
         return redirect("home")
 
 
+USER_LIST_SORTABLE_KEYS = (
+    "username",
+    "name",
+    "role",
+    "department",
+    "auth_source",
+    "status",
+    "security",
+)
+
+
+def _build_user_list_sort_headers(effective_sort: str) -> dict[str, dict[str, str]]:
+    """ユーザ一覧の列見出し用ソート状態（次リンク・▲▼表示・aria-sort）を組み立てる。"""
+    active_field = effective_sort.lstrip("-")
+    active_dir = "desc" if effective_sort.startswith("-") else "asc"
+    headers: dict[str, dict[str, str]] = {}
+    for field_key in USER_LIST_SORTABLE_KEYS:
+        if effective_sort and active_field == field_key:
+            next_sort = field_key if active_dir == "desc" else f"-{field_key}"
+            indicator = "▼" if active_dir == "desc" else "▲"
+            aria_sort = "descending" if active_dir == "desc" else "ascending"
+        else:
+            next_sort = field_key
+            indicator = ""
+            aria_sort = "none"
+        headers[field_key] = {
+            "next_sort": next_sort,
+            "indicator": indicator,
+            "aria_sort": aria_sort,
+        }
+    return headers
+
+
 class UserListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
-    """ユーザ管理一覧 View（退職者表示切替・キーワード検索対応）。"""
+    """ユーザ管理一覧 View（退職者・未設定絞り込み・キーワード検索・列並べ替え対応）。"""
 
     model = CustomUser
     template_name = "accounts/user_list.html"
     context_object_name = "users"
     permission_required = "accounts.retire_user"
 
-    def get_queryset(self):
+    def _resolve_sort_key(self) -> str:
+        raw = self.request.GET.get("sort", "").strip()
+        base = raw.lstrip("-")
+        if base in USER_LIST_SORTABLE_KEYS and raw in (base, f"-{base}"):
+            return raw
+        return ""
+
+    def _base_filtered_queryset(self):
         now = timezone.now()
+        user_full_name_expr = NullIf(
+            Trim(
+                Concat(
+                    Coalesce("last_name", Value("")),
+                    Value(" "),
+                    Coalesce("first_name", Value("")),
+                )
+            ),
+            Value(""),
+        )
+        pc_full_name_expr = Coalesce(
+            NullIf(F("person__primary_contact__full_name"), Value("")),
+            NullIf(
+                Trim(
+                    Concat(
+                        Coalesce("person__primary_contact__last_name", Value("")),
+                        Value(" "),
+                        Coalesce("person__primary_contact__first_name", Value("")),
+                    )
+                ),
+                Value(""),
+            ),
+            output_field=CharField(),
+        )
+        sort_name_expr = Case(
+            When(
+                person_id__isnull=False,
+                then=Coalesce(
+                    pc_full_name_expr,
+                    user_full_name_expr,
+                    output_field=CharField(),
+                ),
+            ),
+            default=user_full_name_expr,
+            output_field=CharField(),
+        )
+
         qs = (
-            super()
-            .get_queryset()
-            .select_related("person", "person__primary_contact", "role", "department")
+            CustomUser.objects.select_related(
+                "person", "person__primary_contact", "role", "department"
+            )
             .annotate(
                 has_confirmed_totp=Exists(
                     TOTPDevice.objects.filter(user_id=OuterRef("pk"), confirmed=True)
@@ -360,6 +451,7 @@ class UserListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
                         locked_until__gt=now,
                     )
                 ),
+                sort_name=sort_name_expr,
             )
         )
         if self.request.GET.get("show_retired") != "1":
@@ -376,19 +468,56 @@ class UserListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
             ).distinct()
         return qs
 
+    def get_queryset(self):
+        qs = self._base_filtered_queryset()
+        if self.request.GET.get("no_role") == "1":
+            qs = qs.filter(role__isnull=True)
+        if self.request.GET.get("no_dept") == "1":
+            qs = qs.filter(department__isnull=True)
+
+        sort_key = self._resolve_sort_key()
+        self._effective_sort = sort_key
+        if sort_key:
+            sort_map = {
+                "username": ("username",),
+                "-username": ("-username",),
+                "name": (F("sort_name").asc(nulls_last=True), "username"),
+                "-name": (F("sort_name").desc(nulls_last=True), "-username"),
+                "role": (F("role__name").asc(nulls_last=True), "username"),
+                "-role": (F("role__name").desc(nulls_last=True), "-username"),
+                "department": (F("department__name").asc(nulls_last=True), "username"),
+                "-department": (F("department__name").desc(nulls_last=True), "-username"),
+                "auth_source": ("auth_source", "username"),
+                "-auth_source": ("-auth_source", "-username"),
+                "status": ("is_active", "username"),
+                "-status": ("-is_active", "username"),
+                "security": ("has_confirmed_totp", "is_currently_locked", "username"),
+                "-security": ("-has_confirmed_totp", "-is_currently_locked", "-username"),
+            }
+            qs = qs.order_by(*sort_map[sort_key])
+        return qs
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        effective_sort = getattr(self, "_effective_sort", self._resolve_sort_key())
+
         context["q"] = self.request.GET.get("q", "")
+        context["no_role"] = self.request.GET.get("no_role") == "1"
+        context["no_dept"] = self.request.GET.get("no_dept") == "1"
+        context["sort"] = effective_sort
+        context["sort_headers"] = _build_user_list_sort_headers(effective_sort)
         context["active_app"] = "user_mgmt"
         context["active_menu"] = "accounts:user_list"
         admin_count = count_active_admins()
         context["admin_count"] = admin_count
         context["admin_count_warning"] = admin_count <= 1
         # BackNavigator：ユーザ管理一覧を起点画面として push_current で積む。子画面（ユーザ詳細）の
-        # 「戻る」がここへ戻る。keys は一覧の状態を成すクエリ（検索 q・退職表示 show_retired）。
+        # 「戻る」がここへ戻る。keys は一覧の状態を成すクエリ（検索・絞り込み・並べ替え）。
         back = BackNavigator(self.request)
-        back.push_current("ユーザ管理", ["q", "show_retired"])
+        back.push_current("ユーザ管理", ["q", "show_retired", "no_role", "no_dept", "sort"])
         context["back"] = back
+        for u in context["users"]:
+            u.can_change_dept = can_change_user_department(self.request.user, u)
         return context
 
 
@@ -419,6 +548,10 @@ class UserDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             "accounts.reset_two_factor"
         )
         context["is_self_detail"] = target_user.pk == self.request.user.pk
+        context["can_change_dept"] = can_change_user_department(
+            self.request.user, target_user
+        )
+        context["is_ldap_user"] = target_user.auth_source == AuthSource.LDAP
 
         context["active_app"] = "user_mgmt"
         context["active_menu"] = "accounts:user_list"
@@ -444,12 +577,14 @@ class RetireUserView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return render(request, self.template_name, {
             "target_user": target_user,
             "successor_choices": successor_choices,
+            "back": BackNavigator(request),
             "active_app": "user_mgmt",
             "active_menu": "accounts:user_list",
         })
 
     def post(self, request, user_id):
         target_user = get_object_or_404(CustomUser, pk=user_id)
+        back = BackNavigator(request)
         successor_id = request.POST.get("successor")
         successor = get_object_or_404(CustomUser, pk=successor_id)
         try:
@@ -457,6 +592,8 @@ class RetireUserView(LoginRequiredMixin, PermissionRequiredMixin, View):
             messages.success(request, f"{target_user.username} の退職処理を完了しました")
         except Exception as e:
             messages.error(request, f"退職処理に失敗しました: {e}")
+        if back.back_exist:
+            return redirect(back.back_url)
         return redirect("accounts:user_list")
 
 
@@ -493,16 +630,24 @@ class AssignRoleView(LoginRequiredMixin, PermissionRequiredMixin, View):
         """[性質] 準関数（target_user.role 参照のみ）／対象の現ロールが admin か判定する。"""
         return target_user.role is not None and target_user.role.code == ADMIN_ROLE_CODE
 
+    def _redirect_back(self, request, back, user_id, next_url=None):
+        if next_url:
+            return redirect(next_url)
+        if back.back_exist:
+            return redirect(back.back_url)
+        return redirect("accounts:user_detail", user_id=user_id)
+
     def get(self, request, user_id):
         target_user = get_object_or_404(CustomUser, pk=user_id)
+        back = BackNavigator(request)
         if self._is_self(request, target_user):
             messages.error(request, "自分自身のロールは変更できません")
-            return redirect("accounts:user_detail", user_id=user_id)
+            return self._redirect_back(request, back, user_id)
         if self._is_admin_target(target_user):
             messages.error(
                 request, "管理者ロールのユーザのロールは本体画面から変更できません"
             )
-            return redirect("accounts:user_detail", user_id=user_id)
+            return self._redirect_back(request, back, user_id)
         # 変更先に admin は選ばせない（昇格は Django 管理サイトで）。
         roles = (
             Role.objects.filter(is_active=True)
@@ -513,15 +658,18 @@ class AssignRoleView(LoginRequiredMixin, PermissionRequiredMixin, View):
             "target_user": target_user,
             "roles": roles,
             "next": self._safe_next(request, request.GET.get("next")) or "",
+            "back": back,
             "active_app": "user_mgmt",
             "active_menu": "accounts:user_list",
         })
 
     def post(self, request, user_id):
         target_user = get_object_or_404(CustomUser, pk=user_id)
+        back = BackNavigator(request)
+        next_url = self._safe_next(request, request.POST.get("next"))
         if self._is_self(request, target_user):
             messages.error(request, "自分自身のロールは変更できません")
-            return redirect("accounts:user_detail", user_id=user_id)
+            return self._redirect_back(request, back, user_id, next_url)
 
         role_id = request.POST.get("role")
         role = get_object_or_404(Role, pk=role_id, is_active=True)
@@ -532,17 +680,104 @@ class AssignRoleView(LoginRequiredMixin, PermissionRequiredMixin, View):
         except ValidationError as e:
             # admin 両方向ガード（最終砦）に弾かれた場合など。
             messages.error(request, e.message if hasattr(e, "message") else str(e))
-            return redirect("accounts:user_detail", user_id=user_id)
+            return self._redirect_back(request, back, user_id, next_url)
         if changed:
             messages.success(
                 request, f"{target_user.username} のロールを「{role}」に変更しました"
             )
         else:
             messages.info(request, "ロールに変更はありません")
-        next_url = self._safe_next(request, request.POST.get("next"))
-        if next_url:
-            return redirect(next_url)
-        return redirect("accounts:user_detail", user_id=user_id)
+        return self._redirect_back(request, back, user_id, next_url)
+
+
+class ChangeUserDepartmentView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """ユーザーの所属部署変更画面（ユーザー管理者とスーパーユーザーのみ）。"""
+
+    permission_required = "accounts.retire_user"
+    template_name = "accounts/user_change_department.html"
+
+    def _safe_next(self, request, candidate):
+        if candidate and url_has_allowed_host_and_scheme(
+            candidate,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            return candidate
+        return None
+
+    def _authorize_target(self, request, user_id):
+        target_user = get_object_or_404(
+            CustomUser.objects.select_related("department", "role"), pk=user_id
+        )
+        if target_user.pk == request.user.pk and not request.user.is_superuser:
+            raise PermissionDenied("自分自身の部署はスーパーユーザーのみ変更できます。")
+        if not target_user.is_active:
+            raise PermissionDenied("退職済みユーザーの部署は変更できません。")
+        if target_user.auth_source == AuthSource.LDAP:
+            raise PermissionDenied("LDAPのユーザーの部署は変更できません。")
+        return target_user
+
+    def _render_form(self, request, target_user, form, next_url, back):
+        return render(
+            request,
+            self.template_name,
+            {
+                "target_user": target_user,
+                "form": form,
+                "next": next_url,
+                "back": back,
+                "active_app": "user_mgmt",
+                "active_menu": "accounts:user_list",
+            },
+        )
+
+    def get(self, request, user_id):
+        target_user = self._authorize_target(request, user_id)
+        initial_dept = (
+            target_user.department_id
+            if target_user.department and target_user.department.is_active
+            else None
+        )
+        form = UserDepartmentChangeForm(initial={"department": initial_dept})
+        next_url = self._safe_next(request, request.GET.get("next")) or ""
+        return self._render_form(
+            request, target_user, form, next_url, BackNavigator(request)
+        )
+
+    def post(self, request, user_id):
+        target_user = self._authorize_target(request, user_id)
+        form = UserDepartmentChangeForm(request.POST)
+        next_url = self._safe_next(request, request.POST.get("next")) or ""
+        back = BackNavigator(request)
+        if form.is_valid():
+            dept = form.cleaned_data["department"]
+            try:
+                changed = change_user_department(
+                    operator=request.user,
+                    user=target_user,
+                    department=dept,
+                    enforce_permissions=True,
+                )
+            except PermissionDenied:
+                raise
+            except ValidationError as exc:
+                for msg in exc.messages:
+                    form.add_error(None, msg)
+            else:
+                if changed:
+                    label = dept.name if dept is not None else "未設定"
+                    messages.success(
+                        request,
+                        f"{target_user.username} の部署を「{label}」に変更しました",
+                    )
+                else:
+                    messages.info(request, "部署に変更はありません")
+                if next_url:
+                    return redirect(next_url)
+                if back.back_exist:
+                    return redirect(back.back_url)
+                return redirect("accounts:user_detail", user_id=user_id)
+        return self._render_form(request, target_user, form, next_url, back)
 
 
 # ---------------------------------------------------------------------------

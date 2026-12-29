@@ -1,0 +1,288 @@
+{% extends "accounts/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ dept.name }} — 部署詳細 — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-detail-page">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>部署詳細</h1>
+          {% if dept.is_active %}
+            <span class="app-status-badge app-status-badge--success">有効</span>
+          {% else %}
+            <span class="app-status-badge app-status-badge--muted">無効</span>
+          {% endif %}
+          {% if is_ldap %}
+            <span class="app-status-badge app-status-badge--info">LDAP</span>
+          {% else %}
+            <span class="app-status-badge app-status-badge--muted">手動</span>
+          {% endif %}
+        </div>
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'accounts:department_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if can_change %}
+        <div class="app-detail-page__actions">
+          <div class="app-detail-page__actions-left">
+            {% if dept.is_active %}
+              {% url 'accounts:department_disable' pk=dept.pk as disable_url %}
+              <a href="{% append_back_url disable_url back %}" class="app-btn app-btn--outline-secondary">無効化する</a>
+            {% else %}
+              {% url 'accounts:department_enable' pk=dept.pk as enable_url %}
+              <a href="{% append_back_url enable_url back %}" class="app-btn app-btn--success">有効化する</a>
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
+    </div>
+
+    {% if is_ldap %}
+      <div class="app-alert app-alert--info" role="note">
+        この部署はLDAPから読み込まれた部署です。部署名・コード・親部署・表示順は編集できません（無効化・有効化・削除は可能です）。
+      </div>
+    {% endif %}
+
+    {# 基本情報カード #}
+    <section class="app-card">
+      <div class="app-section__header">
+        <div class="app-section__header-title">
+          <h2>基本情報</h2>
+          {% if can_edit %}
+            {% url 'accounts:department_update' pk=dept.pk as update_url %}
+            <a href="{% append_back_url update_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="部署を編集" aria-label="部署を編集">
+              <i class="bi bi-pencil-fill"></i>
+            </a>
+          {% endif %}
+        </div>
+        {% if can_delete %}
+          {% url 'accounts:department_delete' pk=dept.pk as delete_url %}
+          <a href="{% append_back_url delete_url back %}" class="app-btn-trash" title="部署を削除" aria-label="部署を削除">
+            <i class="bi bi-trash-fill"></i>
+          </a>
+        {% endif %}
+      </div>
+
+      <nav class="app-dept-breadcrumb" aria-label="部署の階層">
+        {% for crumb in breadcrumbs %}
+          {% if not forloop.last %}
+            {% url 'accounts:department_detail' pk=crumb.pk as crumb_url %}
+            <a href="{% append_back_url crumb_url back %}">{{ crumb.name }}</a>
+            <span class="app-dept-breadcrumb__sep" aria-hidden="true">＞</span>
+          {% else %}
+            <span class="app-dept-breadcrumb__current">{{ crumb.name }}</span>
+          {% endif %}
+        {% endfor %}
+      </nav>
+
+      <div class="app-detail-list">
+        <div class="app-detail-item">
+          <div class="app-detail-label">部署名</div>
+          <div class="app-detail-value">{{ dept.name }}</div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">部署コード</div>
+          <div class="app-detail-value">{{ dept.code|default:"-" }}</div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">親部署</div>
+          <div class="app-detail-value">
+            {% if dept.parent %}
+              {% url 'accounts:department_detail' pk=dept.parent_id as parent_url %}
+              <a href="{% append_back_url parent_url back %}">{{ dept.parent.name }}</a>
+              {% if not dept.parent.is_active %}
+                <span class="app-status-badge app-status-badge--muted">無効</span>
+              {% endif %}
+            {% else %}
+              -
+            {% endif %}
+            {% if can_change_parent %}
+              {% url 'accounts:department_change_parent' pk=dept.pk as change_parent_url %}
+              <a href="{% append_back_url change_parent_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm" style="margin-left:8px;">親部署を変える</a>
+            {% endif %}
+          </div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">由来</div>
+          <div class="app-detail-value">
+            {% if is_ldap %}LDAP{% else %}手動{% endif %}
+          </div>
+        </div>
+        {% if is_ldap %}
+          <div class="app-detail-item">
+            <div class="app-detail-label">LDAP DN</div>
+            <div class="app-detail-value">{{ dept.ldap_dn|default:"-" }}</div>
+          </div>
+          <div class="app-detail-item">
+            <div class="app-detail-label">LDAP 固定ID</div>
+            <div class="app-detail-value">{{ dept.ldap_uid|default:"-" }}</div>
+          </div>
+        {% endif %}
+        <div class="app-detail-item">
+          <div class="app-detail-label">状態</div>
+          <div class="app-detail-value">
+            {% if dept.is_active %}
+              <span class="app-status-badge app-status-badge--success">有効</span>
+            {% else %}
+              <span class="app-status-badge app-status-badge--muted">無効</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">使われているACLの件数</div>
+          <div class="app-detail-value">{{ used_acl_count }} 件</div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">更新日時</div>
+          <div class="app-detail-value">{{ dept.updated_at|date:"Y-m-d H:i" }}</div>
+        </div>
+      </div>
+
+      {# 下の部署（基本情報カードの下側・区切り線＋小見出し付き） #}
+      <div class="app-detail-subblock">
+        <div class="app-detail-subblock__header">
+          <h3>下の部署</h3>
+          <span class="app-muted">{{ child_departments|length }} 件</span>
+        </div>
+
+        {% if child_departments %}
+          <div class="app-table-wrapper">
+            <table class="app-table app-table--nowrap">
+              <thead>
+                <tr>
+                  <th class="app-table__col--action">操作</th>
+                  <th>部署名</th>
+                  <th>部署コード</th>
+                  <th>由来</th>
+                  <th>状態</th>
+                  <th>所属（有効）</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for child in child_departments %}
+                  {% url 'accounts:department_detail' pk=child.pk as child_url %}
+                  <tr class="{% if not child.is_active %}app-row--inactive{% endif %}">
+                    <td class="app-table__col--action">
+                      <a href="{% append_back_url child_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">詳細</a>
+                    </td>
+                    <td>
+                      <a href="{% append_back_url child_url back %}">{{ child.name }}</a>
+                    </td>
+                    <td>{{ child.code|default:"-" }}</td>
+                    <td>
+                      {% if child.auth_source == 'ldap' %}
+                        <span class="app-status-badge app-status-badge--info">LDAP</span>
+                      {% else %}
+                        <span class="app-status-badge app-status-badge--muted">手動</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if child.is_active %}
+                        <span class="app-status-badge app-status-badge--success">有効</span>
+                      {% else %}
+                        <span class="app-status-badge app-status-badge--muted">無効</span>
+                      {% endif %}
+                    </td>
+                    <td>{{ child.active_user_count }} 名</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="app-detail-empty">下の部署はありません。</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {# 所属するユーザー一覧（閲覧のみ・所属変更はこの画面では行わない） #}
+    <section class="app-card">
+      <div class="app-section__header">
+        <div class="app-section__header-title">
+          <h2>所属するユーザー</h2>
+          <span class="app-muted">有効 {{ active_user_count }} 名 / 全 {{ total_user_count }} 名{% if q %}（表示対象 {{ filtered_user_count }} 名）{% endif %}</span>
+        </div>
+      </div>
+
+      {% if total_user_count > 0 %}
+        <form method="get" class="app-form-grid">
+          <div class="app-form__group" style="margin-bottom:0;">
+            <label class="app-form__label" for="id_dept_user_q">ユーザー検索</label>
+            <input type="text" id="id_dept_user_q" name="q" value="{{ q }}" class="app-input" placeholder="氏名・ユーザー名">
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="submit" class="app-btn app-btn--secondary app-btn--sm">検索</button>
+            {% if q %}
+              <a href="{% url 'accounts:department_detail' pk=dept.pk %}" class="app-btn app-btn--secondary app-btn--sm">クリア</a>
+            {% endif %}
+          </div>
+        </form>
+
+        <div class="app-table-wrapper">
+          <table class="app-table app-table--nowrap">
+            <thead>
+              <tr>
+                <th>ユーザー名・氏名</th>
+                <th>状態</th>
+                <th>ロール</th>
+                <th>認証</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in member_rows %}
+                <tr>
+                  <td>
+                    {% if can_view_users %}
+                      {% url 'accounts:user_detail' user_id=row.user.pk as user_url %}
+                      <a href="{% append_back_url user_url back %}">{{ row.user_label }}</a>
+                    {% else %}
+                      {{ row.user_label }}
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if row.user.is_active %}
+                      <span class="app-status-badge app-status-badge--success">現職</span>
+                    {% else %}
+                      <span class="app-status-badge app-status-badge--warning">退職・無効</span>
+                    {% endif %}
+                  </td>
+                  <td>{{ row.user.role.name|default:"-" }}</td>
+                  <td>{{ row.user.auth_source }}</td>
+                </tr>
+              {% empty %}
+                <tr>
+                  <td colspan="4">条件に一致するユーザーはいません。</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        {% if is_paginated %}
+          {% include "persons/_pagination.html" %}
+        {% endif %}
+      {% else %}
+        <p class="app-detail-empty">所属するユーザーはいません。</p>
+      {% endif %}
+    </section>
+
+    <div class="app-detail-page__footer">
+      <div class="app-detail-page__actions-left">
+        {% if back.back_exist %}
+          {% back_all_link back %}
+          {% back_link back %}
+        {% else %}
+          <a href="{% url 'accounts:department_list' %}" class="app-btn app-btn--secondary">戻る</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+{% endblock %}

@@ -4,17 +4,24 @@
 {% block title %}{% if mode == 'edit' %}ユーザーグループ編集 — {{ ug.name }}{% else %}ユーザーグループ作成{% endif %} — FreeGroup2{% endblock %}
 
 {% block content %}
-  <div class="app-page-header" style="max-width:780px; margin-left:0; margin-right:auto; margin-bottom:16px;">
-    <div>
-      <h1>{% if mode == 'edit' %}ユーザーグループ編集{% else %}ユーザーグループ作成{% endif %}</h1>
+  <div class="app-detail-page app-detail-page--narrow">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>{% if mode == 'edit' %}ユーザーグループ編集{% else %}ユーザーグループ作成{% endif %}</h1>
+        </div>
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'user_groups:user_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+      </div>
     </div>
-    <div class="app-action-area">
-      {% back_all_link back %}
-      {% back_link back %}
-    </div>
-  </div>
 
-  <section class="app-card" style="max-width:780px; margin-left:0; margin-right:auto;">
+    <section class="app-card">
     {% if mode == 'edit' %}
       <div class="app-alert app-alert--info" role="note" style="margin-bottom:16px;">
         運用上の注意: ユーザーグループは部署（Department）の異動と自動では連動しません。異動者への反映は手動でメンバーを追加・除外してください。
@@ -111,15 +118,22 @@
         </div>
       {% endif %}
 
-      <div class="app-action-area" style="justify-content:space-between; margin-top: var(--app-space-md);">
-        <div style="display:flex; gap:8px;">
-          {% back_all_link back %}
-          {% back_link back %}
+      <div class="app-detail-page__footer">
+        <div class="app-detail-page__actions-left">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'user_groups:user_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
         </div>
-        <button type="submit" class="app-btn app-btn--primary">{% if mode == 'edit' %}修正{% else %}保存{% endif %}</button>
+        <div class="app-detail-page__actions-right">
+          <button type="submit" class="app-btn app-btn--primary">{% if mode == 'edit' %}修正{% else %}保存{% endif %}</button>
+        </div>
       </div>
     </form>
   </section>
+  </div>
 
   {% if mode == 'create' and can_create_new_acl %}
     <script>

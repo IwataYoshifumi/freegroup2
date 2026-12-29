@@ -1,7 +1,8 @@
 from urllib.parse import urlencode
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Max
 from django.db.models.functions import Lower, Trim
 from django.urls import reverse
 from django.utils.text import slugify
@@ -9,7 +10,7 @@ from django.utils.text import slugify
 from contacts.models import Contact
 from persons.models import Person
 
-from .constants import ActionLogAction, ADMIN_ROLE_CODE, PersonLinkStatus
+from .constants import ActionLogAction, ADMIN_ROLE_CODE, AuthSource, PersonLinkStatus
 
 
 def apply_role(user, role):
@@ -608,3 +609,661 @@ def is_admin_user(user) -> bool:
         return True
     role = getattr(user, "role", None)
     return role is not None and role.code == ADMIN_ROLE_CODE
+
+
+# ---------------------------------------------------------------------------
+# 部署（Department）管理サービス（指示書 2-2c）
+# ---------------------------------------------------------------------------
+
+
+def can_use_department_menu(user) -> bool:
+    """部署一覧・詳細を開けるか判定する（いずれかの部署権限またはスーパーユーザー）。"""
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    return bool(
+        getattr(user, "is_superuser", False)
+        or user.has_perm("accounts.view_department")
+        or user.has_perm("accounts.add_department")
+        or user.has_perm("accounts.change_department")
+        or user.has_perm("accounts.delete_department")
+    )
+
+
+def can_create_department(user) -> bool:
+    """部署を作成できるか判定する（accounts.add_department またはスーパーユーザー）。"""
+    return bool(
+        user
+        and getattr(user, "is_authenticated", False)
+        and user.has_perm("accounts.add_department")
+    )
+
+
+def can_change_department(user) -> bool:
+    """部署を編集・無効化・有効化できるか判定する（accounts.change_department またはスーパーユーザー）。"""
+    return bool(
+        user
+        and getattr(user, "is_authenticated", False)
+        and user.has_perm("accounts.change_department")
+    )
+
+
+def can_delete_department(user) -> bool:
+    """部署を削除できるか判定する（accounts.delete_department またはスーパーユーザー）。"""
+    return bool(
+        user
+        and getattr(user, "is_authenticated", False)
+        and user.has_perm("accounts.delete_department")
+    )
+
+
+def get_department_descendant_ids(dept_id: int) -> set[int]:
+    """指定部署の全子孫部署 ID を 1 クエリで取得する（循環防御付き）。"""
+    from .models import Department
+
+    children_by_parent: dict[int | None, list[int]] = {}
+    for d_id, p_id in Department.objects.values_list("id", "parent_id"):
+        children_by_parent.setdefault(p_id, []).append(d_id)
+
+    result: set[int] = set()
+    stack = list(children_by_parent.get(dept_id, []))
+    while stack:
+        cur = stack.pop()
+        if cur == dept_id or cur in result:
+            continue
+        result.add(cur)
+        stack.extend(children_by_parent.get(cur, []))
+    return result
+
+
+def build_department_tree_rows(departments=None) -> list[dict]:
+    """部署一覧を深さ付きツリー順（親の直下に子・孫）に並べて返す。"""
+    from .models import Department
+
+    if departments is None:
+        dept_list = list(
+            Department.objects.select_related("parent").order_by(
+                "sort_order", "name", "pk"
+            )
+        )
+    else:
+        dept_list = sorted(
+            departments, key=lambda d: (d.sort_order, d.name, d.pk)
+        )
+
+    by_id = {d.pk: d for d in dept_list}
+    children_by_parent: dict[int | None, list] = {}
+    roots: list = []
+    for d in dept_list:
+        if d.parent_id is not None and d.parent_id in by_id and d.parent_id != d.pk:
+            children_by_parent.setdefault(d.parent_id, []).append(d)
+        else:
+            roots.append(d)
+
+    ordered: list[dict] = []
+    visited: set[int] = set()
+
+    def _visit(node, depth: int) -> None:
+        if node.pk in visited:
+            return
+        visited.add(node.pk)
+        ordered.append(
+            {
+                "dept": node,
+                "depth": depth,
+                "indent_px": depth * 20,
+            }
+        )
+        for child in children_by_parent.get(node.pk, []):
+            _visit(child, depth + 1)
+
+    for root in roots:
+        _visit(root, 0)
+
+    # 循環データ等の取りこぼし防御
+    for d in dept_list:
+        if d.pk not in visited:
+            _visit(d, 0)
+
+    return ordered
+
+
+def create_department(
+    *,
+    operator,
+    name: str,
+    code: str | None = "",
+    parent=None,
+    sort_order: int | None = None,
+    enforce_permissions: bool = True,
+):
+    """手動の部署（auth_source='local'）を作成し ActionLog に記録する。
+
+    sort_order を省略時は、同じ親部署の中で一番下に配置する。
+    """
+    from .models import Department
+
+    if enforce_permissions and not can_create_department(operator):
+        raise PermissionDenied("部署を作成する権限がありません。")
+
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValidationError("部署名を入力してください。")
+    clean_code = (code or "").strip() or None
+
+    if clean_code and Department.objects.filter(code=clean_code).exists():
+        raise ValidationError("この部署コードはすでに使われています。")
+
+    with transaction.atomic():
+        if sort_order is None:
+            parent_pk = parent.pk if parent is not None else None
+            max_order = (
+                Department.objects.select_for_update()
+                .filter(parent_id=parent_pk)
+                .aggregate(max_val=Max("sort_order"))["max_val"]
+            )
+            clean_sort = (max_order + 1) if max_order is not None else 0
+        else:
+            clean_sort = int(sort_order)
+
+        dept = Department(
+            name=clean_name,
+            code=clean_code,
+            parent=parent,
+            sort_order=clean_sort,
+            auth_source=AuthSource.LOCAL,
+            is_active=True,
+        )
+        dept.full_clean()
+        dept.save()
+
+        from actionlogs.models import ActionLog
+
+        ActionLog.record(
+            user=operator,
+            action="department_created",
+            content_object=dept,
+            object_repr=dept.name,
+            data={
+                "department_id": dept.pk,
+                "name": dept.name,
+                "code": dept.code,
+                "parent_id": dept.parent_id,
+                "sort_order": dept.sort_order,
+            },
+            note=f"部署「{dept.name}」を作成しました",
+        )
+        return dept
+
+
+def update_department(
+    department,
+    *,
+    operator,
+    name: str,
+    code: str | None = "",
+    enforce_permissions: bool = True,
+):
+    """手動の部署の名前・コードを更新し ActionLog に記録する。"""
+    from .models import Department
+
+    if enforce_permissions and not can_change_department(operator):
+        raise PermissionDenied("部署を編集する権限がありません。")
+
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValidationError("部署名を入力してください。")
+    clean_code = (code or "").strip() or None
+
+    with transaction.atomic():
+        locked = Department.objects.select_for_update().get(pk=department.pk)
+        if locked.auth_source == AuthSource.LDAP:
+            raise PermissionDenied(
+                "LDAPから読み込んだ部署は、部署名や親部署などを編集できません。"
+            )
+
+        if clean_code and (
+            Department.objects.filter(code=clean_code).exclude(pk=locked.pk).exists()
+        ):
+            raise ValidationError("この部署コードはすでに使われています。")
+
+        before = {
+            "name": locked.name,
+            "code": locked.code,
+        }
+
+        locked.name = clean_name
+        locked.code = clean_code
+        locked.full_clean()
+        locked.save(update_fields=["name", "code", "updated_at"])
+
+        from actionlogs.models import ActionLog
+
+        ActionLog.record(
+            user=operator,
+            action="department_updated",
+            content_object=locked,
+            object_repr=locked.name,
+            data={
+                "department_id": locked.pk,
+                "before": before,
+                "after": {
+                    "name": locked.name,
+                    "code": locked.code,
+                },
+            },
+            note=f"部署「{locked.name}」を更新しました",
+        )
+        return locked
+
+
+def change_department_parent(
+    department,
+    *,
+    operator,
+    new_parent=None,
+    enforce_permissions: bool = True,
+):
+    """手動部署の親部署を変更し ActionLog に記録する（2-1c 検証・ACL再計算連動）。"""
+    from permissions.services import AccessListService
+
+    from .models import Department
+
+    if enforce_permissions and not can_change_department(operator):
+        raise PermissionDenied("親部署を変更する権限がありません。")
+
+    with transaction.atomic():
+        locked = Department.objects.select_for_update().get(pk=department.pk)
+        if locked.auth_source == AuthSource.LDAP:
+            raise PermissionDenied("LDAPから読み込んだ部署は親部署を変更できません。")
+
+        new_parent_obj = (
+            Department.objects.select_for_update().get(pk=new_parent.pk)
+            if new_parent is not None
+            else None
+        )
+        new_parent_id = new_parent_obj.pk if new_parent_obj is not None else None
+        old_parent_id = locked.parent_id
+        if new_parent_id == old_parent_id:
+            raise ValidationError("現在と同じ親部署が選択されています。")
+
+        if new_parent_id is not None:
+            descendant_ids = get_department_descendant_ids(locked.pk)
+            if new_parent_id == locked.pk or new_parent_id in descendant_ids:
+                raise ValidationError("親部署に自分自身や下の部署は選べません。")
+
+        AccessListService.validate_department_parent_change(
+            locked, new_parent_obj, operator=operator
+        )
+
+        max_order = (
+            Department.objects.select_for_update()
+            .filter(parent_id=new_parent_id)
+            .exclude(pk=locked.pk)
+            .aggregate(max_val=Max("sort_order"))["max_val"]
+        )
+        locked.parent = new_parent_obj
+        locked.sort_order = (max_order + 1) if max_order is not None else 0
+        locked.save(update_fields=["parent", "sort_order", "updated_at"])
+
+        from actionlogs.models import ActionLog
+
+        ActionLog.record(
+            user=operator,
+            action="department_parent_changed",
+            content_object=locked,
+            object_repr=locked.name,
+            data={
+                "department_id": locked.pk,
+                "before_parent_id": old_parent_id,
+                "after_parent_id": new_parent_id,
+            },
+            note=f"部署「{locked.name}」の親部署を変更しました",
+        )
+        return locked
+
+
+def move_department_order(
+    department,
+    *,
+    operator,
+    direction: str,
+    enforce_permissions: bool = True,
+) -> bool:
+    """同じ親部署の中で対象部署の並び順を 1 つ上または下へ移動する。"""
+    from .models import Department
+
+    if enforce_permissions and not can_change_department(operator):
+        raise PermissionDenied("部署を並べ替える権限がありません。")
+    if direction not in ("up", "down"):
+        raise ValidationError("移動方向が不正です。")
+
+    with transaction.atomic():
+        target = Department.objects.select_for_update().get(pk=department.pk)
+        siblings = list(
+            Department.objects.select_for_update()
+            .filter(parent_id=target.parent_id)
+            .order_by("sort_order", "name", "pk")
+        )
+        idx = next((i for i, d in enumerate(siblings) if d.pk == target.pk), None)
+        if idx is None:
+            return False
+        swap_idx = idx - 1 if direction == "up" else idx + 1
+        if swap_idx < 0 or swap_idx >= len(siblings):
+            return False
+
+        siblings[idx], siblings[swap_idx] = siblings[swap_idx], siblings[idx]
+        for order_num, d in enumerate(siblings):
+            if d.sort_order != order_num:
+                d.sort_order = order_num
+                d.save(update_fields=["sort_order", "updated_at"])
+
+        from actionlogs.models import ActionLog
+
+        ActionLog.record(
+            user=operator,
+            action="department_reordered",
+            content_object=target,
+            object_repr=target.name,
+            data={
+                "department_id": target.pk,
+                "parent_id": target.parent_id,
+                "direction": direction,
+                "ordered_ids": [d.pk for d in siblings],
+            },
+            note=f"部署「{target.name}」の並び順を変更しました",
+        )
+        return True
+
+
+def reorder_sibling_departments(
+    *,
+    operator,
+    parent_id: int | None,
+    ordered_ids: list[int],
+    enforce_permissions: bool = True,
+) -> None:
+    """同じ親部署内の兄弟部署一式を指定順に並べ替える（親・子孫関係は変えない）。"""
+    from .models import Department
+
+    if enforce_permissions and not can_change_department(operator):
+        raise PermissionDenied("部署を並べ替える権限がありません。")
+
+    if parent_id is not None and not Department.objects.filter(pk=parent_id).exists():
+        raise ValidationError("親部署が見つかりません。")
+
+    if len(set(ordered_ids)) != len(ordered_ids):
+        raise ValidationError("並べ替え対象に重複があります。")
+
+    with transaction.atomic():
+        siblings = list(
+            Department.objects.select_for_update()
+            .filter(parent_id=parent_id)
+            .order_by("sort_order", "name", "pk")
+        )
+        sibling_by_id = {d.pk: d for d in siblings}
+        if len(ordered_ids) != len(siblings) or set(ordered_ids) != set(sibling_by_id):
+            raise ValidationError("同じ親部署の中の部署のみ並べ替えできます。")
+
+        for order_num, dept_pk in enumerate(ordered_ids):
+            d = sibling_by_id[dept_pk]
+            if d.sort_order != order_num:
+                d.sort_order = order_num
+                d.save(update_fields=["sort_order", "updated_at"])
+
+        from actionlogs.models import ActionLog
+
+        ActionLog.record(
+            user=operator,
+            action="department_reordered",
+            content_object=None,
+            object_repr="部署並べ替え",
+            data={
+                "parent_id": parent_id,
+                "ordered_ids": list(ordered_ids),
+            },
+            note="部署の並び順を更新しました",
+        )
+
+
+def get_department_breadcrumbs(department) -> list:
+    """最上位から対象部署までの階層リスト（循環防御付き）を返す。"""
+    chain = []
+    visited: set[int] = set()
+    cur = department
+    while cur is not None and cur.pk not in visited:
+        visited.add(cur.pk)
+        chain.append(cur)
+        cur = cur.parent
+    chain.reverse()
+    return chain
+
+
+def can_change_user_department(operator, target_user) -> bool:
+    """画面から対象ユーザーの所属部署を変更できるか判定する。"""
+    if not operator or not getattr(operator, "is_authenticated", False):
+        return False
+    if not (
+        getattr(operator, "is_superuser", False)
+        or operator.has_perm("accounts.retire_user")
+    ):
+        return False
+    if target_user is None or not getattr(target_user, "is_active", False):
+        return False
+    if getattr(target_user, "auth_source", None) == AuthSource.LDAP:
+        return False
+    if target_user.pk == operator.pk and not getattr(operator, "is_superuser", False):
+        return False
+    return True
+
+
+def change_user_department(
+    *,
+    operator,
+    user,
+    department=None,
+    enforce_permissions: bool = True,
+) -> bool:
+    """ユーザーの所属部署を変更し、ACL検証・再計算と ActionLog 記録を行う。"""
+    from permissions.services import AccessListService
+
+    from .models import CustomUser, Department
+
+    if enforce_permissions:
+        if not operator or not getattr(operator, "is_authenticated", False):
+            raise PermissionDenied("ログインが必要です。")
+        if not (
+            getattr(operator, "is_superuser", False)
+            or operator.has_perm("accounts.retire_user")
+        ):
+            raise PermissionDenied("ユーザーの部署を変更する権限がありません。")
+        if user.pk == operator.pk and not getattr(operator, "is_superuser", False):
+            raise PermissionDenied("自分自身の部署はスーパーユーザーのみ変更できます。")
+
+    with transaction.atomic():
+        locked_user = CustomUser.objects.select_for_update().get(pk=user.pk)
+        if not locked_user.is_active:
+            if enforce_permissions:
+                raise PermissionDenied("退職済みユーザーの部署は変更できません。")
+            raise ValidationError("退職済みユーザーの部署は変更できません。")
+        if locked_user.auth_source == AuthSource.LDAP:
+            if enforce_permissions:
+                raise PermissionDenied("LDAPのユーザーの部署は変更できません。")
+            raise ValidationError("LDAPのユーザーの部署は変更できません。")
+
+        locked_dept = None
+        if department is not None:
+            locked_dept = Department.objects.select_for_update().get(pk=department.pk)
+            if not locked_dept.is_active:
+                raise ValidationError("無効化された部署には変更できません。")
+
+        old_dept_id = locked_user.department_id
+        new_dept_id = locked_dept.pk if locked_dept is not None else None
+        if old_dept_id == new_dept_id:
+            return False
+
+        old_dept_name = (
+            Department.objects.filter(pk=old_dept_id)
+            .values_list("name", flat=True)
+            .first()
+            if old_dept_id is not None
+            else None
+        )
+
+        AccessListService.validate_user_department_change(
+            locked_user, locked_dept, operator=operator
+        )
+
+        locked_user.department = locked_dept
+        locked_user.save(update_fields=["department"])
+
+        from actionlogs.models import ActionLog
+
+        new_dept_name = locked_dept.name if locked_dept is not None else None
+        ActionLog.record(
+            user=operator,
+            action="user_department_changed",
+            content_object=locked_user,
+            object_repr=(
+                f"{locked_user.username}: "
+                f"{old_dept_name or '未設定'} → {new_dept_name or '未設定'}"
+            ),
+            data={
+                "user_id": locked_user.pk,
+                "old_department_id": old_dept_id,
+                "new_department_id": new_dept_id,
+                "old_department_name": old_dept_name,
+                "new_department_name": new_dept_name,
+            },
+            note=f"ユーザ「{locked_user.username}」の部署を変更しました",
+        )
+        return True
+
+
+def disable_department(
+    department,
+    *,
+    operator,
+    enforce_permissions: bool = True,
+):
+    """2-1c の検証を通して部署を無効化し ActionLog に記録する。"""
+    from permissions.services import AccessListService
+
+    from .models import Department
+
+    if enforce_permissions and not can_change_department(operator):
+        raise PermissionDenied("部署を無効化する権限がありません。")
+
+    with transaction.atomic():
+        locked = Department.objects.select_for_update().get(pk=department.pk)
+        if not locked.is_active:
+            raise ValidationError("この部署はすでに無効化されています。")
+        updated = AccessListService.deactivate_department(locked, operator=operator)
+
+        from actionlogs.models import ActionLog
+
+        ActionLog.record(
+            user=operator,
+            action="department_disabled",
+            content_object=updated,
+            object_repr=updated.name,
+            data={
+                "department_id": updated.pk,
+                "name": updated.name,
+                "auth_source": updated.auth_source,
+            },
+            note=f"部署「{updated.name}」を無効化しました",
+        )
+        return updated
+
+
+def enable_department(
+    department,
+    *,
+    operator,
+    enforce_permissions: bool = True,
+):
+    """無効化された部署を有効化し ActionLog に記録する。"""
+    from .models import Department
+
+    if enforce_permissions and not can_change_department(operator):
+        raise PermissionDenied("部署を有効化する権限がありません。")
+
+    with transaction.atomic():
+        locked = Department.objects.select_for_update().get(pk=department.pk)
+        if locked.is_active:
+            raise ValidationError("この部署はすでに有効です。")
+        locked.is_active = True
+        locked.save(update_fields=["is_active", "updated_at"])
+
+        from actionlogs.models import ActionLog
+
+        ActionLog.record(
+            user=operator,
+            action="department_enabled",
+            content_object=locked,
+            object_repr=locked.name,
+            data={
+                "department_id": locked.pk,
+                "name": locked.name,
+                "auth_source": locked.auth_source,
+            },
+            note=f"部署「{locked.name}」を有効化しました",
+        )
+        return locked
+
+
+def validate_department_deletion_for_ui(department) -> None:
+    """下の部署の有無と 2-1c の ACL 削除前検査を合わせて検証する。"""
+    from permissions.services import AccessListService
+
+    from .models import Department
+
+    if Department.objects.filter(parent_id=department.pk).exists():
+        raise ValidationError(
+            "下の部署が存在するため、削除できません。先に下の部署を移動または削除してください。"
+        )
+    AccessListService.validate_department_deletion(department)
+
+
+def delete_department(
+    department,
+    *,
+    operator,
+    enforce_permissions: bool = True,
+) -> None:
+    """下の部署・2-1c の削除前検査を通して部署を削除し ActionLog に記録する。"""
+    from permissions.services import AccessListService
+
+    from .models import Department
+
+    if enforce_permissions and not can_delete_department(operator):
+        raise PermissionDenied("部署を削除する権限がありません。")
+
+    with transaction.atomic():
+        locked = Department.objects.select_for_update().get(pk=department.pk)
+        if Department.objects.filter(parent_id=locked.pk).exists():
+            raise ValidationError(
+                "下の部署が存在するため、削除できません。先に下の部署を移動または削除してください。"
+            )
+        dept_id = locked.pk
+        dept_name = locked.name
+        auth_source = locked.auth_source
+        parent_id = locked.parent_id
+
+        AccessListService.delete_department(locked)
+
+        from actionlogs.models import ActionLog
+
+        ActionLog.record(
+            user=operator,
+            action="department_deleted",
+            content_object=None,
+            object_repr=dept_name,
+            data={
+                "department_id": dept_id,
+                "name": dept_name,
+                "auth_source": auth_source,
+                "parent_id": parent_id,
+            },
+            note=f"部署「{dept_name}」を削除しました",
+        )

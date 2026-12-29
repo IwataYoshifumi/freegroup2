@@ -235,6 +235,9 @@ class TwoFactorResetView(LoginRequiredMixin, PermissionRequiredMixin, View):
             request,
             f"ユーザー「{target_user.username}」の二段階認証をリセットしました。",
         )
+        back = BackNavigator(request)
+        if back.back_exist:
+            return redirect(back.back_url)
         return redirect("accounts:user_detail", user_id=target_user.pk)
 
 
@@ -247,12 +250,15 @@ class AccountUnlockView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, user_id: int):
         target_user = get_object_or_404(CustomUser, pk=user_id)
+        back = BackNavigator(request)
 
         if not is_user_locked(target_user):
             messages.info(
                 request,
                 f"ユーザー「{target_user.username}」は現在ロックされていません。",
             )
+            if back.back_exist:
+                return redirect(back.back_url)
             return redirect("accounts:user_detail", user_id=target_user.pk)
 
         res = unlock_account_by_admin(request.user, target_user)
@@ -263,6 +269,8 @@ class AccountUnlockView(LoginRequiredMixin, PermissionRequiredMixin, View):
             request,
             f"ユーザー「{target_user.username}」のアカウントロックを解除しました。",
         )
+        if back.back_exist:
+            return redirect(back.back_url)
         return redirect("accounts:user_detail", user_id=target_user.pk)
 
 

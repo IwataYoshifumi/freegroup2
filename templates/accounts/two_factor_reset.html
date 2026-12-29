@@ -4,16 +4,22 @@
 {% block title %}二段階認証のリセット — FreeGroup2{% endblock %}
 
 {% block content %}
-  <div class="app-form-wrapper">
-  <div class="app-page-header">
-    <div>
-      <h1>二段階認証のリセット</h1>
+  <div class="app-detail-page app-detail-page--narrow">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>二段階認証のリセット</h1>
+        </div>
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'accounts:user_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+      </div>
     </div>
-    <div class="app-action-area">
-      {% back_all_link back %}
-      {% back_link back %}
-    </div>
-  </div>
 
   {% if error_message %}
     <div class="app-alert app-alert--danger">
@@ -66,9 +72,18 @@
       <div class="app-alert app-alert--warning">
         ご自身の二段階認証は、二段階認証の設定画面から再登録してください。
       </div>
-      <div class="app-action-area app-action-area--search">
-        <a href="{% url 'accounts:two_factor' %}" class="app-btn app-btn--primary">二段階認証の設定画面へ</a>
-        <a href="{% url 'accounts:user_detail' user_id=target_user.pk %}" class="app-btn app-btn--secondary">ユーザー詳細へ戻る</a>
+      <div class="app-detail-page__footer">
+        <div class="app-detail-page__actions-left">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'accounts:user_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+        <div class="app-detail-page__actions-right">
+          <a href="{% url 'accounts:two_factor' %}" class="app-btn app-btn--primary">二段階認証の設定画面へ</a>
+        </div>
       </div>
     </section>
   {% else %}
@@ -101,10 +116,18 @@
           <p class="app-form__help">操作ログおよび管理者宛通知メールに記録されます（本人宛メールには記載されません）。</p>
         </div>
 
-        <div class="app-action-area app-action-area--search">
-          {% back_all_link back %}
-          {% back_link back label="キャンセル" %}
-          <button type="submit" class="app-btn app-btn--danger">リセットする</button>
+        <div class="app-detail-page__footer">
+          <div class="app-detail-page__actions-left">
+            {% if back.back_exist %}
+              {% back_all_link back %}
+              {% back_link back %}
+            {% else %}
+              <a href="{% url 'accounts:user_list' %}" class="app-btn app-btn--secondary">戻る</a>
+            {% endif %}
+          </div>
+          <div class="app-detail-page__actions-right">
+            <button type="submit" class="app-btn app-btn--danger">リセットする</button>
+          </div>
         </div>
       </form>
     </section>

@@ -1,0 +1,579 @@
+{% extends "accounts/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}部署一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-page-header" style="margin-bottom: 16px;">
+    <div>
+      <h1>部署一覧</h1>
+    </div>
+    <div class="app-action-area">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <div class="app-action-area" style="justify-content:flex-start; margin-bottom:12px; gap:8px; flex-wrap:wrap;">
+    {% if can_create %}
+      {% url 'accounts:department_create' as create_url %}
+      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規作成</a>
+    {% endif %}
+    {% if has_any_children and not q %}
+      <button type="button" id="deptExpandAllBtn" class="app-btn app-btn--secondary app-btn--sm">すべて開く</button>
+      <button type="button" id="deptCollapseAllBtn" class="app-btn app-btn--secondary app-btn--sm">すべて閉じる</button>
+    {% endif %}
+  </div>
+
+  <section class="app-card" style="max-width: 960px; margin-left: 0; margin-right: auto; margin-bottom: 12px;">
+    <form method="get" class="app-form-grid" style="align-items:flex-end;">
+      <div class="app-form__group" style="margin-bottom:0;">
+        <label class="app-form__label" for="id_q">キーワード検索</label>
+        <input type="text" id="id_q" name="q" value="{{ q }}" class="app-input" placeholder="部署名・部署コード">
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button type="submit" class="app-btn app-btn--secondary app-btn--sm">検索</button>
+        {% if q %}
+          <a href="{% url 'accounts:department_list' %}" class="app-btn app-btn--secondary app-btn--sm">クリア</a>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+
+  <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
+    <div id="deptReorderError" class="app-alert app-alert--danger" hidden role="alert" style="margin-bottom:10px;"></div>
+    <input type="hidden" id="deptCsrfToken" value="{{ csrf_token }}">
+
+    <div class="app-table-wrapper">
+      <table class="app-table app-dept-table"
+             id="deptTreeTable"
+             data-reorder-url="{% url 'accounts:department_reorder' %}"
+             data-is-filtered="{% if q %}1{% else %}0{% endif %}">
+        <thead>
+          <tr>
+            <th class="app-dept-table__col--action">操作</th>
+            <th>部署名</th>
+            <th class="app-dept-table__col--code">部署コード</th>
+            <th class="app-dept-table__col--meta">由来</th>
+            <th class="app-dept-table__col--meta">状態</th>
+            <th class="app-dept-table__col--count">所属（有効）</th>
+            <th class="app-dept-table__col--count">使用ACL数</th>
+          </tr>
+        </thead>
+        <tbody id="deptTreeBody">
+          {% for item in items %}
+            {% url 'accounts:department_detail' pk=item.dept.pk as detail_url %}
+            <tr class="{% if not item.dept.is_active %}app-row--inactive{% endif %}"
+                data-dept-id="{{ item.dept.pk }}"
+                data-dept-name="{{ item.dept.name }}"
+                data-parent-id="{{ item.dept.parent_id|default:'' }}"
+                data-has-children="{% if item.has_children %}1{% else %}0{% endif %}">
+              <td class="app-dept-table__col--action">
+                <div class="app-dept-row-actions">
+                  {% if can_drag %}
+                    <span class="js-drag-handle app-dept-drag-handle"
+                          draggable="true"
+                          title="ドラッグして並べ替え（同じ親の中のみ）"
+                          aria-label="ドラッグして並べ替え">⠿</span>
+                  {% endif %}
+                  <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">詳細</a>
+                  {% if item.show_row_menu %}
+                    <details class="qt-row-menu">
+                      <summary class="app-icon-btn qt-row-menu__trigger" title="行操作メニュー" aria-label="行操作メニュー">
+                        <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                      </summary>
+                      <div class="qt-row-menu__popover" role="menu">
+                        {% if item.can_move_up %}
+                          <form method="post" action="{% url 'accounts:department_move' pk=item.dept.pk %}" style="margin:0;">
+                            {% csrf_token %}
+                            <input type="hidden" name="direction" value="up">
+                            <button type="submit" class="qt-row-menu__item" role="menuitem">上へ</button>
+                          </form>
+                        {% endif %}
+                        {% if item.can_move_down %}
+                          <form method="post" action="{% url 'accounts:department_move' pk=item.dept.pk %}" style="margin:0;">
+                            {% csrf_token %}
+                            <input type="hidden" name="direction" value="down">
+                            <button type="submit" class="qt-row-menu__item" role="menuitem">下へ</button>
+                          </form>
+                        {% endif %}
+                        {% if item.can_add_child %}
+                          {% url 'accounts:department_create' as dept_create_url %}
+                          {% with pid_str=item.dept.pk|stringformat:"s" %}
+                            {% with add_child_url=dept_create_url|add:"?parent="|add:pid_str %}
+                              <a href="{% append_back_url add_child_url back %}" class="qt-row-menu__item" role="menuitem">下に部署を追加</a>
+                            {% endwith %}
+                          {% endwith %}
+                        {% endif %}
+                        {% if item.can_edit %}
+                          {% url 'accounts:department_update' pk=item.dept.pk as edit_url %}
+                          <a href="{% append_back_url edit_url back %}" class="qt-row-menu__item" role="menuitem">編集</a>
+                        {% endif %}
+                        {% if item.can_change_parent %}
+                          {% url 'accounts:department_change_parent' pk=item.dept.pk as change_parent_url %}
+                          <a href="{% append_back_url change_parent_url back %}" class="qt-row-menu__item" role="menuitem">親部署を変える</a>
+                        {% endif %}
+                        {% if item.can_toggle_active %}
+                          {% if item.dept.is_active %}
+                            {% url 'accounts:department_disable' pk=item.dept.pk as disable_url %}
+                            <a href="{% append_back_url disable_url back %}" class="qt-row-menu__item" role="menuitem">無効化</a>
+                          {% else %}
+                            {% url 'accounts:department_enable' pk=item.dept.pk as enable_url %}
+                            <a href="{% append_back_url enable_url back %}" class="qt-row-menu__item" role="menuitem">有効化</a>
+                          {% endif %}
+                        {% endif %}
+                        {% if item.can_delete %}
+                          {% url 'accounts:department_delete' pk=item.dept.pk as delete_url %}
+                          <a href="{% append_back_url delete_url back %}" class="qt-row-menu__item qt-row-menu__item--danger" role="menuitem">削除</a>
+                        {% endif %}
+                      </div>
+                    </details>
+                  {% endif %}
+                </div>
+              </td>
+              <td>
+                <div class="app-dept-tree__label"
+                     style="padding-left: {{ item.indent_px }}px;"
+                     data-depth="{{ item.depth }}"
+                     data-indent-px="{{ item.indent_px }}">
+                  {% if item.depth > 0 %}
+                    <span class="app-muted app-dept-tree__branch" aria-hidden="true">└</span>
+                  {% endif %}
+                  <a href="{% append_back_url detail_url back %}" style="font-weight:600;">{{ item.dept.name }}</a>
+                  {% if item.has_children and not q %}
+                    <button type="button"
+                            class="app-icon-btn js-dept-collapse-btn"
+                            aria-expanded="true"
+                            title="閉じる"
+                            aria-label="閉じる">▼</button>
+                  {% endif %}
+                  {% if item.show_parent_hint %}
+                    <span class="app-muted">（親: {{ item.dept.parent.name }}）</span>
+                  {% endif %}
+                </div>
+              </td>
+              <td class="app-dept-table__col--code">{{ item.dept.code|default:"-" }}</td>
+              <td class="app-dept-table__col--meta">
+                {% if item.is_ldap %}
+                  <span class="app-status-badge app-status-badge--info">LDAP</span>
+                {% else %}
+                  <span class="app-status-badge app-status-badge--muted">手動</span>
+                {% endif %}
+              </td>
+              <td class="app-dept-table__col--meta">
+                {% if item.dept.is_active %}
+                  <span class="app-status-badge app-status-badge--success">有効</span>
+                {% else %}
+                  <span class="app-status-badge app-status-badge--muted">無効</span>
+                {% endif %}
+              </td>
+              <td class="app-dept-table__col--count">{{ item.active_user_count }} 名</td>
+              <td class="app-dept-table__col--count">{{ item.used_acl_count }} 件</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="7">
+                {% if q %}
+                  条件に一致する部署はありません。
+                {% else %}
+                  まだ部署が登録されていません。
+                  {% if can_create %}
+                    {% url 'accounts:department_create' as create_url %}
+                    <a href="{% append_back_url create_url back %}">新しく作成しましょう</a>
+                  {% endif %}
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <script>
+    (function () {
+      var table = document.getElementById('deptTreeTable');
+      var tbody = document.getElementById('deptTreeBody');
+      if (!table || !tbody) return;
+
+      var isFiltered = table.dataset.isFiltered === '1';
+      var storageKey = 'fg2_dept_tree_collapsed_v1';
+
+      function loadCollapsed() {
+        try {
+          var raw = window.localStorage.getItem(storageKey);
+          if (!raw) return new Set();
+          var parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed)) return new Set();
+          return new Set(parsed.map(String));
+        } catch (err) {
+          return new Set();
+        }
+      }
+
+      function saveCollapsed(setObj) {
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(Array.from(setObj)));
+        } catch (err) {
+          // localStorage 無効時はメモリ上のみで動作
+        }
+      }
+
+      var collapsedIds = loadCollapsed();
+
+      function buildRowMap() {
+        var rows = Array.from(tbody.querySelectorAll('tr[data-dept-id]'));
+        var byId = {};
+        rows.forEach(function (r) {
+          byId[r.dataset.deptId] = r;
+        });
+        return { rows: rows, byId: byId };
+      }
+
+      function refreshCollapse() {
+        if (isFiltered) return;
+        var maps = buildRowMap();
+        var validIds = new Set(Object.keys(maps.byId));
+        Array.from(collapsedIds).forEach(function (id) {
+          if (!validIds.has(id)) collapsedIds.delete(id);
+        });
+
+        maps.rows.forEach(function (tr) {
+          var did = tr.dataset.deptId;
+          var hasChildren = tr.dataset.hasChildren === '1';
+          var btn = tr.querySelector('.js-dept-collapse-btn');
+          if (btn && hasChildren) {
+            var isCollapsed = collapsedIds.has(did);
+            btn.textContent = isCollapsed ? '▶' : '▼';
+            btn.title = isCollapsed ? '開く' : '閉じる';
+            btn.setAttribute('aria-label', isCollapsed ? '開く' : '閉じる');
+            btn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+          } else if (!hasChildren) {
+            collapsedIds.delete(did);
+          }
+
+          var hide = false;
+          var pid = tr.dataset.parentId || '';
+          var guard = 0;
+          while (pid && guard < 30) {
+            guard += 1;
+            if (collapsedIds.has(pid)) {
+              hide = true;
+              break;
+            }
+            var pTr = maps.byId[pid];
+            pid = pTr ? (pTr.dataset.parentId || '') : '';
+          }
+          tr.hidden = hide;
+        });
+      }
+
+      if (!isFiltered) {
+        tbody.addEventListener('click', function (ev) {
+          var btn = ev.target.closest('.js-dept-collapse-btn');
+          if (!btn) return;
+          var tr = btn.closest('tr[data-dept-id]');
+          if (!tr) return;
+          var did = tr.dataset.deptId;
+          if (collapsedIds.has(did)) {
+            collapsedIds.delete(did);
+          } else {
+            collapsedIds.add(did);
+          }
+          saveCollapsed(collapsedIds);
+          refreshCollapse();
+        });
+
+        var expandAllBtn = document.getElementById('deptExpandAllBtn');
+        var collapseAllBtn = document.getElementById('deptCollapseAllBtn');
+        if (expandAllBtn) {
+          expandAllBtn.addEventListener('click', function () {
+            collapsedIds.clear();
+            saveCollapsed(collapsedIds);
+            refreshCollapse();
+          });
+        }
+        if (collapseAllBtn) {
+          collapseAllBtn.addEventListener('click', function () {
+            buildRowMap().rows.forEach(function (tr) {
+              if (tr.dataset.hasChildren === '1') {
+                collapsedIds.add(tr.dataset.deptId);
+              }
+            });
+            saveCollapsed(collapsedIds);
+            refreshCollapse();
+          });
+        }
+
+        refreshCollapse();
+      }
+
+      // 同じ親の中だけのドラッグ並べ替え（ドラッグ中は配下を1行に畳み、行を動かさず位置線だけ出す）
+      var reorderUrl = table.dataset.reorderUrl;
+      var errorEl = document.getElementById('deptReorderError');
+      var csrfEl = document.getElementById('deptCsrfToken');
+      if (isFiltered || !reorderUrl) return;
+
+      var draggedRow = null;
+      var draggedSubtree = [];
+      var draggedSet = new Set();
+      var dragGhostEl = null;
+      var initialOrderIds = null;
+      var initialSiblingIds = null;
+      var pendingDrop = null;
+      var activeLineEl = null;
+      var activeLineClass = '';
+      var didDrop = false;
+
+      function removeDragGhost() {
+        if (dragGhostEl && dragGhostEl.parentNode) {
+          dragGhostEl.parentNode.removeChild(dragGhostEl);
+        }
+        dragGhostEl = null;
+      }
+
+      function showError(msg) {
+        if (!errorEl) return;
+        if (msg) {
+          errorEl.textContent = msg;
+          errorEl.hidden = false;
+        } else {
+          errorEl.textContent = '';
+          errorEl.hidden = true;
+        }
+      }
+
+      function clearDropIndicators() {
+        if (activeLineEl && activeLineClass) {
+          activeLineEl.classList.remove(activeLineClass);
+        }
+        activeLineEl = null;
+        activeLineClass = '';
+      }
+
+      function setDropIndicator(el, cls) {
+        if (activeLineEl === el && activeLineClass === cls) return;
+        clearDropIndicators();
+        if (el && cls) {
+          el.classList.add(cls);
+          activeLineEl = el;
+          activeLineClass = cls;
+        }
+      }
+
+      function getSubtreeRows(rootRow) {
+        var rows = Array.from(tbody.querySelectorAll('tr[data-dept-id]'));
+        var rootId = rootRow.dataset.deptId;
+        var startIdx = rows.indexOf(rootRow);
+        if (startIdx < 0) return [rootRow];
+
+        var subtree = [rootRow];
+        var subtreeIds = new Set([rootId]);
+        for (var i = startIdx + 1; i < rows.length; i++) {
+          var row = rows[i];
+          var pid = row.dataset.parentId || '';
+          if (pid && subtreeIds.has(pid)) {
+            subtree.push(row);
+            subtreeIds.add(row.dataset.deptId);
+          } else {
+            break;
+          }
+        }
+        return subtree;
+      }
+
+      function resolveSiblingTarget(rawRow, parentId) {
+        var maps = buildRowMap();
+        var cur = rawRow;
+        var guard = 0;
+        while (cur && guard < 30) {
+          guard += 1;
+          if ((cur.dataset.parentId || '') === parentId) {
+            return cur;
+          }
+          var pid = cur.dataset.parentId || '';
+          cur = pid ? maps.byId[pid] : null;
+        }
+        return null;
+      }
+
+      function siblingIdsForParent(parentId) {
+        return Array.from(tbody.querySelectorAll('tr[data-dept-id]'))
+          .filter(function (r) { return (r.dataset.parentId || '') === parentId; })
+          .map(function (r) { return r.dataset.deptId; });
+      }
+
+      function restoreOrder(orderIds) {
+        if (!orderIds) return;
+        orderIds.forEach(function (id) {
+          var r = tbody.querySelector('tr[data-dept-id="' + id + '"]');
+          if (r) tbody.appendChild(r);
+        });
+        refreshCollapse();
+      }
+
+      tbody.addEventListener('dragstart', function (ev) {
+        var handle = ev.target.closest('.js-drag-handle');
+        if (!handle) return;
+        var tr = handle.closest('tr[data-dept-id]');
+        if (!tr) return;
+        showError('');
+        clearDropIndicators();
+        removeDragGhost();
+        draggedRow = tr;
+        pendingDrop = null;
+        didDrop = false;
+        var parentId = tr.dataset.parentId || '';
+        initialOrderIds = Array.from(tbody.querySelectorAll('tr[data-dept-id]')).map(function (r) {
+          return r.dataset.deptId;
+        });
+        initialSiblingIds = siblingIdsForParent(parentId);
+        draggedSubtree = getSubtreeRows(tr);
+        draggedSet = new Set(draggedSubtree.map(function (r) { return r.dataset.deptId; }));
+        draggedSubtree.forEach(function (r) { r.classList.add('app-dept-row--dragging'); });
+
+        var deptName = tr.dataset.deptName || '';
+        var descendantCount = Math.max(0, draggedSubtree.length - 1);
+        dragGhostEl = document.createElement('div');
+        dragGhostEl.className = 'app-dept-drag-ghost';
+        dragGhostEl.textContent = descendantCount > 0
+          ? deptName + '（ほか' + descendantCount + '件）'
+          : deptName;
+        document.body.appendChild(dragGhostEl);
+
+        if (ev.dataTransfer) {
+          ev.dataTransfer.effectAllowed = 'move';
+          ev.dataTransfer.setData('text/plain', tr.dataset.deptId);
+          if (ev.dataTransfer.setDragImage) {
+            ev.dataTransfer.setDragImage(dragGhostEl, 16, 16);
+          }
+        }
+        window.requestAnimationFrame(removeDragGhost);
+      });
+
+      tbody.addEventListener('dragover', function (ev) {
+        if (!draggedRow) return;
+
+        var rawTarget = ev.target.closest('tr[data-dept-id]');
+        if (!rawTarget || draggedSet.has(rawTarget.dataset.deptId)) {
+          clearDropIndicators();
+          pendingDrop = null;
+          return;
+        }
+
+        var parentId = draggedRow.dataset.parentId || '';
+        var siblingTarget = resolveSiblingTarget(rawTarget, parentId);
+        if (!siblingTarget || siblingTarget === draggedRow || draggedSet.has(siblingTarget.dataset.deptId)) {
+          clearDropIndicators();
+          pendingDrop = null;
+          return;
+        }
+
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+
+        var targetSubtree = getSubtreeRows(siblingTarget);
+        var visibleRows = targetSubtree.filter(function (r) { return !r.hidden; });
+        var firstVisible = visibleRows[0] || siblingTarget;
+        var lastVisible = visibleRows[visibleRows.length - 1] || firstVisible;
+        var midY = (firstVisible.getBoundingClientRect().top + lastVisible.getBoundingClientRect().bottom) / 2;
+
+        if (ev.clientY < midY) {
+          setDropIndicator(firstVisible, 'app-dept-drop-before');
+          pendingDrop = {
+            targetSibling: siblingTarget,
+            targetSubtree: targetSubtree,
+            position: 'before',
+          };
+        } else {
+          setDropIndicator(lastVisible, 'app-dept-drop-after');
+          pendingDrop = {
+            targetSibling: siblingTarget,
+            targetSubtree: targetSubtree,
+            position: 'after',
+          };
+        }
+      });
+
+      tbody.addEventListener('dragleave', function (ev) {
+        if (!draggedRow) return;
+        if (ev.relatedTarget && tbody.contains(ev.relatedTarget)) return;
+        clearDropIndicators();
+      });
+
+      tbody.addEventListener('drop', function (ev) {
+        if (!draggedRow || !pendingDrop) return;
+        ev.preventDefault();
+        didDrop = true;
+      });
+
+      tbody.addEventListener('dragend', function () {
+        if (!draggedRow) return;
+        var movedRoot = draggedRow;
+        var movedSubtree = draggedSubtree.slice();
+        var dropSpec = pendingDrop;
+        var beforeAllIds = initialOrderIds;
+        var beforeSiblings = initialSiblingIds;
+        var parentId = movedRoot.dataset.parentId || '';
+
+        clearDropIndicators();
+        removeDragGhost();
+        movedSubtree.forEach(function (r) { r.classList.remove('app-dept-row--dragging'); });
+        draggedRow = null;
+        draggedSubtree = [];
+        draggedSet = new Set();
+        pendingDrop = null;
+        initialOrderIds = null;
+        initialSiblingIds = null;
+
+        if (!didDrop || !dropSpec) {
+          refreshCollapse();
+          return;
+        }
+
+        var anchor = dropSpec.position === 'before'
+          ? dropSpec.targetSibling
+          : dropSpec.targetSubtree[dropSpec.targetSubtree.length - 1].nextElementSibling;
+        movedSubtree.forEach(function (r) {
+          tbody.insertBefore(r, anchor);
+        });
+        refreshCollapse();
+
+        var afterSiblings = siblingIdsForParent(parentId);
+        if (beforeSiblings && afterSiblings.join(',') === beforeSiblings.join(',')) {
+          return;
+        }
+
+        var orderedIds = afterSiblings.map(function (s) { return parseInt(s, 10); });
+        fetch(reorderUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfEl ? csrfEl.value : '',
+          },
+          body: JSON.stringify({
+            parent_id: parentId ? parseInt(parentId, 10) : null,
+            ordered_ids: orderedIds,
+          }),
+        })
+          .then(function (resp) {
+            return resp.json().then(function (body) {
+              return { ok: resp.ok, body: body };
+            });
+          })
+          .then(function (res) {
+            if (!res.ok) {
+              restoreOrder(beforeAllIds);
+              showError((res.body && res.body.error) || '並べ替えの保存に失敗しました。');
+              return;
+            }
+            window.location.reload();
+          })
+          .catch(function () {
+            restoreOrder(beforeAllIds);
+            showError('並べ替えの保存に失敗しました。');
+          });
+      });
+    })();
+  </script>
+{% endblock %}

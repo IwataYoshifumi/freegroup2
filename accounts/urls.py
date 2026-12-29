@@ -1,7 +1,13 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import views, views_login_security, views_password, views_two_factor
+from . import (
+    views,
+    views_departments,
+    views_login_security,
+    views_password,
+    views_two_factor,
+)
 
 app_name = "accounts"
 
@@ -47,6 +53,7 @@ urlpatterns = [
     path("users/<int:user_id>/", views.UserDetailView.as_view(), name="user_detail"),
     path("users/<int:user_id>/retire/", views.RetireUserView.as_view(), name="retire_user"),
     path("users/<int:user_id>/assign-role/", views.AssignRoleView.as_view(), name="assign_role"),
+    path("users/<int:user_id>/change-department/", views.ChangeUserDepartmentView.as_view(), name="change_user_department"),
     path("users/<int:user_id>/two-factor/reset/", views_login_security.TwoFactorResetView.as_view(), name="two_factor_reset"),
     path("users/<int:user_id>/unlock/", views_login_security.AccountUnlockView.as_view(), name="account_unlock"),
     path("security/", views_login_security.SecuritySettingView.as_view(), name="security_setting"),
@@ -58,4 +65,14 @@ urlpatterns = [
     path("groups/", views.GroupListView.as_view(), name="group_list"),
     path("groups/<int:pk>/", views.GroupDetailView.as_view(), name="group_detail"),
     path("permissions/", views.PermissionListView.as_view(), name="permission_list"),
+    path("departments/", views_departments.DepartmentListView.as_view(), name="department_list"),
+    path("departments/create/", views_departments.DepartmentCreateView.as_view(), name="department_create"),
+    path("departments/reorder/", views_departments.DepartmentReorderView.as_view(), name="department_reorder"),
+    path("departments/<int:pk>/", views_departments.DepartmentDetailView.as_view(), name="department_detail"),
+    path("departments/<int:pk>/update/", views_departments.DepartmentUpdateView.as_view(), name="department_update"),
+    path("departments/<int:pk>/change-parent/", views_departments.DepartmentChangeParentView.as_view(), name="department_change_parent"),
+    path("departments/<int:pk>/move/", views_departments.DepartmentMoveView.as_view(), name="department_move"),
+    path("departments/<int:pk>/disable/", views_departments.DepartmentDisableView.as_view(), name="department_disable"),
+    path("departments/<int:pk>/enable/", views_departments.DepartmentEnableView.as_view(), name="department_enable"),
+    path("departments/<int:pk>/delete/", views_departments.DepartmentDeleteView.as_view(), name="department_delete"),
 ]

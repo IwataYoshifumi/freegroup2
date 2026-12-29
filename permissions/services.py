@@ -1941,6 +1941,58 @@ class AccessListService:
         )
 
     @classmethod
+    def validate_user_department_change(
+        cls,
+        user_or_id: CustomUser | int | str,
+        new_department_or_id: Department | int | None,
+        *,
+        operator: CustomUser | None = None,
+    ) -> None:
+        """ユーザーの部署変更で実効管理者が 0 人になる ACL があれば拒否する。"""
+        uid = (
+            user_or_id.pk
+            if isinstance(user_or_id, CustomUser)
+            else _parse_int_id(user_or_id)
+        )
+        if uid is None:
+            return
+        new_dept_id = (
+            new_department_or_id.pk
+            if isinstance(new_department_or_id, Department)
+            else _parse_int_id(new_department_or_id)
+        )
+        user_obj = (
+            user_or_id
+            if isinstance(user_or_id, CustomUser)
+            else CustomUser.objects.filter(pk=uid).first()
+        )
+        if user_obj is None or not user_obj.is_active:
+            return
+        if user_obj.department_id == new_dept_id:
+            return
+
+        candidate_acl_ids = set(
+            ACLEntry.objects.filter(permission_level=AclPermissionLevel.ADMIN).values_list(
+                "access_list_id", flat=True
+            )
+        )
+        if not candidate_acl_ids:
+            return
+
+        active_users_after = [
+            (u_id, new_dept_id if u_id == uid else d_id)
+            for u_id, d_id in CustomUser.objects.filter(is_active=True).values_list(
+                "id", "department_id"
+            )
+        ]
+        cls._check_zero_admin_after_simulation(
+            candidate_acl_ids,
+            action_label="ユーザーの部署を変更",
+            operator=operator,
+            active_users_after=active_users_after,
+        )
+
+    @classmethod
     def validate_user_group_member_removal(
         cls,
         user_group_or_id: UserGroup | uuid.UUID | str,
