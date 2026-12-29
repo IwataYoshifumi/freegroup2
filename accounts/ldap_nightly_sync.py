@@ -718,13 +718,19 @@ def _process_ldap_users(
         return
 
     # 1人単位の失敗で全体を止めず、失敗した人のみ記録して次へ進む
+    from permissions.services import AccessListService
+
     for u, rec in matched_pairs:
         try:
             if dry_run:
                 _sync_single_matched_user(u, rec, dry_run=True, result=result)
             else:
-                with transaction.atomic():
-                    _sync_single_matched_user(u, rec, dry_run=False, result=result)
+                with AccessListService.defer_rebuild(
+                    non_blocking=True,
+                    source="ldap_nightly_sync",
+                ):
+                    with transaction.atomic():
+                        _sync_single_matched_user(u, rec, dry_run=False, result=result)
         except Exception as exc:
             logger.exception("Nightly LDAP user sync failed for username='%s'.", u.username)
             result.user_errors.append(
@@ -774,30 +780,37 @@ def run_nightly_ldap_sync(
             )
         raise LdapNightlySyncError(str(exc)) from exc
 
-    # 1. 部署の読み込み（1-2）
-    ou_base = get_ldap_ou_search_base()
-    if not ou_base and result.department_source == "attribute":
-        result.ou_import_skipped = True
-    else:
-        try:
-            result.ou_result = run_ldap_ou_import(
-                dry_run=dry_run,
-                page_size=page_size,
-                fetcher=ou_fetcher,
-            )
-            _classify_new_ou_events(result)
-        except Exception as exc:
-            result.ou_import_error = str(exc)
-            result.status = "failed"
+    from permissions.services import AccessListService
 
-    # 2. 既存の有効な LDAP ユーザー確認（1-3b）
-    read_users = user_fetcher or fetch_ldap_users
-    _process_ldap_users(
-        dry_run=dry_run,
-        page_size=page_size,
-        user_fetcher=read_users,
-        result=result,
-    )
+    with AccessListService.defer_rebuild(
+        non_blocking=True,
+        suppress_only=dry_run,
+        source="ldap_nightly_sync",
+    ):
+        # 1. 部署の読み込み（1-2）
+        ou_base = get_ldap_ou_search_base()
+        if not ou_base and result.department_source == "attribute":
+            result.ou_import_skipped = True
+        else:
+            try:
+                result.ou_result = run_ldap_ou_import(
+                    dry_run=dry_run,
+                    page_size=page_size,
+                    fetcher=ou_fetcher,
+                )
+                _classify_new_ou_events(result)
+            except Exception as exc:
+                result.ou_import_error = str(exc)
+                result.status = "failed"
+
+        # 2. 既存の有効な LDAP ユーザー確認（1-3b）
+        read_users = user_fetcher or fetch_ldap_users
+        _process_ldap_users(
+            dry_run=dry_run,
+            page_size=page_size,
+            user_fetcher=read_users,
+            result=result,
+        )
 
     # 3. 通知メール判定・ActionLog 記録（本実行のみ）
     result.mail_should_send = _should_send_admin_mail(result)

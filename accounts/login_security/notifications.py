@@ -611,3 +611,21 @@ def notify_ldap_sync_summary(
         notification_type="ldap_sync_summary",
         user_id=None,
     )
+
+
+def notify_acl_rebuild_failure(
+    *,
+    subject: str,
+    body: str,
+) -> bool:
+    """ACL 権限再計算失敗時の管理者宛通知メールを送信予約する（1-3b の通知仕組みに準拠）。
+
+    DEFAULT_FROM_EMAIL / get_admin_notification_recipients() / transaction.on_commit を使用し、
+    送信例外は捕捉して呼び出し元を止めない。
+    """
+    return _send_to_admins(
+        subject=subject,
+        body=body,
+        notification_type="acl_rebuild_failure",
+        user_id=None,
+    )

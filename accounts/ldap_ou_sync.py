@@ -791,61 +791,67 @@ def sync_ldap_departments(
     if not to_create and not to_update:
         return result
 
-    with transaction.atomic():
-        # Pass 0: DN / UID が変わる既存部署がある場合、同トランザクション内のスワップ等で
-        # unique 制約衝突が起きないよう一時退避（None 化）する。
-        dn_swap_pks = [item["dept"].pk for item in to_update if item["dn_changed"]]
-        if dn_swap_pks:
-            Department.objects.filter(pk__in=dn_swap_pks).update(ldap_dn=None)
+    from permissions.services import AccessListService
 
-        uid_swap_pks = [item["dept"].pk for item in to_update if item["uid_changed"]]
-        if uid_swap_pks:
-            Department.objects.filter(pk__in=uid_swap_pks).update(ldap_uid=None)
+    with AccessListService.defer_rebuild(
+        non_blocking=True,
+        source="ldap_ou_import",
+    ):
+        with transaction.atomic():
+            # Pass 0: DN / UID が変わる既存部署がある場合、同トランザクション内のスワップ等で
+            # unique 制約衝突が起きないよう一時退避（None 化）する。
+            dn_swap_pks = [item["dept"].pk for item in to_update if item["dn_changed"]]
+            if dn_swap_pks:
+                Department.objects.filter(pk__in=dn_swap_pks).update(ldap_dn=None)
 
-        resolved_by_key: dict[str, Department] = dict(entry_to_dept)
+            uid_swap_pks = [item["dept"].pk for item in to_update if item["uid_changed"]]
+            if uid_swap_pks:
+                Department.objects.filter(pk__in=uid_swap_pks).update(ldap_uid=None)
 
-        # Pass 1: 新規作成 & スカラー項目更新（親のリンクは Pass 2 で設定）
-        for entry in to_create:
-            key = dn_match_key(entry.dn)
-            dept = Department.objects.create(
-                code=None,
-                name=entry.name,
-                parent=None,
-                auth_source=AuthSource.LDAP,
-                ldap_dn=entry.dn,
-                ldap_uid=entry.ldap_uid,
-                is_active=True,
-            )
-            resolved_by_key[key] = dept
+            resolved_by_key: dict[str, Department] = dict(entry_to_dept)
 
-        for item in to_update:
-            dept: Department = item["dept"]
-            entry: LdapOuEntry = item["entry"]
-            new_uid: str | None = item["new_uid"]
-            update_fields: list[str] = []
-            if item["name_changed"]:
-                dept.name = entry.name
-                update_fields.append("name")
-            if item["dn_changed"]:
-                dept.ldap_dn = entry.dn
-                update_fields.append("ldap_dn")
-            if item["uid_changed"]:
-                dept.ldap_uid = new_uid
-                update_fields.append("ldap_uid")
-            if update_fields:
-                update_fields.append("updated_at")
-                dept.save(update_fields=update_fields)
+            # Pass 1: 新規作成 & スカラー項目更新（親のリンクは Pass 2 で設定）
+            for entry in to_create:
+                key = dn_match_key(entry.dn)
+                dept = Department.objects.create(
+                    code=None,
+                    name=entry.name,
+                    parent=None,
+                    auth_source=AuthSource.LDAP,
+                    ldap_dn=entry.dn,
+                    ldap_uid=entry.ldap_uid,
+                    is_active=True,
+                )
+                resolved_by_key[key] = dept
 
-        # Pass 2: 親部署（parent）を設定・更新
-        for entry in effective_entries:
-            key = dn_match_key(entry.dn)
-            dept = resolved_by_key[key]
-            parent_key = target_parent_key_by_key[key]
-            parent_dept = resolved_by_key.get(parent_key) if parent_key else None
-            target_parent_id = parent_dept.pk if parent_dept else None
-            if dept.parent_id != target_parent_id:
-                dept.parent = parent_dept
-                dept.save(update_fields=["parent", "updated_at"])
+            for item in to_update:
+                dept: Department = item["dept"]
+                entry: LdapOuEntry = item["entry"]
+                new_uid: str | None = item["new_uid"]
+                update_fields: list[str] = []
+                if item["name_changed"]:
+                    dept.name = entry.name
+                    update_fields.append("name")
+                if item["dn_changed"]:
+                    dept.ldap_dn = entry.dn
+                    update_fields.append("ldap_dn")
+                if item["uid_changed"]:
+                    dept.ldap_uid = new_uid
+                    update_fields.append("ldap_uid")
+                if update_fields:
+                    update_fields.append("updated_at")
+                    dept.save(update_fields=update_fields)
+
+            # Pass 2: 親部署（parent）を設定・更新
+            for entry in effective_entries:
+                key = dn_match_key(entry.dn)
+                dept = resolved_by_key[key]
+                parent_key = target_parent_key_by_key[key]
+                parent_dept = resolved_by_key.get(parent_key) if parent_key else None
+                target_parent_id = parent_dept.pk if parent_dept else None
+                if dept.parent_id != target_parent_id:
+                    dept.parent = parent_dept
+                    dept.save(update_fields=["parent", "updated_at"])
 
     return result
 
@@ -873,14 +879,21 @@ def run_ldap_ou_import(
     )
     read_fn = fetcher or fetch_ldap_ous
 
+    from permissions.services import AccessListService
+
     try:
         ous = read_fn(resolved_base, page_size=page_size)
-        result = sync_ldap_departments(
-            ous,
-            resolved_excluded,
-            dry_run=dry_run,
-            search_base=resolved_base,
-        )
+        with AccessListService.defer_rebuild(
+            non_blocking=True,
+            suppress_only=dry_run,
+            source="ldap_ou_import",
+        ):
+            result = sync_ldap_departments(
+                ous,
+                resolved_excluded,
+                dry_run=dry_run,
+                search_base=resolved_base,
+            )
     except Exception as exc:
         if not dry_run:
             ActionLog.record(

@@ -322,11 +322,14 @@ def sync_ldap_user(user, ldap_user_info):
     user.first_name = _extract_attr_str(attrs, "givenName") or ""
     user.last_name = _extract_attr_str(attrs, "sn") or ""
 
-    dept_resolution = resolve_ldap_user_department(user, dn=dn, attrs=attrs)
-    if dept_resolution.should_update:
-        user.department = dept_resolution.department
+    from permissions.services import AccessListService
 
-    user.save()
+    with AccessListService.defer_rebuild(non_blocking=True, source="ldap_login"):
+        dept_resolution = resolve_ldap_user_department(user, dn=dn, attrs=attrs)
+        if dept_resolution.should_update:
+            user.department = dept_resolution.department
+
+        user.save()
 
 
 def sync_ldap_department(ldap_user_info):

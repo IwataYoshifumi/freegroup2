@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import logging
+import threading
 from typing import Iterable
 import uuid
 
@@ -17,7 +19,17 @@ from .models import AccessList, AccessListUserRole, ACLEntry, AclPermissionLevel
 
 logger = logging.getLogger(__name__)
 
+ACL_REBUILD_FAILED_ACTION = "acl_rebuild_failed"
 _VALID_ROLE_VALUES = frozenset({choice.value for choice in AclRole})
+_acl_rebuild_state = threading.local()
+
+
+def _get_rebuild_stack() -> list[dict]:
+    stack = getattr(_acl_rebuild_state, "stack", None)
+    if stack is None:
+        stack = []
+        _acl_rebuild_state.stack = stack
+    return stack
 
 
 @dataclass
@@ -374,6 +386,178 @@ class AccessListService:
     def rebuild_for_user_status_change(cls, user: CustomUser) -> None:
         """ユーザーの有効状態変更時に影響 ACL を重複排除・ID 昇順で再計算する（§6.2）。"""
         cls.rebuild_for_access_list_ids(cls.get_acl_ids_for_user_status_change(user))
+
+    @classmethod
+    @contextmanager
+    def defer_rebuild(
+        cls,
+        *,
+        non_blocking: bool = False,
+        suppress_only: bool = False,
+        source: str = "signal",
+    ):
+        """再計算をまとめて 1 回に集約するコンテキストマネージャ（§6.4 / §6.5）。
+
+        ネストされた場合は内側の対象 ACL ID を外側のフレームへ統合し、
+        最外フレームの正常終了時に重複排除・ID 昇順で 1 回ずつ再計算する。
+        """
+        stack = _get_rebuild_stack()
+        frame = {
+            "pending_ids": set(),
+            "non_blocking": non_blocking,
+            "suppress_only": suppress_only,
+            "source": source,
+        }
+        stack.append(frame)
+        try:
+            yield frame
+        except Exception:
+            # 例外発生時はこのフレームで集めた未確定の再計算対象を破棄する
+            stack.pop()
+            raise
+        else:
+            stack.pop()
+            if frame["suppress_only"] or not frame["pending_ids"]:
+                return
+            if stack:
+                stack[-1]["pending_ids"].update(frame["pending_ids"])
+                return
+            if frame["non_blocking"]:
+                cls._rebuild_access_list_ids_non_blocking(
+                    frame["pending_ids"],
+                    source=frame["source"],
+                )
+            else:
+                cls.rebuild_for_access_list_ids(frame["pending_ids"])
+
+    @classmethod
+    def handle_signal_acl_ids(
+        cls,
+        access_list_ids: Iterable[AccessList | uuid.UUID | str],
+    ) -> None:
+        """シグナル等から通知された ACL ID 群を、即時またはまとめ実行へ振り分ける。"""
+        normalized = {_to_acl_uuid(item) for item in access_list_ids if item is not None}
+        if not normalized:
+            return
+        stack = _get_rebuild_stack()
+        if stack:
+            stack[-1]["pending_ids"].update(normalized)
+            return
+        cls.rebuild_for_access_list_ids(normalized)
+
+    @classmethod
+    def _rebuild_access_list_ids_non_blocking(
+        cls,
+        access_list_ids: Iterable[AccessList | uuid.UUID | str],
+        *,
+        source: str,
+    ) -> list[dict]:
+        """処理を止めずに ID 昇順で再計算し、失敗分のみ ActionLog 記録・管理者通知を行う（§6.5）。"""
+        sorted_ids = sorted({_to_acl_uuid(item) for item in access_list_ids})
+        if not sorted_ids:
+            return []
+
+        acl_names = dict(
+            AccessList.objects.filter(pk__in=sorted_ids).values_list("id", "name")
+        )
+        failed: list[dict] = []
+        for acl_id in sorted_ids:
+            try:
+                cls.rebuild_for_access_list_id(acl_id)
+            except Exception as exc:
+                acl_name = acl_names.get(acl_id, "")
+                logger.exception(
+                    "ACL 自動再計算に失敗しました (source=%s, access_list_id=%s (%s))",
+                    source,
+                    acl_id,
+                    acl_name,
+                )
+                failed.append(
+                    {
+                        "access_list_id": acl_id,
+                        "access_list_name": acl_name,
+                        "error": str(exc),
+                    }
+                )
+
+        if failed:
+            cls._record_and_notify_rebuild_failures(failed, source=source)
+
+        return failed
+
+    @classmethod
+    def _record_and_notify_rebuild_failures(
+        cls,
+        failed: list[dict],
+        *,
+        source: str,
+    ) -> None:
+        """失敗した ACL を ActionLog に記録し、1-3b の仕組みで管理者へ通知する（ロールバック外）。"""
+        from actionlogs.models import ActionLog
+        from accounts.login_security.notifications import (
+            _format_jst,
+            notify_acl_rebuild_failure,
+        )
+
+        failed_ids = [item["access_list_id"] for item in failed]
+        acl_by_id = {
+            acl.pk: acl for acl in AccessList.objects.filter(pk__in=failed_ids)
+        }
+
+        for item in failed:
+            acl_id = item["access_list_id"]
+            acl_name = item["access_list_name"] or str(acl_id)
+            error_msg = item["error"]
+            try:
+                ActionLog.record(
+                    None,
+                    ACL_REBUILD_FAILED_ACTION,
+                    content_object=acl_by_id.get(acl_id),
+                    object_repr=acl_name,
+                    data={
+                        "status": "failed",
+                        "success": False,
+                        "access_list_id": str(acl_id),
+                        "access_list_name": item["access_list_name"],
+                        "source": source,
+                        "error": error_msg,
+                    },
+                    note=f"[{source}] ACL再計算失敗: {acl_name} ({error_msg})",
+                )
+            except Exception:
+                logger.exception(
+                    "ACL 再計算失敗の ActionLog 記録に失敗しました: access_list_id=%s",
+                    acl_id,
+                )
+
+        lines = [
+            "管理者各位",
+            "",
+            "アクセスリストの権限自動再計算で失敗が発生しました。",
+            f"・発生日時: {_format_jst()}",
+            f"・処理経路: {source}",
+            f"・失敗件数: {len(failed)}件",
+            "",
+            "【失敗したアクセスリスト】",
+        ]
+        for item in failed:
+            name_label = item["access_list_name"] or "（名称不明）"
+            lines.append(
+                f"  - {name_label} (ID={item['access_list_id']}): {item['error']}"
+            )
+        lines.extend(
+            [
+                "",
+                "該当のアクセスリストは夜間バッチ（rebuild_all_access_lists）等で再計算してください。",
+            ]
+        )
+        try:
+            notify_acl_rebuild_failure(
+                subject="【FreeGroup2】アクセスリスト権限再計算失敗通知",
+                body="\n".join(lines) + "\n",
+            )
+        except Exception:
+            logger.exception("ACL 再計算失敗の管理者通知予約に失敗しました (source=%s)", source)
 
     @classmethod
     def rebuild_all_access_lists(cls) -> RebuildAllResult:
