@@ -170,7 +170,9 @@ class AclAutoRebuildSignalsTests(TestCase):
         self.assertEqual(_role_map(acl_mid)[u_new.pk], AclRole.VIEWER)
 
         # 3. 個人ACL と UserGroup にも追加してから退職（retire_user / is_active=False）
+        #    ※ 2-1c により最後の管理者は退職拒否されるため、別管理者を1名残して検証する
         _entry_for(acl_user, 1, AclPermissionLevel.ADMIN, u_new)
+        _entry_for(acl_user, 2, AclPermissionLevel.ADMIN, self.owner)
         ug = UserGroup.objects.create(name="G1", created_by=self.owner, access_list=acl_mid)
         ug.members.add(u_new)
         self.assertEqual(_role_map(acl_user)[u_new.pk], AclRole.ADMIN)
@@ -256,10 +258,11 @@ class AclAutoRebuildSignalsTests(TestCase):
         self.assertEqual(_role_map(acl_1), {})
         self.assertEqual(_role_map(acl_2), {})
 
-        # UserGroup 削除 → ACLEntry が消えて再計算される
+        # UserGroup 削除（検証を迂回したフォールバック経路）→ ACLEntry が消えて再計算される
         ug1.members.add(self.u2)
         self.assertEqual(_role_map(acl_1), {self.u2.pk: AclRole.EDITOR})
-        ug1.delete()
+        with patch.object(AccessListService, "validate_user_group_deletion", return_value=None):
+            ug1.delete()
         self.assertFalse(ACLEntry.objects.filter(target_object_id=str(ug1.pk)).exists())
         self.assertEqual(_role_map(acl_1), {})
 
@@ -311,21 +314,23 @@ class AclAutoRebuildSignalsTests(TestCase):
             dept_leaf.save()
         self.assertEqual(set(recalculated), {acl_hq.pk, acl_new.pk, acl_team.pk})
 
-        # 3. 直接対象でなく親に権限がある部署 dept_leaf を削除 → 所属が空になる u_leaf の権限が残らない
+        # 3. 直接対象でなく親に権限がある部署 dept_leaf を削除（検証を迂回したフォールバック経路）→ 所属が空になる u_leaf の権限が残らない
         dept_leaf_id = dept_leaf.pk
-        dept_leaf.delete()
+        with patch.object(AccessListService, "validate_department_deletion", return_value=None):
+            dept_leaf.delete()
         u_leaf.refresh_from_db()
         self.assertIsNone(u_leaf.department)
         self.assertNotIn(u_leaf.pk, _role_map(acl_team))
         self.assertNotIn(u_leaf.pk, _role_map(acl_new))
         self.assertNotIn(u_leaf.pk, _role_map(acl_hq))
 
-        # 4. 直接 ACL 行に指定されている dept_team を削除 → 対象 ACLEntry も消えて再計算
+        # 4. 直接 ACL 行に指定されている dept_team を削除（検証を迂回したフォールバック経路）→ 対象 ACLEntry も消えて再計算
         u_direct = CustomUser.objects.create_user(
             username="u_direct_dept", password="x", department=dept_team, is_active=True
         )
         self.assertEqual(_role_map(acl_team)[u_direct.pk], AclRole.EDITOR)
-        dept_team.delete()
+        with patch.object(AccessListService, "validate_department_deletion", return_value=None):
+            dept_team.delete()
         u_direct.refresh_from_db()
         self.assertIsNone(u_direct.department)
         self.assertFalse(
@@ -722,8 +727,7 @@ class LdapBatchRebuildAndFailureTests(TestCase):
         fail_logs3 = ActionLog.objects.filter(action=ACL_REBUILD_FAILED_ACTION)
         self.assertEqual(fail_logs3.count(), 1)
         self.assertEqual(fail_logs3.first().data["source"], "ldap_ou_import")
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("アクセスリスト権限再計算失敗通知", mail.outbox[0].subject)
+        self.assertTrue(any("アクセスリスト権限再計算失敗通知" in m.subject for m in mail.outbox))
 
         # 差出人未設定（DEFAULT_FROM_EMAIL=""）でも失敗せず処理継続すること
         mail.outbox.clear()

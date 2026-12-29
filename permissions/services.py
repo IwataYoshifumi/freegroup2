@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -11,17 +12,94 @@ from typing import Iterable
 import uuid
 
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from accounts.models import CustomUser, Department, UserGroup
 
-from .models import AccessList, AccessListUserRole, ACLEntry, AclPermissionLevel, AclRole
+from .models import (
+    ALLOWED_ACL_TARGET_MODELS,
+    AccessList,
+    AccessListUserRole,
+    ACLEntry,
+    AclPermissionLevel,
+    AclRole,
+)
 
 logger = logging.getLogger(__name__)
 
 ACL_REBUILD_FAILED_ACTION = "acl_rebuild_failed"
+ACL_ANOMALY_ALERT_ACTION = "acl_anomaly_detected"
+
+INITIAL_ADMIN_GROUP_ACL_NAME = "管理者用グループのACL"
+INITIAL_ADMIN_GROUP_NAME = "管理者用グループ"
+INITIAL_DEFAULT_ACL_NAME = "デフォルトアクセスリスト"
+
 _VALID_ROLE_VALUES = frozenset({choice.value for choice in AclRole})
 _acl_rebuild_state = threading.local()
+
+
+class SelfAdminLossConfirmationRequired(ValidationError):
+    """保存の結果、操作者本人が管理者でなくなる場合の確認要求例外（§4.2.1）。"""
+
+
+@dataclass
+class AccessListPreviewResult:
+    """ACL 保存前の試算結果（§4.2.1）。"""
+
+    effective_admin_user_ids: set[int] = field(default_factory=set)
+    was_operator_admin: bool = False
+    is_operator_admin: bool = False
+    operator_lost_admin: bool = False
+
+
+@dataclass
+class AccessListSaveResult:
+    """ACL 作成・保存の結果。"""
+
+    access_list: AccessList
+    entries: list[ACLEntry] = field(default_factory=list)
+    was_operator_admin: bool = False
+    is_operator_admin: bool = False
+    operator_lost_admin: bool = False
+
+
+@dataclass
+class InitialAclSetupResult:
+    """初期設定コマンド（§9.1 (a)〜(c)）の実行結果。"""
+
+    admin_group_acl: AccessList
+    admin_group: UserGroup
+    default_acl: AccessList
+    created_group_acl: bool = False
+    created_group: bool = False
+    created_default_acl: bool = False
+
+
+@dataclass
+class AclAnomalyDetectionResult:
+    """ACL 整合性検出結果（§4.2.1 / §6.3）。"""
+
+    zero_effective_admins: list[dict] = field(default_factory=list)
+    no_changeable_admins: list[dict] = field(default_factory=list)
+
+    @property
+    def has_anomalies(self) -> bool:
+        return bool(self.zero_effective_admins or self.no_changeable_admins)
+
+
+@dataclass
+class NightlyAclMaintenanceResult:
+    """夜間処理（LDAP 読み込み → 全 ACL 再計算 → 検出と通知）の統合結果（§6.6）。"""
+
+    ldap_result: object | None = None
+    ldap_error: str = ""
+    rebuild_result: RebuildAllResult = field(default_factory=lambda: RebuildAllResult())
+    anomaly_result: AclAnomalyDetectionResult = field(
+        default_factory=lambda: AclAnomalyDetectionResult()
+    )
+    mail_sent: bool = False
 
 
 def _get_rebuild_stack() -> list[dict]:
@@ -257,88 +335,11 @@ class AccessListService:
                 )
             )
             cts = cls._target_content_types()
-            user_ct_id = cts["user"].pk
-            dept_ct_id = cts["department"].pk
-            ug_ct_id = cts["user_group"].pk
-
-            # 有効ユーザーを 1 クエリで読み込み、所属部署ごとに索引化（無効ユーザーは除外）
-            active_user_ids: set[int] = set()
-            ordered_active_user_ids: list[int] = []
-            users_by_dept_id: dict[int, list[int]] = {}
-            for uid, dept_id in CustomUser.objects.filter(is_active=True).values_list(
-                "id", "department_id"
-            ):
-                active_user_ids.add(uid)
-                ordered_active_user_ids.append(uid)
-                if dept_id is not None:
-                    users_by_dept_id.setdefault(dept_id, []).append(uid)
-
-            # 部署エントリが存在する場合のみ部署ツリーを読み込む（descendants() は使わない）
-            has_dept_entry = any(
-                not e.is_all_users and e.target_content_type_id == dept_ct_id
-                for e in entries
+            resolved_levels = cls._evaluate_entries_roles(
+                entries,
+                cts=cts,
+                dept_tree=dept_tree,
             )
-            parent_by_id: dict[int, int | None] = {}
-            children_by_parent: dict[int, list[int]] = {}
-            if has_dept_entry:
-                parent_by_id, children_by_parent = (
-                    dept_tree if dept_tree is not None else _load_department_tree()
-                )
-
-            # UserGroup エントリがある場合は有効メンバーを 1 クエリで一括取得
-            ug_uuids = []
-            for e in entries:
-                if not e.is_all_users and e.target_content_type_id == ug_ct_id:
-                    parsed_ug = _parse_uuid_id(e.target_object_id)
-                    if parsed_ug is not None:
-                        ug_uuids.append(parsed_ug)
-
-            members_by_ug_id: dict[uuid.UUID, list[int]] = {}
-            if ug_uuids:
-                through_model = UserGroup.members.through
-                for ug_id, member_uid in through_model.objects.filter(
-                    usergroup_id__in=ug_uuids,
-                    customuser__is_active=True,
-                ).values_list("usergroup_id", "customuser_id"):
-                    members_by_ug_id.setdefault(ug_id, []).append(member_uid)
-
-            # 並び順昇順・先勝ちでユーザーごとの権限レベルを評価（§5.1）
-            resolved_levels: dict[int, str] = {}
-            for entry in entries:
-                if entry.is_all_users:
-                    target_uids: Iterable[int] = ordered_active_user_ids
-                elif entry.target_content_type_id == user_ct_id:
-                    parsed_uid = _parse_int_id(entry.target_object_id)
-                    if parsed_uid is not None and parsed_uid in active_user_ids:
-                        target_uids = (parsed_uid,)
-                    else:
-                        target_uids = ()
-                elif entry.target_content_type_id == dept_ct_id:
-                    parsed_dept_id = _parse_int_id(entry.target_object_id)
-                    if parsed_dept_id is None:
-                        target_uids = ()
-                    else:
-                        dept_ids = _collect_descendant_dept_ids(
-                            parsed_dept_id,
-                            parent_by_id,
-                            children_by_parent,
-                        )
-                        uids_from_dept: list[int] = []
-                        for d_id in dept_ids:
-                            uids_from_dept.extend(users_by_dept_id.get(d_id, ()))
-                        target_uids = uids_from_dept
-                elif entry.target_content_type_id == ug_ct_id:
-                    parsed_ug = _parse_uuid_id(entry.target_object_id)
-                    if parsed_ug is None:
-                        target_uids = ()
-                    else:
-                        target_uids = members_by_ug_id.get(parsed_ug, ())
-                else:
-                    target_uids = ()
-
-                for uid in target_uids:
-                    if uid not in resolved_levels:
-                        resolved_levels[uid] = entry.permission_level
 
             # 「未設定」は行を作らない（§4.2 / §5.1）。全削除 → 全挿入（§4.3）
             to_insert = [
@@ -354,6 +355,1612 @@ class AccessListService:
             AccessListUserRole.objects.filter(access_list_id=acl.pk).delete()
             if to_insert:
                 AccessListUserRole.objects.bulk_create(to_insert)
+
+    @classmethod
+    def _evaluate_entries_roles(
+        cls,
+        entries: Iterable[ACLEntry],
+        *,
+        cts: dict[str, ContentType] | None = None,
+        dept_tree: tuple[dict[int, int | None], dict[int, list[int]]] | None = None,
+        active_users_override: list[tuple[int, int | None]] | None = None,
+        ug_members_override: dict[uuid.UUID, list[int]] | None = None,
+    ) -> dict[int, str]:
+        """エントリ列からユーザーごとの確定権限レベル辞書を評価する純・準評価エンジン（§5.1）。"""
+        entry_list = list(entries)
+        resolved_cts = cts if cts is not None else cls._target_content_types()
+        user_ct_id = resolved_cts["user"].pk
+        dept_ct_id = resolved_cts["department"].pk
+        ug_ct_id = resolved_cts["user_group"].pk
+
+        # 有効ユーザーと所属部署（無効ユーザー除外）
+        active_user_ids: set[int] = set()
+        ordered_active_user_ids: list[int] = []
+        users_by_dept_id: dict[int, list[int]] = {}
+        user_rows = (
+            active_users_override
+            if active_users_override is not None
+            else CustomUser.objects.filter(is_active=True).values_list("id", "department_id")
+        )
+        for uid, dept_id in user_rows:
+            active_user_ids.add(uid)
+            ordered_active_user_ids.append(uid)
+            if dept_id is not None:
+                users_by_dept_id.setdefault(dept_id, []).append(uid)
+
+        has_dept_entry = any(
+            not e.is_all_users and e.target_content_type_id == dept_ct_id
+            for e in entry_list
+        )
+        parent_by_id: dict[int, int | None] = {}
+        children_by_parent: dict[int, list[int]] = {}
+        if has_dept_entry:
+            parent_by_id, children_by_parent = (
+                dept_tree if dept_tree is not None else _load_department_tree()
+            )
+
+        ug_uuids = []
+        for e in entry_list:
+            if not e.is_all_users and e.target_content_type_id == ug_ct_id:
+                parsed_ug = _parse_uuid_id(e.target_object_id)
+                if parsed_ug is not None:
+                    ug_uuids.append(parsed_ug)
+
+        members_by_ug_id: dict[uuid.UUID, list[int]] = {}
+        if ug_uuids:
+            if ug_members_override is not None:
+                for ug_id in ug_uuids:
+                    members_by_ug_id[ug_id] = [
+                        uid
+                        for uid in ug_members_override.get(ug_id, ())
+                        if uid in active_user_ids
+                    ]
+            else:
+                through_model = UserGroup.members.through
+                for ug_id, member_uid in through_model.objects.filter(
+                    usergroup_id__in=ug_uuids,
+                    customuser__is_active=True,
+                ).values_list("usergroup_id", "customuser_id"):
+                    members_by_ug_id.setdefault(ug_id, []).append(member_uid)
+
+        resolved_levels: dict[int, str] = {}
+        for entry in entry_list:
+            if entry.is_all_users:
+                target_uids: Iterable[int] = ordered_active_user_ids
+            elif entry.target_content_type_id == user_ct_id:
+                parsed_uid = _parse_int_id(entry.target_object_id)
+                if parsed_uid is not None and parsed_uid in active_user_ids:
+                    target_uids = (parsed_uid,)
+                else:
+                    target_uids = ()
+            elif entry.target_content_type_id == dept_ct_id:
+                parsed_dept_id = _parse_int_id(entry.target_object_id)
+                if parsed_dept_id is None:
+                    target_uids = ()
+                else:
+                    dept_ids = _collect_descendant_dept_ids(
+                        parsed_dept_id,
+                        parent_by_id,
+                        children_by_parent,
+                    )
+                    uids_from_dept: list[int] = []
+                    for d_id in dept_ids:
+                        uids_from_dept.extend(users_by_dept_id.get(d_id, ()))
+                    target_uids = uids_from_dept
+            elif entry.target_content_type_id == ug_ct_id:
+                parsed_ug = _parse_uuid_id(entry.target_object_id)
+                if parsed_ug is None:
+                    target_uids = ()
+                else:
+                    target_uids = members_by_ug_id.get(parsed_ug, ())
+            else:
+                target_uids = ()
+
+            for uid in target_uids:
+                if uid not in resolved_levels:
+                    resolved_levels[uid] = entry.permission_level
+
+        return resolved_levels
+
+    @classmethod
+    def _effective_admin_user_ids(
+        cls,
+        entries: Iterable[ACLEntry],
+        *,
+        cts: dict[str, ContentType] | None = None,
+        dept_tree: tuple[dict[int, int | None], dict[int, list[int]]] | None = None,
+        active_users_override: list[tuple[int, int | None]] | None = None,
+        ug_members_override: dict[uuid.UUID, list[int]] | None = None,
+    ) -> set[int]:
+        resolved = cls._evaluate_entries_roles(
+            entries,
+            cts=cts,
+            dept_tree=dept_tree,
+            active_users_override=active_users_override,
+            ug_members_override=ug_members_override,
+        )
+        return {
+            uid
+            for uid, level in resolved.items()
+            if level == AclRole.ADMIN.value
+        }
+
+    @classmethod
+    def _entry_sort_key(cls, entry: ACLEntry, seq: int) -> tuple:
+        created = getattr(entry, "created_at", None) or datetime.max.replace(tzinfo=timezone.get_current_timezone())
+        eid = str(getattr(entry, "id", None) or uuid.UUID(int=0))
+        return (int(entry.order), created, seq, eid)
+
+    @classmethod
+    def _coerce_entry_objects(
+        cls,
+        access_list: AccessList | None,
+        entries_specs: Iterable[ACLEntry | dict],
+    ) -> list[ACLEntry]:
+        result: list[ACLEntry] = []
+        for spec in entries_specs:
+            if isinstance(spec, ACLEntry):
+                obj = ACLEntry(
+                    id=spec.id or uuid.uuid4(),
+                    access_list=access_list,
+                    order=spec.order,
+                    permission_level=spec.permission_level,
+                    is_all_users=spec.is_all_users,
+                    target_content_type=spec.target_content_type,
+                    target_object_id=spec.target_object_id or "",
+                )
+                if spec.created_at is not None:
+                    obj.created_at = spec.created_at
+                result.append(obj)
+                continue
+
+            if not isinstance(spec, dict):
+                raise ValidationError("エントリの形式が不正です。")
+
+            is_all_users = bool(spec.get("is_all_users", False))
+            target = spec.get("target")
+            target_ct = spec.get("target_content_type")
+            target_oid = spec.get("target_object_id", "")
+
+            if target is not None and not is_all_users:
+                target_ct = ContentType.objects.get_for_model(target.__class__)
+                target_oid = str(target.pk)
+
+            result.append(
+                ACLEntry(
+                    access_list=access_list,
+                    order=spec["order"],
+                    permission_level=spec["permission_level"],
+                    is_all_users=is_all_users,
+                    target_content_type=None if is_all_users else target_ct,
+                    target_object_id="" if is_all_users else str(target_oid or ""),
+                )
+            )
+        return result
+
+    @classmethod
+    def validate_single_entry_fields(cls, entry: ACLEntry) -> None:
+        """1 行の ACLEntry の項目整合性を検証する（§4.2）。"""
+        if entry.order is None or int(entry.order) < 0:
+            raise ValidationError("並び順には 0 以上の整数を指定してください。")
+        if entry.permission_level not in {choice.value for choice in AclPermissionLevel}:
+            raise ValidationError("権限レベルの値が不正です。")
+        if entry.is_all_users:
+            if entry.target_content_type_id is not None or (entry.target_object_id or "") != "":
+                raise ValidationError(
+                    "「全ユーザー」の行では対象種別と対象IDを空にしてください。"
+                )
+            if entry.permission_level == AclPermissionLevel.ADMIN:
+                raise ValidationError(
+                    "「全ユーザー」の行では権限レベルに管理者を選べません。"
+                )
+        else:
+            if entry.target_content_type_id is None or not (entry.target_object_id or "").strip():
+                raise ValidationError(
+                    "「全ユーザー」以外では対象種別と対象IDの両方を指定してください。"
+                )
+            ct = entry.target_content_type
+            if (ct.app_label, ct.model) not in ALLOWED_ACL_TARGET_MODELS:
+                raise ValidationError(
+                    "対象の種類はユーザー、部署、UserGroup のいずれかを指定してください。"
+                )
+
+    @classmethod
+    def validate_entries_structure(
+        cls,
+        entries: Iterable[ACLEntry],
+        *,
+        created_by: CustomUser | None = None,
+        require_creator_first: bool = False,
+        user_group_ids_using_this_acl: Iterable[uuid.UUID] = (),
+        cts: dict[str, ContentType] | None = None,
+        dept_tree: tuple[dict[int, int | None], dict[int, list[int]]] | None = None,
+        active_users_override: list[tuple[int, int | None]] | None = None,
+        ug_members_override: dict[uuid.UUID, list[int]] | None = None,
+    ) -> set[int]:
+        """ACL エントリ全体の業務ルール（§4.2.1 / §4.4）を検証し、実効管理者ID集合を返す。"""
+        raw_list = list(entries)
+        if not raw_list:
+            raise ValidationError("空のアクセスリストは保存できません（1行以上必要です）。")
+
+        seen_all_users = False
+        seen_orders: set[int] = set()
+        seen_targets: set[tuple[int, str]] = set()
+        for entry in raw_list:
+            cls.validate_single_entry_fields(entry)
+            if entry.order in seen_orders:
+                raise ValidationError(
+                    f"並び順 {entry.order} が重複しています（同順位は指定できません）。"
+                )
+            seen_orders.add(entry.order)
+            if entry.is_all_users:
+                if seen_all_users:
+                    raise ValidationError("「全ユーザー」の行は 1 つのアクセスリストに 1 行までです。")
+                seen_all_users = True
+            else:
+                key = (entry.target_content_type_id, entry.target_object_id)
+                if key in seen_targets:
+                    raise ValidationError("同じ対象を重複して登録することはできません。")
+                seen_targets.add(key)
+
+        sorted_entries = [
+            e
+            for _, e in sorted(
+                enumerate(raw_list),
+                key=lambda pair: cls._entry_sort_key(pair[1], pair[0]),
+            )
+        ]
+
+        # 管理者の行を先頭にまとめる（§4.2.1）
+        if sorted_entries[0].permission_level != AclPermissionLevel.ADMIN:
+            raise ValidationError(
+                "管理者の行を先頭にまとめてください（1行目は管理者である必要があります）。"
+            )
+        seen_non_admin = False
+        max_admin_order: int | None = None
+        min_non_admin_order: int | None = None
+        for entry in sorted_entries:
+            is_admin = entry.permission_level == AclPermissionLevel.ADMIN
+            if is_admin:
+                if seen_non_admin:
+                    raise ValidationError(
+                        "管理者の行を先頭にまとめてください（編集者・閲覧者・未設定より後ろに置けません）。"
+                    )
+                max_admin_order = (
+                    entry.order if max_admin_order is None else max(max_admin_order, entry.order)
+                )
+            else:
+                seen_non_admin = True
+                min_non_admin_order = (
+                    entry.order
+                    if min_non_admin_order is None
+                    else min(min_non_admin_order, entry.order)
+                )
+        if (
+            max_admin_order is not None
+            and min_non_admin_order is not None
+            and max_admin_order >= min_non_admin_order
+        ):
+            raise ValidationError(
+                "管理者の行と他の権限レベルの行に同じ並び順は指定できません（管理者を先頭にしてください）。"
+            )
+
+        resolved_cts = cts if cts is not None else cls._target_content_types()
+        if require_creator_first:
+            if created_by is None:
+                raise ValidationError("作成者が指定されていません。")
+            first = sorted_entries[0]
+            user_ct_id = resolved_cts["user"].pk
+            if (
+                first.is_all_users
+                or first.target_content_type_id != user_ct_id
+                or first.target_object_id != str(created_by.pk)
+                or first.permission_level != AclPermissionLevel.ADMIN
+            ):
+                raise ValidationError("作成時は作成者を 1 行目の管理者として設定してください。")
+
+        effective_admins = cls._effective_admin_user_ids(
+            sorted_entries,
+            cts=resolved_cts,
+            dept_tree=dept_tree,
+            active_users_override=active_users_override,
+            ug_members_override=ug_members_override,
+        )
+        if not effective_admins:
+            raise ValidationError(
+                "実効の管理者が 1 人以上必要です（空の部署やメンバーが 0 人のグループだけでは管理者にできません）。"
+            )
+
+        # UserGroup 自身の ACL では、そのグループ自身を除く管理者が 1 人以上必須（§4.2.1 / §4.4）
+        ug_ct_id = resolved_cts["user_group"].pk
+        for ug_id in user_group_ids_using_this_acl:
+            ug_str = str(ug_id)
+            other_entries = [
+                e
+                for e in sorted_entries
+                if not (
+                    not e.is_all_users
+                    and e.target_content_type_id == ug_ct_id
+                    and e.target_object_id == ug_str
+                )
+            ]
+            external_admins = cls._effective_admin_user_ids(
+                other_entries,
+                cts=resolved_cts,
+                dept_tree=dept_tree,
+                active_users_override=active_users_override,
+                ug_members_override=ug_members_override,
+            )
+            if not external_admins:
+                raise ValidationError(
+                    "ユーザーグループ自身のアクセスリストには、そのグループ以外の管理者が 1 人以上残る必要があります。"
+                )
+
+        return effective_admins
+
+    # ------------------------------------------------------------------
+    # ACL / ACLEntry 保存・削除サービス（§4.2.1）
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def create_access_list(
+        cls,
+        *,
+        name: str,
+        created_by: CustomUser,
+        description: str = "",
+        entries: Iterable[ACLEntry | dict] | None = None,
+    ) -> AccessListSaveResult:
+        """新規 AccessList と初期エントリを同一トランザクションで検証・保存する（§4.2.1）。"""
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValidationError("アクセスリスト名を入力してください。")
+
+        with transaction.atomic():
+            acl = AccessList.objects.create(
+                name=clean_name,
+                description=description or "",
+                created_by=created_by,
+            )
+            locked_acl = AccessList.objects.select_for_update(of=("self",)).get(pk=acl.pk)
+            if entries is None:
+                entry_specs: Iterable[ACLEntry | dict] = [
+                    {
+                        "order": 1,
+                        "permission_level": AclPermissionLevel.ADMIN,
+                        "target": created_by,
+                    }
+                ]
+            else:
+                entry_specs = list(entries)
+
+            coerced = cls._coerce_entry_objects(locked_acl, entry_specs)
+            after_admins = cls.validate_entries_structure(
+                coerced,
+                created_by=created_by,
+                require_creator_first=True,
+            )
+
+            with cls.defer_rebuild(non_blocking=False):
+                created_entries = []
+                for entry in coerced:
+                    entry.access_list = locked_acl
+                    entry.save()
+                    created_entries.append(entry)
+                cls.handle_signal_acl_ids([locked_acl.pk])
+
+            is_op_admin = created_by.pk in after_admins
+            return AccessListSaveResult(
+                access_list=locked_acl,
+                entries=created_entries,
+                was_operator_admin=False,
+                is_operator_admin=is_op_admin,
+                operator_lost_admin=False,
+            )
+
+    @classmethod
+    def preview_access_list_save(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        entries: Iterable[ACLEntry | dict],
+        *,
+        operator: CustomUser | None = None,
+    ) -> AccessListPreviewResult:
+        """保存前の検証と、操作者が管理者から外れるかの試算を行う（DB 書込なし）。"""
+        acl_uuid = _to_acl_uuid(access_list_or_id)
+        acl = AccessList.objects.get(pk=acl_uuid)
+        existing_entries = list(ACLEntry.objects.filter(access_list_id=acl.pk))
+        before_admins = cls._effective_admin_user_ids(existing_entries)
+        ug_ids = list(UserGroup.objects.filter(access_list_id=acl.pk).values_list("id", flat=True))
+        coerced = cls._coerce_entry_objects(acl, entries)
+        after_admins = cls.validate_entries_structure(
+            coerced,
+            user_group_ids_using_this_acl=ug_ids,
+        )
+        was_op = bool(operator is not None and operator.pk in before_admins)
+        is_op = bool(operator is not None and operator.pk in after_admins)
+        return AccessListPreviewResult(
+            effective_admin_user_ids=after_admins,
+            was_operator_admin=was_op,
+            is_operator_admin=is_op,
+            operator_lost_admin=was_op and not is_op,
+        )
+
+    @classmethod
+    def save_access_list(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        entries: Iterable[ACLEntry | dict],
+        operator: CustomUser | None = None,
+        confirm_self_demote: bool = True,
+    ) -> AccessListSaveResult:
+        """既存 AccessList とエントリ群をロック下で検証・保存・再計算する（§4.2.1）。"""
+        acl_uuid = _to_acl_uuid(access_list_or_id)
+
+        with transaction.atomic():
+            acl = AccessList.objects.select_for_update(of=("self",)).get(pk=acl_uuid)
+            existing_entries = list(ACLEntry.objects.filter(access_list_id=acl.pk))
+            before_admins = cls._effective_admin_user_ids(existing_entries)
+            ug_ids = list(
+                UserGroup.objects.filter(access_list_id=acl.pk).values_list("id", flat=True)
+            )
+
+            coerced = cls._coerce_entry_objects(acl, entries)
+            after_admins = cls.validate_entries_structure(
+                coerced,
+                user_group_ids_using_this_acl=ug_ids,
+            )
+
+            was_op = bool(operator is not None and operator.pk in before_admins)
+            is_op = bool(operator is not None and operator.pk in after_admins)
+            lost_admin = was_op and not is_op
+            if lost_admin and not confirm_self_demote:
+                raise SelfAdminLossConfirmationRequired(
+                    "操作の結果、あなた自身がこのアクセスリストの管理者でなくなります。確認してください。"
+                )
+
+            with cls.defer_rebuild(non_blocking=False):
+                update_fields = []
+                if name is not None:
+                    clean_name = name.strip()
+                    if not clean_name:
+                        raise ValidationError("アクセスリスト名を入力してください。")
+                    acl.name = clean_name
+                    update_fields.append("name")
+                if description is not None:
+                    acl.description = description
+                    update_fields.append("description")
+                if update_fields:
+                    update_fields.append("updated_at")
+                    acl.save(update_fields=update_fields)
+
+                ACLEntry.objects.filter(access_list_id=acl.pk).delete()
+                saved_entries = []
+                for entry in coerced:
+                    entry.access_list = acl
+                    entry.save()
+                    saved_entries.append(entry)
+                cls.handle_signal_acl_ids([acl.pk])
+
+            return AccessListSaveResult(
+                access_list=acl,
+                entries=saved_entries,
+                was_operator_admin=was_op,
+                is_operator_admin=is_op,
+                operator_lost_admin=lost_admin,
+            )
+
+    @classmethod
+    def save_acl_entry(
+        cls,
+        entry: ACLEntry,
+        *,
+        operator: CustomUser | None = None,
+        confirm_self_demote: bool = True,
+    ) -> AccessListSaveResult:
+        """単一 ACLEntry の追加・更新をロック下で検証・保存・再計算する（§4.2.1）。"""
+        if entry.access_list_id is None:
+            raise ValidationError("アクセスリストが指定されていません。")
+
+        with transaction.atomic():
+            acl = AccessList.objects.select_for_update(of=("self",)).get(
+                pk=entry.access_list_id
+            )
+            existing = list(ACLEntry.objects.filter(access_list_id=acl.pk))
+            before_admins = cls._effective_admin_user_ids(existing)
+            ug_ids = list(
+                UserGroup.objects.filter(access_list_id=acl.pk).values_list("id", flat=True)
+            )
+            proposed = [e for e in existing if e.pk != entry.pk] + [entry]
+            after_admins = cls.validate_entries_structure(
+                proposed,
+                user_group_ids_using_this_acl=ug_ids,
+            )
+
+            was_op = bool(operator is not None and operator.pk in before_admins)
+            is_op = bool(operator is not None and operator.pk in after_admins)
+            lost_admin = was_op and not is_op
+            if lost_admin and not confirm_self_demote:
+                raise SelfAdminLossConfirmationRequired(
+                    "操作の結果、あなた自身がこのアクセスリストの管理者でなくなります。確認してください。"
+                )
+
+            with cls.defer_rebuild(non_blocking=False):
+                entry.save()
+                cls.handle_signal_acl_ids([acl.pk])
+
+            return AccessListSaveResult(
+                access_list=acl,
+                entries=list(ACLEntry.objects.filter(access_list_id=acl.pk)),
+                was_operator_admin=was_op,
+                is_operator_admin=is_op,
+                operator_lost_admin=lost_admin,
+            )
+
+    @classmethod
+    def delete_acl_entry(
+        cls,
+        entry_or_id: ACLEntry | uuid.UUID | str,
+        *,
+        operator: CustomUser | None = None,
+        confirm_self_demote: bool = True,
+    ) -> AccessListSaveResult:
+        """単一 ACLEntry の削除をロック下で検証・実行する（最後の管理者の削除は拒否）。"""
+        entry_id = entry_or_id.pk if isinstance(entry_or_id, ACLEntry) else _parse_uuid_id(entry_or_id)
+        if entry_id is None:
+            raise ValidationError("不正な ACLEntry ID です。")
+
+        with transaction.atomic():
+            target_entry = ACLEntry.objects.get(pk=entry_id)
+            acl = AccessList.objects.select_for_update(of=("self",)).get(
+                pk=target_entry.access_list_id
+            )
+            existing = list(ACLEntry.objects.filter(access_list_id=acl.pk))
+            before_admins = cls._effective_admin_user_ids(existing)
+            ug_ids = list(
+                UserGroup.objects.filter(access_list_id=acl.pk).values_list("id", flat=True)
+            )
+            remaining = [e for e in existing if e.pk != target_entry.pk]
+            after_admins = cls.validate_entries_structure(
+                remaining,
+                user_group_ids_using_this_acl=ug_ids,
+            )
+
+            was_op = bool(operator is not None and operator.pk in before_admins)
+            is_op = bool(operator is not None and operator.pk in after_admins)
+            lost_admin = was_op and not is_op
+            if lost_admin and not confirm_self_demote:
+                raise SelfAdminLossConfirmationRequired(
+                    "操作の結果、あなた自身がこのアクセスリストの管理者でなくなります。確認してください。"
+                )
+
+            with cls.defer_rebuild(non_blocking=False):
+                target_entry.delete()
+                cls.handle_signal_acl_ids([acl.pk])
+
+            return AccessListSaveResult(
+                access_list=acl,
+                entries=remaining,
+                was_operator_admin=was_op,
+                is_operator_admin=is_op,
+                operator_lost_admin=lost_admin,
+            )
+
+    # ------------------------------------------------------------------
+    # 最後の管理者保護・部署変更試算・削除拒否（§4.2.1 / §4.4 / §4.19）
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def _format_zero_admin_error(
+        cls,
+        action_label: str,
+        zero_acls: list[AccessList],
+        *,
+        operator: CustomUser | None = None,
+    ) -> str:
+        if operator is None:
+            names = "、".join(acl.name for acl in zero_acls)
+            return (
+                f"{action_label}できません。次のアクセスリストの実効管理者が 0 人になります: {names}"
+            )
+
+        if operator.is_superuser:
+            viewable_names = [acl.name for acl in zero_acls]
+            hidden_count = 0
+        else:
+            viewable_ids = set(
+                AccessListUserRole.objects.filter(
+                    user=operator,
+                    access_list_id__in=[acl.pk for acl in zero_acls],
+                ).values_list("access_list_id", flat=True)
+            )
+            viewable_names = [acl.name for acl in zero_acls if acl.pk in viewable_ids]
+            hidden_count = len(zero_acls) - len(viewable_names)
+
+        parts = list(viewable_names)
+        if hidden_count > 0:
+            parts.append(f"閲覧権限のないACL {hidden_count}件")
+        detail = "、".join(parts)
+        return (
+            f"{action_label}できません。次のアクセスリストの実効管理者が 0 人になります: {detail}"
+        )
+
+    @classmethod
+    def _check_zero_admin_after_simulation(
+        cls,
+        candidate_acl_ids: Iterable[uuid.UUID],
+        *,
+        action_label: str,
+        operator: CustomUser | None = None,
+        dept_tree_after: tuple[dict[int, int | None], dict[int, list[int]]] | None = None,
+        active_users_after: list[tuple[int, int | None]] | None = None,
+        ug_members_after: dict[uuid.UUID, list[int]] | None = None,
+    ) -> None:
+        """候補 ACL を ID 昇順でロックし、変更前後で実効管理者が 0 人になる ACL があれば拒否する。"""
+        sorted_ids = sorted(set(candidate_acl_ids))
+        if not sorted_ids:
+            return
+
+        with transaction.atomic():
+            locked_acls = list(
+                AccessList.objects.select_for_update(of=("self",))
+                .filter(pk__in=sorted_ids)
+                .order_by("id")
+            )
+            if not locked_acls:
+                return
+
+            cts = cls._target_content_types()
+            dept_tree_before = _load_department_tree()
+            active_users_before = list(
+                CustomUser.objects.filter(is_active=True).values_list("id", "department_id")
+            )
+
+            eff_dept_after = dept_tree_after if dept_tree_after is not None else dept_tree_before
+            eff_users_after = (
+                active_users_after if active_users_after is not None else active_users_before
+            )
+
+            ug_ids_by_acl: dict[uuid.UUID, list[uuid.UUID]] = {}
+            for ug_id, acl_id in UserGroup.objects.filter(
+                access_list_id__in=[a.pk for a in locked_acls]
+            ).values_list("id", "access_list_id"):
+                ug_ids_by_acl.setdefault(acl_id, []).append(ug_id)
+
+            ug_ct_id = cts["user_group"].pk
+            zero_acls: list[AccessList] = []
+
+            for acl in locked_acls:
+                entries = list(
+                    ACLEntry.objects.filter(access_list_id=acl.pk).order_by(
+                        "order", "created_at", "id"
+                    )
+                )
+                if not entries:
+                    continue
+                before_admins = cls._effective_admin_user_ids(
+                    entries,
+                    cts=cts,
+                    dept_tree=dept_tree_before,
+                    active_users_override=active_users_before,
+                )
+                after_admins = cls._effective_admin_user_ids(
+                    entries,
+                    cts=cts,
+                    dept_tree=eff_dept_after,
+                    active_users_override=eff_users_after,
+                    ug_members_override=ug_members_after,
+                )
+                if before_admins and not after_admins:
+                    zero_acls.append(acl)
+                    continue
+
+                # UserGroup 自身の ACL ではグループ以外の管理者が 0 人になる場合も拒否
+                for ug_id in ug_ids_by_acl.get(acl.pk, ()):
+                    ug_str = str(ug_id)
+                    ext_entries = [
+                        e
+                        for e in entries
+                        if not (
+                            not e.is_all_users
+                            and e.target_content_type_id == ug_ct_id
+                            and e.target_object_id == ug_str
+                        )
+                    ]
+                    before_ext = cls._effective_admin_user_ids(
+                        ext_entries,
+                        cts=cts,
+                        dept_tree=dept_tree_before,
+                        active_users_override=active_users_before,
+                    )
+                    after_ext = cls._effective_admin_user_ids(
+                        ext_entries,
+                        cts=cts,
+                        dept_tree=eff_dept_after,
+                        active_users_override=eff_users_after,
+                        ug_members_override=ug_members_after,
+                    )
+                    if before_ext and not after_ext:
+                        zero_acls.append(acl)
+                        break
+
+            if zero_acls:
+                raise ValidationError(
+                    cls._format_zero_admin_error(action_label, zero_acls, operator=operator)
+                )
+
+    @classmethod
+    def validate_user_deactivation(
+        cls,
+        user_or_id: CustomUser | int | str,
+        *,
+        operator: CustomUser | None = None,
+    ) -> None:
+        """ユーザー無効化・退職で実効管理者が 0 人になる ACL があれば拒否する（§4.2.1 / §4.14）。"""
+        uid = user_or_id.pk if isinstance(user_or_id, CustomUser) else _parse_int_id(user_or_id)
+        if uid is None:
+            return
+        user_obj = (
+            user_or_id
+            if isinstance(user_or_id, CustomUser)
+            else CustomUser.objects.filter(pk=uid).first()
+        )
+        if user_obj is None:
+            return
+
+        candidate_acl_ids = set(
+            ACLEntry.objects.filter(permission_level=AclPermissionLevel.ADMIN).values_list(
+                "access_list_id", flat=True
+            )
+        )
+        if not candidate_acl_ids:
+            return
+
+        active_users_after = [
+            (u_id, d_id)
+            for u_id, d_id in CustomUser.objects.filter(is_active=True).values_list(
+                "id", "department_id"
+            )
+            if u_id != uid
+        ]
+        cls._check_zero_admin_after_simulation(
+            candidate_acl_ids,
+            action_label="このユーザーを無効化",
+            operator=operator,
+            active_users_after=active_users_after,
+        )
+
+    @classmethod
+    def validate_user_group_member_removal(
+        cls,
+        user_group_or_id: UserGroup | uuid.UUID | str,
+        removed_user_ids: Iterable[int],
+        *,
+        operator: CustomUser | None = None,
+    ) -> None:
+        """UserGroup からメンバーを外す前に、グループ自身と他 ACL の最後の管理者を確認する（§4.2.1 / §4.4）。"""
+        ug_id = (
+            user_group_or_id.pk
+            if isinstance(user_group_or_id, UserGroup)
+            else _parse_uuid_id(user_group_or_id)
+        )
+        removed_set = {int(uid) for uid in removed_user_ids if uid is not None}
+        if ug_id is None or not removed_set:
+            return
+
+        ug = (
+            user_group_or_id
+            if isinstance(user_group_or_id, UserGroup)
+            else UserGroup.objects.filter(pk=ug_id).first()
+        )
+        if ug is None:
+            return
+
+        candidate_acl_ids = cls.get_acl_ids_for_user_group(ug_id) | {ug.access_list_id}
+        if not candidate_acl_ids:
+            return
+
+        # 候補 ACL 内の全 UserGroup エントリのメンバーをロードし、対象 ug のみ除外後の状態にする
+        ug_ct = ContentType.objects.get_for_model(UserGroup)
+        referenced_ug_ids = {ug_id}
+        for raw_oid in ACLEntry.objects.filter(
+            access_list_id__in=candidate_acl_ids,
+            is_all_users=False,
+            target_content_type=ug_ct,
+        ).values_list("target_object_id", flat=True):
+            parsed = _parse_uuid_id(raw_oid)
+            if parsed is not None:
+                referenced_ug_ids.add(parsed)
+
+        ug_members_after: dict[uuid.UUID, list[int]] = {gid: [] for gid in referenced_ug_ids}
+        through_model = UserGroup.members.through
+        for gid, member_uid in through_model.objects.filter(
+            usergroup_id__in=referenced_ug_ids,
+            customuser__is_active=True,
+        ).values_list("usergroup_id", "customuser_id"):
+            if gid == ug_id and member_uid in removed_set:
+                continue
+            ug_members_after.setdefault(gid, []).append(member_uid)
+
+        cls._check_zero_admin_after_simulation(
+            candidate_acl_ids,
+            action_label="このメンバーをユーザーグループから除外",
+            operator=operator,
+            ug_members_after=ug_members_after,
+        )
+
+    @classmethod
+    def remove_user_group_members(
+        cls,
+        user_group_or_id: UserGroup | uuid.UUID | str,
+        users: Iterable[CustomUser | int],
+        *,
+        operator: CustomUser | None = None,
+    ) -> None:
+        """最後の管理者保護付きで UserGroup からメンバーを外す。"""
+        ug_id = (
+            user_group_or_id.pk
+            if isinstance(user_group_or_id, UserGroup)
+            else _parse_uuid_id(user_group_or_id)
+        )
+        ug = UserGroup.objects.get(pk=ug_id)
+        user_objs = [
+            u if isinstance(u, CustomUser) else CustomUser.objects.get(pk=u)
+            for u in users
+        ]
+        if not user_objs:
+            return
+        with transaction.atomic():
+            cls.validate_user_group_member_removal(
+                ug, [u.pk for u in user_objs], operator=operator
+            )
+            ug.members.remove(*user_objs)
+
+    @classmethod
+    def clear_user_group_members(
+        cls,
+        user_group_or_id: UserGroup | uuid.UUID | str,
+        *,
+        operator: CustomUser | None = None,
+    ) -> None:
+        """最後の管理者保護付きで UserGroup の全メンバーを解除する。"""
+        ug_id = (
+            user_group_or_id.pk
+            if isinstance(user_group_or_id, UserGroup)
+            else _parse_uuid_id(user_group_or_id)
+        )
+        ug = UserGroup.objects.get(pk=ug_id)
+        with transaction.atomic():
+            member_ids = list(ug.members.values_list("pk", flat=True))
+            cls.validate_user_group_member_removal(ug, member_ids, operator=operator)
+            ug.members.clear()
+
+    @classmethod
+    def get_used_acl_count_for_department(
+        cls,
+        department_or_id: Department | int | str,
+    ) -> int:
+        """部署が直接指定されている ACL の件数（重複なし）を返す（§4.2.1）。"""
+        dept_id = (
+            department_or_id.pk
+            if isinstance(department_or_id, Department)
+            else _parse_int_id(department_or_id)
+        )
+        if dept_id is None:
+            return 0
+        dept_ct = ContentType.objects.get_for_model(Department)
+        return (
+            ACLEntry.objects.filter(
+                is_all_users=False,
+                target_content_type=dept_ct,
+                target_object_id=str(dept_id),
+            )
+            .values("access_list_id")
+            .distinct()
+            .count()
+        )
+
+    @classmethod
+    def get_used_acl_count_for_user_group(
+        cls,
+        user_group_or_id: UserGroup | uuid.UUID | str,
+    ) -> int:
+        """UserGroup が指定されている ACL の件数（重複なし）を返す（§4.4）。"""
+        ug_id = (
+            user_group_or_id.pk
+            if isinstance(user_group_or_id, UserGroup)
+            else _parse_uuid_id(user_group_or_id)
+        )
+        if ug_id is None:
+            return 0
+        ug_ct = ContentType.objects.get_for_model(UserGroup)
+        return (
+            ACLEntry.objects.filter(
+                is_all_users=False,
+                target_content_type=ug_ct,
+                target_object_id=str(ug_id),
+            )
+            .values("access_list_id")
+            .distinct()
+            .count()
+        )
+
+    @classmethod
+    def validate_department_deletion(
+        cls,
+        department_or_id: Department | int | str,
+    ) -> None:
+        """ACL で使われている部署および削除により管理者が 0 人になる部署の削除を拒否する（§4.2.1）。"""
+        dept_id = (
+            department_or_id.pk
+            if isinstance(department_or_id, Department)
+            else _parse_int_id(department_or_id)
+        )
+        if dept_id is None:
+            return
+
+        used_count = cls.get_used_acl_count_for_department(dept_id)
+        if used_count > 0:
+            raise ValidationError(
+                f"この部署は {used_count} 件のACLで使われているため、削除できません。"
+            )
+
+        dept = (
+            department_or_id
+            if isinstance(department_or_id, Department)
+            else Department.objects.filter(pk=dept_id).first()
+        )
+        if dept is None:
+            return
+
+        candidate_acl_ids = cls.get_acl_ids_for_department(dept_id)
+        if not candidate_acl_ids:
+            return
+
+        # 削除後の状態を模擬（当該部署消滅・配下部署の parent=None・所属ユーザーの department=None）
+        parent_by_id, _ = _load_department_tree()
+        parent_by_id_after: dict[int, int | None] = {}
+        children_after: dict[int, list[int]] = {}
+        for d_id, p_id in parent_by_id.items():
+            if d_id == dept_id:
+                continue
+            new_p = None if p_id == dept_id else p_id
+            parent_by_id_after[d_id] = new_p
+            if new_p is not None:
+                children_after.setdefault(new_p, []).append(d_id)
+
+        active_users_after = [
+            (uid, None if d_id == dept_id else d_id)
+            for uid, d_id in CustomUser.objects.filter(is_active=True).values_list(
+                "id", "department_id"
+            )
+        ]
+
+        try:
+            cls._check_zero_admin_after_simulation(
+                candidate_acl_ids,
+                action_label="この部署を削除",
+                operator=None,
+                dept_tree_after=(parent_by_id_after, children_after),
+                active_users_after=active_users_after,
+            )
+        except ValidationError:
+            # 削除を断るときは ACL 名を出さず件数のみ伝える（§4.2.1）
+            raise ValidationError(
+                f"この部署は {len(candidate_acl_ids)} 件のACLに影響するため、削除できません。"
+            )
+
+    @classmethod
+    def delete_department(cls, department_or_id: Department | int | str) -> None:
+        """ACL 参照検査を通して部署を削除する。"""
+        dept = (
+            department_or_id
+            if isinstance(department_or_id, Department)
+            else Department.objects.get(pk=_parse_int_id(department_or_id))
+        )
+        with transaction.atomic():
+            cls.validate_department_deletion(dept)
+            dept.delete()
+
+    @classmethod
+    def validate_user_group_deletion(
+        cls,
+        user_group_or_id: UserGroup | uuid.UUID | str,
+    ) -> None:
+        """ACL の行で使われている UserGroup の削除を拒否し、件数のみを伝える（§4.4）。"""
+        used_count = cls.get_used_acl_count_for_user_group(user_group_or_id)
+        if used_count > 0:
+            raise ValidationError(
+                f"このユーザーグループは {used_count} 件のACLで使われているため、削除できません。"
+            )
+
+    @classmethod
+    def delete_user_group(cls, user_group_or_id: UserGroup | uuid.UUID | str) -> None:
+        """ACL 参照検査を通して UserGroup を削除する。"""
+        ug_id = (
+            user_group_or_id.pk
+            if isinstance(user_group_or_id, UserGroup)
+            else _parse_uuid_id(user_group_or_id)
+        )
+        ug = UserGroup.objects.get(pk=ug_id)
+        with transaction.atomic():
+            cls.validate_user_group_deletion(ug)
+            ug.delete()
+
+    @classmethod
+    def validate_department_deactivation(
+        cls,
+        department_or_id: Department | int | str,
+        *,
+        operator: CustomUser | None = None,
+    ) -> None:
+        """部署の無効化前検査：所属ユーザー（有効）がいれば拒否し、ACL 管理者0人も検査する。"""
+        dept_id = (
+            department_or_id.pk
+            if isinstance(department_or_id, Department)
+            else _parse_int_id(department_or_id)
+        )
+        if dept_id is None:
+            return
+        if CustomUser.objects.filter(department_id=dept_id, is_active=True).exists():
+            raise ValidationError(
+                "この部署には有効なユーザーが所属しているため、無効化できません。"
+            )
+        candidate_acl_ids = cls.get_acl_ids_for_department(dept_id)
+        if candidate_acl_ids:
+            cls._check_zero_admin_after_simulation(
+                candidate_acl_ids,
+                action_label="この部署を無効化",
+                operator=operator,
+            )
+
+    @classmethod
+    def deactivate_department(
+        cls,
+        department_or_id: Department | int | str,
+        *,
+        operator: CustomUser | None = None,
+    ) -> Department:
+        """無効化前検査を通して部署を無効化する。"""
+        dept_id = (
+            department_or_id.pk
+            if isinstance(department_or_id, Department)
+            else _parse_int_id(department_or_id)
+        )
+        with transaction.atomic():
+            dept = Department.objects.select_for_update().get(pk=dept_id)
+            if not dept.is_active:
+                return dept
+            cls.validate_department_deactivation(dept, operator=operator)
+            dept.is_active = False
+            dept.save(update_fields=["is_active", "updated_at"])
+            return dept
+
+    @classmethod
+    def validate_department_parent_change(
+        cls,
+        department_or_id: Department | int | str,
+        new_parent: Department | int | None,
+        *,
+        operator: CustomUser | None = None,
+    ) -> None:
+        """部署の親変更前に循環参照と変更後 ACL 実効管理者数を試算・検証する（§4.2.1）。"""
+        dept_id = (
+            department_or_id.pk
+            if isinstance(department_or_id, Department)
+            else _parse_int_id(department_or_id)
+        )
+        if dept_id is None:
+            return
+        new_parent_id = (
+            new_parent.pk
+            if isinstance(new_parent, Department)
+            else _parse_int_id(new_parent)
+        )
+
+        parent_by_id, _ = _load_department_tree()
+        if dept_id not in parent_by_id:
+            return
+        old_parent_id = parent_by_id.get(dept_id)
+        if old_parent_id == new_parent_id:
+            return
+
+        # 循環参照チェック
+        cur = new_parent_id
+        visited: set[int] = set()
+        while cur is not None:
+            if cur == dept_id:
+                raise ValidationError("循環参照は禁止です。")
+            if cur in visited:
+                break
+            visited.add(cur)
+            cur = parent_by_id.get(cur)
+
+        candidate_acl_ids: set[uuid.UUID] = set()
+        if old_parent_id is not None:
+            candidate_acl_ids |= cls.get_acl_ids_for_department(
+                old_parent_id, dept_tree=(parent_by_id, {})
+            )
+        if new_parent_id is not None:
+            candidate_acl_ids |= cls.get_acl_ids_for_department(
+                new_parent_id, dept_tree=(parent_by_id, {})
+            )
+        if not candidate_acl_ids:
+            return
+
+        parent_by_id_after = dict(parent_by_id)
+        parent_by_id_after[dept_id] = new_parent_id
+        children_after: dict[int, list[int]] = {}
+        for d_id, p_id in parent_by_id_after.items():
+            if p_id is not None:
+                children_after.setdefault(p_id, []).append(d_id)
+
+        cls._check_zero_admin_after_simulation(
+            candidate_acl_ids,
+            action_label="部署の親を変更",
+            operator=operator,
+            dept_tree_after=(parent_by_id_after, children_after),
+        )
+
+    @classmethod
+    def change_department_parent(
+        cls,
+        department_or_id: Department | int | str,
+        new_parent: Department | int | None,
+        *,
+        operator: CustomUser | None = None,
+    ) -> Department:
+        """親変更前検査を通して部署の親を変更する。"""
+        dept_id = (
+            department_or_id.pk
+            if isinstance(department_or_id, Department)
+            else _parse_int_id(department_or_id)
+        )
+        new_parent_obj = (
+            new_parent
+            if isinstance(new_parent, Department) or new_parent is None
+            else Department.objects.get(pk=_parse_int_id(new_parent))
+        )
+        with transaction.atomic():
+            dept = Department.objects.select_for_update().get(pk=dept_id)
+            cls.validate_department_parent_change(
+                dept, new_parent_obj, operator=operator
+            )
+            dept.parent = new_parent_obj
+            dept.save(update_fields=["parent", "updated_at"])
+            return dept
+
+    @classmethod
+    def validate_department_merge(
+        cls,
+        source_department_or_id: Department | int | str,
+        target_department_or_id: Department | int | str,
+        *,
+        operator: CustomUser | None = None,
+    ) -> None:
+        """部署の統合前に、統合後の姿で実効管理者が 0 人になる ACL がないか試算・検証する（§4.2.1）。"""
+        source_id = (
+            source_department_or_id.pk
+            if isinstance(source_department_or_id, Department)
+            else _parse_int_id(source_department_or_id)
+        )
+        target_id = (
+            target_department_or_id.pk
+            if isinstance(target_department_or_id, Department)
+            else _parse_int_id(target_department_or_id)
+        )
+        if source_id is None or target_id is None:
+            return
+        if source_id == target_id:
+            raise ValidationError("統合元と統合先に同じ部署は指定できません。")
+
+        parent_by_id, _ = _load_department_tree()
+        candidate_acl_ids = (
+            cls.get_acl_ids_for_department(source_id, dept_tree=(parent_by_id, {}))
+            | cls.get_acl_ids_for_department(target_id, dept_tree=(parent_by_id, {}))
+        )
+        if not candidate_acl_ids:
+            return
+
+        parent_by_id_after: dict[int, int | None] = {}
+        children_after: dict[int, list[int]] = {}
+        for d_id, p_id in parent_by_id.items():
+            if d_id == source_id:
+                continue
+            new_p = target_id if p_id == source_id else p_id
+            if new_p == d_id:
+                new_p = parent_by_id.get(source_id)
+            parent_by_id_after[d_id] = new_p
+            if new_p is not None:
+                children_after.setdefault(new_p, []).append(d_id)
+
+        active_users_after = [
+            (uid, target_id if d_id == source_id else d_id)
+            for uid, d_id in CustomUser.objects.filter(is_active=True).values_list(
+                "id", "department_id"
+            )
+        ]
+
+        cls._check_zero_admin_after_simulation(
+            candidate_acl_ids,
+            action_label="部署を統合",
+            operator=operator,
+            dept_tree_after=(parent_by_id_after, children_after),
+            active_users_after=active_users_after,
+        )
+
+    # ------------------------------------------------------------------
+    # 初期設定（§9.1 (a)〜(c)）および夜間検出・通知（§4.2.1 / §6.3 / §6.6）
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def setup_initial_acls(
+        cls,
+        *,
+        superuser: CustomUser | None = None,
+    ) -> InitialAclSetupResult:
+        """立ち上げ時の初期 ACL / 管理者用 UserGroup を冪等に作成する（§9.1 (a)〜(c)）。"""
+        su = superuser
+        if su is None:
+            su = (
+                CustomUser.objects.filter(is_superuser=True, is_active=True)
+                .order_by("id")
+                .first()
+            )
+        if su is None or not su.is_superuser or not su.is_active:
+            raise ValidationError(
+                "有効なスーパーユーザーが存在しないため、初期設定を実行できません。"
+                "先に `python manage.py createsuperuser` でスーパーユーザーを作成してください。"
+            )
+
+        with transaction.atomic():
+            # (a) 管理者用グループの ACL（作成者本人を 1 行目の管理者）
+            group_acl = AccessList.objects.filter(
+                name=INITIAL_ADMIN_GROUP_ACL_NAME
+            ).first()
+            created_group_acl = False
+            if group_acl is None:
+                res_group_acl = cls.create_access_list(
+                    name=INITIAL_ADMIN_GROUP_ACL_NAME,
+                    created_by=su,
+                    description="管理者用ユーザーグループの管理権限を制御するアクセスリスト",
+                )
+                group_acl = res_group_acl.access_list
+                created_group_acl = True
+
+            # (b) 管理者用 UserGroup（access_list=(a)、スーパーユーザーをメンバー）
+            admin_group = UserGroup.objects.filter(name=INITIAL_ADMIN_GROUP_NAME).first()
+            created_group = False
+            if admin_group is None:
+                admin_group = UserGroup.objects.create(
+                    name=INITIAL_ADMIN_GROUP_NAME,
+                    description="初期設定のシステム管理者グループ",
+                    created_by=su,
+                    access_list=group_acl,
+                )
+                created_group = True
+            if not admin_group.members.filter(pk=su.pk).exists():
+                admin_group.members.add(su)
+
+            # (c) 既定の ACL（1: 個人=管理者, 2: 管理者用UserGroup=管理者, 3: 全ユーザー=編集者）
+            default_acl = AccessList.objects.filter(name=INITIAL_DEFAULT_ACL_NAME).first()
+            created_default_acl = False
+            if default_acl is None:
+                res_default = cls.create_access_list(
+                    name=INITIAL_DEFAULT_ACL_NAME,
+                    created_by=su,
+                    description="初期設定のアクセスリスト（全社公開）",
+                    entries=[
+                        {
+                            "order": 1,
+                            "permission_level": AclPermissionLevel.ADMIN,
+                            "target": su,
+                        },
+                        {
+                            "order": 2,
+                            "permission_level": AclPermissionLevel.ADMIN,
+                            "target": admin_group,
+                        },
+                        {
+                            "order": 3,
+                            "permission_level": AclPermissionLevel.EDITOR,
+                            "is_all_users": True,
+                        },
+                    ],
+                )
+                default_acl = res_default.access_list
+                created_default_acl = True
+            else:
+                cls.rebuild_for_access_list_ids([group_acl.pk, default_acl.pk])
+
+            return InitialAclSetupResult(
+                admin_group_acl=group_acl,
+                admin_group=admin_group,
+                default_acl=default_acl,
+                created_group_acl=created_group_acl,
+                created_group=created_group,
+                created_default_acl=created_default_acl,
+            )
+
+    @classmethod
+    def detect_access_list_anomalies(
+        cls,
+        acl_ids: Iterable[uuid.UUID] | None = None,
+    ) -> AclAnomalyDetectionResult:
+        """実効管理者 0 人、および change_accesslist 保持管理者が 0 人の ACL を検出する（§4.2.1 / §6.3）。"""
+        qs = AccessList.objects.order_by("id")
+        if acl_ids is not None:
+            id_list = sorted({_to_acl_uuid(item) for item in acl_ids})
+            if not id_list:
+                return AclAnomalyDetectionResult()
+            qs = qs.filter(pk__in=id_list)
+
+        acls = list(qs)
+        if not acls:
+            return AclAnomalyDetectionResult()
+
+        admin_roles = (
+            AccessListUserRole.objects.filter(
+                access_list_id__in=[acl.pk for acl in acls],
+                role=AclRole.ADMIN,
+                user__is_active=True,
+            )
+            .select_related("user")
+            .prefetch_related(
+                "user__groups__permissions__content_type",
+                "user__user_permissions__content_type",
+            )
+        )
+        admins_by_acl: dict[uuid.UUID, list[CustomUser]] = {}
+        for role_row in admin_roles:
+            admins_by_acl.setdefault(role_row.access_list_id, []).append(role_row.user)
+
+        result = AclAnomalyDetectionResult()
+        for acl in acls:
+            admins = admins_by_acl.get(acl.pk, [])
+            if not admins:
+                result.zero_effective_admins.append(
+                    {"id": str(acl.pk), "name": acl.name}
+                )
+                continue
+            has_changeable = any(
+                u.is_superuser or u.has_perm("permissions.change_accesslist")
+                for u in admins
+            )
+            if not has_changeable:
+                result.no_changeable_admins.append(
+                    {
+                        "id": str(acl.pk),
+                        "name": acl.name,
+                        "admin_usernames": [u.username for u in admins],
+                    }
+                )
+        return result
+
+    @classmethod
+    def detect_and_notify_zero_admin_acls(
+        cls,
+        *,
+        acl_ids: Iterable[uuid.UUID] | None = None,
+        source: str = "ldap_ou_import",
+    ) -> list[dict]:
+        """実効管理者 0 人の ACL を検査し、検出時は ActionLog 記録・管理者通知を行う（§4.2.1）。"""
+        anomalies = cls.detect_access_list_anomalies(acl_ids=acl_ids)
+        zero_list = anomalies.zero_effective_admins
+        if not zero_list:
+            return []
+
+        from actionlogs.models import ActionLog
+        from accounts.login_security.notifications import (
+            _format_jst,
+            notify_acl_anomaly_alert,
+        )
+
+        try:
+            ActionLog.record(
+                None,
+                ACL_ANOMALY_ALERT_ACTION,
+                object_repr=source,
+                data={
+                    "source": source,
+                    "zero_effective_admins": zero_list,
+                    "no_changeable_admins": [],
+                },
+                note=f"[{source}] 実効管理者0人のACLを {len(zero_list)} 件検出しました",
+            )
+        except Exception:
+            logger.exception("管理者0人ACL検出の ActionLog 記録に失敗しました (source=%s)", source)
+
+        lines = [
+            "管理者各位",
+            "",
+            "LDAP 部署読み込み直後の整合性検査で、実効の管理者が 0 人のアクセスリストが検出されました。",
+            f"・検出日時: {_format_jst()}",
+            f"・処理経路: {source}",
+            f"・該当件数: {len(zero_list)}件",
+            "",
+            "【実効の管理者が 0 人のアクセスリスト】",
+        ]
+        for item in zero_list:
+            lines.append(f"  - {item['name']} (ID={item['id']})")
+        lines.extend(["", "早急に別の管理者を追加してください。"])
+
+        try:
+            notify_acl_anomaly_alert(
+                subject="【FreeGroup2】【要対応】実効管理者0人のアクセスリスト検出通知",
+                body="\n".join(lines) + "\n",
+                notification_type="acl_zero_admin_alert",
+            )
+        except Exception:
+            logger.exception("管理者0人ACL通知メール予約に失敗しました (source=%s)", source)
+
+        return zero_list
+
+    @classmethod
+    def run_nightly_acl_maintenance(
+        cls,
+        *,
+        dry_run: bool = False,
+        page_size: int = 500,
+        ou_fetcher=None,
+        user_fetcher=None,
+    ) -> NightlyAclMaintenanceResult:
+        """夜間バッチを「1. LDAP読み込み → 2. 全ACL再計算 → 3. 検出と通知」の順で実行する（§6.3 / §6.6）。"""
+        from accounts.ldap_nightly_sync import run_nightly_ldap_sync
+        from actionlogs.models import ActionLog
+        from accounts.login_security.notifications import (
+            _format_jst,
+            notify_acl_anomaly_alert,
+        )
+
+        maint_result = NightlyAclMaintenanceResult()
+
+        # 1. LDAP 読み込み（AUTH_BACKEND=local 時は skipped_local=True。失敗しても 2・3 は継続）
+        _acl_rebuild_state.in_nightly_maintenance = True
+        try:
+            maint_result.ldap_result = run_nightly_ldap_sync(
+                dry_run=dry_run,
+                page_size=page_size,
+                ou_fetcher=ou_fetcher,
+                user_fetcher=user_fetcher,
+            )
+            if (
+                maint_result.ldap_result is not None
+                and getattr(maint_result.ldap_result, "status", "success") == "failed"
+            ):
+                maint_result.ldap_error = (
+                    getattr(maint_result.ldap_result, "ou_import_error", "")
+                    or getattr(maint_result.ldap_result, "user_sync_error", "")
+                    or "LDAP 同期で一部エラーが発生しました。"
+                )
+        except Exception as exc:
+            logger.exception("夜間 ACL 保守中の LDAP 読み込みでエラーが発生しました。")
+            maint_result.ldap_error = str(exc)
+        finally:
+            _acl_rebuild_state.in_nightly_maintenance = False
+
+        if dry_run:
+            return maint_result
+
+        # 2. 全 ACL 再計算（LDAP 成否やバックエンド設定に関わらず実行）
+        maint_result.rebuild_result = cls.rebuild_all_access_lists()
+        if maint_result.rebuild_result.failed:
+            cls._record_and_notify_rebuild_failures_log_only(
+                maint_result.rebuild_result.failed,
+                source="nightly_acl_maintenance",
+            )
+
+        # 3. 検出と通知（0人・change_accesslist なし・再計算失敗）
+        maint_result.anomaly_result = cls.detect_access_list_anomalies()
+        has_rebuild_failures = bool(maint_result.rebuild_result.failed)
+
+        if maint_result.anomaly_result.has_anomalies or has_rebuild_failures:
+            try:
+                ActionLog.record(
+                    None,
+                    ACL_ANOMALY_ALERT_ACTION,
+                    object_repr="nightly_acl_maintenance",
+                    data={
+                        "source": "nightly_acl_maintenance",
+                        "zero_effective_admins": maint_result.anomaly_result.zero_effective_admins,
+                        "no_changeable_admins": maint_result.anomaly_result.no_changeable_admins,
+                        "rebuild_failed": maint_result.rebuild_result.failed,
+                    },
+                    note=(
+                        f"管理者0人={len(maint_result.anomaly_result.zero_effective_admins)}件, "
+                        f"change_accesslistなし={len(maint_result.anomaly_result.no_changeable_admins)}件, "
+                        f"再計算失敗={len(maint_result.rebuild_result.failed)}件"
+                    ),
+                )
+            except Exception:
+                logger.exception("夜間 ACL 異常検出の ActionLog 記録に失敗しました。")
+
+            lines = [
+                "管理者各位",
+                "",
+                "夜間 ACL 整合性検査で要確認事項が検出されました。",
+                f"・実行日時: {_format_jst()}",
+                "",
+            ]
+            if maint_result.anomaly_result.zero_effective_admins:
+                lines.append(
+                    f"【実効の管理者が 0 人のアクセスリスト ({len(maint_result.anomaly_result.zero_effective_admins)}件)】"
+                )
+                for item in maint_result.anomaly_result.zero_effective_admins:
+                    lines.append(f"  - {item['name']} (ID={item['id']})")
+                lines.append("")
+            if maint_result.anomaly_result.no_changeable_admins:
+                lines.append(
+                    f"【change_accesslist 権限を持つ管理者が 0 人のアクセスリスト ({len(maint_result.anomaly_result.no_changeable_admins)}件)】"
+                )
+                for item in maint_result.anomaly_result.no_changeable_admins:
+                    lines.append(
+                        f"  - {item['name']} (ID={item['id']}, 管理者={', '.join(item['admin_usernames'])})"
+                    )
+                lines.append("")
+            if maint_result.rebuild_result.failed:
+                lines.append(
+                    f"【全 ACL 再計算に失敗したアクセスリスト ({len(maint_result.rebuild_result.failed)}件)】"
+                )
+                for item in maint_result.rebuild_result.failed:
+                    lines.append(f"  - {item['name']} (ID={item['id']}): {item['error']}")
+                lines.append("")
+
+            try:
+                maint_result.mail_sent = notify_acl_anomaly_alert(
+                    subject="【FreeGroup2】【要確認】夜間アクセスリスト検査通知",
+                    body="\n".join(lines).rstrip() + "\n",
+                    notification_type="nightly_acl_anomalies",
+                )
+            except Exception:
+                logger.exception("夜間 ACL 異常通知メールの送信予約に失敗しました。")
+
+        return maint_result
+
+    @classmethod
+    def _record_and_notify_rebuild_failures_log_only(
+        cls,
+        failed: list[dict],
+        *,
+        source: str,
+    ) -> None:
+        """再計算失敗分を ActionLog に記録する（夜間統合メールと重複させないための補助）。"""
+        from actionlogs.models import ActionLog
+
+        failed_uuids = [_parse_uuid_id(item["id"]) for item in failed]
+        acl_by_id = {
+            acl.pk: acl
+            for acl in AccessList.objects.filter(
+                pk__in=[uid for uid in failed_uuids if uid is not None]
+            )
+        }
+        for item in failed:
+            acl_uid = _parse_uuid_id(item["id"])
+            acl_name = item["name"] or item["id"]
+            try:
+                ActionLog.record(
+                    None,
+                    ACL_REBUILD_FAILED_ACTION,
+                    content_object=acl_by_id.get(acl_uid) if acl_uid else None,
+                    object_repr=acl_name,
+                    data={
+                        "status": "failed",
+                        "success": False,
+                        "access_list_id": item["id"],
+                        "access_list_name": item["name"],
+                        "source": source,
+                        "error": item["error"],
+                    },
+                    note=f"[{source}] ACL再計算失敗: {acl_name} ({item['error']})",
+                )
+            except Exception:
+                logger.exception(
+                    "夜間 ACL 再計算失敗の ActionLog 記録に失敗しました: access_list_id=%s",
+                    item["id"],
+                )
 
     @classmethod
     def rebuild_for_access_list_ids(
@@ -429,6 +2036,11 @@ class AccessListService:
                 )
             else:
                 cls.rebuild_for_access_list_ids(frame["pending_ids"])
+
+    @classmethod
+    def has_active_defer_batch(cls) -> bool:
+        """現在 defer_rebuild の内側で実行中かを返す。"""
+        return bool(_get_rebuild_stack())
 
     @classmethod
     def handle_signal_acl_ids(

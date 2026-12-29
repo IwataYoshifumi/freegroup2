@@ -54,6 +54,20 @@ class AccessList(models.Model):
     class Meta:
         ordering = ["name"]
 
+    def clean(self):
+        super().clean()
+        if not self._state.adding and self.pk is not None and AccessList.objects.filter(pk=self.pk).exists():
+            from accounts.models import UserGroup
+            from permissions.services import AccessListService
+
+            ug_ids = list(
+                UserGroup.objects.filter(access_list_id=self.pk).values_list("id", flat=True)
+            )
+            AccessListService.validate_entries_structure(
+                list(self.entries.all()),
+                user_group_ids_using_this_acl=ug_ids,
+            )
+
     def __str__(self):
         return self.name
 
@@ -125,25 +139,22 @@ class ACLEntry(models.Model):
 
     def clean(self):
         super().clean()
-        if self.is_all_users:
-            if self.target_content_type_id is not None or (self.target_object_id or "") != "":
-                raise ValidationError(
-                    "「全ユーザー」の行では対象種別と対象IDを空にしてください。"
-                )
-            if self.permission_level == AclPermissionLevel.ADMIN:
-                raise ValidationError(
-                    "「全ユーザー」の行では権限レベルに管理者を選べません。"
-                )
-        else:
-            if self.target_content_type_id is None or not (self.target_object_id or "").strip():
-                raise ValidationError(
-                    "「全ユーザー」以外では対象種別と対象IDの両方を指定してください。"
-                )
-            ct = self.target_content_type
-            if (ct.app_label, ct.model) not in ALLOWED_ACL_TARGET_MODELS:
-                raise ValidationError(
-                    "対象の種類はユーザー、部署、UserGroup のいずれかを指定してください。"
-                )
+        from accounts.models import UserGroup
+        from permissions.services import AccessListService
+
+        AccessListService.validate_single_entry_fields(self)
+
+        if self.access_list_id is not None and AccessList.objects.filter(pk=self.access_list_id).exists():
+            siblings = list(
+                ACLEntry.objects.filter(access_list_id=self.access_list_id).exclude(pk=self.pk)
+            )
+            ug_ids = list(
+                UserGroup.objects.filter(access_list_id=self.access_list_id).values_list("id", flat=True)
+            )
+            AccessListService.validate_entries_structure(
+                siblings + [self],
+                user_group_ids_using_this_acl=ug_ids,
+            )
 
     def __str__(self):
         target_label = "全ユーザー" if self.is_all_users else f"{self.target_content_type}:{self.target_object_id}"

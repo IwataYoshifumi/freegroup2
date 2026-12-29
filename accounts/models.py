@@ -77,6 +77,17 @@ class CustomUser(AbstractUser):
         super().clean()
         if self.ldap_uid is not None:
             self.ldap_uid = self.ldap_uid.strip() or None
+        if not self._state.adding and self.pk is not None and not self.is_active:
+            db_active = (
+                type(self)
+                ._default_manager.filter(pk=self.pk)
+                .values_list("is_active", flat=True)
+                .first()
+            )
+            if db_active is True:
+                from permissions.services import AccessListService
+
+                AccessListService.validate_user_deactivation(self)
 
     def save(self, *args, **kwargs):
         if self.ldap_uid is not None:
@@ -255,6 +266,32 @@ class Department(models.Model):
             if parent.pk == self.pk:
                 raise ValidationError("循環参照は禁止です")
             parent = parent.parent
+        if not self._state.adding and self.pk is not None:
+            db_row = (
+                type(self)
+                ._default_manager.filter(pk=self.pk)
+                .values_list("parent_id", "is_active")
+                .first()
+            )
+            if db_row is not None:
+                from permissions.services import AccessListService
+
+                db_parent_id, db_is_active = db_row
+                operator = getattr(self, "_acl_operator", None)
+                if db_is_active is True and not self.is_active:
+                    AccessListService.validate_department_deactivation(
+                        self, operator=operator
+                    )
+                if db_parent_id != self.parent_id:
+                    AccessListService.validate_department_parent_change(
+                        self, self.parent, operator=operator
+                    )
+
+    def delete(self, *args, **kwargs):
+        from permissions.services import AccessListService
+
+        AccessListService.validate_department_deletion(self)
+        return super().delete(*args, **kwargs)
 
     def __str__(self):
         return self.name
@@ -308,6 +345,12 @@ class UserGroup(models.Model):
 
     class Meta:
         ordering = ["name"]
+
+    def delete(self, *args, **kwargs):
+        from permissions.services import AccessListService
+
+        AccessListService.validate_user_group_deletion(self)
+        return super().delete(*args, **kwargs)
 
     def __str__(self):
         return self.name

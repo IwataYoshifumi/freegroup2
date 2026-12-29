@@ -326,16 +326,47 @@ class AclRebuildCalculationTests(TestCase):
             name="消滅G", created_by=self.owner, access_list=acl_other
         )
 
-        e_u = _entry_for(acl, 1, AclPermissionLevel.EDITOR, vanished_user)
-        e_d = _entry_for(acl, 2, AclPermissionLevel.VIEWER, vanished_dept)
-        e_ug = _entry_for(acl, 3, AclPermissionLevel.EDITOR, vanished_ug)
-        _entry_for(acl, 4, AclPermissionLevel.ADMIN, self.owner)
+        dept_ct = ContentType.objects.get_for_model(Department)
+        ug_ct = ContentType.objects.get_for_model(UserGroup)
+        user_pk = vanished_user.pk
+        dept_pk = vanished_dept.pk
+        ug_pk = vanished_ug.pk
 
-        # 対象を削除（GenericForeignKey の孤児エントリが残った状態を再現）
+        # 先に対象を削除してから孤児 ACLEntry を作成し、参照切れ・不正文字列IDの双方で落ちないことを検証
         vanished_user.delete()
         vanished_dept.delete()
         vanished_ug.delete()
-        # さらに非数値の壊れた target_object_id に更新しても安全に無視されること
+
+        e_u = ACLEntry.objects.create(
+            access_list=acl,
+            order=1,
+            permission_level=AclPermissionLevel.EDITOR,
+            is_all_users=False,
+            target_content_type=ContentType.objects.get_for_model(CustomUser),
+            target_object_id=str(user_pk),
+        )
+        e_d = ACLEntry.objects.create(
+            access_list=acl,
+            order=2,
+            permission_level=AclPermissionLevel.VIEWER,
+            is_all_users=False,
+            target_content_type=dept_ct,
+            target_object_id=str(dept_pk),
+        )
+        e_ug = ACLEntry.objects.create(
+            access_list=acl,
+            order=3,
+            permission_level=AclPermissionLevel.EDITOR,
+            is_all_users=False,
+            target_content_type=ug_ct,
+            target_object_id=str(ug_pk),
+        )
+        _entry_for(acl, 4, AclPermissionLevel.ADMIN, self.owner)
+
+        AccessListService.rebuild_for_access_list(acl)
+        self.assertEqual(_role_map(acl), {self.owner.pk: AclRole.ADMIN})
+
+        # さらに非数値・不正UUID・欠番の target_object_id に更新しても安全に無視されること
         ACLEntry.objects.filter(pk=e_u.pk).update(target_object_id="not-an-int")
         ACLEntry.objects.filter(pk=e_d.pk).update(target_object_id="99999999")
         ACLEntry.objects.filter(pk=e_ug.pk).update(target_object_id="not-a-uuid")

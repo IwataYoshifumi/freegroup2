@@ -8,6 +8,7 @@ import threading
 import unittest
 
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TransactionTestCase
 
@@ -97,3 +98,58 @@ class AccessListPostgresConcurrencyTests(TransactionTestCase):
                 self.u2.pk: AclRole.VIEWER,
             },
         )
+
+    def test_concurrent_remove_two_admins_rejects_second_writer(self):
+        """2人の管理者の行を同時に削除しても §4.2.1 行ロックにより最後の1人は削除拒否されること。"""
+        user_ct = ContentType.objects.get_for_model(CustomUser)
+        acl = AccessList.objects.create(name="同時削除防止ACL", created_by=self.owner)
+        e_owner = ACLEntry.objects.create(
+            access_list=acl,
+            order=1,
+            permission_level=AclPermissionLevel.ADMIN,
+            is_all_users=False,
+            target_content_type=user_ct,
+            target_object_id=str(self.owner.pk),
+        )
+        e_u1 = ACLEntry.objects.create(
+            access_list=acl,
+            order=2,
+            permission_level=AclPermissionLevel.ADMIN,
+            is_all_users=False,
+            target_content_type=user_ct,
+            target_object_id=str(self.u1.pk),
+        )
+
+        barrier = threading.Barrier(2)
+        results: list[str] = []
+        unexpected_errors: list[BaseException] = []
+        lock = threading.Lock()
+
+        def _delete_entry(entry_id):
+            try:
+                barrier.wait(timeout=10)
+                AccessListService.delete_acl_entry(entry_id, operator=self.owner)
+                with lock:
+                    results.append("ok")
+            except ValidationError:
+                with lock:
+                    results.append("validation_error")
+            except BaseException as exc:  # pragma: no cover - failure diagnostics
+                with lock:
+                    unexpected_errors.append(exc)
+            finally:
+                connection.close()
+
+        t1 = threading.Thread(target=_delete_entry, args=(e_owner.pk,))
+        t2 = threading.Thread(target=_delete_entry, args=(e_u1.pk,))
+        t1.start()
+        t2.start()
+        t1.join(timeout=30)
+        t2.join(timeout=30)
+
+        self.assertEqual(unexpected_errors, [])
+        self.assertEqual(sorted(results), ["ok", "validation_error"])
+        remaining_admins = AccessListUserRole.objects.filter(
+            access_list=acl, role=AclRole.ADMIN
+        ).count()
+        self.assertEqual(remaining_admins, 1)

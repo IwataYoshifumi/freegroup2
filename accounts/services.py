@@ -537,6 +537,9 @@ def retire_user(user, successor):
         raise ValidationError("後継者は現職者でなければなりません")
 
     with transaction.atomic():
+        from permissions.services import AccessListService
+
+        AccessListService.validate_user_deactivation(user)
         user.persons_managed.update(managed_by=successor)
         user.contacts_managed.update(managed_by=successor)
         user.is_active = False
@@ -551,6 +554,16 @@ def retire_user(user, successor):
             object_repr=f"{user.username} → {successor.username}",
             data={"retired_user_id": str(user.pk), "successor_id": str(successor.pk)},
         )
+
+
+def deactivate_user(user, *, operator=None):
+    """ユーザーを無効化する（最後の ACL 管理者になる場合は拒否）。"""
+    with transaction.atomic():
+        from permissions.services import AccessListService
+
+        AccessListService.validate_user_deactivation(user, operator=operator)
+        user.is_active = False
+        user.save(update_fields=["is_active"])
 
 
 def get_excluded_persons_for_user_linked(person):

@@ -223,7 +223,8 @@ def acl_department_post_save(sender, instance: Department, created: bool, raw: b
 
 @receiver(pre_delete, sender=Department)
 def acl_department_pre_delete(sender, instance: Department, **kwargs):
-    """部署削除前に、当該部署と祖先チェーンを対象とする ACL ID 群を捕捉する。"""
+    """部署削除前に、ACL 使用中・管理者0人になる削除を拒否し、削除後の再計算対象を捕捉する。"""
+    AccessListService.validate_department_deletion(instance)
     instance._acl_pre_delete_acl_ids = AccessListService.get_acl_ids_for_department(
         instance.pk
     )
@@ -258,14 +259,33 @@ def acl_department_post_delete(sender, instance: Department, **kwargs):
 
 @receiver(m2m_changed, sender=UserGroup.members.through)
 def acl_user_group_members_changed(sender, instance, action: str, reverse: bool, pk_set, **kwargs):
-    """UserGroup.members の追加・除外・全解除（両方向）時に影響 ACL を再計算する（§6.2）。"""
+    """UserGroup.members の追加・除外・全解除（両方向）時の検証および再計算を行う（§4.2.1 / §6.2）。"""
+    if action == "pre_remove":
+        if pk_set:
+            if isinstance(instance, UserGroup):
+                AccessListService.validate_user_group_member_removal(instance, pk_set)
+            else:
+                for ug_id in sorted(pk_set):
+                    AccessListService.validate_user_group_member_removal(
+                        ug_id, {instance.pk}
+                    )
+        return
+
     if action == "pre_clear":
-        if not isinstance(instance, UserGroup):
+        if isinstance(instance, UserGroup):
+            member_ids = list(instance.members.values_list("pk", flat=True))
+            AccessListService.validate_user_group_member_removal(instance, member_ids)
+        else:
+            ug_ids = list(instance.user_groups.values_list("pk", flat=True))
+            for ug_id in sorted(ug_ids):
+                AccessListService.validate_user_group_member_removal(
+                    ug_id, {instance.pk}
+                )
             stack = getattr(instance, "_acl_pre_clear_ug_stack", None)
             if stack is None:
                 stack = []
                 instance._acl_pre_clear_ug_stack = stack
-            stack.append(list(instance.user_groups.values_list("pk", flat=True)))
+            stack.append(ug_ids)
         return
 
     if action in ("post_add", "post_remove"):
@@ -288,6 +308,12 @@ def acl_user_group_members_changed(sender, instance, action: str, reverse: bool,
     for ug_id in ug_ids:
         acl_ids |= AccessListService.get_acl_ids_for_user_group(ug_id)
     AccessListService.handle_signal_acl_ids(acl_ids)
+
+
+@receiver(pre_delete, sender=UserGroup)
+def acl_user_group_pre_delete(sender, instance: UserGroup, **kwargs):
+    """UserGroup 削除前に、ACL の行で使用中であれば拒否する（§4.4）。"""
+    AccessListService.validate_user_group_deletion(instance)
 
 
 @receiver(post_delete, sender=UserGroup)

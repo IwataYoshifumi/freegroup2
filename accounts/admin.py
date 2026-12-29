@@ -1,7 +1,9 @@
-from django.contrib import admin
+from django import forms
+from django.contrib import admin, messages
 from django.contrib.auth.admin import GroupAdmin, UserAdmin
 from django.contrib.auth.forms import UserChangeForm
 from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import render
 
@@ -43,8 +45,22 @@ admin.site.unregister(Group)
 admin.site.register(Group, CustomGroupAdmin)
 
 
+class DepartmentAdminForm(forms.ModelForm):
+    """DepartmentAdmin 用フォーム（保存前検査に操作者を渡す）。"""
+
+    class Meta:
+        model = Department
+        fields = "__all__"
+
+    def clean(self):
+        if getattr(self, "_acl_operator", None) is not None:
+            self.instance._acl_operator = self._acl_operator
+        return super().clean()
+
+
 @admin.register(Department)
 class DepartmentAdmin(admin.ModelAdmin):
+    form = DepartmentAdminForm
     list_display = ("name", "code", "parent", "auth_source", "is_active")
     list_filter = ("auth_source", "is_active")
     search_fields = ("name", "code")
@@ -53,6 +69,64 @@ class DepartmentAdmin(admin.ModelAdmin):
         if obj and obj.auth_source == "ldap":
             return _ldap_readonly_fields(Department)
         return super().get_readonly_fields(request, obj)
+
+    def get_form(self, request, obj=None, **kwargs):
+        form_cls = super().get_form(request, obj, **kwargs)
+
+        class _BoundDepartmentAdminForm(form_cls):
+            def __init__(self, *args, **inner_kwargs):
+                super().__init__(*args, **inner_kwargs)
+                self._acl_operator = request.user
+
+        return _BoundDepartmentAdminForm
+
+    def save_model(self, request, obj, form, change):
+        if change and obj.pk is not None:
+            db_row = (
+                self.model.objects.filter(pk=obj.pk)
+                .values_list("parent_id", "is_active")
+                .first()
+            )
+            if db_row is not None:
+                from permissions.services import AccessListService
+
+                db_parent_id, db_is_active = db_row
+                if db_is_active is True and not obj.is_active:
+                    AccessListService.validate_department_deactivation(
+                        obj, operator=request.user
+                    )
+                if db_parent_id != obj.parent_id:
+                    AccessListService.validate_department_parent_change(
+                        obj, obj.parent, operator=request.user
+                    )
+        super().save_model(request, obj, form, change)
+
+    def get_deleted_objects(self, objs, request):
+        deleted_objects, model_count, perms_needed, protected = super().get_deleted_objects(
+            objs, request
+        )
+        from permissions.services import AccessListService
+
+        acl_protected = list(protected)
+        for dept in objs:
+            try:
+                AccessListService.validate_department_deletion(dept)
+            except ValidationError as exc:
+                acl_protected.extend(exc.messages)
+        return deleted_objects, model_count, perms_needed, acl_protected
+
+    def delete_model(self, request, obj):
+        from permissions.services import AccessListService
+
+        AccessListService.validate_department_deletion(obj)
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        from permissions.services import AccessListService
+
+        for dept in queryset:
+            AccessListService.validate_department_deletion(dept)
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(LdapGroup)
@@ -182,14 +256,22 @@ class CustomUserAdmin(UserAdmin):
     retire_user_action.short_description = "退職処理（後継者選択あり）"
 
     def save_model(self, request, obj, form, change):
-        """Role が変わった時のみ apply_role() を呼ぶガード（仕様書 §4.1 / §8）。"""
+        """Role が変わった時のみ apply_role() を呼ぶガード、および最後の ACL 管理者無効化ガード。"""
         old_role_id = None
         if change:
-            old_role_id = (
+            old_row = (
                 self.model.objects.filter(pk=obj.pk)
-                .values_list("role_id", flat=True)
+                .values_list("role_id", "is_active")
                 .first()
             )
+            if old_row is not None:
+                old_role_id, old_is_active = old_row
+                if old_is_active is True and not obj.is_active:
+                    from permissions.services import AccessListService
+
+                    AccessListService.validate_user_deactivation(
+                        obj, operator=request.user
+                    )
         role_changed = not change or old_role_id != obj.role_id
         obj._role_changed = role_changed
         super().save_model(request, obj, form, change)

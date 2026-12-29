@@ -923,6 +923,10 @@ def run_ldap_ou_import(
         raise
 
     if not dry_run:
+        # 単独実行時（まとめバッチが外側になければ）直後に実効管理者 0 人の ACL を検査・通知（§4.2.1）
+        if not AccessListService.has_active_defer_batch():
+            AccessListService.detect_and_notify_zero_admin_acls(source="ldap_ou_import")
+
         summary_note = (
             f"追加={len(result.added)}, 改名={len(result.renamed)}, 移動={len(result.moved)}, "
             f"結び付け={len(result.linked)}, 複数候補={len(result.ambiguous)}, "

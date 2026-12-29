@@ -629,3 +629,18 @@ def notify_acl_rebuild_failure(
         notification_type="acl_rebuild_failure",
         user_id=None,
     )
+
+
+def notify_acl_anomaly_alert(
+    *,
+    subject: str,
+    body: str,
+    notification_type: str = "acl_anomaly_alert",
+) -> bool:
+    """ACL 管理者不在・権限不足・夜間検出異常時の管理者宛通知メールを送信予約する（1-3b 準拠）。"""
+    return _send_to_admins(
+        subject=subject,
+        body=body,
+        notification_type=notification_type,
+        user_id=None,
+    )
