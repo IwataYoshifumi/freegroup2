@@ -115,6 +115,7 @@ INSTALLED_APPS = [
     "activities",
     "attachments",
     "quotations",
+    "permissions",
     "django_otp",
     "django_otp.plugins.otp_totp",
 ]
