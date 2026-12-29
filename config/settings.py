@@ -262,6 +262,15 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 # OSS 配布時、LDAP を使わない利用者にまで python-ldap のインストールを強制しない。
 
 AUTH_BACKEND = os.getenv("AUTH_BACKEND", "local")
+VALID_LDAP_DEPARTMENT_SOURCES = ("attribute", "ou")
+_ldap_department_source = os.getenv("LDAP_DEPARTMENT_SOURCE", "attribute").strip()
+if _ldap_department_source not in VALID_LDAP_DEPARTMENT_SOURCES:
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured(
+        f"LDAP_DEPARTMENT_SOURCE に不正な値 {_ldap_department_source!r} が設定されています。"
+        f"許可されている値は {', '.join(VALID_LDAP_DEPARTMENT_SOURCES)} です。"
+    )
 
 if AUTH_BACKEND in ("ldap", "both"):
     # python-ldap / django-auth-ldap は AUTH_BACKEND が ldap/both のときのみ要求する。
@@ -283,6 +292,9 @@ if AUTH_BACKEND in ("ldap", "both"):
 
     # username 突合属性（AD: sAMAccountName / LDAP: uid）。.env で切替可能。
     LDAP_USER_USERNAME_ATTR = os.getenv("LDAP_USER_USERNAME_ATTR", "sAMAccountName")
+
+    # 部署の決め方（attribute: 属性 / ou: 読み込み済み ou の DN。自動切替はしない）
+    LDAP_DEPARTMENT_SOURCE = _ldap_department_source
 
     # 部署（ou）同期用の起点と除外 DN（v1.28 §6.6）
     # DN 自体にカンマが含まれるため、複数の除外 DN はセミコロン（;）区切りで指定する。

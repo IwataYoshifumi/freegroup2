@@ -55,6 +55,13 @@ class CustomUser(AbstractUser):
         unique=True,
         help_text="LDAP 同期時の突合キー（LDAP 由来ユーザのみ）",
     )
+    ldap_uid = models.CharField(
+        max_length=128,
+        null=True,
+        blank=True,
+        unique=True,
+        help_text="LDAP 同期時の固定識別子（entryUUID / objectGUID、LDAP 由来ユーザのみ）",
+    )
     signature = models.TextField(
         blank=True,
         default="",
@@ -63,6 +70,16 @@ class CustomUser(AbstractUser):
             "v1.6 メール配信機能で末尾に挿入。仕様書 §4.14.1"
         ),
     )
+
+    def clean(self):
+        super().clean()
+        if self.ldap_uid is not None:
+            self.ldap_uid = self.ldap_uid.strip() or None
+
+    def save(self, *args, **kwargs):
+        if self.ldap_uid is not None:
+            self.ldap_uid = self.ldap_uid.strip() or None
+        return super().save(*args, **kwargs)
 
     @property
     def display_name(self) -> str:

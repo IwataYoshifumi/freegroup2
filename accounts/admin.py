@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import GroupAdmin, UserAdmin
+from django.contrib.auth.forms import UserChangeForm
 from django.contrib.auth.models import Group
 from django.http import Http404
 from django.shortcuts import render
@@ -73,8 +74,19 @@ class RoleAdmin(admin.ModelAdmin):
     search_fields = ("name", "code")
 
 
+class CustomUserChangeForm(UserChangeForm):
+    """CustomUser 管理画面の変更フォーム（ldap_uid の空文字を NULL へ正規化）。"""
+
+    def clean_ldap_uid(self):
+        val = self.cleaned_data.get("ldap_uid")
+        if val is None:
+            return None
+        return val.strip() or None
+
+
 @admin.register(CustomUser)
 class CustomUserAdmin(UserAdmin):
+    form = CustomUserChangeForm
     actions = ["retire_user_action"]
     list_display = (
         "username",
@@ -95,7 +107,7 @@ class CustomUserAdmin(UserAdmin):
     # 両側ガード・ActionLog を迂回するため禁止、仕様書 §12）。
     ROLE_FIELDSET = (
         "ロール・所属（v1.5）",
-        {"fields": ("role", "department", "auth_source")},
+        {"fields": ("role", "department", "auth_source", "ldap_uid")},
     )
 
     # 新規作成フォーム（add_fieldsets）にも role を出す。新規作成時に Role を選んで保存すると
