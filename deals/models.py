@@ -4,8 +4,11 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+
+from permissions.models import BaseAccessScopedList
 
 
 class Stage(models.TextChoices):
@@ -344,3 +347,41 @@ class DealUser(models.Model):
 
     def __str__(self):
         return f"{self.deal.name} - {self.user} ({self.get_role_display()})"
+
+
+class DealList(BaseAccessScopedList):
+    """案件リスト（ACL設計方針 v1.29 §4.5 / §4.10 / 別表F）。"""
+
+    class EditScope(models.TextChoices):
+        CREATOR_ONLY = "creator_only", "作成者のみ"
+        CREATOR_AND_PARTICIPANTS = "creator_and_participants", "作成者・参加者"
+        ALL_EDITORS = "all_editors", "編集者全員"
+
+    access_list = models.ForeignKey(
+        "permissions.AccessList",
+        on_delete=models.PROTECT,
+        related_name="deal_lists",
+        verbose_name="アクセスリスト",
+    )
+    edit_scope = models.CharField(
+        "編集範囲",
+        max_length=32,
+        choices=EditScope.choices,
+        default=EditScope.ALL_EDITORS,
+    )
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "案件リスト"
+        verbose_name_plural = "案件リスト"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=Q(is_default=True),
+                name="deals_deallist_single_default",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_default=False) | Q(is_disabled=False),
+                name="deals_deallist_default_not_disabled",
+            ),
+        ]

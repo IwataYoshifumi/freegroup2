@@ -3,10 +3,12 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from deals.models import PersonRole, UserRole
+from permissions.models import BaseAccessScopedList
 
 
 class ActivityType(models.TextChoices):
@@ -214,3 +216,41 @@ class ActivityUser(models.Model):
 
     def __str__(self):
         return f"{self.activity} - {self.user} ({self.get_role_display()})"
+
+
+class ActivityList(BaseAccessScopedList):
+    """活動リスト（ACL設計方針 v1.29 §4.13.2 / §4.10 / 別表F）。"""
+
+    class EditScope(models.TextChoices):
+        CREATOR_ONLY = "creator_only", "作成者のみ"
+        CREATOR_AND_PARTICIPANTS = "creator_and_participants", "作成者・同席者"
+        ALL_EDITORS = "all_editors", "編集者全員"
+
+    access_list = models.ForeignKey(
+        "permissions.AccessList",
+        on_delete=models.PROTECT,
+        related_name="activity_lists",
+        verbose_name="アクセスリスト",
+    )
+    edit_scope = models.CharField(
+        "編集範囲",
+        max_length=32,
+        choices=EditScope.choices,
+        default=EditScope.CREATOR_AND_PARTICIPANTS,
+    )
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "活動リスト"
+        verbose_name_plural = "活動リスト"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=Q(is_default=True),
+                name="activities_activitylist_single_default",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_default=False) | Q(is_disabled=False),
+                name="activities_activitylist_default_not_disabled",
+            ),
+        ]

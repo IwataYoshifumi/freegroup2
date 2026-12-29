@@ -2,7 +2,8 @@
 
 from django.urls import path
 
-from . import views
+from . import list_views, views
+from .list_registry import LIST_SPECS
 
 app_name = "permissions"
 
@@ -63,3 +64,37 @@ urlpatterns = [
         name="acl_entry_delete",
     ),
 ]
+
+for _spec in LIST_SPECS:
+    urlpatterns += [
+        path(
+            f"{_spec.url_prefix}/",
+            list_views.EntityListIndexView.as_view(list_spec=_spec),
+            name=f"{_spec.key}_list",
+        ),
+        path(
+            f"{_spec.url_prefix}/create/",
+            list_views.EntityListCreateView.as_view(list_spec=_spec),
+            name=f"{_spec.key}_create",
+        ),
+        path(
+            f"{_spec.url_prefix}/<uuid:pk>/edit/",
+            list_views.EntityListUpdateView.as_view(list_spec=_spec),
+            name=f"{_spec.key}_update",
+        ),
+        path(
+            f"{_spec.url_prefix}/<uuid:pk>/disable/",
+            list_views.EntityListDisableView.as_view(list_spec=_spec),
+            name=f"{_spec.key}_disable",
+        ),
+        path(
+            f"{_spec.url_prefix}/<uuid:pk>/enable/",
+            list_views.EntityListEnableView.as_view(list_spec=_spec),
+            name=f"{_spec.key}_enable",
+        ),
+        path(
+            f"{_spec.url_prefix}/<uuid:pk>/delete/",
+            list_views.EntityListDeleteView.as_view(list_spec=_spec),
+            name=f"{_spec.key}_delete",
+        ),
+    ]

@@ -24,7 +24,7 @@
     </div>
   {% endif %}
 
-  {% if can_access_acl_menu %}
+  {% if can_access_data_access_section %}
     <div class="app-sidebar__section" data-sidebar-section="data_access">
       <button type="button"
               class="app-sidebar__group-toggle"
@@ -35,7 +35,12 @@
         <span>データアクセス範囲設定</span>
       </button>
       <div class="app-sidebar__section-items">
-        <a href="{% url 'permissions:access_list_list' %}" {% if active_menu == 'permissions:access_list_list' %}class="is-active"{% endif %}>アクセスリスト</a>
+        {% if can_access_acl_menu %}
+          <a href="{% url 'permissions:access_list_list' %}" {% if active_menu == 'permissions:access_list_list' %}class="is-active"{% endif %}>アクセスリスト</a>
+        {% endif %}
+        {% for item in list_nav_items %}
+          <a href="{% url item.url_name %}" {% if active_menu == item.url_name %}class="is-active"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
       </div>
     </div>
   {% endif %}

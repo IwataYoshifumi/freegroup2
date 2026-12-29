@@ -192,3 +192,37 @@ class AccessListUserRole(models.Model):
 
     def __str__(self):
         return f"{self.access_list} / {self.user} : {self.role}"
+
+
+class BaseAccessScopedList(models.Model):
+    """5つのアクセス範囲リスト（DealList/PersonList/QuotationList/CampaignList/ActivityList）の共通基底モデル（別表F / §4.10）。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField("名前", max_length=100)
+    description = models.TextField("説明", blank=True, default="")
+    is_disabled = models.BooleanField("無効", default=False)
+    is_default = models.BooleanField("デフォルト", default=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="+",
+        verbose_name="作成者",
+    )
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        abstract = True
+
+    def clean(self):
+        super().clean()
+        if self.is_default and self.is_disabled:
+            raise ValidationError("デフォルトのリストは無効化できません。")
+
+    def delete(self, using=None, keep_parents=False):
+        if self.is_default:
+            raise ValidationError("デフォルトのリストは削除できません。")
+        return super().delete(using=using, keep_parents=keep_parents)
+
+    def __str__(self):
+        return self.name

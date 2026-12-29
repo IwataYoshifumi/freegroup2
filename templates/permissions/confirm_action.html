@@ -14,6 +14,8 @@
           {% if back.back_exist %}
             {% back_all_link back %}
             {% back_link back %}
+          {% elif fallback_list_url %}
+            <a href="{{ fallback_list_url }}" class="app-btn app-btn--secondary">戻る</a>
           {% elif active_menu == 'accounts:department_list' %}
             <a href="{% url 'accounts:department_list' %}" class="app-btn app-btn--secondary">戻る</a>
           {% elif active_menu == 'user_groups:user_group_list' %}
@@ -81,6 +83,20 @@
       </div>
     {% endif %}
 
+    {% if acl_usage and acl_usage.total_count > 0 %}
+      <div class="app-alert app-alert--warning" role="status" style="margin-bottom:14px;">
+        <div><strong>使用先一覧（このアクセスリストを参照中のリスト: {{ acl_usage.total_count }} 件）</strong></div>
+        <ul style="margin:6px 0 0 18px; padding:0;">
+          {% for item in acl_usage.visible_items %}
+            <li>{{ item.kind_label }}：{{ item.name }}{% if item.is_default %}（デフォルト）{% endif %}{% if item.is_disabled %}（無効）{% endif %}</li>
+          {% endfor %}
+          {% if acl_usage.hidden_count > 0 %}
+            <li>閲覧権限のないリスト {{ acl_usage.hidden_count }} 件</li>
+          {% endif %}
+        </ul>
+      </div>
+    {% endif %}
+
     <form method="post" action="">
       {% csrf_token %}
       {% hidden_back_field back %}
@@ -93,6 +109,8 @@
           {% if back.back_exist %}
             {% back_all_link back %}
             {% back_link back %}
+          {% elif fallback_list_url %}
+            <a href="{{ fallback_list_url }}" class="app-btn app-btn--secondary">戻る</a>
           {% elif active_menu == 'accounts:department_list' %}
             <a href="{% url 'accounts:department_list' %}" class="app-btn app-btn--secondary">戻る</a>
           {% elif active_menu == 'user_groups:user_group_list' %}

@@ -22,6 +22,19 @@
     </div>
 
     <section class="app-card">
+    {% if acl_usage and acl_usage.total_count > 0 %}
+      <div class="app-alert app-alert--warning" role="status" style="margin-bottom:14px;">
+        <div><strong>使用先一覧（このアクセスリストを参照中のリスト: {{ acl_usage.total_count }} 件）</strong></div>
+        <ul style="margin:6px 0 0 18px; padding:0;">
+          {% for item in acl_usage.visible_items %}
+            <li>{{ item.kind_label }}：{{ item.name }}{% if item.is_default %}（デフォルト）{% endif %}{% if item.is_disabled %}（無効）{% endif %}</li>
+          {% endfor %}
+          {% if acl_usage.hidden_count > 0 %}
+            <li>閲覧権限のないリスト {{ acl_usage.hidden_count }} 件</li>
+          {% endif %}
+        </ul>
+      </div>
+    {% endif %}
     {% if form.non_field_errors %}
       <div class="app-alert app-alert--danger" role="alert">
         {% for err in form.non_field_errors %}

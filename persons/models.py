@@ -3,9 +3,11 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models, transaction
+from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 from config.constants import DuplicateMergeReason
+from permissions.models import BaseAccessScopedList
 
 
 class Person(models.Model):
@@ -515,3 +517,40 @@ class Person(models.Model):
         [出力] QuerySet[Person]（status='archived' のもの。active / merged は含まない）
         """
         return cls.objects.filter(status=cls.Status.ARCHIVED)
+
+
+class PersonList(BaseAccessScopedList):
+    """パーソンリスト（ACL設計方針 v1.29 §4.6 / §4.10 / 別表F）。"""
+
+    class EditScope(models.TextChoices):
+        CREATOR_ONLY = "creator_only", "作成者のみ"
+        ALL_EDITORS = "all_editors", "編集者全員"
+
+    access_list = models.ForeignKey(
+        "permissions.AccessList",
+        on_delete=models.PROTECT,
+        related_name="person_lists",
+        verbose_name="アクセスリスト",
+    )
+    edit_scope = models.CharField(
+        "編集範囲",
+        max_length=32,
+        choices=EditScope.choices,
+        default=EditScope.ALL_EDITORS,
+    )
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "パーソンリスト"
+        verbose_name_plural = "パーソンリスト"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=Q(is_default=True),
+                name="persons_personlist_single_default",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_default=False) | Q(is_disabled=False),
+                name="persons_personlist_default_not_disabled",
+            ),
+        ]

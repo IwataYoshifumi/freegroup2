@@ -18,6 +18,7 @@ from .item_category import ItemCategory
 from .numbering import DocumentNumberSequence
 from .quotation import Quotation
 from .quotation_item import QuotationItem
+from .quotation_list import QuotationList
 from .tax_category import TaxCategory
 
 __all__ = [
@@ -36,6 +37,7 @@ __all__ = [
     "OrderChannel",
     "Quotation",
     "QuotationItem",
+    "QuotationList",
     "QuotationStatus",
     "RoundingMethod",
     "TaxCategory",

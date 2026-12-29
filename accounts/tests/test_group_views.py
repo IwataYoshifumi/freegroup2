@@ -1,6 +1,6 @@
 """権限グループ閲覧専用ビュー（アクセス管理UI (C-2)）の検証。
 
-- 一覧：16グループが出る／admin 系の表示／紐づく Role 表示。
+- 一覧：29グループが出る／admin 系の表示／紐づく Role 表示。
 - 詳細：permission を app/モデル単位でグルーピング表示／フレームワーク app は非表示。
 - 権限：manage_role 無しでは一覧/詳細に到達できない（403）。
 - read-only：編集系の URL/POST 経路が存在しない。
@@ -58,12 +58,13 @@ class GroupListTests(TestCase):
     def test_lists_all_groups(self):
         resp = self.client.get(reverse("accounts:group_list"))
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(len(resp.context["groups_info"]), 28)
+        self.assertEqual(len(resp.context["groups_info"]), 29)
         self.assertContains(resp, "person_admin")
         self.assertContains(resp, "card_viewer")
         self.assertContains(resp, "deal_admin")
         self.assertContains(resp, "company_viewer")
         self.assertContains(resp, "document_admin")
+        self.assertContains(resp, "list_admin")
 
     def test_admin_group_flagged(self):
         resp = self.client.get(reverse("accounts:group_list"))

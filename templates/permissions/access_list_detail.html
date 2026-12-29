@@ -238,6 +238,58 @@
       {% endif %}
     </section>
 
+    {# §2.3.1.1 (2) 使用先一覧（5リスト） #}
+    <section class="app-card">
+      <div class="app-card__header">
+        <h2>使用先一覧（{{ acl_usage.total_count|default:0 }} 件）</h2>
+      </div>
+      {% if acl_usage and acl_usage.total_count > 0 %}
+        {% if acl_usage.visible_items %}
+          <div class="app-table-wrapper">
+            <table class="app-table app-table--nowrap">
+              <thead>
+                <tr>
+                  <th>種別</th>
+                  <th>リスト名</th>
+                  <th>状態</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in acl_usage.visible_items %}
+                  <tr>
+                    <td>{{ item.kind_label }}</td>
+                    <td>
+                      {% if item.can_edit %}
+                        {% url item.spec.update_url_name pk=item.obj.pk as item_update_url %}
+                        <a href="{% append_back_url item_update_url back %}">{{ item.name }}</a>
+                      {% else %}
+                        {{ item.name }}
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if item.is_default %}
+                        <span class="app-status-badge app-status-badge--info">デフォルト</span>
+                      {% endif %}
+                      {% if item.is_disabled %}
+                        <span class="app-status-badge app-status-badge--muted">無効</span>
+                      {% else %}
+                        <span class="app-status-badge app-status-badge--success">有効</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+        {% if acl_usage.hidden_count > 0 %}
+          <p class="app-detail-page__note" style="margin:8px 0 0;">閲覧権限のないリスト {{ acl_usage.hidden_count }} 件</p>
+        {% endif %}
+      {% else %}
+        <p style="margin:0; color:#6b7280;">このアクセスリストを使用しているリストはありません。</p>
+      {% endif %}
+    </section>
+
     <div class="app-detail-page__footer">
       <div class="app-detail-page__actions-left">
         {% if back.back_exist %}
@@ -260,6 +312,7 @@
         </div>
         <div class="app-modal__body">
           <p>以下の並び順で保存します。先勝ちルールにより付与される権限が変わる場合があります。よろしいですか？</p>
+          <div id="aclReorderUsageBox" class="app-alert app-alert--warning" hidden role="status" style="margin-bottom:12px;"></div>
           <div id="aclReorderConfirmWarnings" class="app-alert app-alert--warning" hidden role="alert" style="margin-bottom:12px;"></div>
           <div class="app-table-wrapper">
             <table class="app-table">
@@ -351,6 +404,38 @@
           });
 
           pendingConfirmDemote = !!data.operator_lost_admin;
+          var usageBox = document.getElementById('aclReorderUsageBox');
+          if (usageBox) {
+            usageBox.innerHTML = '';
+            var usage = data.acl_usage;
+            if (usage && usage.total_count > 0) {
+              var titleDiv = document.createElement('div');
+              var strongEl = document.createElement('strong');
+              strongEl.textContent = '使用先一覧（このアクセスリストを参照中のリスト: ' + String(usage.total_count) + ' 件）';
+              titleDiv.appendChild(strongEl);
+              usageBox.appendChild(titleDiv);
+              var ul = document.createElement('ul');
+              ul.style.margin = '6px 0 0 18px';
+              ul.style.padding = '0';
+              (usage.visible_items || []).forEach(function (u) {
+                var li = document.createElement('li');
+                var label = String(u.kind_label || '') + '：' + String(u.name || '');
+                if (u.is_default) label += '（デフォルト）';
+                if (u.is_disabled) label += '（無効）';
+                li.textContent = label;
+                ul.appendChild(li);
+              });
+              if (usage.hidden_count > 0) {
+                var hiddenLi = document.createElement('li');
+                hiddenLi.textContent = '閲覧権限のないリスト ' + String(usage.hidden_count) + ' 件';
+                ul.appendChild(hiddenLi);
+              }
+              usageBox.appendChild(ul);
+              usageBox.hidden = false;
+            } else {
+              usageBox.hidden = true;
+            }
+          }
           var warns = [];
           if (data.operator_lost_admin) {
             warns.push('並び替えの結果、あなた自身がこのアクセスリストの管理者でなくなります。');

@@ -76,6 +76,7 @@ class InitialAclSetupResult:
     created_group_acl: bool = False
     created_group: bool = False
     created_default_acl: bool = False
+    default_lists: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -1315,6 +1316,33 @@ class AccessListService:
             return acl
 
     @classmethod
+    def get_access_list_usage(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        *,
+        viewer: CustomUser | None = None,
+    ) -> dict:
+        """AccessList を参照している 5 リストの使用先一覧（閲覧不可は件数のみ）を返す（§2.3.1.1 (2)）。"""
+        from permissions.list_services import get_access_list_list_usage
+
+        return get_access_list_list_usage(access_list_or_id, viewer=viewer)
+
+    @classmethod
+    def record_default_list_rejection(
+        cls,
+        obj,
+        *,
+        operator: CustomUser | None,
+        attempted_action: str,
+    ) -> None:
+        """デフォルトリストへの禁止操作（無効化・削除）の拒否記録を ActionLog に残す。"""
+        from permissions.list_services import record_default_list_rejection
+
+        record_default_list_rejection(
+            obj, operator=operator, attempted_action=attempted_action
+        )
+
+    @classmethod
     def delete_access_list(
         cls,
         access_list_or_id: AccessList | uuid.UUID | str,
@@ -1322,7 +1350,7 @@ class AccessListService:
         operator: CustomUser | None = None,
         enforce_permissions: bool = True,
     ) -> None:
-        """AccessList を削除する（§3.4 認可・UserGroup PROTECT 確認・ActionLog 記録）。"""
+        """AccessList を削除する（§3.4 認可・UserGroup / 5リスト PROTECT 確認・ActionLog 記録）。"""
         acl_uuid = _to_acl_uuid(access_list_or_id)
         if enforce_permissions and not cls.can_delete_access_list(operator, acl_uuid):
             raise PermissionDenied("このアクセスリストを削除する権限がありません。")
@@ -1330,9 +1358,18 @@ class AccessListService:
         with transaction.atomic():
             acl = AccessList.objects.select_for_update(of=("self",)).get(pk=acl_uuid)
             ug_count = UserGroup.objects.filter(access_list_id=acl.pk).count()
+            list_count = cls.get_access_list_usage(acl.pk, viewer=None)["total_count"]
+            if ug_count > 0 and list_count > 0:
+                raise ValidationError(
+                    f"このアクセスリストは {ug_count} 件のユーザーグループおよび {list_count} 件のリストから参照されているため、削除できません。"
+                )
             if ug_count > 0:
                 raise ValidationError(
                     f"このアクセスリストは {ug_count} 件のユーザーグループから参照されているため、削除できません。"
+                )
+            if list_count > 0:
+                raise ValidationError(
+                    f"このアクセスリストは {list_count} 件のリストから参照されているため、削除できません。"
                 )
 
             acl_id_str = str(acl.pk)
@@ -2864,6 +2901,12 @@ class AccessListService:
             else:
                 cls.rebuild_for_access_list_ids([group_acl.pk, default_acl.pk])
 
+            from permissions.list_services import setup_default_lists_for_initial_acls
+
+            default_lists = setup_default_lists_for_initial_acls(
+                superuser=su, default_acl=default_acl
+            )
+
             return InitialAclSetupResult(
                 admin_group_acl=group_acl,
                 admin_group=admin_group,
@@ -2871,6 +2914,7 @@ class AccessListService:
                 created_group_acl=created_group_acl,
                 created_group=created_group,
                 created_default_acl=created_default_acl,
+                default_lists=default_lists,
             )
 
     @classmethod

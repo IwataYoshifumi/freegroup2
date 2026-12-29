@@ -211,9 +211,8 @@ class RoleDefaultGroupsTests(TestCase):
 
     注：§4（admin←contact_admin,card_admin / sales←contact_editor,card_editor /
     viewer←contact_viewer,card_viewer・既存は set しない）どおり実装すると、card_* は
-    0005 で既に束ねられているため純増は contact_* のみ。結果 admin=6・sales=5・viewer=5。
-    （依頼書テスト欄の 6/6/6 は 0005 で card_* が既に束ねられている点の見落としと判断し、
-    実装どおりの 6/5/5 を正とする。完了報告で要確認事項として明記。）
+    0005 で既に束ねられているため純増は contact_* のみ。結果 0008 時点は admin=6・sales=5・viewer=5
+    （その後 deal/activity/company/document/list_admin 追加により現在は admin=11・sales=9・viewer=9）。
     """
 
     def _names(self, code):
@@ -221,13 +220,14 @@ class RoleDefaultGroupsTests(TestCase):
 
     def test_admin_groups(self):
         names = self._names("admin")
-        self.assertEqual(len(names), 10)
+        self.assertEqual(len(names), 11)
         self.assertIn("contact_admin", names)
         self.assertIn("card_admin", names)
         self.assertIn("deal_admin", names)
         self.assertIn("activity_admin", names)
         self.assertIn("company_admin", names)
         self.assertIn("document_admin", names)
+        self.assertIn("list_admin", names)
 
     def test_sales_groups(self):
         names = self._names("sales")

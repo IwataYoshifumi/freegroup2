@@ -1,6 +1,8 @@
 from django.contrib import admin
 
-from .models import Activity, ActivityPerson, ActivityUser
+from permissions.admin import BaseAccessScopedListAdmin
+
+from .models import Activity, ActivityList, ActivityPerson, ActivityUser
 
 
 @admin.register(Activity)
@@ -31,3 +33,8 @@ class ActivityUserAdmin(admin.ModelAdmin):
     list_display = ("activity", "user", "role", "created_at")
     list_filter = ("role",)
     autocomplete_fields = ("activity", "user")
+
+
+@admin.register(ActivityList)
+class ActivityListAdmin(BaseAccessScopedListAdmin):
+    pass

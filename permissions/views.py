@@ -453,6 +453,9 @@ class AccessListDetailView(LoginRequiredMixin, View):
                 "active_menu": "permissions:access_list_list",
                 "acl": acl,
                 "back": back,
+                "acl_usage": AccessListService.get_access_list_usage(
+                    acl, viewer=request.user
+                ),
                 "entry_rows": entry_rows,
                 "role_rows": role_rows,
                 "total_role_count": total_role_count,
@@ -556,12 +559,25 @@ class AccessListDeleteView(LoginRequiredMixin, View):
     ) -> dict:
         entry_count = ACLEntry.objects.filter(access_list=acl).count()
         ug_count = UserGroup.objects.filter(access_list=acl).count()
+        acl_usage = AccessListService.get_access_list_usage(acl, viewer=request.user)
+        list_count = acl_usage["total_count"]
         blocked_msg = error_message
-        if not blocked_msg and ug_count > 0:
-            blocked_msg = (
-                f"このアクセスリストは {ug_count} 件のユーザーグループから参照されているため、"
-                "削除できません。"
-            )
+        if not blocked_msg and (ug_count > 0 or list_count > 0):
+            if ug_count > 0 and list_count > 0:
+                blocked_msg = (
+                    f"このアクセスリストは {ug_count} 件のユーザーグループおよび "
+                    f"{list_count} 件のリストから参照されているため、削除できません。"
+                )
+            elif ug_count > 0:
+                blocked_msg = (
+                    f"このアクセスリストは {ug_count} 件のユーザーグループから参照されているため、"
+                    "削除できません。"
+                )
+            else:
+                blocked_msg = (
+                    f"このアクセスリストは {list_count} 件のリストから参照されているため、"
+                    "削除できません。"
+                )
         return {
             "active_app": "permissions",
             "active_menu": "permissions:access_list_list",
@@ -574,9 +590,11 @@ class AccessListDeleteView(LoginRequiredMixin, View):
                 ("名前", acl.name),
                 ("説明", acl.description or "-"),
                 ("登録行数", f"{entry_count} 件"),
+                ("使用中リスト数", f"{list_count} 件"),
             ],
+            "acl_usage": acl_usage,
             "error_message": blocked_msg,
-            "can_execute": ug_count == 0 and not blocked_msg,
+            "can_execute": ug_count == 0 and list_count == 0 and not blocked_msg,
             "submit_label": "削除する",
             "submit_btn_class": "app-btn app-btn--danger",
             "hidden_pairs": [],
@@ -648,6 +666,9 @@ class ACLEntryCreateView(LoginRequiredMixin, View):
                 "acl": acl,
                 "form": form,
                 "back": back,
+                "acl_usage": AccessListService.get_access_list_usage(
+                    acl, viewer=request.user
+                ),
             },
         )
 
@@ -693,6 +714,9 @@ class ACLEntryCreateView(LoginRequiredMixin, View):
                             ("権限レベル", entry.get_permission_level_display()),
                             ("並び順", str(entry.order)),
                         ],
+                        "acl_usage": AccessListService.get_access_list_usage(
+                            acl, viewer=request.user
+                        ),
                         "can_execute": True,
                         "submit_label": "確定して保存",
                         "submit_btn_class": "app-btn app-btn--warning",
@@ -723,6 +747,9 @@ class ACLEntryCreateView(LoginRequiredMixin, View):
                 "acl": acl,
                 "form": form,
                 "back": back,
+                "acl_usage": AccessListService.get_access_list_usage(
+                    acl, viewer=request.user
+                ),
             },
         )
 
@@ -774,6 +801,9 @@ class ACLEntryUpdateView(LoginRequiredMixin, View):
                 "entry": entry,
                 "form": form,
                 "back": back,
+                "acl_usage": AccessListService.get_access_list_usage(
+                    acl, viewer=request.user
+                ),
                 **self._target_user_group_ctx(request, entry),
             },
         )
@@ -824,6 +854,9 @@ class ACLEntryUpdateView(LoginRequiredMixin, View):
                             ("権限レベル", updated_entry.get_permission_level_display()),
                             ("並び順", str(updated_entry.order)),
                         ],
+                        "acl_usage": AccessListService.get_access_list_usage(
+                            acl, viewer=request.user
+                        ),
                         "can_execute": True,
                         "submit_label": "確定して修正",
                         "submit_btn_class": "app-btn app-btn--warning",
@@ -852,6 +885,9 @@ class ACLEntryUpdateView(LoginRequiredMixin, View):
                 "entry": entry,
                 "form": form,
                 "back": back,
+                "acl_usage": AccessListService.get_access_list_usage(
+                    acl, viewer=request.user
+                ),
                 **self._target_user_group_ctx(request, entry),
             },
         )
@@ -923,6 +959,9 @@ class ACLEntryDeleteView(LoginRequiredMixin, View):
                 ("対象", row_info["target_label"]),
                 ("権限レベル", row_info["level_label"]),
             ],
+            "acl_usage": AccessListService.get_access_list_usage(
+                acl, viewer=request.user
+            ),
             "can_execute": not bool(blocked_msg),
             "submit_label": "削除する",
             "submit_btn_class": "app-btn app-btn--danger",
@@ -1054,6 +1093,9 @@ class ACLEntryReorderView(LoginRequiredMixin, View):
             }
             ordered_objs = [entries_by_id[eid] for eid in entry_ids if eid in entries_by_id]
             preview_rows = _build_entry_display_rows(ordered_objs)
+            acl_usage = AccessListService.get_access_list_usage(
+                acl, viewer=request.user
+            )
 
             if is_json:
                 return JsonResponse(
@@ -1061,6 +1103,19 @@ class ACLEntryReorderView(LoginRequiredMixin, View):
                         "needs_confirmation": True,
                         "operator_lost_admin": preview.operator_lost_admin,
                         "warning_message": lacking_warn,
+                        "acl_usage": {
+                            "total_count": acl_usage["total_count"],
+                            "hidden_count": acl_usage["hidden_count"],
+                            "visible_items": [
+                                {
+                                    "kind_label": item["kind_label"],
+                                    "name": item["name"],
+                                    "is_disabled": item["is_disabled"],
+                                    "is_default": item["is_default"],
+                                }
+                                for item in acl_usage["visible_items"]
+                            ],
+                        },
                         "preview_entries": [
                             {
                                 "id": str(row["entry"].pk),
@@ -1096,6 +1151,7 @@ class ACLEntryReorderView(LoginRequiredMixin, View):
                         "先勝ちルールにより評価結果が変わる可能性があります。よろしいですか？"
                     ),
                     "warning_message": "\n".join(warn_parts),
+                    "acl_usage": acl_usage,
                     "preview_table_rows": [
                         (idx, row["target_type_label"], row["target_label"], row["level_label"])
                         for idx, row in enumerate(preview_rows, start=1)
@@ -1125,12 +1181,28 @@ class ACLEntryReorderView(LoginRequiredMixin, View):
             )
         except SelfAdminLossConfirmationRequired as exc:
             msg = " ".join(exc.messages)
+            acl_usage = AccessListService.get_access_list_usage(
+                acl, viewer=request.user
+            )
             if is_json:
                 return JsonResponse(
                     {
                         "needs_confirmation": True,
                         "operator_lost_admin": True,
                         "message": msg,
+                        "acl_usage": {
+                            "total_count": acl_usage["total_count"],
+                            "hidden_count": acl_usage["hidden_count"],
+                            "visible_items": [
+                                {
+                                    "kind_label": item["kind_label"],
+                                    "name": item["name"],
+                                    "is_disabled": item["is_disabled"],
+                                    "is_default": item["is_default"],
+                                }
+                                for item in acl_usage["visible_items"]
+                            ],
+                        },
                     }
                 )
             return render(
@@ -1143,6 +1215,7 @@ class ACLEntryReorderView(LoginRequiredMixin, View):
                     "page_title": "管理者からの除外確認",
                     "heading": "管理者権限変更の確認",
                     "prompt_message": msg,
+                    "acl_usage": acl_usage,
                     "can_execute": True,
                     "submit_label": "確定して保存",
                     "submit_btn_class": "app-btn app-btn--warning",

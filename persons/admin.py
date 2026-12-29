@@ -1,6 +1,8 @@
 from django.contrib import admin
 
-from .models import Person
+from permissions.admin import BaseAccessScopedListAdmin
+
+from .models import Person, PersonList
 
 
 @admin.register(Person)
@@ -10,3 +12,8 @@ class PersonAdmin(admin.ModelAdmin):
     search_fields = ("id",)
     readonly_fields = ("id", "created_at", "updated_at")
     ordering = ("-created_at",)
+
+
+@admin.register(PersonList)
+class PersonListAdmin(BaseAccessScopedListAdmin):
+    pass

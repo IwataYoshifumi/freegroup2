@@ -1,7 +1,9 @@
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 
-from .models import Deal, DealPerson, DealUser
+from permissions.admin import BaseAccessScopedListAdmin
+
+from .models import Deal, DealList, DealPerson, DealUser
 
 
 class DealPersonInline(admin.TabularInline):
@@ -85,3 +87,8 @@ class DealUserAdmin(admin.ModelAdmin):
     list_display = ("deal", "user", "role", "created_at")
     list_filter = ("role",)
     autocomplete_fields = ("deal", "user")
+
+
+@admin.register(DealList)
+class DealListAdmin(BaseAccessScopedListAdmin):
+    pass

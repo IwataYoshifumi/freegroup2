@@ -1,6 +1,9 @@
 from django.contrib import admin
 
+from permissions.admin import BaseAccessScopedListAdmin
+
 from .models import (
+    CampaignList,
     EmailTemplate,
     MailingConfig,
     MailingList,
@@ -91,3 +94,8 @@ class SuppressedEmailAdmin(admin.ModelAdmin):
     search_fields = ("email", "bounce_reason", "note")
     readonly_fields = ("id", "email", "source", "bounce_reason", "created_at")
     ordering = ("-created_at",)
+
+
+@admin.register(CampaignList)
+class CampaignListAdmin(BaseAccessScopedListAdmin):
+    pass

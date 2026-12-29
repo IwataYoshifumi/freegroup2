@@ -12,6 +12,7 @@ from django.db import models
 from django.db.models import CheckConstraint, Q, UniqueConstraint
 
 from contacts.models import Contact
+from permissions.models import BaseAccessScopedList
 from persons.models import Person
 
 
@@ -991,3 +992,40 @@ class SoftBounceCounter(models.Model):
 
     def __str__(self):
         return f"{self.email} (count={self.count})"
+
+
+class CampaignList(BaseAccessScopedList):
+    """キャンペーンリスト（ACL設計方針 v1.29 §4.13.1 / §4.10 / 別表F）。"""
+
+    class EditScope(models.TextChoices):
+        CREATOR_ONLY = "creator_only", "作成者のみ"
+        ALL_EDITORS = "all_editors", "編集者全員"
+
+    access_list = models.ForeignKey(
+        "permissions.AccessList",
+        on_delete=models.PROTECT,
+        related_name="campaign_lists",
+        verbose_name="アクセスリスト",
+    )
+    edit_scope = models.CharField(
+        "編集範囲",
+        max_length=32,
+        choices=EditScope.choices,
+        default=EditScope.CREATOR_ONLY,
+    )
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "キャンペーンリスト"
+        verbose_name_plural = "キャンペーンリスト"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=Q(is_default=True),
+                name="mailings_campaignlist_single_default",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_default=False) | Q(is_disabled=False),
+                name="mailings_campaignlist_default_not_disabled",
+            ),
+        ]
