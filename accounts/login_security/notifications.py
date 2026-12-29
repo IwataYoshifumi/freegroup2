@@ -593,3 +593,21 @@ def notify_security_setting_weakened(
         notification_type="security_setting_weakened",
         user_id=operator.pk if operator is not None else None,
     )
+
+
+def notify_ldap_sync_summary(
+    *,
+    subject: str,
+    body: str,
+) -> bool:
+    """夜間 LDAP 同期結果の管理者宛サマリー通知メールを送信予約する（1回につき最大1通）。
+
+    既存の管理者通知と同じく DEFAULT_FROM_EMAIL / get_admin_notification_recipients() を使い、
+    送信例外は捕捉してログに残す。
+    """
+    return _send_to_admins(
+        subject=subject,
+        body=body,
+        notification_type="ldap_sync_summary",
+        user_id=None,
+    )

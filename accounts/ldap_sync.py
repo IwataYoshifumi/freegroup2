@@ -35,6 +35,7 @@ class DepartmentResolution:
     department: Department | None
     should_update: bool
     reason: str = ""
+    planned_department_name: str | None = None
 
 
 def get_ldap_department_source() -> str:
@@ -138,7 +139,8 @@ def _resolve_department_by_attribute(
             return DepartmentResolution(
                 department=None,
                 should_update=True,
-                reason="not_found_by_code",
+                reason="would_create_by_code",
+                planned_department_name=dept_name or dept_code,
             )
         created = Department.objects.create(
             code=dept_code,
@@ -174,7 +176,8 @@ def _resolve_department_by_attribute(
         return DepartmentResolution(
             department=None,
             should_update=True,
-            reason="not_found_by_name",
+            reason="would_create_by_name",
+            planned_department_name=dept_name,
         )
     created = Department.objects.create(
         name=dept_name,
