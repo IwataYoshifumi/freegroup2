@@ -136,7 +136,11 @@
                 <td class="js-acl-order-cell">{{ row.entry.order }}</td>
                 <td>{{ row.target_type_label }}</td>
                 <td>
-                  {{ row.target_label }}
+                  {% if row.target_url %}
+                    <a href="{% append_back_url row.target_url back %}">{{ row.target_label }}</a>
+                  {% else %}
+                    {{ row.target_label }}
+                  {% endif %}
                   {% if row.target_note %}
                     <span class="app-status-badge app-status-badge--warning">{{ row.target_note }}</span>
                   {% endif %}

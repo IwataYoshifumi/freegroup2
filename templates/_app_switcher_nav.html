@@ -24,3 +24,6 @@
 {% if can_access_acl_menu %}
   <a href="{% url 'permissions:access_list_list' %}" class="{% if active_app == 'permissions' or '/access-lists/' in request.path %}is-active active{% endif %}">アクセス管理</a>
 {% endif %}
+{% if can_access_user_group_menu %}
+  <a href="{% url 'user_groups:user_group_list' %}" class="{% if active_app == 'user_groups' or '/user-groups/' in request.path %}is-active active{% endif %}">ユーザーグループ</a>
+{% endif %}

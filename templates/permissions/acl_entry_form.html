@@ -50,6 +50,15 @@
       <div class="app-form__group" id="targetUserGroupFieldGroup">
         <label class="app-form__label" for="{{ form.target_user_group.id_for_label }}">{{ form.target_user_group.label }}</label>
         {{ form.target_user_group }}
+        {% if target_user_group_url %}
+          <div style="margin-top:6px;">
+            <a href="{% append_back_url target_user_group_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">「{{ target_user_group_obj.name }}」の詳細を見る</a>
+          </div>
+        {% elif can_access_user_group_menu %}
+          <div style="margin-top:6px;">
+            <a href="{% url 'user_groups:user_group_list' %}" class="app-btn app-btn--outline-secondary app-btn--sm">ユーザーグループ一覧へ</a>
+          </div>
+        {% endif %}
         {% if form.target_user_group.errors %}<div class="app-alert app-alert--danger">{{ form.target_user_group.errors }}</div>{% endif %}
       </div>
 

@@ -53,7 +53,9 @@ TARGET_TYPE_LABEL_MAP = {
 }
 
 
-def _build_entry_display_rows(entries: list[ACLEntry]) -> list[dict]:
+def _build_entry_display_rows(
+    entries: list[ACLEntry], *, viewer: CustomUser | None = None
+) -> list[dict]:
     """ACLEntry 一覧を N+1 なしで業務語の表示行リストに変換する。"""
     user_ids: list[int] = []
     dept_ids: list[int] = []
@@ -84,9 +86,15 @@ def _build_entry_display_rows(entries: list[ACLEntry]) -> list[dict]:
         for d in Department.objects.filter(pk__in=dept_ids).select_related("parent")
     }
     ugs_by_id = {ug.pk: ug for ug in UserGroup.objects.filter(pk__in=ug_ids)}
+    accessible_ug_ids = (
+        AccessListService.accessible_user_group_ids(viewer)
+        if viewer is not None and ug_ids
+        else set()
+    )
 
     rows: list[dict] = []
     for entry in entries:
+        target_url = ""
         if entry.is_all_users:
             target_type_label = "全ユーザー"
             target_label = "全社（有効な全ユーザー）"
@@ -125,6 +133,10 @@ def _build_entry_display_rows(entries: list[ACLEntry]) -> list[dict]:
                     uid = None
                 ug = ugs_by_id.get(uid) if uid else None
                 target_label = ug.name if ug is not None else "（削除済みグループ）"
+                if ug is not None and ug.pk in accessible_ug_ids:
+                    target_url = reverse(
+                        "user_groups:user_group_detail", kwargs={"pk": ug.pk}
+                    )
             else:
                 target_label = "-"
 
@@ -133,6 +145,7 @@ def _build_entry_display_rows(entries: list[ACLEntry]) -> list[dict]:
                 "entry": entry,
                 "target_type_label": target_type_label,
                 "target_label": target_label,
+                "target_url": target_url,
                 "target_note": target_note,
                 "level_label": entry.get_permission_level_display(),
                 "level_badge_class": PERMISSION_LEVEL_BADGE_CLASS_MAP.get(
@@ -164,6 +177,18 @@ def _emit_missing_change_perm_warning(request: HttpRequest, acl: AccessList) -> 
     lacking = AccessListService.find_admins_without_change_accesslist(admin_ids)
     if lacking:
         messages.warning(request, _format_missing_change_perm_warning(lacking))
+
+
+def _post_acl_fallback_url(
+    request: HttpRequest, back: BackNavigator, acl: AccessList | None = None
+) -> str:
+    """操作後に閲覧権を失った場合でも 403 に遷移しない安全な戻り先を返す。"""
+    if acl is not None and AccessListService.can_view_access_list(request.user, acl):
+        detail_url = reverse("permissions:access_list_detail", kwargs={"pk": acl.pk})
+        return back.append_url(detail_url)
+    if AccessListService.can_use_access_list_menu(request.user):
+        return reverse("permissions:access_list_list")
+    return reverse("home")
 
 
 def _post_hidden_pairs(request: HttpRequest, *, exclude_keys: set[str] | None = None) -> list[tuple[str, str]]:
@@ -348,7 +373,7 @@ class AccessListDetailView(LoginRequiredMixin, View):
             .select_related("target_content_type")
             .order_by("order", "created_at", "id")
         )
-        entry_rows = _build_entry_display_rows(entries)
+        entry_rows = _build_entry_display_rows(entries, viewer=request.user)
 
         # §2.3.1.1 (1) ユーザーの権限リスト（展開結果）：再計算は行わずキャッシュを読む
         q = request.GET.get("q", "").strip()
@@ -573,7 +598,7 @@ class AccessListDeleteView(LoginRequiredMixin, View):
             )
 
         messages.success(request, f"アクセスリスト「{acl_name}」を削除しました。")
-        return redirect("permissions:access_list_list")
+        return redirect(_post_acl_fallback_url(request, BackNavigator(request)))
 
 
 class ACLEntryCreateView(LoginRequiredMixin, View):
@@ -691,6 +716,27 @@ class ACLEntryUpdateView(LoginRequiredMixin, View):
 
     template_name = "permissions/acl_entry_form.html"
 
+    def _target_user_group_ctx(self, request: HttpRequest, entry: ACLEntry) -> dict:
+        if (
+            not entry.is_all_users
+            and entry.target_content_type_id
+            and entry.target_content_type.model == "usergroup"
+        ):
+            try:
+                ug_uuid = uuid.UUID(entry.target_object_id)
+            except (TypeError, ValueError):
+                ug_uuid = None
+            if ug_uuid is not None:
+                ug = UserGroup.objects.filter(pk=ug_uuid).first()
+                if ug is not None and AccessListService.can_view_user_group(request.user, ug):
+                    return {
+                        "target_user_group_obj": ug,
+                        "target_user_group_url": reverse(
+                            "user_groups:user_group_detail", kwargs={"pk": ug.pk}
+                        ),
+                    }
+        return {"target_user_group_obj": None, "target_user_group_url": ""}
+
     def get(
         self, request: HttpRequest, pk: uuid.UUID, entry_pk: uuid.UUID
     ) -> HttpResponse:
@@ -712,6 +758,7 @@ class ACLEntryUpdateView(LoginRequiredMixin, View):
                 "entry": entry,
                 "form": form,
                 "back": back,
+                **self._target_user_group_ctx(request, entry),
             },
         )
 
@@ -776,10 +823,7 @@ class ACLEntryUpdateView(LoginRequiredMixin, View):
             else:
                 messages.success(request, "アクセスリストの行を修正しました。")
                 _emit_missing_change_perm_warning(request, acl)
-                detail_url = reverse(
-                    "permissions:access_list_detail", kwargs={"pk": acl.pk}
-                )
-                return redirect(back.append_url(detail_url))
+                return redirect(_post_acl_fallback_url(request, back, acl))
 
         return render(
             request,
@@ -792,6 +836,7 @@ class ACLEntryUpdateView(LoginRequiredMixin, View):
                 "entry": entry,
                 "form": form,
                 "back": back,
+                **self._target_user_group_ctx(request, entry),
             },
         )
 
@@ -914,8 +959,7 @@ class ACLEntryDeleteView(LoginRequiredMixin, View):
 
         messages.success(request, "アクセスリストから行を削除しました。")
         _emit_missing_change_perm_warning(request, acl)
-        detail_url = reverse("permissions:access_list_detail", kwargs={"pk": acl.pk})
-        return redirect(back.append_url(detail_url))
+        return redirect(_post_acl_fallback_url(request, back, acl))
 
 
 class ACLEntryReorderView(LoginRequiredMixin, View):

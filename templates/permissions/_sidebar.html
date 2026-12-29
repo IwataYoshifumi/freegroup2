@@ -4,4 +4,7 @@
   {% if can_access_acl_menu %}
     <a href="{% url 'permissions:access_list_list' %}" {% if active_menu == 'permissions:access_list_list' %}class="is-active"{% endif %}>アクセスリスト一覧</a>
   {% endif %}
+  {% if can_access_user_group_menu %}
+    <a href="{% url 'user_groups:user_group_list' %}" {% if active_menu == 'user_groups:user_group_list' %}class="is-active"{% endif %}>ユーザーグループ一覧</a>
+  {% endif %}
 </nav>

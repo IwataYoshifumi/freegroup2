@@ -317,6 +317,166 @@ class AccessListService:
             and getattr(user, "is_superuser", False)
         )
 
+    # ------------------------------------------------------------------
+    # UserGroup の閲覧・作成・変更・メンバー編集・削除の認可（§2.3.2 / §3.4 / §4.4）
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def accessible_user_group_ids(cls, user) -> set[uuid.UUID]:
+        """自分が閲覧できる UserGroup（グループ自身のACLの閲覧者以上、またはスーパーユーザー）の ID 集合を返す。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return set()
+        if getattr(user, "is_superuser", False):
+            return set(UserGroup.objects.values_list("id", flat=True))
+        acl_ids = cls.accessible_access_list_ids(user)
+        if not acl_ids:
+            return set()
+        return set(
+            UserGroup.objects.filter(access_list_id__in=acl_ids).values_list("id", flat=True)
+        )
+
+    @classmethod
+    def can_use_user_group_menu(cls, user) -> bool:
+        """UserGroup 管理メニュー・一覧画面に入場できるか判定する。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return False
+        if getattr(user, "is_superuser", False) or user.has_perm("accounts.add_usergroup"):
+            return True
+        acl_ids = cls.accessible_access_list_ids(user)
+        if not acl_ids:
+            return False
+        return UserGroup.objects.filter(access_list_id__in=acl_ids).exists()
+
+    @classmethod
+    def can_create_user_group(cls, user) -> bool:
+        """UserGroup を新規作成できるか判定する（accounts.add_usergroup またはスーパーユーザー）。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return False
+        return bool(
+            getattr(user, "is_superuser", False)
+            or user.has_perm("accounts.add_usergroup")
+        )
+
+    @classmethod
+    def can_view_user_group(cls, user, user_group_or_id: UserGroup | uuid.UUID | str) -> bool:
+        """該当 UserGroup を閲覧できるか判定する（そのグループの ACL 閲覧者以上またはスーパーユーザー）。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        ug = (
+            user_group_or_id
+            if isinstance(user_group_or_id, UserGroup)
+            else UserGroup.objects.filter(pk=_parse_uuid_id(user_group_or_id)).first()
+        )
+        if ug is None:
+            return False
+        return cls.can_view_access_list(user, ug.access_list_id)
+
+    @classmethod
+    def can_manage_user_group(cls, user, user_group_or_id: UserGroup | uuid.UUID | str) -> bool:
+        """該当 UserGroup を変更・メンバー編集・削除できるか判定する（そのグループの ACL 管理者またはスーパーユーザー。機能権限不要）。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        ug = (
+            user_group_or_id
+            if isinstance(user_group_or_id, UserGroup)
+            else UserGroup.objects.filter(pk=_parse_uuid_id(user_group_or_id)).first()
+        )
+        if ug is None:
+            return False
+        return AccessListUserRole.objects.filter(
+            access_list_id=ug.access_list_id,
+            user_id=user.pk,
+            role=AclRole.ADMIN,
+        ).exists()
+
+    @classmethod
+    def get_user_group_acl_usage(
+        cls,
+        user_group_or_id: UserGroup | uuid.UUID | str,
+        *,
+        viewer: CustomUser | None = None,
+    ) -> dict:
+        """UserGroup が使われている ACL 一覧と権限レベルを集計する（§2.3.2 / §4.4 / 閲覧不可は件数のみ）。"""
+        ug_id = (
+            user_group_or_id.pk
+            if isinstance(user_group_or_id, UserGroup)
+            else _parse_uuid_id(user_group_or_id)
+        )
+        if ug_id is None:
+            return {
+                "total_count": 0,
+                "visible_usages": [],
+                "hidden_count": 0,
+                "used_as_admin": False,
+                "has_unset_in_visible": False,
+                "has_unset_anywhere": False,
+                "all_usages_for_log": [],
+            }
+
+        ug_ct = ContentType.objects.get_for_model(UserGroup)
+        entries = list(
+            ACLEntry.objects.filter(
+                is_all_users=False,
+                target_content_type=ug_ct,
+                target_object_id=str(ug_id),
+            )
+            .select_related("access_list")
+            .order_by("access_list__name", "order")
+        )
+        accessible_ids = cls.accessible_access_list_ids(viewer) if viewer is not None else set()
+
+        seen_acl_ids: set[uuid.UUID] = set()
+        visible_usages: list[dict] = []
+        hidden_count = 0
+        used_as_admin = False
+        has_unset_in_visible = False
+        has_unset_anywhere = False
+        all_usages_for_log: list[dict] = []
+
+        for entry in entries:
+            acl = entry.access_list
+            if acl.pk in seen_acl_ids:
+                continue
+            seen_acl_ids.add(acl.pk)
+            if entry.permission_level == AclPermissionLevel.ADMIN:
+                used_as_admin = True
+            if entry.permission_level == AclPermissionLevel.UNSET:
+                has_unset_anywhere = True
+
+            all_usages_for_log.append(
+                {
+                    "access_list_id": str(acl.pk),
+                    "access_list_name": acl.name,
+                    "permission_level": entry.permission_level,
+                }
+            )
+            if acl.pk in accessible_ids:
+                if entry.permission_level == AclPermissionLevel.UNSET:
+                    has_unset_in_visible = True
+                visible_usages.append(
+                    {
+                        "access_list": acl,
+                        "permission_level": entry.permission_level,
+                        "level_label": entry.get_permission_level_display(),
+                    }
+                )
+            else:
+                hidden_count += 1
+
+        return {
+            "total_count": len(seen_acl_ids),
+            "visible_usages": visible_usages,
+            "hidden_count": hidden_count,
+            "used_as_admin": used_as_admin,
+            "has_unset_in_visible": has_unset_in_visible,
+            "has_unset_anywhere": has_unset_anywhere,
+            "all_usages_for_log": all_usages_for_log,
+        }
+
     @classmethod
     def find_admins_without_change_accesslist(
         cls, user_ids: Iterable[int]
@@ -761,8 +921,9 @@ class AccessListService:
             raise ValidationError("並び順には 0 以上の整数を指定してください。")
         if entry.permission_level not in {choice.value for choice in AclPermissionLevel}:
             raise ValidationError("権限レベルの値が不正です。")
+        raw_oid = "" if entry.target_object_id is None else str(entry.target_object_id)
         if entry.is_all_users:
-            if entry.target_content_type_id is not None or (entry.target_object_id or "") != "":
+            if entry.target_content_type_id is not None or raw_oid != "":
                 raise ValidationError(
                     "「全ユーザー」の行では対象種別と対象IDを空にしてください。"
                 )
@@ -771,10 +932,12 @@ class AccessListService:
                     "「全ユーザー」の行では権限レベルに管理者を選べません。"
                 )
         else:
-            if entry.target_content_type_id is None or not (entry.target_object_id or "").strip():
+            clean_oid = raw_oid.strip()
+            if entry.target_content_type_id is None or not clean_oid:
                 raise ValidationError(
                     "「全ユーザー」以外では対象種別と対象IDの両方を指定してください。"
                 )
+            entry.target_object_id = clean_oid
             ct = entry.target_content_type
             if (ct.app_label, ct.model) not in ALLOWED_ACL_TARGET_MODELS:
                 raise ValidationError(
@@ -1837,31 +2000,335 @@ class AccessListService:
         )
 
     @classmethod
-    def remove_user_group_members(
+    def _will_lose_own_admin_after_user_group_member_removal(
+        cls,
+        ug: UserGroup,
+        removed_user_ids: Iterable[int],
+        *,
+        operator: CustomUser | None,
+    ) -> bool:
+        """UserGroup からメンバーを外すと operator 自身がそのグループの ACL 管理者でなくなるか試算する。"""
+        if operator is None or getattr(operator, "is_superuser", False):
+            return False
+        removed_set = {int(uid) for uid in removed_user_ids if uid is not None}
+        if not removed_set:
+            return False
+
+        acl_entries = list(ACLEntry.objects.filter(access_list_id=ug.access_list_id))
+        if not acl_entries:
+            return False
+        cts = cls._target_content_types()
+        ug_ct_id = cts["user_group"].pk
+        referenced_ug_ids = {ug.pk}
+        for e in acl_entries:
+            if not e.is_all_users and e.target_content_type_id == ug_ct_id:
+                parsed = _parse_uuid_id(e.target_object_id)
+                if parsed is not None:
+                    referenced_ug_ids.add(parsed)
+
+        before_map: dict[uuid.UUID, list[int]] = {gid: [] for gid in referenced_ug_ids}
+        after_map: dict[uuid.UUID, list[int]] = {gid: [] for gid in referenced_ug_ids}
+        for gid, uid in UserGroup.members.through.objects.filter(
+            usergroup_id__in=referenced_ug_ids, customuser__is_active=True
+        ).values_list("usergroup_id", "customuser_id"):
+            before_map.setdefault(gid, []).append(uid)
+            if not (gid == ug.pk and uid in removed_set):
+                after_map.setdefault(gid, []).append(uid)
+
+        before_admins = cls._effective_admin_user_ids(
+            acl_entries, cts=cts, ug_members_override=before_map
+        )
+        after_admins = cls._effective_admin_user_ids(
+            acl_entries, cts=cts, ug_members_override=after_map
+        )
+        return operator.pk in before_admins and operator.pk not in after_admins
+
+    @classmethod
+    def create_user_group(
+        cls,
+        *,
+        name: str,
+        description: str = "",
+        created_by: CustomUser,
+        access_list: AccessList | None = None,
+        create_new_acl: bool = False,
+        new_acl_name: str = "",
+        enforce_permissions: bool = True,
+    ) -> UserGroup:
+        """UserGroup を新規作成する（必要に応じて専用 ACL も同一トランザクションで作成、§2.3.2 No.11 / §4.4）。"""
+        if enforce_permissions and not cls.can_create_user_group(created_by):
+            raise PermissionDenied("ユーザーグループを作成する権限がありません。")
+
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValidationError("グループ名を入力してください。")
+
+        if create_new_acl:
+            if enforce_permissions and not cls.can_create_access_list(created_by):
+                raise PermissionDenied("新しいアクセスリストを同時に作成する権限がありません。")
+            acl_title = (new_acl_name or "").strip() or f"{clean_name}のACL"
+        else:
+            if access_list is None:
+                raise ValidationError("アクセスリストを選択してください。")
+            if (
+                enforce_permissions
+                and access_list.pk not in cls.administrable_access_list_ids(created_by)
+            ):
+                raise PermissionDenied(
+                    "自分が管理者でないアクセスリストは選択できません。"
+                )
+
+        with transaction.atomic():
+            if create_new_acl:
+                acl_res = cls.create_access_list(
+                    name=acl_title,
+                    description=f"ユーザーグループ「{clean_name}」専用のアクセスリスト",
+                    created_by=created_by,
+                    enforce_permissions=enforce_permissions,
+                )
+                target_acl = acl_res.access_list
+            else:
+                target_acl = AccessList.objects.select_for_update(of=("self",)).get(
+                    pk=access_list.pk
+                )
+                existing_entries = list(
+                    ACLEntry.objects.filter(access_list_id=target_acl.pk)
+                )
+                cls.validate_entries_structure(existing_entries)
+
+            ug = UserGroup.objects.create(
+                name=clean_name,
+                description=description or "",
+                created_by=created_by,
+                access_list=target_acl,
+            )
+
+            from actionlogs.models import ActionLog
+
+            ActionLog.record(
+                user=created_by,
+                action="user_group_created",
+                content_object=ug,
+                object_repr=ug.name,
+                data={
+                    "user_group_id": str(ug.pk),
+                    "name": ug.name,
+                    "access_list_id": str(target_acl.pk),
+                    "created_new_acl": bool(create_new_acl),
+                },
+                note=f"ユーザーグループ「{ug.name}」を作成しました",
+            )
+            return ug
+
+    @classmethod
+    def update_user_group(
         cls,
         user_group_or_id: UserGroup | uuid.UUID | str,
-        users: Iterable[CustomUser | int],
         *,
+        name: str,
+        description: str = "",
+        access_list: AccessList,
         operator: CustomUser | None = None,
-    ) -> None:
-        """最後の管理者保護付きで UserGroup からメンバーを外す。"""
+        confirm_self_demote: bool = True,
+        enforce_permissions: bool = True,
+    ) -> UserGroup:
+        """UserGroup の基本情報・ACL 差し替えを更新し ActionLog に記録する（§2.3.2 No.13 / §4.4 / §4.9）。"""
         ug_id = (
             user_group_or_id.pk
             if isinstance(user_group_or_id, UserGroup)
             else _parse_uuid_id(user_group_or_id)
         )
         ug = UserGroup.objects.get(pk=ug_id)
+        if enforce_permissions and not cls.can_manage_user_group(operator, ug):
+            raise PermissionDenied("このユーザーグループを編集する権限がありません。")
+
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValidationError("グループ名を入力してください。")
+
+        acl_changed = access_list.pk != ug.access_list_id
+        if acl_changed and enforce_permissions:
+            if (
+                operator is not None
+                and not getattr(operator, "is_superuser", False)
+                and access_list.pk not in cls.administrable_access_list_ids(operator)
+            ):
+                raise PermissionDenied(
+                    "差し替え先には自分が管理者のアクセスリストのみ指定できます。"
+                )
+
+        with transaction.atomic():
+            locked_ug = UserGroup.objects.select_for_update(of=("self",)).get(pk=ug.pk)
+            old_acl_id = locked_ug.access_list_id
+
+            if acl_changed:
+                new_acl = AccessList.objects.select_for_update(of=("self",)).get(
+                    pk=access_list.pk
+                )
+                new_entries = list(ACLEntry.objects.filter(access_list_id=new_acl.pk))
+                after_admins = cls.validate_entries_structure(
+                    new_entries,
+                    user_group_ids_using_this_acl=[locked_ug.pk],
+                )
+                if (
+                    not confirm_self_demote
+                    and operator is not None
+                    and not getattr(operator, "is_superuser", False)
+                    and operator.pk not in after_admins
+                ):
+                    raise SelfAdminLossConfirmationRequired(
+                        "アクセスリストを差し替えると、あなた自身がこのグループの管理者でなくなります。確認してください。"
+                    )
+            else:
+                new_acl = AccessList.objects.get(pk=old_acl_id)
+
+            locked_ug.name = clean_name
+            locked_ug.description = description or ""
+            locked_ug.access_list = new_acl
+            locked_ug.save(update_fields=["name", "description", "access_list", "updated_at"])
+
+            if operator is not None:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=operator,
+                    action="user_group_updated",
+                    content_object=locked_ug,
+                    object_repr=locked_ug.name,
+                    data={
+                        "user_group_id": str(locked_ug.pk),
+                        "name": locked_ug.name,
+                        "acl_changed": acl_changed,
+                        "old_access_list_id": str(old_acl_id),
+                        "new_access_list_id": str(new_acl.pk),
+                    },
+                    note=(
+                        f"ユーザーグループ「{locked_ug.name}」のアクセスリストを差し替えました"
+                        if acl_changed
+                        else f"ユーザーグループ「{locked_ug.name}」を更新しました"
+                    ),
+                )
+            return locked_ug
+
+    @classmethod
+    def add_user_group_members(
+        cls,
+        user_group_or_id: UserGroup | uuid.UUID | str,
+        users: Iterable[CustomUser | int],
+        *,
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = True,
+    ) -> list[CustomUser]:
+        """UserGroup にメンバーを追加し、使用先 ACL 情報付きで ActionLog に記録する（§2.3.2 No.15 / §4.4 / §4.9）。"""
+        ug_id = (
+            user_group_or_id.pk
+            if isinstance(user_group_or_id, UserGroup)
+            else _parse_uuid_id(user_group_or_id)
+        )
+        ug = UserGroup.objects.get(pk=ug_id)
+        if enforce_permissions and not cls.can_manage_user_group(operator, ug):
+            raise PermissionDenied("このユーザーグループのメンバーを変更する権限がありません。")
+
+        user_objs = [
+            u if isinstance(u, CustomUser) else CustomUser.objects.get(pk=u)
+            for u in users
+        ]
+        if not user_objs:
+            raise ValidationError("追加するユーザーを選択してください。")
+        inactive_names = [u.username for u in user_objs if not u.is_active]
+        if inactive_names:
+            raise ValidationError(
+                f"無効または退職済みのユーザーは追加できません: {', '.join(inactive_names)}"
+            )
+
+        usage = cls.get_user_group_acl_usage(ug, viewer=operator)
+        with transaction.atomic():
+            ug.members.add(*user_objs)
+            if operator is not None or enforce_permissions:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=operator,
+                    action="user_group_member_changed",
+                    content_object=ug,
+                    object_repr=ug.name,
+                    data={
+                        "user_group_id": str(ug.pk),
+                        "operation": "add",
+                        "user_ids": [u.pk for u in user_objs],
+                        "usernames": [u.username for u in user_objs],
+                        "used_acls": usage["all_usages_for_log"],
+                        "was_warning_target": bool(usage["used_as_admin"]),
+                    },
+                    note=(
+                        f"ユーザーグループ「{ug.name}」にメンバー {len(user_objs)} 名を追加しました"
+                    ),
+                )
+        return user_objs
+
+    @classmethod
+    def remove_user_group_members(
+        cls,
+        user_group_or_id: UserGroup | uuid.UUID | str,
+        users: Iterable[CustomUser | int],
+        *,
+        operator: CustomUser | None = None,
+        confirm_self_demote: bool = True,
+        enforce_permissions: bool = False,
+    ) -> None:
+        """最後の管理者保護付きで UserGroup からメンバーを外し、ActionLog に記録する（§2.3.2 No.16 / §4.4 / §4.9）。"""
+        ug_id = (
+            user_group_or_id.pk
+            if isinstance(user_group_or_id, UserGroup)
+            else _parse_uuid_id(user_group_or_id)
+        )
+        ug = UserGroup.objects.get(pk=ug_id)
+        if enforce_permissions and not cls.can_manage_user_group(operator, ug):
+            raise PermissionDenied("このユーザーグループのメンバーを変更する権限がありません。")
+
         user_objs = [
             u if isinstance(u, CustomUser) else CustomUser.objects.get(pk=u)
             for u in users
         ]
         if not user_objs:
             return
+        removed_ids = [u.pk for u in user_objs]
+        usage = cls.get_user_group_acl_usage(ug, viewer=operator)
         with transaction.atomic():
             cls.validate_user_group_member_removal(
-                ug, [u.pk for u in user_objs], operator=operator
+                ug, removed_ids, operator=operator
             )
+            if (
+                not confirm_self_demote
+                and cls._will_lose_own_admin_after_user_group_member_removal(
+                    ug, removed_ids, operator=operator
+                )
+            ):
+                raise SelfAdminLossConfirmationRequired(
+                    "この操作を実行すると、あなた自身がこのグループの管理者でなくなります。確認してください。"
+                )
             ug.members.remove(*user_objs)
+
+            if enforce_permissions or operator is not None:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=operator,
+                    action="user_group_member_changed",
+                    content_object=ug,
+                    object_repr=ug.name,
+                    data={
+                        "user_group_id": str(ug.pk),
+                        "operation": "remove",
+                        "user_ids": removed_ids,
+                        "usernames": [u.username for u in user_objs],
+                        "used_acls": usage["all_usages_for_log"],
+                        "was_warning_target": bool(usage["total_count"] > 0),
+                    },
+                    note=(
+                        f"ユーザーグループ「{ug.name}」からメンバー {len(user_objs)} 名を除外しました"
+                    ),
+                )
 
     @classmethod
     def clear_user_group_members(
@@ -2022,17 +2489,42 @@ class AccessListService:
             )
 
     @classmethod
-    def delete_user_group(cls, user_group_or_id: UserGroup | uuid.UUID | str) -> None:
-        """ACL 参照検査を通して UserGroup を削除する。"""
+    def delete_user_group(
+        cls,
+        user_group_or_id: UserGroup | uuid.UUID | str,
+        *,
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = False,
+    ) -> None:
+        """ACL 参照検査を通して UserGroup を削除し ActionLog に記録する（§2.3.2 No.14 / §4.4 / §4.9）。"""
         ug_id = (
             user_group_or_id.pk
             if isinstance(user_group_or_id, UserGroup)
             else _parse_uuid_id(user_group_or_id)
         )
         ug = UserGroup.objects.get(pk=ug_id)
+        if enforce_permissions and not cls.can_manage_user_group(operator, ug):
+            raise PermissionDenied("このユーザーグループを削除する権限がありません。")
+
+        ug_id_str = str(ug.pk)
+        ug_name = ug.name
         with transaction.atomic():
             cls.validate_user_group_deletion(ug)
             ug.delete()
+            if enforce_permissions or operator is not None:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=operator,
+                    action="user_group_deleted",
+                    content_object=None,
+                    object_repr=ug_name,
+                    data={
+                        "user_group_id": ug_id_str,
+                        "name": ug_name,
+                    },
+                    note=f"ユーザーグループ「{ug_name}」を削除しました",
+                )
 
     @classmethod
     def validate_department_deactivation(
