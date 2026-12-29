@@ -1,0 +1,107 @@
+{% extends "permissions/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{% if mode == 'edit' %}アクセスリスト行を編集{% else %}アクセスリスト行を追加{% endif %} — {{ acl.name }} — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-page-header" style="max-width:780px; margin-left:0; margin-right:auto; margin-bottom:16px;">
+    <div>
+      <h1>{% if mode == 'edit' %}アクセスリスト行を編集{% else %}アクセスリスト行を追加{% endif %}（{{ acl.name }}）</h1>
+    </div>
+    <div class="app-action-area">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="max-width:780px; margin-left:0; margin-right:auto;">
+    {% if form.non_field_errors %}
+      <div class="app-alert app-alert--danger" role="alert">
+        {% for err in form.non_field_errors %}
+          <div>{{ err }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <form method="post" action="">
+      {% csrf_token %}
+      {% hidden_back_field back %}
+
+      <div class="app-form__group">
+        <label class="app-form__label">{{ form.target_type.label }}</label>
+        <div class="app-radio-toggle" id="aclTargetTypeToggle">
+          {{ form.target_type }}
+        </div>
+        {% if form.target_type.errors %}<div class="app-alert app-alert--danger">{{ form.target_type.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-form__group" id="targetUserFieldGroup">
+        <label class="app-form__label" for="{{ form.target_user.id_for_label }}">{{ form.target_user.label }}</label>
+        {{ form.target_user }}
+        {% if form.target_user.errors %}<div class="app-alert app-alert--danger">{{ form.target_user.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-form__group" id="targetDepartmentFieldGroup">
+        <label class="app-form__label" for="{{ form.target_department.id_for_label }}">{{ form.target_department.label }}</label>
+        {{ form.target_department }}
+        {% if form.target_department.errors %}<div class="app-alert app-alert--danger">{{ form.target_department.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-form__group" id="targetUserGroupFieldGroup">
+        <label class="app-form__label" for="{{ form.target_user_group.id_for_label }}">{{ form.target_user_group.label }}</label>
+        {{ form.target_user_group }}
+        {% if form.target_user_group.errors %}<div class="app-alert app-alert--danger">{{ form.target_user_group.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-alert app-alert--info" id="targetAllUsersNote" hidden>
+        有効な全ユーザー（退職者除く）を対象にします。全ユーザーに管理者は設定できません。
+      </div>
+
+      <div class="app-form__group">
+        <label class="app-form__label">
+          {{ form.permission_level.label }}
+          <span class="app-help-icon" data-tooltip="管理者の行は先頭にまとめてください。「未設定」は上位で権限を打ち消すときに使います。">?</span>
+        </label>
+        <div class="app-radio-toggle">
+          {{ form.permission_level }}
+        </div>
+        {% if form.permission_level.errors %}<div class="app-alert app-alert--danger">{{ form.permission_level.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.order.id_for_label }}">{{ form.order.label }}</label>
+        {{ form.order }}
+        {% if form.order.errors %}<div class="app-alert app-alert--danger">{{ form.order.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-action-area" style="justify-content:space-between; margin-top: var(--app-space-md);">
+        <div style="display:flex; gap:8px;">
+          {% back_all_link back %}
+          {% back_link back %}
+        </div>
+        <button type="submit" class="app-btn app-btn--primary">{% if mode == 'edit' %}修正{% else %}保存{% endif %}</button>
+      </div>
+    </form>
+  </section>
+
+  <script>
+    (function () {
+      var userGroup = document.getElementById('targetUserFieldGroup');
+      var deptGroup = document.getElementById('targetDepartmentFieldGroup');
+      var ugGroup = document.getElementById('targetUserGroupFieldGroup');
+      var allNote = document.getElementById('targetAllUsersNote');
+      var radios = document.querySelectorAll('#aclTargetTypeToggle input[type="radio"]');
+      if (!radios.length) return;
+      function syncTargetFields() {
+        var checked = document.querySelector('#aclTargetTypeToggle input[type="radio"]:checked');
+        var val = checked ? checked.value : 'user';
+        userGroup.style.display = (val === 'user') ? '' : 'none';
+        deptGroup.style.display = (val === 'department') ? '' : 'none';
+        ugGroup.style.display = (val === 'user_group') ? '' : 'none';
+        if (allNote) allNote.hidden = (val !== 'all_users');
+      }
+      radios.forEach(function (r) { r.addEventListener('change', syncTargetFields); });
+      syncTargetFields();
+    })();
+  </script>
+{% endblock %}

@@ -148,6 +148,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "companies.context_processors.duplicate_counts",
+                "permissions.context_processors.acl_navigation",
             ],
         },
     },

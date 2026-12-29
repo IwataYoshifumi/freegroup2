@@ -19,6 +19,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("", HomeView.as_view(), name="home"),
     path("accounts/", include("accounts.urls")),
+    path("", include("permissions.urls", namespace="permissions")),
     path("cards/", include("cards.urls", namespace="cards")),
     path("originals/", include("cards.originals_urls", namespace="originals")),
     path("contacts/", include("contacts.urls", namespace="contacts")),

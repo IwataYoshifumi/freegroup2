@@ -1,0 +1,89 @@
+{% extends "permissions/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ page_title }} — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-page-header" style="max-width:720px; margin-left:0; margin-right:auto; margin-bottom:16px;">
+    <div>
+      <h1>{{ heading }}</h1>
+    </div>
+    <div class="app-action-area">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="max-width:720px; margin-left:0; margin-right:auto;">
+    {% if error_message %}
+      <div class="app-alert app-alert--danger" role="alert" style="margin-bottom:16px;">
+        {{ error_message }}
+      </div>
+    {% endif %}
+
+    {% if warning_message %}
+      <div class="app-alert app-alert--warning" role="alert" style="margin-bottom:16px; white-space:pre-line;">
+        {{ warning_message }}
+      </div>
+    {% endif %}
+
+    <p style="font-weight:700; margin-top:0;">{{ prompt_message }}</p>
+    {% if irreversible_notice %}
+      <p class="app-muted">{{ irreversible_notice }}</p>
+    {% endif %}
+
+    {% if detail_rows %}
+      <div class="app-detail-list" style="margin-bottom:16px;">
+        {% for label, value in detail_rows %}
+          <div class="app-detail-item">
+            <div class="app-detail-label">{{ label }}</div>
+            <div class="app-detail-value">{{ value }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if preview_table_rows %}
+      <div class="app-table-wrapper" style="margin-bottom:16px;">
+        <table class="app-table">
+          <thead>
+            <tr>
+              <th>並び順</th>
+              <th>対象種別</th>
+              <th>対象</th>
+              <th>権限レベル</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for order_num, type_label, target_label, level_label in preview_table_rows %}
+              <tr>
+                <td>{{ order_num }}</td>
+                <td>{{ type_label }}</td>
+                <td>{{ target_label }}</td>
+                <td>{{ level_label }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+
+    <form method="post" action="">
+      {% csrf_token %}
+      {% hidden_back_field back %}
+      {% for name, val in hidden_pairs %}
+        <input type="hidden" name="{{ name }}" value="{{ val }}">
+      {% endfor %}
+
+      <div class="app-action-area" style="justify-content:space-between; margin-top: var(--app-space-md);">
+        <div style="display:flex; gap:8px;">
+          {% back_all_link back %}
+          {% back_link back %}
+        </div>
+        {% if can_execute %}
+          <button type="submit" class="{{ submit_btn_class }}">{{ submit_label }}</button>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+{% endblock %}

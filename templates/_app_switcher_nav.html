@@ -21,3 +21,6 @@
 {% if perms.accounts.retire_user %}
   <a href="{% url 'accounts:user_list' %}" class="{% if active_app == 'user_mgmt' or '/accounts/' in request.path and '/accounts/login/' not in request.path and '/accounts/profile/' not in request.path %}is-active active{% endif %}">ユーザ管理</a>
 {% endif %}
+{% if can_access_acl_menu %}
+  <a href="{% url 'permissions:access_list_list' %}" class="{% if active_app == 'permissions' or '/access-lists/' in request.path %}is-active active{% endif %}">アクセス管理</a>
+{% endif %}

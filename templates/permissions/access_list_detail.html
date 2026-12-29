@@ -1,0 +1,418 @@
+{% extends "permissions/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ acl.name }} — アクセスリスト詳細 — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div style="max-width:1040px; margin-left:0; margin-right:auto; width:100%;">
+    <div style="margin-bottom:16px;">
+      <div class="app-page-header" style="margin-bottom:10px;">
+        <div>
+          <h1>{{ acl.name }}</h1>
+        </div>
+      </div>
+
+      {# 遷移導線はタイトル直下左上、戻る導線は右上（HIG §7.3 / §7.6） #}
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          {% if can_edit %}
+            {% url 'permissions:acl_entry_create' pk=acl.pk as entry_create_url %}
+            <a href="{% append_back_url entry_create_url back %}" class="app-btn app-btn--primary">行を追加</a>
+          {% endif %}
+          {% if can_rebuild %}
+            <form method="post" action="{% url 'permissions:access_list_rebuild' pk=acl.pk %}" style="margin:0;">
+              {% csrf_token %}
+              {% hidden_back_field back %}
+              <button type="submit" class="app-btn app-btn--secondary">権限を再計算</button>
+            </form>
+          {% endif %}
+          {% if can_rebuild_all %}
+            <form method="post" action="{% url 'permissions:access_list_rebuild_all' %}" style="margin:0;">
+              {% csrf_token %}
+              {% hidden_back_field back %}
+              <input type="hidden" name="return_to_acl" value="{{ acl.pk }}">
+              <button type="submit" class="app-btn app-btn--outline-secondary">全件再計算</button>
+            </form>
+          {% endif %}
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; margin-left:auto;">
+          {% back_all_link back %}
+          {% back_link back %}
+        </div>
+      </div>
+    </div>
+
+    {% if admins_without_change_warning %}
+      <div class="app-alert app-alert--warning" role="alert" style="margin-bottom:16px;">
+        {{ admins_without_change_warning }}
+      </div>
+    {% endif %}
+
+    {# 基本情報カード #}
+    <section class="app-card" style="margin-bottom:20px;">
+      <div class="app-section__header" style="margin-bottom:12px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <h2 style="margin:0;">基本情報</h2>
+          {% if can_edit %}
+            {% url 'permissions:access_list_update' pk=acl.pk as update_url %}
+            <a href="{% append_back_url update_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="基本情報を編集" aria-label="基本情報を編集">
+              <i class="bi bi-pencil-fill"></i>
+            </a>
+          {% endif %}
+        </div>
+        {% if can_delete %}
+          {% url 'permissions:access_list_delete' pk=acl.pk as delete_url %}
+          <a href="{% append_back_url delete_url back %}" class="app-btn-trash" title="アクセスリストを削除" aria-label="アクセスリストを削除">
+            <i class="bi bi-trash-fill"></i>
+          </a>
+        {% endif %}
+      </div>
+
+      <div class="app-detail-list">
+        <div class="app-detail-item">
+          <div class="app-detail-label">名前</div>
+          <div class="app-detail-value">{{ acl.name }}</div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">説明</div>
+          <div class="app-detail-value">{{ acl.description|default:"-" }}</div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">作成者</div>
+          <div class="app-detail-value">{{ acl.created_by }}</div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">更新日時</div>
+          <div class="app-detail-value">{{ acl.updated_at|date:"Y-m-d H:i" }}</div>
+        </div>
+      </div>
+    </section>
+
+    {# 設定行一覧（並び順どおり） #}
+    <section class="app-card" style="margin-bottom:20px;">
+      <div class="app-section__header" style="margin-bottom:12px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <h2 style="margin:0;">設定行一覧</h2>
+          <span class="app-help-icon" data-tooltip="上から順に評価し、最初に一致した行の権限レベルを採用します（先勝ちルール）。管理者の行は先頭にまとめます。">?</span>
+        </div>
+        {% if can_edit and entry_rows|length > 1 %}
+          <button type="button" id="aclReorderPreviewBtn" class="app-btn app-btn--primary app-btn--sm" disabled>
+            並び替えを保存
+          </button>
+        {% endif %}
+      </div>
+
+      <div id="aclReorderErrorBox" class="app-alert app-alert--danger" hidden role="alert" style="margin-bottom:12px;"></div>
+
+      <div class="app-table-wrapper">
+        <table class="app-table app-table--nowrap" id="aclEntriesTable">
+          <thead>
+            <tr>
+              {% if can_edit %}
+                <th class="app-table__col--action">操作</th>
+              {% endif %}
+              <th>並び順</th>
+              <th>対象種別</th>
+              <th>対象</th>
+              <th>権限レベル</th>
+              {% if can_edit %}
+                <th class="app-table__col--action" style="width:48px;"><span class="visually-hidden">削除</span></th>
+              {% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in entry_rows %}
+              <tr data-entry-id="{{ row.entry.pk }}">
+                {% if can_edit %}
+                  <td class="app-table__col--action" style="white-space:nowrap;">
+                    {% url 'permissions:acl_entry_update' pk=acl.pk entry_pk=row.entry.pk as entry_edit_url %}
+                    <a href="{% append_back_url entry_edit_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="行を編集" aria-label="行を編集"><i class="bi bi-pencil-fill"></i></a>
+                    {% if entry_rows|length > 1 %}
+                      <button type="button" class="app-btn app-btn--outline-secondary app-btn--sm js-acl-move-up" title="上へ移動" aria-label="上へ移動">↑</button>
+                      <button type="button" class="app-btn app-btn--outline-secondary app-btn--sm js-acl-move-down" title="下へ移動" aria-label="下へ移動">↓</button>
+                    {% endif %}
+                  </td>
+                {% endif %}
+                <td class="js-acl-order-cell">{{ row.entry.order }}</td>
+                <td>{{ row.target_type_label }}</td>
+                <td>
+                  {{ row.target_label }}
+                  {% if row.target_note %}
+                    <span class="app-status-badge app-status-badge--warning">{{ row.target_note }}</span>
+                  {% endif %}
+                </td>
+                <td><span class="{{ row.level_badge_class }}">{{ row.level_label }}</span></td>
+                {% if can_edit %}
+                  <td class="app-table__col--action" style="width:48px; text-align:center;">
+                    {% url 'permissions:acl_entry_delete' pk=acl.pk entry_pk=row.entry.pk as entry_delete_url %}
+                    <a href="{% append_back_url entry_delete_url back %}" class="app-btn-trash" title="行を削除" aria-label="行を削除"><i class="bi bi-trash-fill"></i></a>
+                  </td>
+                {% endif %}
+              </tr>
+            {% empty %}
+              <tr><td colspan="{% if can_edit %}6{% else %}4{% endif %}">設定行がありません。</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    {# §2.3.1.1 (1) ユーザーの権限リスト（展開結果） #}
+    <section class="app-card">
+      <div class="app-section__header" style="margin-bottom:12px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <h2 style="margin:0;">ユーザーの権限リスト（展開結果）</h2>
+          <span class="app-muted">全 {{ total_role_count }} 名{% if q or role_filter %}（表示対象 {{ filtered_role_count }} 名）{% endif %}</span>
+        </div>
+      </div>
+
+      <form method="get" class="app-form-grid" style="margin-bottom:16px; align-items:flex-end;">
+        <div class="app-form__group" style="margin-bottom:0;">
+          <label class="app-form__label" for="id_role_q">氏名・ユーザー名検索</label>
+          <input type="text" id="id_role_q" name="q" value="{{ q }}" class="app-input" placeholder="氏名・ユーザー名">
+        </div>
+        <div class="app-form__group" style="margin-bottom:0;">
+          <label class="app-form__label">権限レベル</label>
+          <div class="app-radio-toggle">
+            {% for val, label in role_filter_choices %}
+              <div>
+                <label>
+                  <input type="radio" name="role" value="{{ val }}" {% if role_filter == val %}checked{% endif %}>
+                  {{ label }}
+                </label>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="app-btn app-btn--secondary app-btn--sm">絞り込み</button>
+          {% if q or role_filter %}
+            <a href="{% url 'permissions:access_list_detail' pk=acl.pk %}" class="app-btn app-btn--secondary app-btn--sm">クリア</a>
+          {% endif %}
+        </div>
+      </form>
+
+      <div class="app-table-wrapper">
+        <table class="app-table app-table--nowrap">
+          <thead>
+            <tr>
+              <th>ユーザー名・氏名</th>
+              <th>所属部署</th>
+              <th>権限レベル</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in role_rows %}
+              <tr>
+                <td>{{ item.user_label }}</td>
+                <td>{{ item.department_label }}</td>
+                <td><span class="{{ item.role_badge_class }}">{{ item.role_label }}</span></td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="3">
+                  {% if q or role_filter %}
+                    条件に一致するユーザーはありません。
+                  {% else %}
+                    有効な権限が付与されているユーザーはいません。
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if is_paginated %}
+        {% include "persons/_pagination.html" %}
+      {% endif %}
+    </section>
+  </div>
+
+  {% if can_edit and entry_rows|length > 1 %}
+    {# 並び替え保存前確認モーダル（§2.3.1 No.9 / HIG §7.4） #}
+    <div class="app-modal" id="aclReorderConfirmModal" hidden role="dialog" aria-modal="true">
+      <div class="app-modal__panel" style="width:min(680px, 95vw);">
+        <div class="app-modal__header">
+          <h2>並び替えの確認</h2>
+          <button type="button" class="app-btn app-btn--sm" data-action="close-modal">閉じる</button>
+        </div>
+        <div class="app-modal__body">
+          <p>以下の並び順で保存します。先勝ちルールにより付与される権限が変わる場合があります。よろしいですか？</p>
+          <div id="aclReorderConfirmWarnings" class="app-alert app-alert--warning" hidden role="alert" style="margin-bottom:12px;"></div>
+          <div class="app-table-wrapper">
+            <table class="app-table">
+              <thead>
+                <tr>
+                  <th>新しい並び順</th>
+                  <th>対象種別</th>
+                  <th>対象</th>
+                  <th>権限レベル</th>
+                </tr>
+              </thead>
+              <tbody id="aclReorderPreviewBody"></tbody>
+            </table>
+          </div>
+          <div class="app-action-area" style="justify-content:flex-end; margin-top:16px; gap:8px;">
+            <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">閉じる</button>
+            <button type="button" class="app-btn app-btn--primary" id="aclReorderConfirmSaveBtn">この並び順で保存</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var tbody = document.querySelector('#aclEntriesTable tbody');
+        var previewBtn = document.getElementById('aclReorderPreviewBtn');
+        var errorBox = document.getElementById('aclReorderErrorBox');
+        var modalEl = document.getElementById('aclReorderConfirmModal');
+        var backdropEl = document.querySelector('.app-modal-backdrop');
+        var previewBody = document.getElementById('aclReorderPreviewBody');
+        var warningsBox = document.getElementById('aclReorderConfirmWarnings');
+        var confirmSaveBtn = document.getElementById('aclReorderConfirmSaveBtn');
+        if (!tbody || !previewBtn) return;
+
+        var reorderUrl = "{% url 'permissions:acl_entry_reorder' pk=acl.pk %}";
+        var initialOrder = getCurrentEntryIds().join(',');
+        var pendingConfirmDemote = false;
+
+        function getCsrfToken() {
+          var input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+          if (input) return input.value;
+          var match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+          return match ? decodeURIComponent(match[1]) : '';
+        }
+
+        function getCurrentEntryIds() {
+          return Array.prototype.slice.call(tbody.querySelectorAll('tr[data-entry-id]'))
+            .map(function (tr) { return tr.getAttribute('data-entry-id'); });
+        }
+
+        function syncMoveButtons() {
+          var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr[data-entry-id]'));
+          rows.forEach(function (tr, idx) {
+            var cell = tr.querySelector('.js-acl-order-cell');
+            if (cell) cell.textContent = String(idx + 1);
+            var upBtn = tr.querySelector('.js-acl-move-up');
+            var downBtn = tr.querySelector('.js-acl-move-down');
+            if (upBtn) upBtn.disabled = (idx === 0);
+            if (downBtn) downBtn.disabled = (idx === rows.length - 1);
+          });
+          previewBtn.disabled = (getCurrentEntryIds().join(',') === initialOrder);
+        }
+
+        tbody.addEventListener('click', function (e) {
+          var upBtn = e.target.closest('.js-acl-move-up');
+          var downBtn = e.target.closest('.js-acl-move-down');
+          if (!upBtn && !downBtn) return;
+          var tr = e.target.closest('tr[data-entry-id]');
+          if (!tr) return;
+          errorBox.hidden = true;
+          if (upBtn && tr.previousElementSibling) {
+            tbody.insertBefore(tr, tr.previousElementSibling);
+          } else if (downBtn && tr.nextElementSibling) {
+            tbody.insertBefore(tr.nextElementSibling, tr);
+          }
+          syncMoveButtons();
+        });
+
+        function openConfirmModal(data) {
+          previewBody.innerHTML = '';
+          (data.preview_entries || []).forEach(function (item) {
+            var tr = document.createElement('tr');
+            [item.order, item.target_type, item.target, item.permission_level].forEach(function (val) {
+              var td = document.createElement('td');
+              td.textContent = String(val);
+              tr.appendChild(td);
+            });
+            previewBody.appendChild(tr);
+          });
+
+          pendingConfirmDemote = !!data.operator_lost_admin;
+          var warns = [];
+          if (data.operator_lost_admin) {
+            warns.push('並び替えの結果、あなた自身がこのアクセスリストの管理者でなくなります。');
+          }
+          if (data.warning_message) {
+            warns.push(data.warning_message);
+          }
+          if (warns.length) {
+            warningsBox.textContent = warns.join(' ');
+            warningsBox.hidden = false;
+          } else {
+            warningsBox.hidden = true;
+            warningsBox.textContent = '';
+          }
+
+          if (data.operator_lost_admin) {
+            confirmSaveBtn.className = 'app-btn app-btn--warning';
+          } else {
+            confirmSaveBtn.className = 'app-btn app-btn--primary';
+          }
+
+          if (backdropEl) backdropEl.hidden = false;
+          modalEl.hidden = false;
+        }
+
+        function postReorder(payload) {
+          return fetch(reorderUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'X-CSRFToken': getCsrfToken()
+            },
+            body: JSON.stringify(payload)
+          }).then(function (resp) {
+            return resp.json().then(function (data) {
+              return { ok: resp.ok, data: data };
+            });
+          });
+        }
+
+        previewBtn.addEventListener('click', function () {
+          errorBox.hidden = true;
+          postReorder({
+            entry_ids: getCurrentEntryIds(),
+            confirmed: false
+          }).then(function (res) {
+            if (!res.ok) {
+              errorBox.textContent = (res.data && res.data.error) || '並び替えの確認に失敗しました。';
+              errorBox.hidden = false;
+              return;
+            }
+            if (res.data && res.data.needs_confirmation) {
+              openConfirmModal(res.data);
+            }
+          }).catch(function () {
+            errorBox.textContent = '通信に失敗しました。';
+            errorBox.hidden = false;
+          });
+        });
+
+        confirmSaveBtn.addEventListener('click', function () {
+          postReorder({
+            entry_ids: getCurrentEntryIds(),
+            confirmed: true,
+            confirm_self_demote: pendingConfirmDemote
+          }).then(function (res) {
+            if (!res.ok) {
+              if (modalEl) modalEl.hidden = true;
+              if (backdropEl) backdropEl.hidden = true;
+              errorBox.textContent = (res.data && res.data.error) || '並び替えの保存に失敗しました。';
+              errorBox.hidden = false;
+              return;
+            }
+            window.location.reload();
+          }).catch(function () {
+            errorBox.textContent = '通信に失敗しました。';
+            errorBox.hidden = false;
+          });
+        });
+
+        syncMoveButtons();
+      })();
+    </script>
+  {% endif %}
+{% endblock %}

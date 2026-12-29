@@ -1,0 +1,23 @@
+{# アクセス管理（permissions）アプリ用ベース。base.html を継承し、サイドバーを組み込む。 #}
+{% extends "base.html" %}
+
+{% block app_name %}アクセス管理{% endblock %}
+{% block drawer_title %}アクセス管理{% endblock %}
+
+{% block app_content %}
+  <div class="app-main-area">
+    {% include "permissions/_sidebar.html" %}
+    <main class="app-main">
+      {% block page_messages %}
+        {% include "core/includes/messages.html" %}
+      {% endblock %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+{% endblock %}
+
+{% block body_class %}has-sidebar{% endblock %}
+
+{% block drawer_content %}
+  {% include "permissions/_sidebar.html" %}
+{% endblock %}

@@ -12,8 +12,9 @@ from typing import Iterable
 import uuid
 
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models.deletion import ProtectedError
 from django.utils import timezone
 
 from accounts.models import CustomUser, Department, UserGroup
@@ -209,6 +210,139 @@ def _to_acl_uuid(access_list_or_id: AccessList | uuid.UUID | str) -> uuid.UUID:
 
 class AccessListService:
     """AccessListUserRole の再計算および影響 ACL 特定を担うサービスクラス（§6.2）。"""
+
+    # ------------------------------------------------------------------
+    # アクセスリスト自身の閲覧・作成・変更・削除・再計算の認可（§2.3.1 / §3.4 / §4.2.1 / §6.2 / §6.5）
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def accessible_access_list_ids(cls, user) -> set[uuid.UUID]:
+        """閲覧可能な AccessList の ID 集合を返す（スーパーユーザーは全件、その他は権限保持のみ）。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return set()
+        if getattr(user, "is_superuser", False):
+            return set(AccessList.objects.values_list("id", flat=True))
+        return set(
+            AccessListUserRole.objects.filter(user_id=user.pk).values_list(
+                "access_list_id", flat=True
+            )
+        )
+
+    @classmethod
+    def administrable_access_list_ids(cls, user) -> set[uuid.UUID]:
+        """自分が管理者である AccessList の ID 集合を返す（スーパーユーザーは全件）。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return set()
+        if getattr(user, "is_superuser", False):
+            return set(AccessList.objects.values_list("id", flat=True))
+        return set(
+            AccessListUserRole.objects.filter(
+                user_id=user.pk, role=AclRole.ADMIN
+            ).values_list("access_list_id", flat=True)
+        )
+
+    @classmethod
+    def can_use_access_list_menu(cls, user) -> bool:
+        """ACL 管理メニュー・一覧画面に入場可能か判定する。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if user.has_perm("permissions.add_accesslist") or user.has_perm(
+            "permissions.change_accesslist"
+        ):
+            return True
+        return AccessListUserRole.objects.filter(user_id=user.pk).exists()
+
+    @classmethod
+    def can_create_access_list(cls, user) -> bool:
+        """AccessList を新規作成できるか判定する（permissions.add_accesslist またはスーパーユーザー）。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return False
+        return bool(
+            getattr(user, "is_superuser", False)
+            or user.has_perm("permissions.add_accesslist")
+        )
+
+    @classmethod
+    def can_view_access_list(cls, user, access_list_or_id: AccessList | uuid.UUID | str) -> bool:
+        """該当 AccessList（詳細・展開結果）を閲覧できるか判定する（そのACLの閲覧者以上 or スーパーユーザー）。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        acl_id = _to_acl_uuid(access_list_or_id)
+        return AccessListUserRole.objects.filter(
+            access_list_id=acl_id, user_id=user.pk
+        ).exists()
+
+    @classmethod
+    def can_edit_access_list(cls, user, access_list_or_id: AccessList | uuid.UUID | str) -> bool:
+        """該当 AccessList を変更できるか判定する（そのACLの管理者 かつ change_accesslist、またはスーパーユーザー）。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if not user.has_perm("permissions.change_accesslist"):
+            return False
+        acl_id = _to_acl_uuid(access_list_or_id)
+        return AccessListUserRole.objects.filter(
+            access_list_id=acl_id, user_id=user.pk, role=AclRole.ADMIN
+        ).exists()
+
+    @classmethod
+    def can_delete_access_list(cls, user, access_list_or_id: AccessList | uuid.UUID | str) -> bool:
+        """該当 AccessList を削除できるか判定する（permissions.delete_accesslist は使わず change_accesslist + 管理者 or スーパーユーザー）。"""
+        return cls.can_edit_access_list(user, access_list_or_id)
+
+    @classmethod
+    def can_rebuild_access_list(cls, user, access_list_or_id: AccessList | uuid.UUID | str) -> bool:
+        """該当 AccessList を手動再計算できるか判定する（そのACLの管理者 or スーパーユーザー）。"""
+        if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        acl_id = _to_acl_uuid(access_list_or_id)
+        return AccessListUserRole.objects.filter(
+            access_list_id=acl_id, user_id=user.pk, role=AclRole.ADMIN
+        ).exists()
+
+    @classmethod
+    def can_rebuild_all_access_lists(cls, user) -> bool:
+        """全 AccessList を手動再計算できるか判定する（スーパーユーザーのみ）。"""
+        return bool(
+            user is not None
+            and getattr(user, "is_authenticated", False)
+            and getattr(user, "is_active", False)
+            and getattr(user, "is_superuser", False)
+        )
+
+    @classmethod
+    def find_admins_without_change_accesslist(
+        cls, user_ids: Iterable[int]
+    ) -> list[CustomUser]:
+        """実効管理者 ID 集合のうち permissions.change_accesslist を持たない有効ユーザーを返す（§4.2.1）。"""
+        ids = {uid for uid in user_ids if uid is not None}
+        if not ids:
+            return []
+        users = (
+            CustomUser.objects.filter(pk__in=ids, is_active=True)
+            .prefetch_related("groups__permissions", "user_permissions")
+            .order_by("username")
+        )
+        return [
+            u
+            for u in users
+            if not u.is_superuser and not u.has_perm("permissions.change_accesslist")
+        ]
+
+    @classmethod
+    def find_admins_without_change_accesslist_for_entries(
+        cls, entries: Iterable[ACLEntry]
+    ) -> list[CustomUser]:
+        """未保存を含むエントリ群から実効管理者を展開し、change_accesslist 未所持ユーザーを返す（§4.2.1）。"""
+        admin_ids = cls._effective_admin_user_ids(list(entries))
+        return cls.find_admins_without_change_accesslist(admin_ids)
 
     @staticmethod
     def _target_content_types() -> dict[str, ContentType]:
@@ -539,6 +673,88 @@ class AccessListService:
         return result
 
     @classmethod
+    def manual_rebuild_access_list(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        *,
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = True,
+    ) -> None:
+        """単一 AccessList を手動で再計算し、成否とも ActionLog に記録する（§6.5）。"""
+        acl_uuid = _to_acl_uuid(access_list_or_id)
+        if enforce_permissions and not cls.can_rebuild_access_list(operator, acl_uuid):
+            raise PermissionDenied("このアクセスリストを再計算する権限がありません。")
+
+        acl = AccessList.objects.get(pk=acl_uuid)
+        from actionlogs.models import ActionLog
+
+        try:
+            with transaction.atomic():
+                cls.rebuild_for_access_list_id(acl.pk)
+        except Exception as exc:
+            ActionLog.record(
+                user=operator,
+                action="acl_manual_rebuild",
+                content_object=acl,
+                object_repr=acl.name,
+                data={
+                    "scope": "single",
+                    "access_list_id": str(acl.pk),
+                    "status": "failed",
+                    "error": f"{type(exc).__name__}: {exc}",
+                },
+                note=f"アクセスリスト「{acl.name}」の手動再計算に失敗しました",
+            )
+            raise
+
+        ActionLog.record(
+            user=operator,
+            action="acl_manual_rebuild",
+            content_object=acl,
+            object_repr=acl.name,
+            data={
+                "scope": "single",
+                "access_list_id": str(acl.pk),
+                "status": "success",
+            },
+            note=f"アクセスリスト「{acl.name}」を手動で再計算しました",
+        )
+
+    @classmethod
+    def manual_rebuild_all_access_lists(
+        cls,
+        *,
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = True,
+    ) -> RebuildAllResult:
+        """全 AccessList を手動で再計算し、結果を ActionLog に記録する（§6.5・スーパーユーザー専用）。"""
+        if enforce_permissions and not cls.can_rebuild_all_access_lists(operator):
+            raise PermissionDenied("全アクセスリストを手動再計算する権限がありません。")
+
+        from actionlogs.models import ActionLog
+
+        result = cls.rebuild_all_access_lists()
+        status_str = "failed" if result.failed else "success"
+        ActionLog.record(
+            user=operator,
+            action="acl_manual_rebuild",
+            content_object=None,
+            object_repr="all_access_lists",
+            data={
+                "scope": "all",
+                "total": result.total,
+                "succeeded_count": result.succeeded_count,
+                "failed": result.failed,
+                "status": status_str,
+            },
+            note=(
+                f"全アクセスリスト手動再計算: 成功={result.succeeded_count}/{result.total}件, "
+                f"失敗={len(result.failed)}件"
+            ),
+        )
+        return result
+
+    @classmethod
     def validate_single_entry_fields(cls, entry: ACLEntry) -> None:
         """1 行の ACLEntry の項目整合性を検証する（§4.2）。"""
         if entry.order is None or int(entry.order) < 0:
@@ -710,8 +926,13 @@ class AccessListService:
         created_by: CustomUser,
         description: str = "",
         entries: Iterable[ACLEntry | dict] | None = None,
+        enforce_permissions: bool = False,
+        template_code: str | None = None,
     ) -> AccessListSaveResult:
         """新規 AccessList と初期エントリを同一トランザクションで検証・保存する（§4.2.1）。"""
+        if enforce_permissions and not cls.can_create_access_list(created_by):
+            raise PermissionDenied("アクセスリストを作成する権限がありません。")
+
         clean_name = (name or "").strip()
         if not clean_name:
             raise ValidationError("アクセスリスト名を入力してください。")
@@ -749,6 +970,23 @@ class AccessListService:
                     created_entries.append(entry)
                 cls.handle_signal_acl_ids([locked_acl.pk])
 
+            if enforce_permissions:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=created_by,
+                    action="access_list_created",
+                    content_object=locked_acl,
+                    object_repr=locked_acl.name,
+                    data={
+                        "access_list_id": str(locked_acl.pk),
+                        "name": locked_acl.name,
+                        "entry_count": len(created_entries),
+                        "template": template_code or "none",
+                    },
+                    note=f"アクセスリスト「{locked_acl.name}」を作成しました",
+                )
+
             is_op_admin = created_by.pk in after_admins
             return AccessListSaveResult(
                 access_list=locked_acl,
@@ -756,6 +994,205 @@ class AccessListService:
                 was_operator_admin=False,
                 is_operator_admin=is_op_admin,
                 operator_lost_admin=False,
+            )
+
+    @classmethod
+    def create_access_list_from_template(
+        cls,
+        *,
+        name: str,
+        description: str = "",
+        created_by: CustomUser,
+        template_code: str = "none",
+        department: Department | None = None,
+        company_edit_group: UserGroup | None = None,
+        company_view_group: UserGroup | None = None,
+        enforce_permissions: bool = True,
+    ) -> AccessListSaveResult:
+        """ひな形（§5.4 (a)(b)(c) / なし）および全社グループ指定から AccessList を作成する。"""
+        if enforce_permissions and not cls.can_create_access_list(created_by):
+            raise PermissionDenied("アクセスリストを作成する権限がありません。")
+
+        code = (template_code or "none").strip().lower()
+        if code not in ("none", "a", "b", "c"):
+            raise ValidationError("不正なひな形が指定されました。")
+        if code in ("a", "c") and department is None:
+            raise ValidationError("このひな形では「自部署」を選択してください。")
+        if (
+            company_edit_group is not None
+            and company_view_group is not None
+            and company_edit_group.pk == company_view_group.pk
+        ):
+            raise ValidationError(
+                "全社グループ（編集者）と全社グループ（閲覧者）に同じグループは指定できません。"
+            )
+
+        entry_specs: list[dict] = []
+        next_order = 1
+
+        # 1. 作成者本人は必ず 1 行目の管理者（§4.2.1）
+        entry_specs.append(
+            {
+                "order": next_order,
+                "permission_level": AclPermissionLevel.ADMIN,
+                "target": created_by,
+            }
+        )
+        next_order += 1
+
+        # 2. 全社編集グループは管理者の行の次（§5.4）
+        if company_edit_group is not None:
+            entry_specs.append(
+                {
+                    "order": next_order,
+                    "permission_level": AclPermissionLevel.EDITOR,
+                    "target": company_edit_group,
+                }
+            )
+            next_order += 1
+
+        # 3. ひな形ごとの中段行（自部署）
+        if code == "a":
+            entry_specs.append(
+                {
+                    "order": next_order,
+                    "permission_level": AclPermissionLevel.EDITOR,
+                    "target": department,
+                }
+            )
+            next_order += 1
+        elif code == "c":
+            entry_specs.append(
+                {
+                    "order": next_order,
+                    "permission_level": AclPermissionLevel.VIEWER,
+                    "target": department,
+                }
+            )
+            next_order += 1
+
+        # 4. 全社閲覧グループは末尾（自部署の編集行より後ろ、全社の行の直前）
+        if company_view_group is not None:
+            entry_specs.append(
+                {
+                    "order": next_order,
+                    "permission_level": AclPermissionLevel.VIEWER,
+                    "target": company_view_group,
+                }
+            )
+            next_order += 1
+
+        # 5. 全ユーザー行は常に一番下（§4.2 / §5.4）
+        if code == "a":
+            entry_specs.append(
+                {
+                    "order": next_order,
+                    "permission_level": AclPermissionLevel.VIEWER,
+                    "is_all_users": True,
+                }
+            )
+        elif code == "b":
+            entry_specs.append(
+                {
+                    "order": next_order,
+                    "permission_level": AclPermissionLevel.EDITOR,
+                    "is_all_users": True,
+                }
+            )
+
+        return cls.create_access_list(
+            name=name,
+            description=description,
+            created_by=created_by,
+            entries=entry_specs,
+            enforce_permissions=enforce_permissions,
+            template_code=code,
+        )
+
+    @classmethod
+    def update_access_list_metadata(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        *,
+        name: str,
+        description: str = "",
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = True,
+    ) -> AccessList:
+        """AccessList の名前・説明をロック下で更新し ActionLog に記録する。"""
+        acl_uuid = _to_acl_uuid(access_list_or_id)
+        if enforce_permissions and not cls.can_edit_access_list(operator, acl_uuid):
+            raise PermissionDenied("このアクセスリストを変更する権限がありません。")
+
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValidationError("アクセスリスト名を入力してください。")
+
+        with transaction.atomic():
+            acl = AccessList.objects.select_for_update(of=("self",)).get(pk=acl_uuid)
+            acl.name = clean_name
+            acl.description = description or ""
+            acl.save(update_fields=["name", "description", "updated_at"])
+
+            if operator is not None:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=operator,
+                    action="access_list_updated",
+                    content_object=acl,
+                    object_repr=acl.name,
+                    data={
+                        "access_list_id": str(acl.pk),
+                        "operation": "metadata_update",
+                        "name": acl.name,
+                    },
+                    note=f"アクセスリスト「{acl.name}」の基本情報を更新しました",
+                )
+            return acl
+
+    @classmethod
+    def delete_access_list(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        *,
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = True,
+    ) -> None:
+        """AccessList を削除する（§3.4 認可・UserGroup PROTECT 確認・ActionLog 記録）。"""
+        acl_uuid = _to_acl_uuid(access_list_or_id)
+        if enforce_permissions and not cls.can_delete_access_list(operator, acl_uuid):
+            raise PermissionDenied("このアクセスリストを削除する権限がありません。")
+
+        with transaction.atomic():
+            acl = AccessList.objects.select_for_update(of=("self",)).get(pk=acl_uuid)
+            ug_count = UserGroup.objects.filter(access_list_id=acl.pk).count()
+            if ug_count > 0:
+                raise ValidationError(
+                    f"このアクセスリストは {ug_count} 件のユーザーグループから参照されているため、削除できません。"
+                )
+
+            acl_id_str = str(acl.pk)
+            acl_name = acl.name
+            try:
+                acl.delete()
+            except ProtectedError as exc:
+                raise ValidationError(
+                    "このアクセスリストは他のデータから参照されているため、削除できません。"
+                ) from exc
+
+            from actionlogs.models import ActionLog
+
+            ActionLog.record(
+                user=operator,
+                action="access_list_deleted",
+                content_object=None,
+                object_repr=acl_name,
+                data={
+                    "access_list_id": acl_id_str,
+                    "name": acl_name,
+                },
+                note=f"アクセスリスト「{acl_name}」を削除しました",
             )
 
     @classmethod
@@ -796,9 +1233,12 @@ class AccessListService:
         entries: Iterable[ACLEntry | dict],
         operator: CustomUser | None = None,
         confirm_self_demote: bool = True,
+        enforce_permissions: bool = False,
     ) -> AccessListSaveResult:
         """既存 AccessList とエントリ群をロック下で検証・保存・再計算する（§4.2.1）。"""
         acl_uuid = _to_acl_uuid(access_list_or_id)
+        if enforce_permissions and not cls.can_edit_access_list(operator, acl_uuid):
+            raise PermissionDenied("このアクセスリストを変更する権限がありません。")
 
         with transaction.atomic():
             acl = AccessList.objects.select_for_update(of=("self",)).get(pk=acl_uuid)
@@ -845,6 +1285,22 @@ class AccessListService:
                     saved_entries.append(entry)
                 cls.handle_signal_acl_ids([acl.pk])
 
+            if enforce_permissions and operator is not None:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=operator,
+                    action="access_list_updated",
+                    content_object=acl,
+                    object_repr=acl.name,
+                    data={
+                        "access_list_id": str(acl.pk),
+                        "operation": "save_entries",
+                        "entry_count": len(saved_entries),
+                    },
+                    note=f"アクセスリスト「{acl.name}」の行を更新しました",
+                )
+
             return AccessListSaveResult(
                 access_list=acl,
                 entries=saved_entries,
@@ -860,10 +1316,15 @@ class AccessListService:
         *,
         operator: CustomUser | None = None,
         confirm_self_demote: bool = True,
+        enforce_permissions: bool = False,
     ) -> AccessListSaveResult:
         """単一 ACLEntry の追加・更新をロック下で検証・保存・再計算する（§4.2.1）。"""
         if entry.access_list_id is None:
             raise ValidationError("アクセスリストが指定されていません。")
+        if enforce_permissions and not cls.can_edit_access_list(
+            operator, entry.access_list_id
+        ):
+            raise PermissionDenied("このアクセスリストを変更する権限がありません。")
 
         with transaction.atomic():
             acl = AccessList.objects.select_for_update(of=("self",)).get(
@@ -874,6 +1335,7 @@ class AccessListService:
             ug_ids = list(
                 UserGroup.objects.filter(access_list_id=acl.pk).values_list("id", flat=True)
             )
+            is_new = not any(e.pk == entry.pk for e in existing)
             proposed = [e for e in existing if e.pk != entry.pk] + [entry]
             after_admins = cls.validate_entries_structure(
                 proposed,
@@ -892,6 +1354,24 @@ class AccessListService:
                 entry.save()
                 cls.handle_signal_acl_ids([acl.pk])
 
+            if enforce_permissions and operator is not None:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=operator,
+                    action="access_list_updated",
+                    content_object=acl,
+                    object_repr=acl.name,
+                    data={
+                        "access_list_id": str(acl.pk),
+                        "operation": "entry_create" if is_new else "entry_update",
+                        "entry_id": str(entry.pk),
+                        "permission_level": entry.permission_level,
+                        "order": entry.order,
+                    },
+                    note=f"アクセスリスト「{acl.name}」の行を{'追加' if is_new else '更新'}しました",
+                )
+
             return AccessListSaveResult(
                 access_list=acl,
                 entries=list(ACLEntry.objects.filter(access_list_id=acl.pk)),
@@ -907,6 +1387,7 @@ class AccessListService:
         *,
         operator: CustomUser | None = None,
         confirm_self_demote: bool = True,
+        enforce_permissions: bool = False,
     ) -> AccessListSaveResult:
         """単一 ACLEntry の削除をロック下で検証・実行する（最後の管理者の削除は拒否）。"""
         entry_id = entry_or_id.pk if isinstance(entry_or_id, ACLEntry) else _parse_uuid_id(entry_or_id)
@@ -915,6 +1396,10 @@ class AccessListService:
 
         with transaction.atomic():
             target_entry = ACLEntry.objects.get(pk=entry_id)
+            if enforce_permissions and not cls.can_edit_access_list(
+                operator, target_entry.access_list_id
+            ):
+                raise PermissionDenied("このアクセスリストを変更する権限がありません。")
             acl = AccessList.objects.select_for_update(of=("self",)).get(
                 pk=target_entry.access_list_id
             )
@@ -937,13 +1422,172 @@ class AccessListService:
                     "操作の結果、あなた自身がこのアクセスリストの管理者でなくなります。確認してください。"
                 )
 
+            deleted_entry_id = str(target_entry.pk)
             with cls.defer_rebuild(non_blocking=False):
                 target_entry.delete()
                 cls.handle_signal_acl_ids([acl.pk])
 
+            if enforce_permissions and operator is not None:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=operator,
+                    action="access_list_updated",
+                    content_object=acl,
+                    object_repr=acl.name,
+                    data={
+                        "access_list_id": str(acl.pk),
+                        "operation": "entry_delete",
+                        "entry_id": deleted_entry_id,
+                    },
+                    note=f"アクセスリスト「{acl.name}」から行を削除しました",
+                )
+
             return AccessListSaveResult(
                 access_list=acl,
                 entries=remaining,
+                was_operator_admin=was_op,
+                is_operator_admin=is_op,
+                operator_lost_admin=lost_admin,
+            )
+
+    @classmethod
+    def _build_reordered_entry_copies(
+        cls,
+        acl: AccessList,
+        existing_entries: list[ACLEntry],
+        ordered_entry_ids: Iterable[uuid.UUID | str],
+    ) -> list[ACLEntry]:
+        parsed_ids: list[uuid.UUID] = []
+        for raw in ordered_entry_ids:
+            u = _parse_uuid_id(raw)
+            if u is None:
+                raise ValidationError("並び替え対象の行 ID が不正です。")
+            parsed_ids.append(u)
+
+        by_id = {e.pk: e for e in existing_entries}
+        if len(parsed_ids) != len(by_id) or set(parsed_ids) != set(by_id.keys()):
+            raise ValidationError(
+                "行の構成が変更された可能性があります。画面を再読み込みしてやり直してください。"
+            )
+
+        copies: list[ACLEntry] = []
+        for new_order, eid in enumerate(parsed_ids, start=1):
+            src = by_id[eid]
+            copies.append(
+                ACLEntry(
+                    id=src.id,
+                    access_list=acl,
+                    order=new_order,
+                    permission_level=src.permission_level,
+                    is_all_users=src.is_all_users,
+                    target_content_type_id=src.target_content_type_id,
+                    target_object_id=src.target_object_id,
+                )
+            )
+        return copies
+
+    @classmethod
+    def preview_reorder_acl_entries(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        ordered_entry_ids: Iterable[uuid.UUID | str],
+        *,
+        operator: CustomUser | None = None,
+    ) -> AccessListPreviewResult:
+        """並び替え保存前の業務検証と自己降格有無の試算を行う（DB 書込なし）。"""
+        acl_uuid = _to_acl_uuid(access_list_or_id)
+        acl = AccessList.objects.get(pk=acl_uuid)
+        existing_entries = list(
+            ACLEntry.objects.filter(access_list_id=acl.pk).order_by("order", "created_at", "id")
+        )
+        before_admins = cls._effective_admin_user_ids(existing_entries)
+        ug_ids = list(
+            UserGroup.objects.filter(access_list_id=acl.pk).values_list("id", flat=True)
+        )
+        copies = cls._build_reordered_entry_copies(acl, existing_entries, ordered_entry_ids)
+        after_admins = cls.validate_entries_structure(
+            copies,
+            user_group_ids_using_this_acl=ug_ids,
+        )
+        was_op = bool(operator is not None and operator.pk in before_admins)
+        is_op = bool(operator is not None and operator.pk in after_admins)
+        return AccessListPreviewResult(
+            effective_admin_user_ids=after_admins,
+            was_operator_admin=was_op,
+            is_operator_admin=is_op,
+            operator_lost_admin=was_op and not is_op,
+        )
+
+    @classmethod
+    def reorder_acl_entries(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        ordered_entry_ids: Iterable[uuid.UUID | str],
+        *,
+        operator: CustomUser | None = None,
+        confirm_self_demote: bool = True,
+        enforce_permissions: bool = True,
+    ) -> AccessListSaveResult:
+        """ACL 行の並び順をロック下で検証・更新・再計算する（§2.3.1 No.9 / §4.2.1）。"""
+        acl_uuid = _to_acl_uuid(access_list_or_id)
+        if enforce_permissions and not cls.can_edit_access_list(operator, acl_uuid):
+            raise PermissionDenied("このアクセスリストを変更する権限がありません。")
+
+        with transaction.atomic():
+            acl = AccessList.objects.select_for_update(of=("self",)).get(pk=acl_uuid)
+            existing_entries = list(
+                ACLEntry.objects.filter(access_list_id=acl.pk).order_by("order", "created_at", "id")
+            )
+            before_admins = cls._effective_admin_user_ids(existing_entries)
+            ug_ids = list(
+                UserGroup.objects.filter(access_list_id=acl.pk).values_list("id", flat=True)
+            )
+            copies = cls._build_reordered_entry_copies(acl, existing_entries, ordered_entry_ids)
+            after_admins = cls.validate_entries_structure(
+                copies,
+                user_group_ids_using_this_acl=ug_ids,
+            )
+
+            was_op = bool(operator is not None and operator.pk in before_admins)
+            is_op = bool(operator is not None and operator.pk in after_admins)
+            lost_admin = was_op and not is_op
+            if lost_admin and not confirm_self_demote:
+                raise SelfAdminLossConfirmationRequired(
+                    "並び替えの結果、あなた自身がこのアクセスリストの管理者でなくなります。確認してください。"
+                )
+
+            order_by_id = {c.pk: c.order for c in copies}
+            with cls.defer_rebuild(non_blocking=False):
+                for entry in existing_entries:
+                    new_order = order_by_id[entry.pk]
+                    if entry.order != new_order:
+                        entry.order = new_order
+                        entry.save(update_fields=["order", "updated_at"])
+                cls.handle_signal_acl_ids([acl.pk])
+
+            if enforce_permissions and operator is not None:
+                from actionlogs.models import ActionLog
+
+                ActionLog.record(
+                    user=operator,
+                    action="access_list_updated",
+                    content_object=acl,
+                    object_repr=acl.name,
+                    data={
+                        "access_list_id": str(acl.pk),
+                        "operation": "entry_reorder",
+                        "ordered_entry_ids": [str(c.pk) for c in copies],
+                    },
+                    note=f"アクセスリスト「{acl.name}」の並び順を変更しました",
+                )
+
+            updated_entries = list(
+                ACLEntry.objects.filter(access_list_id=acl.pk).order_by("order", "created_at", "id")
+            )
+            return AccessListSaveResult(
+                access_list=acl,
+                entries=updated_entries,
                 was_operator_admin=was_op,
                 is_operator_admin=is_op,
                 operator_lost_admin=lost_admin,
@@ -1741,6 +2385,88 @@ class AccessListService:
         return result
 
     @classmethod
+    def manual_rebuild_access_list(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        *,
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = True,
+    ) -> None:
+        """単一 AccessList を手動で再計算し、成否とも ActionLog に記録する（§6.5）。"""
+        acl_uuid = _to_acl_uuid(access_list_or_id)
+        if enforce_permissions and not cls.can_rebuild_access_list(operator, acl_uuid):
+            raise PermissionDenied("このアクセスリストを再計算する権限がありません。")
+
+        acl = AccessList.objects.get(pk=acl_uuid)
+        from actionlogs.models import ActionLog
+
+        try:
+            with transaction.atomic():
+                cls.rebuild_for_access_list_id(acl.pk)
+        except Exception as exc:
+            ActionLog.record(
+                user=operator,
+                action="acl_manual_rebuild",
+                content_object=acl,
+                object_repr=acl.name,
+                data={
+                    "scope": "single",
+                    "access_list_id": str(acl.pk),
+                    "status": "failed",
+                    "error": f"{type(exc).__name__}: {exc}",
+                },
+                note=f"アクセスリスト「{acl.name}」の手動再計算に失敗しました",
+            )
+            raise
+
+        ActionLog.record(
+            user=operator,
+            action="acl_manual_rebuild",
+            content_object=acl,
+            object_repr=acl.name,
+            data={
+                "scope": "single",
+                "access_list_id": str(acl.pk),
+                "status": "success",
+            },
+            note=f"アクセスリスト「{acl.name}」を手動で再計算しました",
+        )
+
+    @classmethod
+    def manual_rebuild_all_access_lists(
+        cls,
+        *,
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = True,
+    ) -> RebuildAllResult:
+        """全 AccessList を手動で再計算し、結果を ActionLog に記録する（§6.5・スーパーユーザー専用）。"""
+        if enforce_permissions and not cls.can_rebuild_all_access_lists(operator):
+            raise PermissionDenied("全アクセスリストを手動再計算する権限がありません。")
+
+        from actionlogs.models import ActionLog
+
+        result = cls.rebuild_all_access_lists()
+        status_str = "failed" if result.failed else "success"
+        ActionLog.record(
+            user=operator,
+            action="acl_manual_rebuild",
+            content_object=None,
+            object_repr="all_access_lists",
+            data={
+                "scope": "all",
+                "total": result.total,
+                "succeeded_count": result.succeeded_count,
+                "failed": result.failed,
+                "status": status_str,
+            },
+            note=(
+                f"全アクセスリスト手動再計算: 成功={result.succeeded_count}/{result.total}件, "
+                f"失敗={len(result.failed)}件"
+            ),
+        )
+        return result
+
+    @classmethod
     def detect_and_notify_zero_admin_acls(
         cls,
         *,
@@ -2200,4 +2926,86 @@ class AccessListService:
                     }
                 )
 
+        return result
+
+    @classmethod
+    def manual_rebuild_access_list(
+        cls,
+        access_list_or_id: AccessList | uuid.UUID | str,
+        *,
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = True,
+    ) -> None:
+        """単一 AccessList を手動で再計算し、成否とも ActionLog に記録する（§6.5）。"""
+        acl_uuid = _to_acl_uuid(access_list_or_id)
+        if enforce_permissions and not cls.can_rebuild_access_list(operator, acl_uuid):
+            raise PermissionDenied("このアクセスリストを再計算する権限がありません。")
+
+        acl = AccessList.objects.get(pk=acl_uuid)
+        from actionlogs.models import ActionLog
+
+        try:
+            with transaction.atomic():
+                cls.rebuild_for_access_list_id(acl.pk)
+        except Exception as exc:
+            ActionLog.record(
+                user=operator,
+                action="acl_manual_rebuild",
+                content_object=acl,
+                object_repr=acl.name,
+                data={
+                    "scope": "single",
+                    "access_list_id": str(acl.pk),
+                    "status": "failed",
+                    "error": f"{type(exc).__name__}: {exc}",
+                },
+                note=f"アクセスリスト「{acl.name}」の手動再計算に失敗しました",
+            )
+            raise
+
+        ActionLog.record(
+            user=operator,
+            action="acl_manual_rebuild",
+            content_object=acl,
+            object_repr=acl.name,
+            data={
+                "scope": "single",
+                "access_list_id": str(acl.pk),
+                "status": "success",
+            },
+            note=f"アクセスリスト「{acl.name}」を手動で再計算しました",
+        )
+
+    @classmethod
+    def manual_rebuild_all_access_lists(
+        cls,
+        *,
+        operator: CustomUser | None = None,
+        enforce_permissions: bool = True,
+    ) -> RebuildAllResult:
+        """全 AccessList を手動で再計算し、結果を ActionLog に記録する（§6.5・スーパーユーザー専用）。"""
+        if enforce_permissions and not cls.can_rebuild_all_access_lists(operator):
+            raise PermissionDenied("全アクセスリストを手動再計算する権限がありません。")
+
+        from actionlogs.models import ActionLog
+
+        result = cls.rebuild_all_access_lists()
+        status_str = "failed" if result.failed else "success"
+        ActionLog.record(
+            user=operator,
+            action="acl_manual_rebuild",
+            content_object=None,
+            object_repr="all_access_lists",
+            data={
+                "scope": "all",
+                "total": result.total,
+                "succeeded_count": result.succeeded_count,
+                "failed": result.failed,
+                "status": status_str,
+            },
+            note=(
+                f"全アクセスリスト手動再計算: 成功={result.succeeded_count}/{result.total}件, "
+                f"失敗={len(result.failed)}件"
+            ),
+        )
         return result

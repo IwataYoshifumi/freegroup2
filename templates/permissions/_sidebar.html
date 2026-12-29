@@ -1,0 +1,7 @@
+{# アクセス管理サイドバー部品（include 専用）。 #}
+<nav class="app-sidebar" aria-label="アクセス管理メニュー">
+  <div class="app-sidebar__section-title">アクセス管理</div>
+  {% if can_access_acl_menu %}
+    <a href="{% url 'permissions:access_list_list' %}" {% if active_menu == 'permissions:access_list_list' %}class="is-active"{% endif %}>アクセスリスト一覧</a>
+  {% endif %}
+</nav>
