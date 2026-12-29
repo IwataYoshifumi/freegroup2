@@ -130,19 +130,34 @@ class UserGroupMenuCreateAndPermissionTests(TestCase):
         )
 
     def test_menu_visibility_and_links_from_acl_detail_and_entry(self):
-        # 権限ゼロかつグループACLに無関係な人にはメニューを出さない
+        ug_list_url = reverse("user_groups:user_group_list")
+        # 権限ゼロかつグループACLに無関係な人には「ユーザ管理」を出さない
         self.client.force_login(self.outsider)
         resp_out = self.client.get(reverse("home"))
+        self.assertNotContains(resp_out, "ユーザ管理")
         self.assertNotContains(resp_out, "ユーザーグループ")
-        self.assertEqual(self.client.get(reverse("user_groups:user_group_list")).status_code, 403)
+        self.assertEqual(self.client.get(ug_list_url).status_code, 403)
 
-        # add_usergroup のみのユーザーにはメニューが出る
+        # add_usergroup のみのユーザー（ユーザ管理権限・ACL権限なし）には「ユーザ管理」がユーザーグループ画面へ向く
         self.client.force_login(self.creator_ug_only)
-        self.assertContains(self.client.get(reverse("home")), "ユーザーグループ", count=2)
+        resp_ug_only = self.client.get(reverse("home"))
+        self.assertContains(resp_ug_only, "ユーザ管理", count=2)
+        self.assertContains(resp_ug_only, f'href="{ug_list_url}"', count=2)
+        self.assertNotContains(resp_ug_only, "アクセス管理")
 
-        # ACL の閲覧者にもメニューが出る
+        # ユーザーグループ画面では統合サイドバーが出て、ユーザ管理区分のみ表示・上メニュー「ユーザ管理」が選択中
+        resp_ug_page = self.client.get(ug_list_url)
+        self.assertContains(resp_ug_page, 'aria-label="ユーザ管理メニュー"', count=2)
+        self.assertContains(resp_ug_page, "<span>ユーザ管理</span>")
+        self.assertNotContains(resp_ug_page, "<span>データアクセス範囲設定</span>")
+        self.assertRegex(
+            resp_ug_page.content.decode("utf-8"),
+            r'<a href="[^"]*" class="is-active active">ユーザ管理</a>',
+        )
+
+        # ACL の閲覧者にも「ユーザ管理」が出る
         self.client.force_login(self.plain_acl_viewer)
-        self.assertContains(self.client.get(reverse("home")), "ユーザーグループ", count=2)
+        self.assertContains(self.client.get(reverse("home")), "ユーザ管理", count=2)
 
         # ACL の行に self.ug を入れたとき、ACL詳細画面と行編集画面から UserGroup 詳細へ遷移できるリンクが出る
         entry = AccessListService.save_acl_entry(

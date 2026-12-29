@@ -291,6 +291,50 @@ a { color: inherit; text-decoration: none; }
   font-weight: 600;
 }
 
+/* ユーザ管理・ACL・ユーザーグループ統合サイドバー（4区分アコーディオン・視認性強化） */
+.app-sidebar--grouped .app-sidebar__section + .app-sidebar__section {
+  border-top: 1px solid #cbd5e1;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.app-sidebar--grouped .app-sidebar__group-toggle {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  padding: 8px 10px;
+  margin: 2px 0 4px 0;
+  justify-content: flex-start;
+}
+
+.app-sidebar--grouped .app-sidebar__section.is-collapsed .app-sidebar__section-items {
+  display: none;
+}
+
+.app-sidebar--grouped a {
+  font-size: 15px;
+  font-weight: 600;
+  color: #0f172a;
+  padding: 9px 12px 9px 18px;
+  border-left: 3px solid transparent;
+  text-decoration: none;
+}
+
+.app-sidebar--grouped a:hover,
+.app-drawer .app-sidebar--grouped a:hover {
+  background: #eff6ff;
+  color: var(--app-color-primary);
+  font-weight: 600;
+}
+
+.app-sidebar--grouped a.is-active,
+.app-drawer .app-sidebar--grouped a.is-active {
+  background: #dbeafe;
+  color: var(--app-color-primary-dark);
+  font-weight: 700;
+  border-left-color: var(--app-color-primary);
+}
+
 .app-main {
   flex: 1;
   padding: var(--app-space-lg);

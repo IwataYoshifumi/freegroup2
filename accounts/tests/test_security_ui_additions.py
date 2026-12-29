@@ -506,7 +506,7 @@ class SidebarSecurityNavigationTests(TestCase):
         viewer_role, _ = Role.objects.get_or_create(
             code="viewer", defaults={"name": "閲覧者"}
         )
-        # 1) retire_user のみ → 両方非表示
+        # 1) retire_user のみ → セキュリティ・権限設定・データアクセス範囲設定の空見出しは出ない
         u_view_only = CustomUser.objects.create_user(
             username="sb_view",
             password="pw",
@@ -517,12 +517,17 @@ class SidebarSecurityNavigationTests(TestCase):
         self.client.force_login(u_view_only)
         resp_view = self.client.get(self.user_list_url)
         self.assertEqual(resp_view.status_code, 200)
+        self.assertContains(resp_view, "<span>ユーザ管理</span>")
+        self.assertNotContains(resp_view, "<span>データアクセス範囲設定</span>")
+        self.assertNotContains(resp_view, "<span>権限設定</span>")
+        self.assertNotContains(resp_view, 'data-sidebar-section="security"')
+        self.assertNotContains(resp_view, "<span>セキュリティ</span>")
         self.assertNotContains(resp_view, self.security_url)
         self.assertNotContains(resp_view, "セキュリティ設定")
         self.assertNotContains(resp_view, self.attempts_url)
         self.assertNotContains(resp_view, "ログイン試行記録")
 
-        # 2) manage_security_setting のみ追加 → セキュリティ設定のみ表示
+        # 2) manage_security_setting のみ追加 → セキュリティ見出しとセキュリティ設定のみ表示
         u_sec = CustomUser.objects.create_user(
             username="sb_sec",
             password="pw",
@@ -532,6 +537,8 @@ class SidebarSecurityNavigationTests(TestCase):
         _grant_perms(u_sec, "retire_user", "manage_security_setting")
         self.client.force_login(u_sec)
         resp_sec = self.client.get(self.user_list_url)
+        self.assertContains(resp_sec, 'data-sidebar-section="security"')
+        self.assertContains(resp_sec, "<span>セキュリティ</span>")
         self.assertContains(resp_sec, self.security_url)
         self.assertContains(resp_sec, "セキュリティ設定")
         self.assertNotContains(resp_sec, self.attempts_url)
@@ -547,28 +554,46 @@ class SidebarSecurityNavigationTests(TestCase):
         _grant_perms(u_att, "retire_user", "view_loginattempt")
         self.client.force_login(u_att)
         resp_att = self.client.get(self.user_list_url)
+        self.assertContains(resp_att, 'data-sidebar-section="security"')
+        self.assertContains(resp_att, "<span>セキュリティ</span>")
         self.assertNotContains(resp_att, self.security_url)
         self.assertNotContains(resp_att, "セキュリティ設定")
         self.assertContains(resp_att, self.attempts_url)
         self.assertContains(resp_att, "ログイン試行記録")
 
-        # 4) スーパーユーザー → 既存4項目の後に2項目が並ぶ
+        # 4) スーパーユーザー → 4区分と見出し順（「一覧」表記なし、「権限グループ」）
         su = CustomUser.objects.create_superuser(
             username="sb_su", password="pw", email="sb_su@example.com"
         )
         self.client.force_login(su)
         resp_su = self.client.get(self.user_list_url)
         html = resp_su.content.decode("utf-8")
+        sidebar_start = html.index('<nav class="app-sidebar app-sidebar--grouped"')
+        sidebar_end = html.index("</nav>", sidebar_start)
+        sidebar_html = html[sidebar_start:sidebar_end]
         expected_order = [
-            "ユーザ一覧",
-            "ロール一覧",
-            "グループ一覧",
-            "パーミッション一覧",
-            "セキュリティ設定",
-            "ログイン試行記録",
+            "<span>ユーザ管理</span>",
+            ">ユーザ</a>",
+            ">ユーザーグループ</a>",
+            "<span>データアクセス範囲設定</span>",
+            ">アクセスリスト</a>",
+            "<span>権限設定</span>",
+            ">ロール</a>",
+            ">権限グループ</a>",
+            ">パーミッション</a>",
+            "<span>セキュリティ</span>",
+            ">セキュリティ設定</a>",
+            ">ログイン試行記録</a>",
         ]
-        positions = [html.index(label) for label in expected_order]
+        positions = [sidebar_html.index(label) for label in expected_order]
         self.assertEqual(positions, sorted(positions))
+        self.assertNotIn("一覧</a>", sidebar_html)
+        self.assertNotContains(resp_su, ">グループ一覧</a>")
+        self.assertNotContains(resp_su, ">ユーザ一覧</a>")
+
+        # 権限グループ画面の見出しも「権限グループ」になっていること
+        resp_grp = self.client.get(reverse("accounts:group_list"))
+        self.assertContains(resp_grp, "<h1>権限グループ</h1>")
 
 
 class SecurityTemplateHygieneTests(TestCase):

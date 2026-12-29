@@ -1,10 +1,2 @@
-{# アクセス管理サイドバー部品（include 専用）。 #}
-<nav class="app-sidebar" aria-label="アクセス管理メニュー">
-  <div class="app-sidebar__section-title">アクセス管理</div>
-  {% if can_access_acl_menu %}
-    <a href="{% url 'permissions:access_list_list' %}" {% if active_menu == 'permissions:access_list_list' %}class="is-active"{% endif %}>アクセスリスト一覧</a>
-  {% endif %}
-  {% if can_access_user_group_menu %}
-    <a href="{% url 'user_groups:user_group_list' %}" {% if active_menu == 'user_groups:user_group_list' %}class="is-active"{% endif %}>ユーザーグループ一覧</a>
-  {% endif %}
-</nav>
+{# 後方互換用の別名インクルード。本体は accounts/_sidebar.html に統一。 #}
+{% include "accounts/_sidebar.html" %}

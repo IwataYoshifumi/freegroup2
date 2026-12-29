@@ -119,26 +119,43 @@ class AccessListMenuAndPermissionTests(TestCase):
         self.acl = res.access_list
 
     def test_menu_visibility_depends_on_acl_usability(self):
-        # 権限も ACL 所属もないユーザーにはメニュー入口を出さない
+        acl_list_url = reverse("permissions:access_list_list")
+        # 権限も ACL 所属もないユーザーには上の「ユーザ管理」を出さない
         self.client.force_login(self.no_access_user)
         resp = self.client.get(reverse("home"))
         self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, "ユーザ管理")
         self.assertNotContains(resp, "アクセス管理")
-        self.assertNotContains(resp, reverse("permissions:access_list_list"))
+        self.assertNotContains(resp, acl_list_url)
 
-        # ACL 閲覧者ならメニュー入口が出る
+        # ACL 閲覧者（ユーザ管理権限なし）には「ユーザ管理」が出て、ACL画面（または使える最初の画面）へ移る
         self.client.force_login(self.acl_viewer)
         resp_v = self.client.get(reverse("home"))
-        self.assertContains(resp_v, "アクセス管理", count=2)
+        self.assertContains(resp_v, "ユーザ管理", count=2)
+        self.assertNotContains(resp_v, "アクセス管理")
+        self.assertContains(resp_v, acl_list_url, count=2)
 
-        # add_accesslist 所持者（ACL未所属でも）にも入口が出る
+        # add_accesslist のみ所持者（ユーザ管理権限・UserGroup権限なし）には「ユーザ管理」がアクセスリストへ直行する
         creator_only = CustomUser.objects.create_user(
             username="only_creator_perm", password="x", role=_role()
         )
         creator_only.user_permissions.add(_perm("add_accesslist"))
         self.client.force_login(creator_only)
         resp_c = self.client.get(reverse("home"))
-        self.assertContains(resp_c, "アクセス管理", count=2)
+        self.assertContains(resp_c, "ユーザ管理", count=2)
+        self.assertContains(resp_c, f'href="{acl_list_url}"', count=2)
+
+        # アクセスリスト画面では統合サイドバー（ユーザ管理メニュー）が出て、空見出しは出ず「ユーザ管理」が選択中
+        resp_acl = self.client.get(acl_list_url)
+        self.assertContains(resp_acl, 'aria-label="ユーザ管理メニュー"', count=2)
+        self.assertContains(resp_acl, "<span>データアクセス範囲設定</span>")
+        self.assertNotContains(resp_acl, "<span>ユーザ管理</span>")
+        self.assertNotContains(resp_acl, "<span>権限設定</span>")
+        self.assertNotContains(resp_acl, "<span>セキュリティ</span>")
+        self.assertRegex(
+            resp_acl.content.decode("utf-8"),
+            r'<a href="[^"]*" class="is-active active">ユーザ管理</a>',
+        )
 
     def test_view_edit_delete_rebuild_permissions_matrix(self):
         list_url = reverse("permissions:access_list_list")

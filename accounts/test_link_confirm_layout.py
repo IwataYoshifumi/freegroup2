@@ -89,7 +89,7 @@ class LinkConfirmLayoutRenderTests(TestCase):
         self.assertContains(resp, "あなたのユーザーはまだパーソンに紐付けられていません。このパーソンと紐付けますか")
         # ユーザ管理サイドバーが組み込まれている。
         self.assertContains(resp, "ユーザ管理メニュー")
-        self.assertContains(resp, "ユーザ一覧")
+        self.assertContains(resp, ">ユーザ<")
         # 対象人物カードに携帯番号欄が追加されている。
         self.assertContains(resp, "携帯番号")
 

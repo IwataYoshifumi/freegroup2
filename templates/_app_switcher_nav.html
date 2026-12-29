@@ -18,12 +18,6 @@
 {% if perms.mailings.view_campaign %}
   <a href="{% url 'mailings:campaign_list' %}" class="{% if active_app == 'mailings' or '/mailings/' in request.path %}is-active active{% endif %}">メール配信</a>
 {% endif %}
-{% if perms.accounts.retire_user %}
-  <a href="{% url 'accounts:user_list' %}" class="{% if active_app == 'user_mgmt' or '/accounts/' in request.path and '/accounts/login/' not in request.path and '/accounts/profile/' not in request.path %}is-active active{% endif %}">ユーザ管理</a>
-{% endif %}
-{% if can_access_acl_menu %}
-  <a href="{% url 'permissions:access_list_list' %}" class="{% if active_app == 'permissions' or '/access-lists/' in request.path %}is-active active{% endif %}">アクセス管理</a>
-{% endif %}
-{% if can_access_user_group_menu %}
-  <a href="{% url 'user_groups:user_group_list' %}" class="{% if active_app == 'user_groups' or '/user-groups/' in request.path %}is-active active{% endif %}">ユーザーグループ</a>
+{% if perms.accounts.retire_user or can_access_user_group_menu or can_access_acl_menu or perms.accounts.manage_role or perms.accounts.manage_security_setting or perms.accounts.view_loginattempt %}
+  <a href="{% if perms.accounts.retire_user %}{% url 'accounts:user_list' %}{% elif can_access_user_group_menu %}{% url 'user_groups:user_group_list' %}{% elif can_access_acl_menu %}{% url 'permissions:access_list_list' %}{% elif perms.accounts.manage_role %}{% url 'accounts:role_list' %}{% elif perms.accounts.manage_security_setting %}{% url 'accounts:security_setting' %}{% else %}{% url 'accounts:login_attempt_list' %}{% endif %}" class="{% if active_app == 'user_mgmt' or active_app == 'permissions' or active_app == 'user_groups' or '/access-lists/' in request.path or '/user-groups/' in request.path or '/accounts/' in request.path and '/accounts/login/' not in request.path and '/accounts/profile/' not in request.path %}is-active active{% endif %}">ユーザ管理</a>
 {% endif %}
