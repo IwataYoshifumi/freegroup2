@@ -284,6 +284,15 @@ if AUTH_BACKEND in ("ldap", "both"):
     # username 突合属性（AD: sAMAccountName / LDAP: uid）。.env で切替可能。
     LDAP_USER_USERNAME_ATTR = os.getenv("LDAP_USER_USERNAME_ATTR", "sAMAccountName")
 
+    # 部署（ou）同期用の起点と除外 DN（v1.28 §6.6）
+    # DN 自体にカンマが含まれるため、複数の除外 DN はセミコロン（;）区切りで指定する。
+    LDAP_OU_SEARCH_BASE = os.getenv("LDAP_OU_SEARCH_BASE", "").strip()
+    LDAP_EXCLUDED_OU_DNS = [
+        dn.strip()
+        for dn in os.getenv("LDAP_EXCLUDED_OU_DNS", "").split(";")
+        if dn.strip()
+    ]
+
     AUTH_LDAP_USER_SEARCH = LDAPSearch(
         os.getenv("LDAP_USER_SEARCH_BASE", ""),
         ldap.SCOPE_SUBTREE,

@@ -190,6 +190,12 @@ class Department(models.Model):
         blank=True,
         unique=True,
     )
+    ldap_uid = models.CharField(
+        max_length=128,
+        null=True,
+        blank=True,
+        unique=True,
+    )
     is_active = models.BooleanField(default=True)
     sort_order = models.IntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
