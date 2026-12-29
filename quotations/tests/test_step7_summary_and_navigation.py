@@ -61,7 +61,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         viewer_role = Role.objects.get(code="viewer")
 
         self.doc_admin = User.objects.create_user(
-            username="s7_doc_admin", password="pw"
+            username="s7_doc_admin", password="pw", role=viewer_role
         )
         self.doc_admin.groups.add(Group.objects.get(name="document_admin"))
 
@@ -382,7 +382,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         register_internal_quotation_order(q.pk, self.sales_user, order_channel="email")
 
         inv_only_user = User.objects.create_user(
-            username="s7_inv_only", password="pw"
+            username="s7_inv_only", password="pw", role=Role.objects.get(code="viewer")
         )
         inv_only_user.user_permissions.add(
             Permission.objects.get(content_type__app_label="deals", codename="view_deal"),
@@ -420,7 +420,9 @@ class Step7SidebarAndAppSwitcherPermissionTests(TestCase):
         sales_role = Role.objects.get(code="sales")
         viewer_role = Role.objects.get(code="viewer")
 
-        self.doc_admin = User.objects.create_user(username="s7_nav_admin", password="pw")
+        self.doc_admin = User.objects.create_user(
+            username="s7_nav_admin", password="pw", role=viewer_role
+        )
         self.doc_admin.groups.add(Group.objects.get(name="document_admin"))
 
         self.sales_user = User.objects.create_user(
@@ -433,21 +435,27 @@ class Step7SidebarAndAppSwitcherPermissionTests(TestCase):
         )
         self.viewer_user.groups.add(*viewer_role.default_groups.all())
 
-        self.company_mgr = User.objects.create_user(username="s7_nav_comp", password="pw")
+        self.company_mgr = User.objects.create_user(
+            username="s7_nav_comp", password="pw", role=viewer_role
+        )
         self.company_mgr.user_permissions.add(
             Permission.objects.get(
                 content_type__app_label="quotations", codename="manage_company_profile"
             )
         )
 
-        self.inv_only = User.objects.create_user(username="s7_nav_inv", password="pw")
+        self.inv_only = User.objects.create_user(
+            username="s7_nav_inv", password="pw", role=viewer_role
+        )
         self.inv_only.user_permissions.add(
             Permission.objects.get(
                 content_type__app_label="quotations", codename="view_invoice"
             )
         )
 
-        self.no_perm_user = User.objects.create_user(username="s7_nav_none", password="pw")
+        self.no_perm_user = User.objects.create_user(
+            username="s7_nav_none", password="pw", role=viewer_role
+        )
 
     def test_sidebar_items_by_role_and_permission(self):
         # 帳票管理者：すべて表示

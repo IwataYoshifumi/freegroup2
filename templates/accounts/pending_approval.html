@@ -1,0 +1,35 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>承認待ち — FreeGroup2</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+  <div style="min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--app-bg);">
+    <div style="width: 100%; max-width: 480px; padding: var(--app-space-md);">
+      <div class="app-card">
+        <div class="app-topbar__system-name" style="font-size: 1.25rem; margin-bottom: var(--app-space-sm);">FreeGroup2</div>
+        <h1 style="margin: 0 0 var(--app-space-md); font-size: 1.25rem;">承認待ち</h1>
+
+        <div class="app-alert app-alert--info" role="status" style="margin-bottom: var(--app-space-md);">
+          <p style="margin: 0 0 var(--app-space-xs);">現在、このアカウントは管理者の承認待ち（ロール未設定）のため、システムを利用できません。</p>
+          <p style="margin: 0; font-weight: 700;">管理者に連絡してください。</p>
+        </div>
+
+        <p class="app-muted" style="margin: 0 0 var(--app-space-md);">
+          ログイン中アカウント: {{ request.user.display_name|default:request.user.username }}（{{ request.user.username }}）
+        </p>
+
+        <form method="post" action="{% url 'accounts:logout' %}" style="margin: 0;">
+          {% csrf_token %}
+          <div class="app-action-area">
+            <button type="submit" class="app-btn app-btn--secondary">ログアウト</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

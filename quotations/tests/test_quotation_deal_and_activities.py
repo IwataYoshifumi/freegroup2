@@ -10,6 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from actionlogs.models import ActionLog
 from activities.models import Activity
 from companies.models import Company
@@ -40,14 +41,15 @@ User = get_user_model()
 class QuotationDealAndActivitiesTests(TestCase):
     @classmethod
     def setUpTestData(cls):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         cls.sales_role = Group.objects.get(name="document_editor")
         cls.deal_editor_grp = Group.objects.get(name="deal_editor")
         cls.act_editor_grp = Group.objects.get(name="activity_editor")
 
-        cls.user_a = User.objects.create_user(username="qa_deal_user", password="pw")
+        cls.user_a = User.objects.create_user(username="qa_deal_user", password="pw", role=viewer_role)
         cls.user_a.groups.add(cls.sales_role, cls.deal_editor_grp, cls.act_editor_grp)
 
-        cls.user_b = User.objects.create_user(username="qb_deal_user", password="pw")
+        cls.user_b = User.objects.create_user(username="qb_deal_user", password="pw", role=viewer_role)
         cls.user_b.groups.add(cls.sales_role, cls.deal_editor_grp, cls.act_editor_grp)
 
         cls.company = Company.objects.create(organization="株式会社案件連動テスト")

@@ -10,6 +10,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from contacts.models import Contact
 from mailings.models import MailingList, MailingListMember
 from mailings.services.csv_export import (
@@ -26,10 +27,12 @@ User = get_user_model()
 
 class BaseCSVExportTestCase(TestCase):
     def setUp(self):
+        self.viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
             username="export_tester",
             password="testpassword",
             email="tester@example.com",
+            role=self.viewer_role,
         )
         self.export_perm = Permission.objects.get(
             content_type__app_label="contacts", codename="export_contact"
@@ -99,7 +102,7 @@ class MailingListCSVExportPermissionTests(BaseCSVExportTestCase):
 
     def test_user_without_export_contact_permission_denied(self):
         unprivileged = User.objects.create_user(
-            username="unprivileged", password="x"
+            username="unprivileged", password="x", role=self.viewer_role
         )
         unprivileged.user_permissions.add(self.view_list_perm)
         client = Client()
@@ -361,7 +364,7 @@ class MailingListDetailButtonTests(BaseCSVExportTestCase):
 
     def test_export_button_hidden_for_unprivileged_user(self):
         unprivileged = User.objects.create_user(
-            username="unprivileged_btn", password="x"
+            username="unprivileged_btn", password="x", role=self.viewer_role
         )
         unprivileged.user_permissions.add(self.view_list_perm)
         client = Client()

@@ -79,7 +79,7 @@ class QuotationScreenTests(TestCase):
 
         # 4. 案件を見られない帳票管理者（deals の閲覧権限なし、document_admin + activity閲覧少し）
         cls.doc_admin_no_deal = User.objects.create_user(
-            username="qview_doc_admin_nodeal", password="pw"
+            username="qview_doc_admin_nodeal", password="pw", role=cls.viewer_role
         )
         cls.doc_admin_no_deal.groups.add(Group.objects.get(name="document_admin"))
         cls.doc_admin_no_deal.user_permissions.add(
@@ -89,7 +89,7 @@ class QuotationScreenTests(TestCase):
 
         # 5. 見積権限なしユーザー
         cls.no_perm_user = User.objects.create_user(
-            username="qview_noperm", password="pw"
+            username="qview_noperm", password="pw", role=cls.viewer_role
         )
 
         cls.company = Company.objects.create(organization="画面テスト株式会社")
@@ -1473,7 +1473,9 @@ class QuotationScreenTests(TestCase):
 
         # 3. 受注権限のみ（finalize_quotation なし）のユーザーには「失注」の選択肢が出ないこと
         User = get_user_model()
-        edit_only = User.objects.create_user(username="edit_only_order", password="pw")
+        edit_only = User.objects.create_user(
+            username="edit_only_order", password="pw", role=self.viewer_role
+        )
         edit_only.user_permissions.add(
             Permission.objects.get(codename="view_quotation"),
             Permission.objects.get(codename="add_quotation"),

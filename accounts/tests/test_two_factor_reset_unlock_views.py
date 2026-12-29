@@ -52,17 +52,22 @@ class TwoFactorResetAndUnlockViewTests(TestCase):
             is_superuser=True,
         )
 
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.target = CustomUser.objects.create_user(
             username="rst_target",
             password="target-raw-password",
             email="rst_target@example.com",
             first_name="花子",
             last_name="鈴木",
+            role=viewer_role,
         )
         self.plain_user = CustomUser.objects.create_user(
             username="rst_plain",
             password="pw",
             email="rst_plain@example.com",
+            role=viewer_role,
         )
 
     def _reset_url(self, user_id: int) -> str:

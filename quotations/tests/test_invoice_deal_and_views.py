@@ -72,7 +72,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         cls.viewer_u.groups.add(*cls.viewer_role.default_groups.all())
 
         cls.doc_admin = User.objects.create_user(
-            username="inv_view_doc_admin", password="pw"
+            username="inv_view_doc_admin", password="pw", role=cls.viewer_role
         )
         cls.doc_admin.groups.add(Group.objects.get(name="document_admin"))
 

@@ -10,6 +10,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from contacts.forms import (
     AppErrorList,
     ContactAddAdditionalRoleForm,
@@ -348,8 +349,9 @@ class _ContactAjaxTestBase(TestCase):
     """AJAX テスト共通の setUp（D-3c）。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="d3c_test_user", password="dummy"
+            username="d3c_test_user", password="dummy", role=viewer_role
         )
         self.person_a = Person.objects.create()
         self.contact_a = Contact.objects.create(
@@ -855,8 +857,9 @@ class ContactAjaxOwnerGuardTests(_ContactAjaxTestBase):
 
     def setUp(self):
         super().setUp()
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.stranger = User.objects.create_user(
-            username="d3c_stranger", password="dummy"
+            username="d3c_stranger", password="dummy", role=viewer_role
         )
         self.stranger_client = Client()
         self.stranger_client.force_login(self.stranger)
@@ -917,8 +920,9 @@ class ContactDetailViewTests(TestCase):
     """ContactDetailView の単体テスト（D-3b §8.1）。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="d3b_test_user", password="dummy"
+            username="d3b_test_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         # primary Contact のセットアップ
@@ -1568,8 +1572,9 @@ class ContactDetailSelfLinkButtonTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="selflink_user", password="dummy", email="me@example.com"
+            username="selflink_user", password="dummy", email="me@example.com", role=viewer_role
         )
         _grant_contact_perms(self.user)
         # 紐付けユーザーセクションは人物詳細（PersonDetailView, additional_roles_mode）に集約された。
@@ -1854,8 +1859,9 @@ class ContactListViewTests(TestCase):
     """
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="contact_list_test_user", password="dummy"
+            username="contact_list_test_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.person_a = Person.objects.create()
@@ -2606,8 +2612,9 @@ class UpdateActiveContactViewTests(TestCase):
     """UpdateActiveContactView（13 番、仕様書 §11.6 / §11.7）の単体テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="update_active_user", password="dummy"
+            username="update_active_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.person = Person.objects.create()
@@ -2749,8 +2756,9 @@ class UpdatePrimaryContactViewTests(TestCase):
     """UpdatePrimaryContactView（12 番、§11.3 / §11.4.1 / §11.4.2 / §10.5.2）の単体テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="update_primary_user", password="dummy"
+            username="update_primary_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.person = Person.objects.create()
@@ -3106,8 +3114,9 @@ class ContactCreateViewTests(TestCase):
     """ContactCreateView（10 番、仕様書 §11.4.4 / §11.6.5）の単体テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="contact_create_user", password="dummy"
+            username="contact_create_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
@@ -3306,8 +3315,9 @@ class PreviewContactViewTests(TestCase):
     """PreviewContactView（14 番、仕様書 §11.3 / §11.4.4）の単体テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="preview_test_user", password="dummy"
+            username="preview_test_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.person = Person.objects.create()
@@ -3392,7 +3402,8 @@ class ContactDetailDebugUidTests(TestCase):
     """
 
     def setUp(self):
-        self.user = User.objects.create_user(username="debug_uid_user", password="dummy")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="debug_uid_user", password="dummy", role=viewer_role)
         _grant_contact_perms(self.user)
         self.person = Person.objects.create()
         self.contact = Contact.objects.create(
@@ -3822,7 +3833,8 @@ class UpdatePrimaryContactSnsTests(TestCase):
     """12 番 UpdatePrimaryContactView の ContactSns 連携（§11.6.7 / §1.8.2）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="up_sns_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="up_sns_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
         self.person = Person.objects.create()
         self.primary = Contact.objects.create(
@@ -3911,7 +3923,8 @@ class UpdateActiveContactSnsTests(TestCase):
     """13 番 UpdateActiveContactView の ContactSns 連携（§11.6.7 / §1.8.2）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="ua_sns_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="ua_sns_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
         self.person = Person.objects.create()
         self.primary = Contact.objects.create(
@@ -3950,7 +3963,8 @@ class ContactCreateSnsTests(TestCase):
     """10 番 ContactCreateView の ContactSns 連携（§11.6.7 / §1.8.2）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="cc_sns_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="cc_sns_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
         self.client = Client()
         self.client.force_login(self.user)
@@ -3980,7 +3994,8 @@ class ContactSnsTemplateRenderTests(TestCase):
     """ContactSns formset コンテナの描画確認（§1.8.3）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="render_sns_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="render_sns_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
         self.person = Person.objects.create()
         self.primary = Contact.objects.create(
@@ -4018,7 +4033,8 @@ class CommentLeakRegressionTests(TestCase):
     """Phase F1 follow-up 不具合②：複数行 {# #} コメント本文の画面露出が無いこと。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="leak_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="leak_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
         self.person = Person.objects.create()
         self.contact = Contact.objects.create(
@@ -4093,8 +4109,9 @@ class Phase7ContactsViewAuthTests(TestCase):
 
         from django.contrib.auth.models import Permission
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         u = User.objects.create_user(
-            username=f"ct_auth_{_uuid.uuid4().hex[:8]}", password="x"
+            username=f"ct_auth_{_uuid.uuid4().hex[:8]}", password="x", role=viewer_role
         )
         for cn in codenames:
             u.user_permissions.add(
@@ -4191,10 +4208,11 @@ class ContactFormOwnerGuardTests(TestCase):
             codename="edit_all_contacts", content_type__app_label="contacts"
         )
 
-        self.owner = User.objects.create_user(username="fog_owner", password="x")
-        self.manager = User.objects.create_user(username="fog_manager", password="x")
-        self.privileged = User.objects.create_user(username="fog_priv", password="x")
-        self.stranger = User.objects.create_user(username="fog_stranger", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.owner = User.objects.create_user(username="fog_owner", password="x", role=viewer_role)
+        self.manager = User.objects.create_user(username="fog_manager", password="x", role=viewer_role)
+        self.privileged = User.objects.create_user(username="fog_priv", password="x", role=viewer_role)
+        self.stranger = User.objects.create_user(username="fog_stranger", password="x", role=viewer_role)
         # 全員に change_contact を付与（PermissionRequiredMixin は通過させ、403 が
         # owner ガード由来であることを保証する）。
         for u in (self.owner, self.manager, self.privileged, self.stranger):

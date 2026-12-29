@@ -16,6 +16,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from contacts.models import Contact, ContactFieldConfidence, ContactSns
 from actionlogs.models import ActionLog
 from duplicates.forms import MergeForm, MergeUndoForm
@@ -34,11 +35,12 @@ class _DuplicatesTestBase(TestCase):
     """重複候補テスト共通のヘルパー（Person + Contact + DuplicateCandidate の作成）。"""
 
     def setUp(self):
+        self.viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="dup_test_user", password="dummy"
+            username="dup_test_user", password="dummy", role=self.viewer_role
         )
         self.other_user = User.objects.create_user(
-            username="dup_other_user", password="dummy"
+            username="dup_other_user", password="dummy", role=self.viewer_role
         )
         # Phase 7 段2-A：マージ系 View は persons.merge_person / undo_merge を要求する
         # （URL一覧表 rev20 No.15-17 / No.21 ★1）。既存テストの正常系は「認可済みの
@@ -3184,7 +3186,7 @@ class Phase7DuplicatesViewAuthTests(_PersonMergeLogViewTestBase):
         super().setUp()
         # 権限なしユーザー（merge_person も undo_merge も持たない）
         self.noperm = User.objects.create_user(
-            username="dup_noperm", password="dummy"
+            username="dup_noperm", password="dummy", role=self.viewer_role
         )
         self.noperm_client = Client()
         self.noperm_client.force_login(self.noperm)

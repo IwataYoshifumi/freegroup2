@@ -55,10 +55,14 @@ class SecuritySettingViewTests(TestCase):
             is_superuser=True,
         )
 
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.plain_user = CustomUser.objects.create_user(
             username="sec_plain",
             password="pw",
             email="sec_plain@example.com",
+            role=viewer_role,
         )
 
         self.setting = SecuritySetting.objects.get(id=1)

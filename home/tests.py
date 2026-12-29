@@ -9,6 +9,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from contacts.models import Contact
 from persons.models import Person
 
@@ -17,8 +18,9 @@ User = get_user_model()
 
 class HomeSingleCandidateLinkTests(TestCase):
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="iwata_home", password="d", email="iwata@example.com"
+            username="iwata_home", password="d", email="iwata@example.com", role=viewer_role
         )
         # email 一致・active・未紐づけの Person を 1 件（単一候補）。
         self.person = Person.objects.create(status=Person.Status.ACTIVE)
@@ -67,8 +69,9 @@ class HomeNoCandidatePromptTests(TestCase):
 
     def test_no_candidate_shows_single_upload_prompt(self):
         # 未取り込み（候補0件）：ようこそカード下部に促しカードが1つだけ出る。
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         user = User.objects.create_user(
-            username="home_nocand", password="d", email="nocand@example.com"
+            username="home_nocand", password="d", email="nocand@example.com", role=viewer_role
         )
         self.client.force_login(user)
         resp = self.client.get(reverse("home"))
@@ -83,8 +86,9 @@ class HomeNoCandidatePromptTests(TestCase):
 
     def test_multiple_candidates_does_not_show_no_candidate_prompt(self):
         # 複数候補：上部に複数候補誘導が出て、下部の no_candidate 促しは出さない。
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         user = User.objects.create_user(
-            username="home_multi", password="d", email="multi@example.com"
+            username="home_multi", password="d", email="multi@example.com", role=viewer_role
         )
         for name in ("候補A", "候補B"):
             person = Person.objects.create(status=Person.Status.ACTIVE)
@@ -116,8 +120,9 @@ class CrossAppNavDrawerTests(TestCase):
     3 になる場合はドロワーに横断ナビが残っている＝撤去漏れの検出になる。"""
 
     def test_home_has_no_sidebar_flag_and_nav_only_in_topbar(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         user = User.objects.create_user(
-            username="nav_user", password="d", email="n@example.com"
+            username="nav_user", password="d", email="n@example.com", role=viewer_role
         )
         user.user_permissions.add(
             Permission.objects.get(
@@ -141,8 +146,9 @@ class CrossAppNavDrawerTests(TestCase):
         self.assertNotContains(resp, "ユーザ管理")
 
     def test_home_without_permissions_hides_nav_items(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         user = User.objects.create_user(
-            username="nav_noperm", password="d", email="noperm@example.com"
+            username="nav_noperm", password="d", email="noperm@example.com", role=viewer_role
         )
         self.client.force_login(user)
         resp = self.client.get(reverse("home"))
@@ -170,8 +176,9 @@ class CrossAppNavDrawerTests(TestCase):
         self.assertContains(resp, "ユーザ管理", count=2)
 
     def test_profile_has_no_sidebar_flag(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         user = User.objects.create_user(
-            username="nav_profile", password="d", email="pf@example.com"
+            username="nav_profile", password="d", email="pf@example.com", role=viewer_role
         )
         self.client.force_login(user)
         resp = self.client.get(reverse("accounts:profile"))

@@ -29,7 +29,12 @@ def _grant(user, *codenames):
 
 class UserListSearchTests(TestCase):
     def setUp(self):
-        self.operator = User.objects.create_user("op_admin", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        self.operator = User.objects.create_user(
+            "op_admin", password="x", role=viewer_role
+        )
         self.operator = _grant(self.operator, "retire_user", "assign_role_to_user")
         self.client = Client()
         self.client.force_login(self.operator)
@@ -98,14 +103,20 @@ class UserListAssignLinkVisibilityTests(TestCase):
         return reverse("accounts:assign_role", kwargs={"user_id": user.pk})
 
     def test_link_visible_for_holder_on_other_user(self):
-        operator = User.objects.create_user("holder", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        operator = User.objects.create_user("holder", password="x", role=viewer_role)
         operator = _grant(operator, "retire_user", "assign_role_to_user")
         self.client.force_login(operator)
         resp = self.client.get(self.url)
         self.assertContains(resp, self._assign_url(self.target))
 
     def test_link_hidden_for_self(self):
-        operator = User.objects.create_user("holder2", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        operator = User.objects.create_user("holder2", password="x", role=viewer_role)
         operator = _grant(operator, "retire_user", "assign_role_to_user")
         self.client.force_login(operator)
         resp = self.client.get(self.url)
@@ -114,7 +125,10 @@ class UserListAssignLinkVisibilityTests(TestCase):
 
     def test_link_hidden_without_assign_perm(self):
         # retire_user だけ持つ → 一覧は見えるが割り当て導線は出ない
-        viewer = User.objects.create_user("list_viewer", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        viewer = User.objects.create_user("list_viewer", password="x", role=viewer_role)
         viewer = _grant(viewer, "retire_user")
         self.client.force_login(viewer)
         resp = self.client.get(self.url)
@@ -123,9 +137,12 @@ class UserListAssignLinkVisibilityTests(TestCase):
 
     def test_link_hidden_for_admin_target_row(self):
         # 現ロール admin のユーザ行には割り当て導線を出さない（admin 両方向ガード）
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         admin_user = User.objects.create_user("admin_target", password="x")
         apply_role(admin_user, Role.objects.get(code="admin"))
-        operator = User.objects.create_user("holder3", password="x")
+        operator = User.objects.create_user("holder3", password="x", role=viewer_role)
         operator = _grant(operator, "retire_user", "assign_role_to_user")
         self.client.force_login(operator)
         resp = self.client.get(self.url)
@@ -137,7 +154,12 @@ class UserListAssignLinkVisibilityTests(TestCase):
 class UserDetailAssignButtonTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.operator = User.objects.create_user("dholder", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        self.operator = User.objects.create_user(
+            "dholder", password="x", role=viewer_role
+        )
         self.operator = _grant(self.operator, "retire_user", "assign_role_to_user")
         self.client.force_login(self.operator)
 
@@ -163,7 +185,12 @@ class UserListPersonNameDisplayTests(TestCase):
     """UserListView における Person 紐付け氏名表示・リンクおよび N+1 最適化の検証。"""
 
     def setUp(self):
-        self.operator = User.objects.create_user("list_op", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        self.operator = User.objects.create_user(
+            "list_op", password="x", role=viewer_role
+        )
         self.operator = _grant(self.operator, "retire_user")
         self.client = Client()
         self.client.force_login(self.operator)

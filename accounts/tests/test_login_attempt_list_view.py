@@ -13,7 +13,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import CustomUser, LoginAttempt
+from accounts.models import CustomUser, LoginAttempt, Role
 
 JST = ZoneInfo("Asia/Tokyo")
 
@@ -26,10 +26,14 @@ class LoginAttemptListViewTests(TestCase):
         self.login_url = reverse("accounts:login")
         self.user_admin_group = Group.objects.get(name="user_admin")
 
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.viewer = CustomUser.objects.create_user(
             username="att_viewer",
             password="pw",
             email="att_viewer@example.com",
+            role=viewer_role,
         )
         self.viewer.groups.add(self.user_admin_group)
 
@@ -37,6 +41,7 @@ class LoginAttemptListViewTests(TestCase):
             username="att_plain",
             password="pw",
             email="att_plain@example.com",
+            role=viewer_role,
         )
         self.taro = CustomUser.objects.create_user(username="taro", password="pw")
 

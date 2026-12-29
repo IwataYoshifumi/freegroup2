@@ -64,7 +64,9 @@ class QuotationWizardAndSearchTests(TestCase):
         )
         cls.viewer_u.groups.add(*cls.viewer_role.default_groups.all())
 
-        cls.no_perm_user = User.objects.create_user(username="wiz_noperm", password="pw")
+        cls.no_perm_user = User.objects.create_user(
+            username="wiz_noperm", password="pw", role=cls.viewer_role
+        )
 
         # 会社：active / archived / merged
         cls.comp_a = Company.objects.create(organization="検索対象アルファ社", address="東京都1-1")

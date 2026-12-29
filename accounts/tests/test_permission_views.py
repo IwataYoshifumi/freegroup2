@@ -14,6 +14,8 @@ from django.contrib.auth.models import Permission
 from django.test import Client, TestCase
 from django.urls import NoReverseMatch, reverse
 
+from accounts.models import Role
+
 User = get_user_model()
 
 
@@ -25,9 +27,13 @@ def _grant_manage_role(user):
     return User.objects.get(pk=user.pk)
 
 
+def _viewer_role():
+    return Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})[0]
+
+
 class PermissionListPermTests(TestCase):
     def test_forbidden_without_perm(self):
-        u = User.objects.create_user("nope", password="x")
+        u = User.objects.create_user("nope", password="x", role=_viewer_role())
         c = Client()
         c.force_login(u)
         self.assertEqual(c.get(reverse("accounts:permission_list")).status_code, 403)
@@ -36,7 +42,9 @@ class PermissionListPermTests(TestCase):
 class PermissionListTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.op = _grant_manage_role(User.objects.create_user("perm_op", password="x"))
+        self.op = _grant_manage_role(
+            User.objects.create_user("perm_op", password="x", role=_viewer_role())
+        )
         self.client.force_login(self.op)
         self.url = reverse("accounts:permission_list")
 
@@ -131,7 +139,7 @@ class PermissionListReadOnlyTests(TestCase):
                 reverse(f"accounts:{name}")
 
     def test_get_only(self):
-        op = _grant_manage_role(User.objects.create_user("perm_ro", password="x"))
+        op = _grant_manage_role(User.objects.create_user("perm_ro", password="x", role=_viewer_role()))
         c = Client()
         c.force_login(op)
         resp = c.post(reverse("accounts:permission_list"))

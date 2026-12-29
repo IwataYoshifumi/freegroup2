@@ -9,7 +9,7 @@ from django.urls import reverse
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from accounts.login_security.user_lookup import get_security_setting
-from accounts.models import CustomUser, SecuritySetting
+from accounts.models import CustomUser, Role, SecuritySetting
 from back_navigator.back_navigator import BackNavigator
 
 
@@ -60,15 +60,20 @@ class BackNavigationSecurityScreensTests(TestCase):
     """DEBUG=True 環境で各画面の戻るボタン・back_stack 持ち回り・POST 再表示を検証する。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.user = CustomUser.objects.create_user(
             username="bn_user",
             password="pw",
             email="bn_user@example.com",
+            role=viewer_role,
         )
         self.admin = CustomUser.objects.create_user(
             username="bn_admin",
             password="pw",
             email="bn_admin@example.com",
+            role=viewer_role,
         )
         _grant_perms(
             self.admin,

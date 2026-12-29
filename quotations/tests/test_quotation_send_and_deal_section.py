@@ -75,7 +75,7 @@ class QuotationSendAndDealSectionTests(TestCase):
 
         # 案件は見られるが見積閲覧権限を持たないユーザー
         cls.deal_only_u = User.objects.create_user(
-            username="qsend_deal_only", password="pw"
+            username="qsend_deal_only", password="pw", role=role_viewer
         )
         cls.deal_only_u.user_permissions.add(
             Permission.objects.get(codename="view_deal", content_type__app_label="deals")
@@ -83,7 +83,7 @@ class QuotationSendAndDealSectionTests(TestCase):
 
         # 帳票管理者（案件編集権限なし）
         cls.doc_admin_no_deal = User.objects.create_user(
-            username="qsend_doc_admin", password="pw"
+            username="qsend_doc_admin", password="pw", role=role_viewer
         )
         cls.doc_admin_no_deal.groups.add(Group.objects.get(name="document_admin"))
 

@@ -878,3 +878,15 @@ class AdminLoginRedirectView(View):
 
         login_url = reverse("accounts:login")
         return redirect(f"{login_url}?{urlencode({'next': target_next})}")
+
+
+class PendingApprovalView(LoginRequiredMixin, View):
+    """ロール未付与（承認待ち）ユーザー向けの案内画面（設計書 v1.28 第3章）。"""
+
+    template_name = "accounts/pending_approval.html"
+
+    def get(self, request):
+        user = request.user
+        if getattr(user, "is_superuser", False) or getattr(user, "role_id", None) is not None:
+            return redirect("home")
+        return render(request, self.template_name)

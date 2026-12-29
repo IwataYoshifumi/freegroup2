@@ -16,6 +16,7 @@ from accounts.models import (
     AccountLock,
     CustomUser,
     LoginAttempt,
+    Role,
     SecuritySetting,
 )
 from accounts.views_password import PasswordChangeDoneView, PasswordChangeView
@@ -54,6 +55,7 @@ class PasswordChangeViewIntegrationTests(TestCase):
         self.setting.lockout_threshold = 3
         self.setting.save()
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
             username="step4_u1",
             email="step4_u1@example.com",
@@ -62,11 +64,13 @@ class PasswordChangeViewIntegrationTests(TestCase):
             last_name="高橋",
             auth_source=AuthSource.LOCAL,
             ldap_dn=None,
+            role=viewer_role,
         )
         self.other_user = User.objects.create_user(
             username="step4_other",
             email="step4_other@example.com",
             password="Other#Password123",
+            role=viewer_role,
         )
 
     def test_views_inherit_django_standard_password_change_views(self):
@@ -337,11 +341,17 @@ class ProfilePasswordLinkTests(TestCase):
         profile_url = reverse("accounts:profile")
         change_url = reverse("accounts:password_change")
 
-        local_u = User.objects.create_user(username="prof_local", password="pw")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        local_u = User.objects.create_user(
+            username="prof_local", password="pw", role=viewer_role
+        )
         ldap_u = User.objects.create_user(
             username="prof_ldap",
             password=None,
             auth_source=AuthSource.LDAP,
+            role=viewer_role,
         )
 
         for u in (local_u, ldap_u):

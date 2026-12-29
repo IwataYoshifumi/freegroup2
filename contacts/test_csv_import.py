@@ -8,6 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from contacts.models import Contact
 from contacts.services.csv_import import (
     build_contact_dict,
@@ -25,10 +26,12 @@ User = get_user_model()
 
 class BaseImportTestCase(TestCase):
     def setUp(self):
+        self.viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
             username="import_tester",
             password="testpassword",
             email="import_tester@example.com",
+            role=self.viewer_role,
         )
         self.import_perm = Permission.objects.get(
             content_type__app_label="contacts", codename="import_contact"
@@ -60,7 +63,7 @@ class ContactCSVImportPermissionTests(BaseImportTestCase):
 
     def test_user_without_import_permission_forbidden(self):
         unprivileged = User.objects.create_user(
-            username="no_import_user", password="x"
+            username="no_import_user", password="x", role=self.viewer_role
         )
         unprivileged.user_permissions.add(self.view_contact_perm)
         client = Client()
@@ -361,7 +364,7 @@ class ContactListImportButtonTests(BaseImportTestCase):
 
     def test_import_button_hidden_for_unprivileged_user(self):
         unprivileged = User.objects.create_user(
-            username="viewer_only", password="x"
+            username="viewer_only", password="x", role=self.viewer_role
         )
         unprivileged.user_permissions.add(self.view_contact_perm)
         client = Client()

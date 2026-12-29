@@ -129,6 +129,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "accounts.middleware.TwoFactorEnforcementMiddleware",
+    "accounts.middleware.PendingApprovalMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 

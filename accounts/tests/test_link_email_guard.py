@@ -10,6 +10,7 @@ from django.core.exceptions import ValidationError
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from accounts.services import is_self_link_email_match, link_user_to_person
 from contacts.models import Contact
 from persons.models import Person
@@ -110,8 +111,11 @@ class LinkConfirmViewEmailGuardTests(TestCase):
     """確認画面（LinkUserPersonConfirmView）の link ボタン出し分け（本人フロー）。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.user = User.objects.create_user(
-            "confirm_user", password="x", email="me@example.com"
+            "confirm_user", password="x", email="me@example.com", role=viewer_role
         )
         self.client = Client()
         self.client.force_login(self.user)

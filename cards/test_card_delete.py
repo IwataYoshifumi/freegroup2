@@ -4,6 +4,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from cards.models import BusinessCard, OriginalImage
 
 User = get_user_model()
@@ -11,7 +12,11 @@ User = get_user_model()
 
 class CardDeleteFeatureTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="password123")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.viewer_role = viewer_role
+        self.user = User.objects.create_user(
+            username="testuser", password="password123", role=viewer_role
+        )
         for codename in ("delete_businesscard", "view_businesscard", "view_originalimage"):
             self.user.user_permissions.add(Permission.objects.get(codename=codename))
         self.client.force_login(self.user)
@@ -134,7 +139,9 @@ class CardDeleteFeatureTests(TestCase):
 
     # ── 3. CardBulkDeleteView（一括削除） ─────────────────────
     def test_bulk_delete_requires_permission(self):
-        unprivileged = User.objects.create_user(username="no_perm", password="password123")
+        unprivileged = User.objects.create_user(
+            username="no_perm", password="password123", role=self.viewer_role
+        )
         self.client.force_login(unprivileged)
         url = reverse("cards:card_bulk_delete")
         resp = self.client.post(url, {"card_ids": [str(self.bc_not_card.id)]})

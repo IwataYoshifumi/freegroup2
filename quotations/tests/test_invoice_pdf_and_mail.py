@@ -79,6 +79,7 @@ class _InvoiceStep6bMixin:
             username="inv6b_admin",
             password="pass1234",
             is_staff=True,
+            role=viewer_role,
         )
         self.admin_user.groups.add(Group.objects.get(name="document_admin"))
 

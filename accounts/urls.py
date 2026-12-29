@@ -8,6 +8,7 @@ app_name = "accounts"
 urlpatterns = [
     path("login/", views.LoginView.as_view(), name="login"),
     path("login/verify/", views.LoginVerifyView.as_view(), name="login_verify"),
+    path("pending-approval/", views.PendingApprovalView.as_view(), name="pending_approval"),
     path("two-factor/", views_two_factor.TwoFactorSettingsView.as_view(), name="two_factor"),
     path("two-factor/setup/", views_two_factor.TwoFactorSetupView.as_view(), name="two_factor_setup"),
     path("two-factor/recovery-codes/", views_two_factor.TwoFactorRecoveryCodesView.as_view(), name="two_factor_recovery_codes"),

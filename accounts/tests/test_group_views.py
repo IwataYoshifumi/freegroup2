@@ -11,6 +11,8 @@ from django.contrib.auth.models import Group, Permission
 from django.test import Client, TestCase
 from django.urls import NoReverseMatch, reverse
 
+from accounts.models import Role
+
 User = get_user_model()
 
 
@@ -22,17 +24,21 @@ def _grant_manage_role(user):
     return User.objects.get(pk=user.pk)
 
 
+def _viewer_role():
+    return Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})[0]
+
+
 class GroupViewPermissionTests(TestCase):
     def setUp(self):
         self.client = Client()
 
     def test_list_forbidden_without_perm(self):
-        u = User.objects.create_user("nope", password="x")
+        u = User.objects.create_user("nope", password="x", role=_viewer_role())
         self.client.force_login(u)
         self.assertEqual(self.client.get(reverse("accounts:group_list")).status_code, 403)
 
     def test_detail_forbidden_without_perm(self):
-        u = User.objects.create_user("nope2", password="x")
+        u = User.objects.create_user("nope2", password="x", role=_viewer_role())
         self.client.force_login(u)
         g = Group.objects.first()
         self.assertEqual(
@@ -44,7 +50,9 @@ class GroupViewPermissionTests(TestCase):
 class GroupListTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.op = _grant_manage_role(User.objects.create_user("gop", password="x"))
+        self.op = _grant_manage_role(
+            User.objects.create_user("gop", password="x", role=_viewer_role())
+        )
         self.client.force_login(self.op)
 
     def test_lists_all_groups(self):
@@ -76,7 +84,9 @@ class GroupListTests(TestCase):
 class GroupDetailTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.op = _grant_manage_role(User.objects.create_user("gop2", password="x"))
+        self.op = _grant_manage_role(
+            User.objects.create_user("gop2", password="x", role=_viewer_role())
+        )
         self.client.force_login(self.op)
 
     def _detail(self, name):
@@ -109,7 +119,9 @@ class GroupReadOnlyTests(TestCase):
                 reverse(f"accounts:{name}")
 
     def test_detail_get_only(self):
-        op = _grant_manage_role(User.objects.create_user("gop3", password="x"))
+        op = _grant_manage_role(
+            User.objects.create_user("gop3", password="x", role=_viewer_role())
+        )
         c = Client()
         c.force_login(op)
         g = Group.objects.first()

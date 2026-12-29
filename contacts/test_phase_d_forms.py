@@ -13,6 +13,7 @@ from django.template.loader import render_to_string
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from contacts.forms import (
     ContactAddAdditionalRoleForm,
     ContactCreateForm,
@@ -197,8 +198,9 @@ class SalutationIsManualViewTests(TestCase):
     """§3.6：salutation_name_is_manual の View 層自動セット（Form 経路）。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="is_manual_user", password="dummy"
+            username="is_manual_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
@@ -276,8 +278,9 @@ class ContactCreateTemplateRenderTests(TestCase):
     """§4.6 補助：create 画面に追加 8 フィールド・js- フック・address readonly が出ること。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="tmpl_render_user", password="dummy"
+            username="tmpl_render_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
@@ -344,8 +347,9 @@ class UpdatePreservesRenderedFieldsTests(TestCase):
     RENDERED_FIELDS = tuple(Contact.UPDATABLE_FIELDS)
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="preserve_user", password="dummy"
+            username="preserve_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
@@ -485,8 +489,9 @@ class PostalDisplayContactDetailTests(TestCase):
     """Phase D2 話2：contact_detail で postal_code が国別整形表示される（DB は raw 維持）。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="postal_disp_user", password="dummy"
+            username="postal_disp_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
@@ -830,8 +835,9 @@ class ManualFlagToggleViewTests(TestCase):
     """v1.7 コミット3/3 要素3：hidden フラグによる手動/自動/自動戻しの送信反映。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="manual_flag_user", password="dummy"
+            username="manual_flag_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()

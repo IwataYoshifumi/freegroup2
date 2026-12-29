@@ -16,6 +16,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from contacts.models import Contact
 from mailings.models import MailingList, MailingListMember
 from mailings.services.tag_extraction import (
@@ -34,7 +35,8 @@ class _MemberEditTestBase(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
-        self.user = User.objects.create_user(username="me_test", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="me_test", password="x", role=viewer_role)
         # Phase 7 ⑤-B-1：MailingList 系 View の粗い Permission（所有者判定なし＝全社共有）。
         for _cn in (
             "view_mailinglist",
@@ -992,7 +994,8 @@ class _TagExtractionTestBase(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
-        self.user = User.objects.create_user(username="be_test", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="be_test", password="x", role=viewer_role)
         # Phase 7 ⑤-B-1：PreviewV2(view)/NewList(add)/ByTag(change) 系 View の粗い Permission。
         for _cn in (
             "view_mailinglist",
@@ -3783,12 +3786,14 @@ class _Phase3TestBase(TestCase):
     """Phase 3 配信エンジンテストの共通基底。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
             username="phase3_user",
             password="x",
             email="taro@example.com",
             first_name="太郎",
             last_name="山田",
+            role=viewer_role,
         )
         self.user.signature = "山田 太郎\n株式会社サンプル"
         self.user.save(update_fields=["signature"])
@@ -6244,7 +6249,9 @@ class _Phase5AdminBase(_Phase5UIBase):
 
     def setUp(self):
         super().setUp()
-        admin = User.objects.create_user(username="phase5_admin", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.viewer_role = viewer_role
+        admin = User.objects.create_user(username="phase5_admin", password="x", role=viewer_role)
         # Phase 7 ⑤：No.57/58 GET は view_suppressedemail、No.58 POST/No.59 は manage。
         for _cn in ("manage_suppressed_email", "view_suppressedemail"):
             admin.user_permissions.add(Permission.objects.get(codename=_cn))
@@ -6271,7 +6278,7 @@ class PersonUnsubscribeByAdminViewTests(_Phase5AdminBase):
     def test_permission_required(self):
         person = self._make_person("PermNo", "permno@example.com")
         # 権限なしユーザ
-        no_perm = User.objects.create_user(username="noperm", password="x")
+        no_perm = User.objects.create_user(username="noperm", password="x", role=self.viewer_role)
         c = Client()
         c.force_login(no_perm)
         response = c.post(f"/mailings/persons/{person.pk}/unsubscribe-by-admin/")
@@ -6566,9 +6573,10 @@ class _Phase6TestBase(TestCase):
     """Phase 6 レポートテスト基底：Campaign + 受信者 + 配信履歴 + リンクの fixture。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="phase6_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="phase6_user", password="x", role=viewer_role)
         self.other_user = User.objects.create_user(
-            username="phase6_other", password="x"
+            username="phase6_other", password="x", role=viewer_role
         )
         self.template = EmailTemplate.objects.create(
             name="T1", subject="件名", body="本文", created_by=self.user
@@ -7977,8 +7985,9 @@ class CampaignScheduleDatetimeViewTests(_PhaseBTestBase):
         self.assertIn("下書き状態", data["message"])
 
     def test_post_other_owner_returns_403(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         other_user = User.objects.create_user(
-            username="other_owner", password="password", email="other@example.com"
+            username="other_owner", password="password", email="other@example.com", role=viewer_role
         )
         for _cn in ("change_campaign", "view_campaign"):
             other_user.user_permissions.add(Permission.objects.get(codename=_cn))
@@ -8068,16 +8077,18 @@ class CampaignUnarchiveViewTests(_PhaseBTestBase):
         self.assertFalse(self.template.is_archived)
 
     def test_permission_required(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         noperm_user = User.objects.create_user(
-            username="noperm_unarchive", email="noperm@example.com", password="x"
+            username="noperm_unarchive", email="noperm@example.com", password="x", role=viewer_role
         )
         self.client.force_login(noperm_user)
         response = self.client.post(self._url())
         self.assertEqual(response.status_code, 403)
 
     def test_owner_required(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         other_user = User.objects.create_user(
-            username="other_unarchive", email="other@example.com", password="x"
+            username="other_unarchive", email="other@example.com", password="x", role=viewer_role
         )
         other_user.user_permissions.add(Permission.objects.get(codename="delete_campaign"))
         self.client.force_login(other_user)
@@ -8231,11 +8242,13 @@ class Phase7ViewAuthorizationTests(TestCase):
     """
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.viewer_role = viewer_role
         self.owner = User.objects.create_user(
-            username="p7_owner", password="x", email="owner@example.com"
+            username="p7_owner", password="x", email="owner@example.com", role=viewer_role
         )
-        self.other = User.objects.create_user(username="p7_other", password="x")
-        self.viewall = User.objects.create_user(username="p7_viewall", password="x")
+        self.other = User.objects.create_user(username="p7_other", password="x", role=viewer_role)
+        self.viewall = User.objects.create_user(username="p7_viewall", password="x", role=viewer_role)
         self.template = EmailTemplate.objects.create(
             name="T", subject="s", body="b", created_by=self.owner
         )
@@ -8341,7 +8354,7 @@ class Phase7ViewAuthorizationTests(TestCase):
         self.assertEqual(r.status_code, 403)
 
     def test_csv_requires_export_report_even_for_owner(self):
-        u = User.objects.create_user(username="p7_noexport", password="x")
+        u = User.objects.create_user(username="p7_noexport", password="x", role=self.viewer_role)
         self._grant(u, "view_campaign")
         c = Campaign.objects.create(
             name="C2",
@@ -8378,7 +8391,7 @@ class Phase7ViewAuthorizationTests(TestCase):
 
     # ---- Create（add_campaign、所有者なし）----
     def test_create_requires_add_campaign(self):
-        u = User.objects.create_user(username="p7_creator", password="x")
+        u = User.objects.create_user(username="p7_creator", password="x", role=self.viewer_role)
         url = reverse("mailings:campaign_create")
         self.assertEqual(self._client(u).get(url).status_code, 403)
         self._grant(u, "add_campaign")
@@ -8419,7 +8432,7 @@ class Phase7ViewAuthorizationTests(TestCase):
 
     # ---- Suppressed（所有者なし、粗い Perm のみ）----
     def test_suppressed_list_requires_view_suppressedemail(self):
-        u = User.objects.create_user(username="p7_sup", password="x")
+        u = User.objects.create_user(username="p7_sup", password="x", role=self.viewer_role)
         url = reverse("mailings:suppressed_list")
         self.assertEqual(self._client(u).get(url).status_code, 403)
         self._grant(u, "view_suppressedemail")
@@ -8431,7 +8444,7 @@ class Phase7ViewAuthorizationTests(TestCase):
         sup = SuppressedEmail.objects.create(
             email="x@example.com", source=SuppressedEmail.Source.MANUAL
         )
-        u = User.objects.create_user(username="p7_supdet", password="x")
+        u = User.objects.create_user(username="p7_supdet", password="x", role=self.viewer_role)
         self._grant(u, "view_suppressedemail")
         detail = reverse("mailings:suppressed_detail", args=[sup.pk])
         self.assertEqual(self._client(u).get(detail).status_code, 200)
@@ -8441,7 +8454,7 @@ class Phase7ViewAuthorizationTests(TestCase):
 
     # ---- tags（標準 CRUD、所有者なし）----
     def test_tag_list_requires_view_tag(self):
-        u = User.objects.create_user(username="p7_tag", password="x")
+        u = User.objects.create_user(username="p7_tag", password="x", role=self.viewer_role)
         url = reverse("tags:tag_list")
         self.assertEqual(self._client(u).get(url).status_code, 403)
         self._grant(u, "view_tag")
@@ -8452,7 +8465,7 @@ class Phase7ViewAuthorizationTests(TestCase):
 
         cat = TagCategory.objects.create(name="cat", sort_order=1)
         tag = Tag.objects.create(name="t1", category=cat, created_by=self.owner)
-        u = User.objects.create_user(username="p7_tagdel", password="x")
+        u = User.objects.create_user(username="p7_tagdel", password="x", role=self.viewer_role)
         url = reverse("tags:tag_delete", args=[tag.pk])
         self.assertEqual(self._client(u).post(url).status_code, 403)
         self._grant(u, "delete_tag")
@@ -8461,7 +8474,7 @@ class Phase7ViewAuthorizationTests(TestCase):
     # ---- TestSend No.51：owner でも send_campaign 無しは 403 ----
     # （他人 403 ＝ test_test_send_other_403 の対、CSV の test_csv_requires_export_report_even_for_owner と対称）
     def test_test_send_requires_send_campaign_even_for_owner(self):
-        u = User.objects.create_user(username="p7_nosend", password="x")
+        u = User.objects.create_user(username="p7_nosend", password="x", role=self.viewer_role)
         self._grant(u, "view_campaign")
         c = Campaign.objects.create(
             name="C_nosend",
@@ -8490,7 +8503,7 @@ class Phase7ViewAuthorizationTests(TestCase):
     # ---- Config No.60（change_mailingconfig、所有者なし）----
     # （Suppressed の test_suppressed_list_requires_view_suppressedemail と対称：無→403／有→200）
     def test_config_requires_change_mailingconfig(self):
-        u = User.objects.create_user(username="p7_config", password="x")
+        u = User.objects.create_user(username="p7_config", password="x", role=self.viewer_role)
         url = reverse("mailings:config_edit")
         self.assertEqual(self._client(u).get(url).status_code, 403)
         self._grant(u, "change_mailingconfig")
@@ -8505,7 +8518,9 @@ class Phase7MailingListViewAuthTests(TestCase):
     """
 
     def setUp(self):
-        self.creator = User.objects.create_user(username="mll_creator", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.viewer_role = viewer_role
+        self.creator = User.objects.create_user(username="mll_creator", password="x", role=viewer_role)
         self.mailing_list = MailingList.objects.create(
             name="ML", created_by=self.creator
         )
@@ -8525,7 +8540,7 @@ class Phase7MailingListViewAuthTests(TestCase):
     def _user(self, *codenames):
         import uuid as _uuid
 
-        u = User.objects.create_user(username=f"mll_{_uuid.uuid4().hex[:8]}", password="x")
+        u = User.objects.create_user(username=f"mll_{_uuid.uuid4().hex[:8]}", password="x", role=self.viewer_role)
         if codenames:
             self._grant(u, *codenames)
         return u
@@ -8601,8 +8616,9 @@ class V16ListSearchAndSidebarSmokeTests(TestCase):
     def setUp(self):
         from mailings.models import SuppressedEmail
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="ui_smoke", password="x", email="ui@example.com"
+            username="ui_smoke", password="x", email="ui@example.com", role=viewer_role
         )
         for cn in (
             "view_campaign",

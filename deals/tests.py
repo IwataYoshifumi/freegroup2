@@ -458,9 +458,10 @@ class DealViewTests(TestCase):
     """deals View層の認可・表示・画面遷移の検証（仕様書 §2.1, §2.5, §2.6, §7.1）。"""
 
     def setUp(self):
-        self.owner = User.objects.create_user(username="deal_owner", password="password")
-        self.editor = User.objects.create_user(username="deal_editor", password="password")
-        self.outsider = User.objects.create_user(username="deal_outsider", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.owner = User.objects.create_user(username="deal_owner", password="password", role=viewer_role)
+        self.editor = User.objects.create_user(username="deal_editor", password="password", role=viewer_role)
+        self.outsider = User.objects.create_user(username="deal_outsider", password="password", role=viewer_role)
         self.perm_add = Permission.objects.get(codename="add_deal")
         self.perm_change = Permission.objects.get(codename="change_deal")
         self.perm_view_all = Permission.objects.get(codename="view_all_deals")
@@ -1566,8 +1567,9 @@ class DealViewTests(TestCase):
         contact = Contact.objects.create(person=person, last_name="岩田", first_name="好史")
         person.primary_contact = contact
         person.save(update_fields=["primary_contact"])
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         user_iwata = User.objects.create_user(
-            username="iwata", email="iwata@example.com", password="password", person=person
+            username="iwata", email="iwata@example.com", password="password", person=person, role=viewer_role
         )
         user_iwata.user_permissions.add(self.perm_change)
         self.deal.owner = user_iwata
@@ -1917,7 +1919,8 @@ class DealCreateInitialParamTests(TestCase):
     """DealCreateView の ?company= および ?person= パラメータ連携テスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="test_deal_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="test_deal_user", password="password", role=viewer_role)
         perm_add = Permission.objects.get(codename="add_deal")
         perm_change = Permission.objects.get(codename="change_deal")
         self.user.user_permissions.add(perm_add, perm_change)
@@ -1983,7 +1986,8 @@ class DealWizardTests(TestCase):
     """案件新規作成ウィザード（基本情報 ➔ 関係者設定フロー）のテスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="wizard_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="wizard_user", password="password", role=viewer_role)
         perm_add = Permission.objects.get(codename="add_deal")
         perm_change = Permission.objects.get(codename="change_deal")
         perm_view = Permission.objects.get(codename="view_deal")
@@ -2166,7 +2170,8 @@ class DealPersonMergeTests(TestCase):
     """Personマージ時のDeal / DealPerson付け替え・重複解消および表示安全化テスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="merge_deal_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="merge_deal_user", password="password", role=viewer_role)
         perm_add = Permission.objects.get(codename="add_deal")
         perm_change = Permission.objects.get(codename="change_deal")
         perm_view = Permission.objects.get(codename="view_deal")
@@ -2330,7 +2335,10 @@ class DealPersonMergeTests(TestCase):
 
 class DealDetailAttachmentModalTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username="att_deal_user", password="password", first_name="添付", last_name="テスト")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(
+            username="att_deal_user", password="password", first_name="添付", last_name="テスト", role=viewer_role
+        )
         perm_change_deal = Permission.objects.get(codename="change_deal")
         perm_add_att = Permission.objects.get(codename="add_attachment")
         self.user.user_permissions.add(perm_change_deal, perm_add_att)
@@ -2384,7 +2392,8 @@ class DealKanbanViewTests(TestCase):
     """案件一覧画面のパイプライン（カンバン）表示およびステージ別集計の検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="kanban_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="kanban_user", password="password", role=viewer_role)
         self.client.login(username="kanban_user", password="password")
         self.company = Company.objects.create(organization="テスト株式会社", created_by=self.user)
 
@@ -2560,7 +2569,8 @@ class DealUpdateBackNavigatorTests(TestCase):
     """案件編集および操作ViewにおけるBackNavigator（back_stack）引き継ぎ検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="deal_edit_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="deal_edit_user", password="password", role=viewer_role)
         perm_change_deal = Permission.objects.get(codename="change_deal")
         self.user.user_permissions.add(perm_change_deal)
         self.client.login(username="deal_edit_user", password="password")
@@ -2641,7 +2651,8 @@ class DealFormStageValidationTests(TestCase):
     """DealCreateForm / DealUpdateForm のステージ選択肢適正化およびエラーハンドリングの検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="stage_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="stage_user", password="password", role=viewer_role)
         perm_change_deal = Permission.objects.get(codename="change_deal")
         perm_add_deal = Permission.objects.get(codename="add_deal")
         self.user.user_permissions.add(perm_change_deal, perm_add_deal)
@@ -2730,9 +2741,11 @@ class DealStageBadgeStyleTests(TestCase):
     """案件ステージごとのバッジスタイルおよび表示テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = get_user_model().objects.create_user(
             username="badge_test_user",
             password="password",
+            role=viewer_role,
         )
         perm_view = Permission.objects.get(codename="view_deal")
         perm_view_all = Permission.objects.get(codename="view_all_deals")
@@ -2839,7 +2852,8 @@ class DealWizardBackNavigationTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
-        self.user = User.objects.create_user(username="wizard_deal_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="wizard_deal_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),
@@ -2939,7 +2953,8 @@ class DealDetailActivityTitleTests(TestCase):
 
     def setUp(self):
         from activities.models import Activity, ActivityType
-        self.user = User.objects.create_user(username="deal_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="deal_act_user", password="password", role=viewer_role)
         self.client.login(username="deal_act_user", password="password")
         self.company = Company.objects.create(organization="案件活動会社")
         self.deal = Deal.objects.create(
@@ -3163,7 +3178,8 @@ class DealPhase2ServicesAndFormsTests(TestCase):
     """フェーズ2：サービス層・group_persons_for_display・重複チェック・active 限定の検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="p2_deal_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="p2_deal_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),
@@ -3424,7 +3440,8 @@ class DealPhase4aIsPrimaryViewTests(TestCase):
     """フェーズ4a：DealPerson.is_primary に基づく一覧・詳細・主担当付け替え・検索・重複防止の検証。"""
 
     def setUp(self):
-        self.owner = User.objects.create_user(username="p4a_owner", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.owner = User.objects.create_user(username="p4a_owner", password="password", role=viewer_role)
         self.owner.user_permissions.add(
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),
@@ -3530,7 +3547,8 @@ class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
     """フェーズ4b：1人まとめ表示・「外す」一括削除・admin 保護の検証。"""
 
     def setUp(self):
-        self.owner = User.objects.create_user(username="p4b_owner", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.owner = User.objects.create_user(username="p4b_owner", password="password", role=viewer_role)
         self.owner.user_permissions.add(
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),

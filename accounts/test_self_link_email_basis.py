@@ -14,6 +14,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from accounts.constants import PersonLinkStatus
+from accounts.models import Role
 from accounts.services import (
     is_self_link_email_match,
     link_user_to_person,
@@ -42,7 +43,10 @@ class SelfLinkEmailBasisTests(TestCase):
         return person, objs
 
     def _user(self, email):
-        return User.objects.create_user(username="u_" + email.split("@")[0], password="d", email=email)
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        return User.objects.create_user(
+            username="u_" + email.split("@")[0], password="d", email=email, role=viewer_role
+        )
 
     def _person_ids_in_candidates(self, user):
         return {c.person_id for c in self_link_candidate_contacts(user)}
@@ -164,8 +168,9 @@ class SelfLinkEmailBasisTests(TestCase):
     def test_inactive_person_confirm_get_hides_button(self):
         for status in (Person.Status.MERGED, Person.Status.ARCHIVED):
             with self.subTest(status=status):
+                viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
                 user = User.objects.create_user(
-                    username="get_%s" % status, password="d", email="me@example.com"
+                    username="get_%s" % status, password="d", email="me@example.com", role=viewer_role
                 )
                 person, _ = self._make_person(
                     [(Contact.Status.PRIMARY, "me@example.com")], primary_idx=0, status=status

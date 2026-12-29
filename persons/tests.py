@@ -6,6 +6,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from config.constants import DuplicateMergeReason
 from contacts.models import Contact, ContactSns
 from duplicates.models import PersonMergeLog
@@ -69,8 +70,9 @@ class PersonListViewTests(TestCase):
     """
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="person_list_test_user", password="dummy"
+            username="person_list_test_user", password="dummy", role=viewer_role
         )
         _grant_view_person(self.user)
         self.person_a = Person.objects.create()
@@ -607,8 +609,9 @@ class PersonDetailViewTests(TestCase):
     """PersonDetailView の単体テスト（status による 4 分岐）。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="person_detail_test_user", password="dummy"
+            username="person_detail_test_user", password="dummy", role=viewer_role
         )
         _grant_view_person(self.user)
         _grant_add_contact(self.user)
@@ -1111,8 +1114,9 @@ class PersonDetailOrphanSelfLinkButtonTests(TestCase):
     LABEL = "このユーザーで紐付ける"
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="orphan_selflink_user", password="dummy", email="me@example.com"
+            username="orphan_selflink_user", password="dummy", email="me@example.com", role=viewer_role
         )
         _grant_view_person(self.user)
         self.client = Client()
@@ -1175,8 +1179,9 @@ class PersonAddAdditionalRoleViewTests(TestCase):
     """PersonAddAdditionalRoleView（9 番、仕様書 §3.6 / §10.12 / §11.4.5）の単体テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="add_role_test_user", password="dummy"
+            username="add_role_test_user", password="dummy", role=viewer_role
         )
         _grant_add_contact(self.user)
         self.person = Person.objects.create()
@@ -1409,7 +1414,8 @@ class PersonDetailDebugUidTests(TestCase):
     """
 
     def setUp(self):
-        self.user = User.objects.create_user(username="person_dbg", password="dummy")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="person_dbg", password="dummy", role=viewer_role)
         _grant_view_person(self.user)
         self.client = Client()
         self.client.force_login(self.user)
@@ -1447,7 +1453,8 @@ class PersonDetailDebugUidOffTests(TestCase):
     """DEBUG=False 時に Person UID コピペ表示が出ないこと（orphan 1 シナリオで担保）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="person_dbg_off", password="dummy")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="person_dbg_off", password="dummy", role=viewer_role)
         _grant_view_person(self.user)
         self.client = Client()
         self.client.force_login(self.user)
@@ -1471,7 +1478,8 @@ class PersonAddAdditionalRoleSnsTests(TestCase):
     """9 番 PersonAddAdditionalRoleView の ContactSns 引き継ぎ（§11.6.7 / §1.8.2）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="add_sns_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="add_sns_user", password="x", role=viewer_role)
         _grant_add_contact(self.user)
         self.person = Person.objects.create()
         self.primary = Contact.objects.create(
@@ -1526,7 +1534,8 @@ class PersonAddAdditionalRoleRenderTests(TestCase):
     """9 番テンプレの D/D2/E 相当改修の回帰（§1.4 / §1.8.3）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="add_render_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="add_render_user", password="x", role=viewer_role)
         _grant_add_contact(self.user)
         self.person = Person.objects.create()
         self.primary = Contact.objects.create(
@@ -1565,9 +1574,11 @@ class Phase7PersonViewAuthTests(TestCase):
     （URL一覧表 rev20 No.7 / No.8 ★1）。owner 判定は持たない（v1.7+ 先送り）。"""
 
     def setUp(self):
-        self.viewer = User.objects.create_user(username="pv_viewer", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.viewer_role = viewer_role
+        self.viewer = User.objects.create_user(username="pv_viewer", password="x", role=viewer_role)
         _grant_view_person(self.viewer)
-        self.noperm = User.objects.create_user(username="pv_noperm", password="x")
+        self.noperm = User.objects.create_user(username="pv_noperm", password="x", role=viewer_role)
         # 詳細が 200 を返す orphan Person（active + primary_contact NULL）
         self.person = Person.objects.create()
 
@@ -1600,7 +1611,7 @@ class Phase7PersonViewAuthTests(TestCase):
         # contacts.add_contact なし → 403
         self.assertEqual(self._client(self.noperm).get(url).status_code, 403)
         # contacts.add_contact あり → 200（active Person 配下のフォーム表示）
-        adder = User.objects.create_user(username="pv_adder", password="x")
+        adder = User.objects.create_user(username="pv_adder", password="x", role=self.viewer_role)
         _grant_add_contact(adder)
         self.assertEqual(self._client(adder).get(url).status_code, 200)
 
@@ -1612,7 +1623,8 @@ class PersonTagUIReadonlyTests(TestCase):
         from django.contrib.auth.models import Permission
         from tags.models import Tag, TagAssignment, TagCategory
 
-        self.user = User.objects.create_user(username="tag_ui_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="tag_ui_user", password="x", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="view_person"),
             Permission.objects.get(codename="assign_tag"),
@@ -1723,8 +1735,10 @@ class PersonMailingListMembershipUITests(TestCase):
         from django.contrib.auth.models import Permission
         from mailings.models import MailingList, MailingListMember
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.viewer_role = viewer_role
         self.user = get_user_model().objects.create_user(
-            username="ml_viewer", password="password"
+            username="ml_viewer", password="password", role=viewer_role
         )
         _grant_view_person(self.user)
         view_ml_perm = Permission.objects.get(codename="view_mailinglist")
@@ -1795,7 +1809,9 @@ class PersonMailingListMembershipUITests(TestCase):
 
     def test_view_mailinglist_permission_guarded(self):
         """mailings.view_mailinglist 権限がないユーザーには所属配信リストセクション自体が表示されないこと。"""
-        no_perm_user = get_user_model().objects.create_user(username="noperm_ml", password="password")
+        no_perm_user = get_user_model().objects.create_user(
+            username="noperm_ml", password="password", role=self.viewer_role
+        )
         _grant_view_person(no_perm_user)
         self.client.login(username="noperm_ml", password="password")
 
@@ -1853,8 +1869,9 @@ class PersonListSortTests(TestCase):
     """Person 一覧の多段ソート（HIG v1.6.3 §6.2）およびヨミカナ列表示のテスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = get_user_model().objects.create_user(
-            username="person_sort_tester", password="password"
+            username="person_sort_tester", password="password", role=viewer_role
         )
         _grant_view_person(self.user)
         self.client.login(username="person_sort_tester", password="password")
@@ -1940,8 +1957,9 @@ class PersonDetailActionButtonsTests(TestCase):
         from deals.models import Deal, DealPerson, PersonRole
         from django.utils import timezone
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = get_user_model().objects.create_user(
-            username="person_btn_tester", password="password"
+            username="person_btn_tester", password="password", role=viewer_role
         )
         _grant_view_person(self.user)
         from django.contrib.auth.models import Permission
@@ -2173,8 +2191,9 @@ class ViewerActionButtonsGuardedTests(TestCase):
     """閲覧者（Viewer）ロール相当の権限（view_* のみ）時に操作系UIが非表示になることの検証。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.viewer = User.objects.create_user(
-            username="viewer_user", password="password"
+            username="viewer_user", password="password", role=viewer_role
         )
         _grant_view_person(self.viewer)
         self.client = Client()

@@ -27,8 +27,15 @@ class TwoFactorEnforcementMiddlewareTests(TestCase):
             code=ADMIN_ROLE_CODE,
             defaults={"name": "管理者"},
         )
+        self.viewer_role, _ = Role.objects.get_or_create(
+            code="viewer",
+            defaults={"name": "閲覧者"},
+        )
         self.general_user = CustomUser.objects.create_user(
-            username="general", password="pw", email="general@example.com"
+            username="general",
+            password="pw",
+            email="general@example.com",
+            role=self.viewer_role,
         )
         self.role_admin_user = CustomUser.objects.create_user(
             username="role_admin",

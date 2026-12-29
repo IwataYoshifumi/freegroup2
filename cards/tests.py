@@ -651,8 +651,11 @@ class Phase7CardsViewAuthTests(TestCase):
 
         from django.contrib.auth.models import Permission
 
+        from accounts.models import Role
+
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         u = User.objects.create_user(
-            username=f"cards_auth_{_uuid.uuid4().hex[:8]}", password="x"
+            username=f"cards_auth_{_uuid.uuid4().hex[:8]}", password="x", role=viewer_role
         )
         for cn in codenames:
             u.user_permissions.add(

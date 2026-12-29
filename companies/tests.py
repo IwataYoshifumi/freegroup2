@@ -9,6 +9,7 @@ from django.db import IntegrityError, models
 from django.test import TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from companies.admin import CompanyAdmin, CompanyDuplicateCandidateAdmin
 from companies.models import Company, CompanyDuplicateCandidate
 from companies.services import link_contact_to_company
@@ -361,9 +362,12 @@ class CompanyServiceTests(TestCase):
 
 class CompanyViewTests(TestCase):
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.viewer_role = viewer_role
         self.user = get_user_model().objects.create_user(
             username="comp_user",
             password="password",
+            role=viewer_role,
         )
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_company"),
@@ -535,7 +539,7 @@ class CompanyViewTests(TestCase):
 
         # 権限なしユーザーは 403
         no_perm_user = get_user_model().objects.create_user(
-            username="comp_no_perm", password="password"
+            username="comp_no_perm", password="password", role=self.viewer_role
         )
         self.client.login(username="comp_no_perm", password="password")
         res_denied = self.client.post(unarchive_url)
@@ -559,7 +563,7 @@ class CompanyViewTests(TestCase):
     def test_company_duplicate_candidate_list_and_permissions(self):
         # 権限なしユーザー
         no_perm_user = get_user_model().objects.create_user(
-            username="no_perm_user", password="password"
+            username="no_perm_user", password="password", role=self.viewer_role
         )
         self.client.login(username="no_perm_user", password="password")
         resp = self.client.get(reverse("companies:company_candidate_list"))
@@ -1006,7 +1010,8 @@ class LinkCompaniesCommandTests(TestCase):
 
 class CompanyListViewTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="testuser", password="password", role=viewer_role)
         self.client.login(username="testuser", password="password")
 
     def test_company_list_displays_website_url(self):
@@ -1047,7 +1052,8 @@ class CompanyDetailActionButtonsTests(TestCase):
     """会社詳細画面の「新規案件」「活動記録」ボタンの表示・パラメータ連携を検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="comp_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="comp_user", password="password", role=viewer_role)
         self.client.login(username="comp_user", password="password")
         self.company = Company.objects.create(organization="テスト連携株式会社")
 
@@ -1120,7 +1126,8 @@ class CompanyDetailActivityTitleTests(TestCase):
 
     def setUp(self):
         from activities.models import Activity, ActivityType
-        self.user = User.objects.create_user(username="comp_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="comp_act_user", password="password", role=viewer_role)
         self.client.login(username="comp_act_user", password="password")
         self.company = Company.objects.create(organization="会社活動会社")
         self.activity = Activity.objects.create(
@@ -1155,7 +1162,8 @@ class CompanyDetailContactPhoneTests(TestCase):
     """会社詳細画面の所属コンタクト一覧における電話番号（org_phone / mobile_phone）表示検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="comp_phone_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="comp_phone_user", password="password", role=viewer_role)
         self.client.login(username="comp_phone_user", password="password")
         self.company = Company.objects.create(organization="電話番号テスト会社")
         self.person1 = Person.objects.create()
@@ -1221,7 +1229,8 @@ class CompanyDuplicateDomainMatchTests(TestCase):
     """CATV・地域ISP等の汎用ドメインによる重複マッチング防止および候補一覧メッセージ表示テスト。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="cand_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="cand_user", password="password", role=viewer_role)
         self.client.login(username="cand_user", password="password")
 
     def test_catv_isp_domain_not_counted_in_domain_match(self):

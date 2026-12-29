@@ -10,6 +10,7 @@ from django.contrib.auth.models import Permission
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from persons.models import Person
 
 User = get_user_model()
@@ -19,8 +20,11 @@ class LinkUserPersonConfirmTermsTests(TestCase):
     """link_user_person_confirm 画面の文言検証。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.user = User.objects.create_user(
-            username="acc_link_user", password="dummy"
+            username="acc_link_user", password="dummy", role=viewer_role
         )
         self.client = Client()
         self.client.force_login(self.user)
@@ -57,8 +61,11 @@ class RetireUserTermsTests(TestCase):
     """retire_user 画面の文言検証。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.admin = User.objects.create_user(
-            username="acc_retire_admin", password="dummy"
+            username="acc_retire_admin", password="dummy", role=viewer_role
         )
         perm = Permission.objects.get(
             content_type__app_label="accounts", codename="retire_user"

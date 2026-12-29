@@ -9,6 +9,7 @@ class AccountsConfig(AppConfig):
     def ready(self):
         # システムチェックの登録（CLIENT_IP_SOURCE 等）
         from .login_security import checks  # noqa: F401
+        from . import user_signals  # noqa: F401
 
         # v1.5.1: signals.py は django_auth_ldap を無条件 import するため、
         # AUTH_BACKEND=local 環境で python-ldap 未インストールでも起動できるよう、

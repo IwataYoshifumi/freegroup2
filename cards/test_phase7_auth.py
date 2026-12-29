@@ -14,6 +14,7 @@ from django.contrib.auth.models import Permission
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from cards.models import BusinessCard, OriginalImage
 
 User = get_user_model()
@@ -21,7 +22,10 @@ User = get_user_model()
 
 def _user_with(*codenames):
     """cards アプリの指定 permission のみを持つ一般ユーザーを作る（superuser ではない）。"""
-    u = User.objects.create_user(username=f"p7_{uuid.uuid4().hex[:8]}", password="x")
+    viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+    u = User.objects.create_user(
+        username=f"p7_{uuid.uuid4().hex[:8]}", password="x", role=viewer_role
+    )
     for cn in codenames:
         u.user_permissions.add(
             Permission.objects.get(codename=cn, content_type__app_label="cards")

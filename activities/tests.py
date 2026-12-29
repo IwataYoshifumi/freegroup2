@@ -370,9 +370,10 @@ class ActivityViewTests(TestCase):
     """activities View層の認可・表示・画面遷移の検証（仕様書 第3章, §7.3）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="act_owner", password="password")
-        self.attendee = User.objects.create_user(username="act_attendee", password="password")
-        self.outsider = User.objects.create_user(username="act_outsider", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="act_owner", password="password", role=viewer_role)
+        self.attendee = User.objects.create_user(username="act_attendee", password="password", role=viewer_role)
+        self.outsider = User.objects.create_user(username="act_outsider", password="password", role=viewer_role)
 
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
@@ -1325,7 +1326,8 @@ class ActivityCreateInitialParamTests(TestCase):
     """ActivityCreateView の ?company= および ?person= パラメータ連携テスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="test_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="test_act_user", password="password", role=viewer_role)
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
         self.user.user_permissions.add(add_perm, change_perm)
@@ -1412,7 +1414,8 @@ class ActivityWizardTests(TestCase):
     """活動新規作成ウィザード（基本情報 ➔ 参加者設定フロー）のテスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="wizard_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="wizard_act_user", password="password", role=viewer_role)
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
         view_perm = Permission.objects.get(codename="view_activity")
@@ -1715,7 +1718,8 @@ class ActivityPersonMergeTests(TestCase):
     """Personマージ時のActivity / ActivityPerson付け替え・重複解消および表示安全化テスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="merge_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="merge_act_user", password="password", role=viewer_role)
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
         view_perm = Permission.objects.get(codename="view_activity")
@@ -1868,7 +1872,10 @@ class ActivityPersonMergeTests(TestCase):
 
 class ActivityDetailAttachmentModalTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username="att_act_user", password="password", first_name="添付", last_name="活動")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(
+            username="att_act_user", password="password", first_name="添付", last_name="活動", role=viewer_role
+        )
         perm_change_activity = Permission.objects.get(codename="change_activity")
         perm_add_att = Permission.objects.get(codename="add_attachment")
         self.user.user_permissions.add(perm_change_activity, perm_add_att)
@@ -1960,7 +1967,8 @@ class ActivityWizardBackNavigationTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
-        self.user = User.objects.create_user(username="wizard_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="wizard_act_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
@@ -2059,7 +2067,8 @@ class ActivityTitleFieldTests(TestCase):
     """活動記録のタイトル（件名）フィールドに関する単体テスト。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="title_test_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="title_test_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
@@ -2164,7 +2173,8 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
     """フェーズ2：活動側サービス層・重複チェック・active 限定・案件からの複数行引き継ぎ検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="p2_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="p2_act_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
@@ -2324,7 +2334,8 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
     """フェーズ4b：活動側の1人まとめ表示・「外す」一括削除・admin 保護の検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="p4b_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="p4b_act_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),

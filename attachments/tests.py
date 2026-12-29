@@ -11,6 +11,7 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from activities.models import Activity
 from attachments.admin import AttachmentAdmin
 from attachments.models import Attachment
@@ -314,9 +315,10 @@ class AttachmentServiceTests(TransactionTestCase):
 class AttachmentViewTests(TestCase):
     def setUp(self):
         os.makedirs(settings.PROTECTED_MEDIA_ROOT, exist_ok=True)
-        self.owner = User.objects.create_user(username="att_owner", password="password")
-        self.attendee = User.objects.create_user(username="att_attendee", password="password")
-        self.outsider = User.objects.create_user(username="att_outsider", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.owner = User.objects.create_user(username="att_owner", password="password", role=viewer_role)
+        self.attendee = User.objects.create_user(username="att_attendee", password="password", role=viewer_role)
+        self.outsider = User.objects.create_user(username="att_outsider", password="password", role=viewer_role)
 
         from django.contrib.auth.models import Permission
         for u in (self.owner, self.attendee):
