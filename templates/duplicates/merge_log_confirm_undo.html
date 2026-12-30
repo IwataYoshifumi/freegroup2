@@ -14,7 +14,7 @@
     </div>
   </div>
 
-  <div class="app-alert app-alert--danger" style="max-width:1100px;">
+  <div class="app-alert app-alert--danger" style="max-width:1100px; padding:10px 14px; margin-bottom:12px;">
     <strong>この操作は取り消せません。</strong>
     {{ merge_log.merged_person_display_name }} を有効状態に戻し、
     {{ undo_preview.contacts_to_restore|length }} 件の連絡先が
@@ -23,7 +23,7 @@
     {{ undo_preview.activity_persons_to_restore_count }} 件の活動の参加者も戻されます。
   </div>
 
-  <section class="app-card" style="max-width:1100px;">
+  <section class="app-card" style="max-width:1100px; padding:12px 16px; margin-bottom:12px;">
     <div class="app-section__header"><h2>対象マージ</h2></div>
     <dl class="app-detail-list">
       <div class="app-detail-item">
@@ -45,7 +45,7 @@
     </dl>
   </section>
 
-  <section class="app-card" style="max-width:1100px;">
+  <section class="app-card" style="max-width:1100px; padding:12px 16px; margin-bottom:12px;">
     <div class="app-section__header"><h2>復元プレビュー</h2></div>
     <div class="app-form-grid">
       <div class="app-form__group">
@@ -79,7 +79,7 @@
         {% endif %}
       </div>
     </div>
-    <div class="app-form-grid" style="margin-top:16px;">
+    <div class="app-form-grid" style="margin-top:10px;">
       <div class="app-form__group">
         <h3>案件の相手方（{{ undo_preview.deal_persons_to_restore_count }}件）</h3>
         {% if undo_preview.deal_persons_to_restore %}
@@ -113,7 +113,11 @@
     </div>
   </section>
 
-  <form method="post" class="app-card" style="max-width:1100px;" novalidate>
+  {% if transfer_diff %}
+    {% include "duplicates/_visibility_diff_section.html" %}
+  {% endif %}
+
+  <form method="post" class="app-card" style="max-width:1100px; padding:12px 16px;" novalidate>
     {% csrf_token %}
     {% hidden_back_field back %}
 
@@ -133,21 +137,23 @@
       </div>
     {% endif %}
 
-    <div class="app-section__header"><h2>復元の備考</h2></div>
-    <div class="app-form__group">
-      <label for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
-      {{ form.note }}
-      {{ form.note.errors }}
+    <div class="app-hform__row app-hform__row--top">
+      <label class="app-hform__label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
+      <div class="app-hform__control">
+        <textarea name="{{ form.note.html_name }}" id="{{ form.note.id_for_label }}" class="app-input" rows="2" style="min-height:60px;">{{ form.note.value|default:"" }}</textarea>
+        {{ form.note.errors }}
+      </div>
     </div>
 
-    <div class="app-section__header" style="margin-top:var(--app-space-md);"><h2>確認</h2></div>
-    <div class="app-form__group">
-      <div class="app-form__label">{{ form.confirmed.label }}</div>
-      {{ form.confirmed }}
-      {{ form.confirmed.errors }}
+    <div class="app-hform__row--inline app-hform__radios">
+      <div class="app-hform__label">{{ form.confirmed.label }}</div>
+      <div class="app-hform__control">
+        {{ form.confirmed }}
+      </div>
     </div>
+    {{ form.confirmed.errors }}
 
-    <div class="app-action-area" style="margin-top:24px;">
+    <div class="app-action-area" style="margin-top:12px;">
       {% url 'duplicates:merge_log_detail' pk=merge_log.pk as detail_url %}
       <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--secondary">戻る</a>
       <button type="submit" class="app-btn app-btn--warning">復元する</button>

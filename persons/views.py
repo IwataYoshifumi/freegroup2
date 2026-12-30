@@ -16,8 +16,9 @@ PersonListView / PersonDetailView は PermissionRequiredMixin で persons.view_p
 PersonAddAdditionalRoleView は書込系で LoginRequiredMixin のみ（権限は★2未確定）。
 """
 
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
@@ -28,6 +29,7 @@ from django.views.generic.edit import FormView
 
 from accounts.services import is_self_link_email_match
 from back_navigator.back_navigator import BackNavigator
+from common.archive import format_validation_error
 from contacts.forms import ContactAddAdditionalRoleForm, build_contact_sns_formset
 from contacts.models import Contact, ContactFieldConfidence
 from contacts.services.detail_context import build_contact_detail_context
@@ -43,9 +45,12 @@ from persons.permissions import (
     can_archive_person,
     can_assign_tag_to_person,
     can_edit_person,
+    can_reassign_person_list,
 )
 
+from .forms import PersonReassignListForm
 from .models import Person
+from .services.person_list_reassign import reassign_person_list
 from .services.person_search import SEARCH_PARAMS, search_persons
 
 
@@ -265,7 +270,7 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
 
     def get_queryset(self):
         return Person.objects.select_related(
-            "primary_contact", "merged_into__primary_contact"
+            "person_list", "primary_contact", "merged_into__primary_contact"
         )
 
     def get_object(self, queryset=None):
@@ -306,7 +311,7 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
         # ContactDetailView.get_queryset と同じ select_related で主役 Contact を取得。
         contact = (
             Contact.objects.select_related(
-                "person", "business_card", "previous_person"
+                "person", "person__person_list", "business_card", "previous_person"
             ).get(pk=person.primary_contact_id)
         )
         context = build_contact_detail_context(contact, request.user)
@@ -387,6 +392,9 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             request.user, person
         )
         context["tag_readonly"] = not can_assign_tag_to_person(request.user, person)
+        context["can_reassign_person_list"] = can_reassign_person_list(
+            request.user, person
+        )
 
         context.update(
             {
@@ -519,6 +527,9 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             self.request.user, person
         )
         context["tag_readonly"] = not can_assign_tag_to_person(
+            self.request.user, person
+        )
+        context["can_reassign_person_list"] = can_reassign_person_list(
             self.request.user, person
         )
 
@@ -674,3 +685,55 @@ class PersonUnarchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
         if back.back_exist:
             return redirect(back.back_url)
         return redirect("persons:person_detail", pk=person.pk)
+
+
+class PersonReassignListView(LoginRequiredMixin, FormView):
+    """パーソンの所属パーソンリスト付け替え画面（ACL §4.6 / §4.10）。"""
+
+    form_class = PersonReassignListForm
+    template_name = "persons/person_reassign_list.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.person = get_object_or_404(
+            Person.objects.select_related("person_list", "person_list__access_list", "primary_contact"),
+            pk=kwargs["pk"],
+        )
+        if not can_reassign_person_list(request.user, self.person):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        kwargs["person"] = self.person
+        return kwargs
+
+    def form_valid(self, form):
+        new_person_list = form.cleaned_data["new_person_list"]
+        try:
+            reassign_person_list(
+                person=self.person,
+                new_person_list=new_person_list,
+                user=self.request.user,
+            )
+        except ValidationError as exc:
+            messages.error(self.request, format_validation_error(exc))
+            return redirect("persons:person_detail", pk=self.person.pk)
+        messages.success(
+            self.request,
+            f"「{self.person}」のパーソンリストを「{new_person_list.name}」に変更しました。",
+        )
+        url = reverse("persons:person_detail", kwargs={"pk": self.person.pk})
+        back = BackNavigator(self.request)
+        return redirect(back.append_url(url))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["person"] = self.person
+        context["back"] = BackNavigator(self.request)
+        context["fallback_detail_url"] = reverse(
+            "persons:person_detail", kwargs={"pk": self.person.pk}
+        )
+        context["active_app"] = "persons"
+        context["active_menu"] = "persons:person_list"
+        return context

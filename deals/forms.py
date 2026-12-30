@@ -360,6 +360,31 @@ class DealReassignOwnerForm(forms.Form):
             )
 
 
+class DealReassignListForm(forms.Form):
+    """案件の所属案件リスト付け替えフォーム（ACL §4.5 / §4.10）。"""
+
+    new_deal_list = forms.ModelChoiceField(
+        queryset=DealList.objects.none(),
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+        label="新しい案件リスト",
+        empty_label="選択してください",
+    )
+
+    def __init__(self, *args, user=None, deal=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        editable_ids = (
+            set(AccessListService.editable_deal_list_ids(user))
+            if user is not None
+            else set()
+        )
+        qs = DealList.objects.filter(pk__in=editable_ids, is_disabled=False)
+        if deal is not None and getattr(deal, "deal_list_id", None) is not None:
+            qs = qs.exclude(pk=deal.deal_list_id)
+        qs = qs.order_by("name")
+        self.fields["new_deal_list"].queryset = qs
+        self.has_choices = qs.exists()
+
+
 class DealReassignPrimaryPersonForm(forms.Form):
     """案件主担当者（相手方Person）付け替えフォーム（仕様書 v1.5 §2.6.1 / §5.2）。"""
 

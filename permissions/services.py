@@ -537,6 +537,142 @@ class AccessListService:
         return role_b in allowed
 
     @classmethod
+    def can_reassign_deal_list(cls, user, deal) -> bool:
+        """案件の所属案件リストを付け替えできるか判定する（§4.5 / §4.10：change_deallist AND 付け替え元ACL管理者、アーカイブ不可）。"""
+        if (
+            not cls._is_active_authenticated(user)
+            or deal is None
+            or getattr(deal, "is_archived", False)
+        ):
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if (
+            not user.has_perm("deals.change_deallist")
+            or getattr(deal, "deal_list_id", None) is None
+        ):
+            return False
+        return deal.deal_list.access_list_id in set(cls.administrable_access_list_ids(user))
+
+    @classmethod
+    def can_reassign_person_list(cls, user, person) -> bool:
+        """パーソンの所属パーソンリストを付け替えできるか判定する（§4.6 / §4.10：change_personlist AND 付け替え元ACL管理者、activeのみ）。"""
+        if not cls._is_active_authenticated(user) or person is None:
+            return False
+        if getattr(person, "status", None) != "active":
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if (
+            not user.has_perm("persons.change_personlist")
+            or getattr(person, "person_list_id", None) is None
+        ):
+            return False
+        return person.person_list.access_list_id in set(cls.administrable_access_list_ids(user))
+
+    @classmethod
+    def compute_person_list_transfer_diff(
+        cls,
+        *,
+        source_person_list,
+        dest_person_list,
+        operator_user=None,
+    ) -> dict:
+        """連絡先が source_person_list から dest_person_list へ移る際のデータ閲覧範囲の差分を算出する（§10.1 / §4.12.4）。
+
+        スーパーユーザーおよび操作実行者本人（operator_user）は一覧から除外する。
+        Contact.created_by 特例で見え続ける人も別経路のため対象外（画面注記で案内）。
+        """
+        if (
+            source_person_list is None
+            or dest_person_list is None
+            or source_person_list.pk == dest_person_list.pk
+        ):
+            return {
+                "has_diff": False,
+                "gained_viewers": [],
+                "lost_viewers": [],
+                "role_changes": [],
+            }
+
+        operator_pk = (
+            getattr(operator_user, "pk", None)
+            if operator_user is not None and getattr(operator_user, "is_authenticated", False)
+            else None
+        )
+        base_qs = AccessListUserRole.objects.filter(
+            user__is_active=True,
+            user__is_superuser=False,
+        ).select_related("user", "user__department")
+        if operator_pk is not None:
+            base_qs = base_qs.exclude(user_id=operator_pk)
+
+        source_map = {
+            row.user_id: row
+            for row in base_qs.filter(access_list_id=source_person_list.access_list_id)
+        }
+        dest_map = {
+            row.user_id: row
+            for row in base_qs.filter(access_list_id=dest_person_list.access_list_id)
+        }
+
+        role_labels = dict(AclRole.choices)
+
+        def _row_meta(role_row):
+            u = role_row.user
+            dept = getattr(u, "department", None)
+            return {
+                "user": u,
+                "display_name": u.display_name,
+                "username": u.username,
+                "department_name": dept.name if dept is not None else "-",
+            }
+
+        gained_viewers = []
+        lost_viewers = []
+        role_changes = []
+
+        for uid, dest_row in dest_map.items():
+            if uid not in source_map:
+                info = _row_meta(dest_row)
+                info["role"] = dest_row.role
+                info["role_label"] = role_labels.get(dest_row.role, dest_row.role)
+                info["note"] = ""
+                gained_viewers.append(info)
+            else:
+                src_row = source_map[uid]
+                if src_row.role != dest_row.role:
+                    info = _row_meta(dest_row)
+                    old_label = role_labels.get(src_row.role, src_row.role)
+                    new_label = role_labels.get(dest_row.role, dest_row.role)
+                    info["old_role"] = src_row.role
+                    info["new_role"] = dest_row.role
+                    info["old_role_label"] = old_label
+                    info["new_role_label"] = new_label
+                    info["note"] = f"{old_label} → {new_label}"
+                    role_changes.append(info)
+
+        for uid, src_row in source_map.items():
+            if uid not in dest_map:
+                info = _row_meta(src_row)
+                info["role"] = src_row.role
+                info["role_label"] = role_labels.get(src_row.role, src_row.role)
+                info["note"] = ""
+                lost_viewers.append(info)
+
+        sort_key = lambda item: (item["display_name"], item["username"])
+        gained_viewers.sort(key=sort_key)
+        lost_viewers.sort(key=sort_key)
+        role_changes.sort(key=sort_key)
+
+        return {
+            "has_diff": True,
+            "gained_viewers": gained_viewers,
+            "lost_viewers": lost_viewers,
+            "role_changes": role_changes,
+        }
+
+    @classmethod
     def can_use_access_list_menu(cls, user) -> bool:
         """ACL 管理メニュー・一覧画面に入場可能か判定する。"""
         if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):

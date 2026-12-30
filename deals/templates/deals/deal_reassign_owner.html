@@ -35,7 +35,10 @@
 
     {# 2. 【第2段】ユーザー検索エリア #}
     <div style="margin-bottom: 20px;">
-      <h2 style="font-size:15px; font-weight:600; margin-top:0; margin-bottom:12px;">社内ユーザーから検索</h2>
+      <h2 style="font-size:15px; font-weight:600; margin-top:0; margin-bottom:8px;">社内ユーザーから検索</h2>
+      <div class="app-alert app-alert--info" style="margin-bottom:12px;">
+        この案件の案件リスト「{{ deal.deal_list.name }}」の編集者以上の有効ユーザーのみ変更先として選択できます。
+      </div>
       <form method="get" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;" id="server-search-form">
         <input type="text"
                id="owner-search-input"
@@ -139,7 +142,12 @@
             </span>
             <span id="selected-user-sub" style="font-size:13px; color:var(--app-muted, #64748b);"></span>
           </div>
-          <div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            {% if back.back_exist %}
+              {% back_link back %}
+            {% else %}
+              <a href="{% url 'deals:deal_detail' pk=deal.pk %}" class="app-btn app-btn--secondary">戻る</a>
+            {% endif %}
             <button type="submit" id="submit-reassign-btn" class="app-btn app-btn--success" disabled style="min-width:140px;">
               担当者を変更する
             </button>

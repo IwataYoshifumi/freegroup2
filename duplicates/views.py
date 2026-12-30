@@ -55,6 +55,8 @@ from .services.merge_executor import (
     Execute_Merge_Only,
     Execute_Merge_Undo,
     Mark_as_Different_Person,
+    _can_undo_merge,
+    _check_merge_permission,
 )
 
 
@@ -935,12 +937,28 @@ class DuplicateCandidateGroupUpdateView(
         merged_primary = merged_person.primary_contact
         surviving_bc = surviving_primary.business_card
         merged_bc = merged_primary.business_card
+        left_person_list = surviving_person.person_list
+        right_person_list = merged_person.person_list
+        list_differs = (
+            left_person_list is not None
+            and right_person_list is not None
+            and left_person_list.pk != right_person_list.pk
+        )
+        edit_scope_differs = (
+            left_person_list is not None
+            and right_person_list is not None
+            and left_person_list.edit_scope != right_person_list.edit_scope
+        )
         context = {
             "candidate": candidate,
             "group_id": group_id,
             "form": form,
             "surviving_person": surviving_person,
             "merged_person": merged_person,
+            "left_person_list": left_person_list,
+            "right_person_list": right_person_list,
+            "list_differs": list_differs,
+            "edit_scope_differs": edit_scope_differs,
             "surviving_card_image_url": (
                 surviving_bc.get_card_image_url() if surviving_bc else ""
             ),
@@ -1067,6 +1085,8 @@ class DuplicateCandidateGroupUpdateView(
             .select_related(
                 "person_a__primary_contact",
                 "person_b__primary_contact",
+                "person_a__person_list",
+                "person_b__person_list",
             )
             .prefetch_related(
                 "person_a__primary_contact__sns_accounts",
@@ -1115,6 +1135,22 @@ class DuplicateCandidateGroupUpdateView(
                 "duplicates:duplicate_group_review", group_id=group_id
             )
 
+        if request.POST.get("merge_confirmed") == "back":
+            back_form = MergeForm(
+                request.POST,
+                candidate=candidate,
+                surviving_person=candidate.person_a,
+                merged_person=candidate.person_b,
+            )
+            return self._render_review_page(
+                request,
+                group_id,
+                candidate,
+                back_form,
+                candidate.person_a,
+                candidate.person_b,
+            )
+
         surviving_person, merged_person = self._resolve_surviving_merged(
             candidate,
             request.POST.get("surviving_person_choice", "person_a"),
@@ -1132,6 +1168,59 @@ class DuplicateCandidateGroupUpdateView(
                 request, group_id, candidate, form,
                 surviving_person, merged_person,
             )
+
+        review_result = form.cleaned_data["review_result"]
+        is_different = any(
+            v in set(DifferentPersonReason.values) for v in review_result
+        )
+        if not is_different:
+            try:
+                _check_merge_permission(request.user, surviving_person, merged_person)
+            except ValidationError as e:
+                form.add_error(None, e)
+                return self._render_review_page(
+                    request, group_id, candidate, form,
+                    surviving_person, merged_person,
+                )
+
+            if (
+                surviving_person.person_list_id != merged_person.person_list_id
+                and merged_person.contact_set.exists()
+                and request.POST.get("merge_confirmed") != "1"
+            ):
+                transfer_diff = AccessListService.compute_person_list_transfer_diff(
+                    source_person_list=merged_person.person_list,
+                    dest_person_list=surviving_person.person_list,
+                    operator_user=request.user,
+                )
+                excluded_keys = {
+                    "csrfmiddlewaretoken",
+                    "merge_confirmed",
+                    BackNavigator.PARAM_NAME,
+                }
+                post_fields = [
+                    (key, val)
+                    for key, vals in request.POST.lists()
+                    if key not in excluded_keys
+                    for val in vals
+                ]
+                return render(
+                    request,
+                    "duplicates/merge_confirm_visibility.html",
+                    {
+                        "group_id": group_id,
+                        "candidate": candidate,
+                        "surviving_person": surviving_person,
+                        "merged_person": merged_person,
+                        "source_list_name": merged_person.person_list.name,
+                        "dest_list_name": surviving_person.person_list.name,
+                        "transfer_diff": transfer_diff,
+                        "post_fields": post_fields,
+                        "back": BackNavigator(request),
+                        "active_app": "duplicates",
+                        "active_menu": "duplicates:duplicate_group_list",
+                    },
+                )
 
         try:
             self._dispatch_service(
@@ -1265,7 +1354,9 @@ class PersonMergeLogDetailView(LoginRequiredMixin, PermissionRequiredMixin, View
             merge_log = (
                 PersonMergeLog.objects.select_related(
                     "surviving_person__primary_contact",
+                    "surviving_person__person_list",
                     "merged_person__primary_contact",
+                    "merged_person__person_list",
                     "duplicate_candidate",
                     "executed_by",
                     "undone_by",
@@ -1276,11 +1367,14 @@ class PersonMergeLogDetailView(LoginRequiredMixin, PermissionRequiredMixin, View
             raise Http404("PersonMergeLog not found.")
 
         back = BackNavigator(request)
+        is_undoable = merge_log.is_undoable()
+        can_undo = is_undoable and _can_undo_merge(request.user, merge_log)
         context = {
             "merge_log": merge_log,
             "surviving_person": merge_log.surviving_person,
             "merged_person": merge_log.merged_person,
-            "is_undoable": merge_log.is_undoable(),
+            "is_undoable": is_undoable,
+            "can_undo": can_undo,
             "undo_preview": merge_log.get_undo_preview(),
             "back": back,
             "active_app": "duplicates",
@@ -1315,7 +1409,9 @@ class PersonMergeLogConfirmUndoView(LoginRequiredMixin, PermissionRequiredMixin,
             return (
                 PersonMergeLog.objects.select_related(
                     "surviving_person__primary_contact",
+                    "surviving_person__person_list",
                     "merged_person__primary_contact",
+                    "merged_person__person_list",
                     "executed_by",
                 )
                 .get(pk=pk)
@@ -1334,11 +1430,28 @@ class PersonMergeLogConfirmUndoView(LoginRequiredMixin, PermissionRequiredMixin,
     def _render_confirm_page(self, request, merge_log, form):
         """[性質] 副作用あり（BackNavigator 初期化 + HttpResponse 返却）"""
         back = BackNavigator(request)
+        undo_preview = merge_log.get_undo_preview()
+        list_differs = (
+            merge_log.surviving_person.person_list_id
+            != merge_log.merged_person.person_list_id
+        )
+        has_contacts_to_restore = undo_preview["contacts_to_restore"].exists()
+        transfer_diff = None
+        if list_differs and has_contacts_to_restore:
+            transfer_diff = AccessListService.compute_person_list_transfer_diff(
+                source_person_list=merge_log.surviving_person.person_list,
+                dest_person_list=merge_log.merged_person.person_list,
+                operator_user=request.user,
+            )
         context = {
             "merge_log": merge_log,
             "surviving_person": merge_log.surviving_person,
             "merged_person": merge_log.merged_person,
-            "undo_preview": merge_log.get_undo_preview(),
+            "undo_preview": undo_preview,
+            "list_differs": list_differs,
+            "transfer_diff": transfer_diff,
+            "source_list_name": merge_log.surviving_person.person_list.name,
+            "dest_list_name": merge_log.merged_person.person_list.name,
             "form": form,
             "back": back,
             "active_app": "duplicates",
@@ -1348,6 +1461,8 @@ class PersonMergeLogConfirmUndoView(LoginRequiredMixin, PermissionRequiredMixin,
 
     def get(self, request, pk):
         merge_log = self._get_merge_log(pk)
+        if not _can_undo_merge(request.user, merge_log):
+            raise PermissionDenied("このマージを復元する権限がありません。")
         if not merge_log.is_undoable():
             return self._redirect_with_conflict(request, merge_log)
         form = MergeUndoForm()
@@ -1355,6 +1470,8 @@ class PersonMergeLogConfirmUndoView(LoginRequiredMixin, PermissionRequiredMixin,
 
     def post(self, request, pk):
         merge_log = self._get_merge_log(pk)
+        if not _can_undo_merge(request.user, merge_log):
+            raise PermissionDenied("このマージを復元する権限がありません。")
         if not merge_log.is_undoable():
             return self._redirect_with_conflict(request, merge_log)
 

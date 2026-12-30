@@ -100,6 +100,23 @@
         </div>
       </div>
 
+      {# パーソンリスト #}
+      <div class="app-cd-section">
+        <div class="app-cd-section__name">パーソンリスト</div>
+        <div class="app-detail-list app-contact-detail-fields">
+          <div class="app-detail-item" style="grid-column:1 / -1; align-items:center;">
+            <div class="app-detail-label">パーソンリスト</div>
+            <div class="app-detail-value" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong>{{ person.person_list.name }}</strong>
+              {% if can_reassign_person_list %}
+                {% url 'persons:person_reassign_list' pk=person.id as reassign_pl_url %}
+                <a href="{% append_back_url reassign_pl_url back %}" class="app-btn app-btn--secondary app-btn--sm">パーソンリストを付け替え</a>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {# 所属 #}
       {% if contact.organization or contact.branch or contact.department or contact.title or contact.qualification %}
         <div class="app-cd-section">

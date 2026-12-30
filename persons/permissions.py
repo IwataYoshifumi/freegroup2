@@ -66,3 +66,10 @@ def can_delete_person(user, person) -> bool:
     from permissions.services import AccessListService
 
     return AccessListService.can_delete_person_or_contact(user, person)
+
+
+def can_reassign_person_list(user, person) -> bool:
+    """パーソンの所属パーソンリストを付け替えられるか判定する（§4.6 / §4.10）。"""
+    from permissions.services import AccessListService
+
+    return AccessListService.can_reassign_person_list(user, person)

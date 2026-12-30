@@ -27,6 +27,7 @@ from deals.forms import (
     DealCreateForm,
     DealForm,
     DealPersonForm,
+    DealReassignListForm,
     DealReassignOwnerForm,
     DealReassignPrimaryPersonForm,
     DealUpdateForm,
@@ -36,6 +37,7 @@ from deals.models import Deal, DealPerson, DealUser, PersonRole, Stage, UserRole
 from deals.permissions import (
     can_archive_deal,
     can_edit_deal,
+    can_reassign_deal_list,
     can_reassign_deal_owner,
     can_reassign_deal_primary_person,
     can_view_deal,
@@ -52,6 +54,7 @@ from deals.services import (
     delete_deal_person,
     get_deal_person_row,
     group_persons_for_display,
+    reassign_deal_list,
     reassign_deal_owner,
     reassign_deal_primary_person,
     unarchive_deal,
@@ -210,6 +213,7 @@ class DealDetailView(LoginRequiredMixin, DetailView):
 
     def get_queryset(self):
         return Deal.objects.select_related(
+            "deal_list",
             "company",
             "owner",
             "source_campaign",
@@ -258,6 +262,9 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["can_archive"] = can_archive_deal(self.request.user, deal)
         context["can_reassign_owner"] = can_reassign_deal_owner(self.request.user, deal)
         context["can_reassign_primary_person"] = can_reassign_deal_primary_person(
+            self.request.user, deal
+        )
+        context["can_reassign_deal_list"] = can_reassign_deal_list(
             self.request.user, deal
         )
         from quotations.models import InvoiceStatus, QuotationStatus
@@ -689,8 +696,8 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
     template_name = "deals/deal_reassign_owner.html"
 
     def dispatch(self, request, *args, **kwargs):
-        self.deal = get_object_or_404(Deal, pk=kwargs["pk"])
-        if not can_reassign_deal_owner(request.user, self.deal):
+        self.deal = get_object_or_404(Deal.objects.select_related("deal_list"), pk=kwargs["pk"])
+        if self.deal.is_archived or not can_reassign_deal_owner(request.user, self.deal):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
@@ -760,6 +767,57 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
 
         context["candidate_users"] = user_qs
         context["current_q"] = q
+        return context
+
+
+class DealReassignListView(LoginRequiredMixin, FormView):
+    """案件の所属案件リスト付け替え画面（ACL §4.5 / §4.10）。"""
+
+    form_class = DealReassignListForm
+    template_name = "deals/deal_reassign_list.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.deal = get_object_or_404(
+            Deal.objects.select_related("deal_list", "deal_list__access_list"),
+            pk=kwargs["pk"],
+        )
+        if not can_reassign_deal_list(request.user, self.deal):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        kwargs["deal"] = self.deal
+        return kwargs
+
+    def form_valid(self, form):
+        new_deal_list = form.cleaned_data["new_deal_list"]
+        try:
+            reassign_deal_list(
+                deal=self.deal,
+                new_deal_list=new_deal_list,
+                user=self.request.user,
+            )
+        except ValidationError as exc:
+            messages.error(self.request, format_validation_error(exc))
+            return redirect(_get_safe_deal_redirect_url(self.request, self.deal))
+        messages.success(
+            self.request,
+            f"案件「{self.deal.name}」の案件リストを「{new_deal_list.name}」に変更しました。",
+        )
+        url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
+        back = BackNavigator(self.request)
+        return redirect(back.append_url(url))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["deal"] = self.deal
+        context["back"] = BackNavigator(self.request)
+        context["fallback_detail_url"] = reverse(
+            "deals:deal_detail", kwargs={"pk": self.deal.pk}
+        )
+        context["active_menu"] = "deals:deal_list"
         return context
 
 

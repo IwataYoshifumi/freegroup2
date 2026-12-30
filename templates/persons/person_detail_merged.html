@@ -30,6 +30,10 @@
       <div class="app-detail-value">{{ person }}</div>
     </div>
     <div class="app-detail-item">
+      <div class="app-detail-label">パーソンリスト</div>
+      <div class="app-detail-value"><strong>{{ person.person_list.name }}</strong></div>
+    </div>
+    <div class="app-detail-item">
       <div class="app-detail-label">作成日時</div>
       <div class="app-detail-value">{{ person.created_at|date:"Y/m/d H:i:s" }}</div>
     </div>

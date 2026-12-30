@@ -10,8 +10,12 @@
       <h1>重複候補レビュー</h1>
     </div>
     <div class="app-action-area">
-      {% back_all_link back %}
-      {% back_link back %}
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        <a href="{% url 'duplicates:duplicate_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
     </div>
   </div>
 
@@ -37,10 +41,31 @@
         </div>
       {% endif %}
 
+      {% if list_differs or edit_scope_differs %}
+        <div class="app-alert app-alert--warning" role="alert" style="margin-bottom:12px;">
+          <strong>パーソンリスト・編集範囲の違いに関する注意</strong>
+          {% if list_differs %}
+            <div>
+              両パーソンのパーソンリストが異なります（左: {{ left_person_list.name }} / 右: {{ right_person_list.name }}）。マージを行ってもパーソンリスト自体は変更されず、統合される側のコンタクトは残る側のパーソンリストに移ります（実行前に確認画面が表示されます）。
+            </div>
+          {% endif %}
+          {% if edit_scope_differs %}
+            <div>
+              両パーソンの編集範囲が異なります（左: {{ left_person_list.get_edit_scope_display }} / 右: {{ right_person_list.get_edit_scope_display }}）。
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
+
       <div class="app-section__header"><h2>名刺画像比較</h2></div>
       <div class="app-form-grid">
         <div class="app-form__group">
           <h3>パーソン（左）</h3>
+          {% if left_person_list %}
+            <div class="app-muted" style="font-size:13px; margin-bottom:6px;">
+              パーソンリスト: <strong>{{ left_person_list.name }}</strong>（{{ left_person_list.get_edit_scope_display }}）
+            </div>
+          {% endif %}
           {% if surviving_card_image_url %}
             <div class="app-review-thumb">
               <button type="button" data-action="open-modal" data-target="review-img-modal-compare" aria-label="名刺画像を拡大表示">
@@ -53,6 +78,11 @@
         </div>
         <div class="app-form__group">
           <h3>パーソン（右）</h3>
+          {% if right_person_list %}
+            <div class="app-muted" style="font-size:13px; margin-bottom:6px;">
+              パーソンリスト: <strong>{{ right_person_list.name }}</strong>（{{ right_person_list.get_edit_scope_display }}）
+            </div>
+          {% endif %}
           {% if merged_card_image_url %}
             <div class="app-review-thumb">
               <button type="button" data-action="open-modal" data-target="review-img-modal-compare" aria-label="名刺画像を拡大表示">
@@ -249,7 +279,11 @@
         </div>
 
         <div class="app-action-area" style="margin-top:var(--app-space-sm); display:flex; gap:var(--app-space-sm);">
-          {% back_link back %}
+          {% if back.back_exist %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'duplicates:duplicate_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
           {% if can_execute_merge %}
             <button type="submit" class="app-btn app-btn--primary" style="flex:1;">決定</button>
           {% else %}

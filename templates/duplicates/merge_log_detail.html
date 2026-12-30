@@ -14,7 +14,7 @@
     </div>
   </div>
 
-  <section class="app-card" style="max-width:1100px;">
+  <section class="app-card" style="max-width:1100px; padding:12px 16px; margin-bottom:12px;">
     <div class="app-section__header"><h2>基本情報</h2></div>
     <dl class="app-detail-list">
       <div class="app-detail-item">
@@ -78,93 +78,95 @@
   </section>
 
   {% if merge_log.note %}
-    <section class="app-card" style="max-width:1100px;">
+    <section class="app-card" style="max-width:1100px; padding:12px 16px; margin-bottom:12px;">
       <div class="app-section__header"><h2>備考</h2></div>
       <div class="app-detail-value" style="white-space:pre-wrap;">{{ merge_log.note }}</div>
     </section>
   {% endif %}
 
-  <section class="app-card" style="max-width:1100px;">
-    <div class="app-section__header"><h2>復元プレビュー</h2></div>
-    <p class="app-muted">復元実行時に連絡先・案件の相手方・活動の参加者がどう動くかの予測です。</p>
+  {% if merge_log.status != "undone" %}
+    <section class="app-card" style="max-width:1100px; padding:12px 16px; margin-bottom:12px;">
+      <div class="app-section__header"><h2>復元プレビュー</h2></div>
+      <p class="app-muted">復元実行時に連絡先・案件の相手方・活動の参加者がどう動くかの予測です。</p>
 
-    <div class="app-form-grid">
-      <div class="app-form__group">
-        <h3>マージド側（{{ merge_log.merged_person_display_name }}）に戻る連絡先</h3>
-        {% if undo_preview.contacts_to_restore %}
-          <dl class="app-detail-list">
-            {% for c in undo_preview.contacts_to_restore %}
-              {% url 'contacts:contact_detail' pk=c.pk as c_url %}
-              <div class="app-detail-item">
-                <dt class="app-detail-label">{{ c.full_name|default:"(氏名なし)" }}</dt>
-                <dd class="app-detail-value">
-                  <a href="{% append_back_url c_url back %}">
-                    {{ c.organization|default:"-" }}
-                  </a>
-                </dd>
-              </div>
-            {% endfor %}
-          </dl>
-        {% else %}
-          <p class="app-muted">対象なし</p>
-        {% endif %}
+      <div class="app-form-grid">
+        <div class="app-form__group">
+          <h3>マージド側（{{ merge_log.merged_person_display_name }}）に戻る連絡先</h3>
+          {% if undo_preview.contacts_to_restore %}
+            <dl class="app-detail-list">
+              {% for c in undo_preview.contacts_to_restore %}
+                {% url 'contacts:contact_detail' pk=c.pk as c_url %}
+                <div class="app-detail-item">
+                  <dt class="app-detail-label">{{ c.full_name|default:"(氏名なし)" }}</dt>
+                  <dd class="app-detail-value">
+                    <a href="{% append_back_url c_url back %}">
+                      {{ c.organization|default:"-" }}
+                    </a>
+                  </dd>
+                </div>
+              {% endfor %}
+            </dl>
+          {% else %}
+            <p class="app-muted">対象なし</p>
+          {% endif %}
+        </div>
+        <div class="app-form__group">
+          <h3>サバイブ側に残る連絡先</h3>
+          {% if undo_preview.contacts_remaining_in_surviving %}
+            <dl class="app-detail-list">
+              {% for c in undo_preview.contacts_remaining_in_surviving %}
+                {% url 'contacts:contact_detail' pk=c.pk as c_url %}
+                <div class="app-detail-item">
+                  <dt class="app-detail-label">{{ c.full_name|default:"(氏名なし)" }}</dt>
+                  <dd class="app-detail-value">
+                    <a href="{% append_back_url c_url back %}">
+                      {{ c.organization|default:"-" }}
+                    </a>
+                  </dd>
+                </div>
+              {% endfor %}
+            </dl>
+          {% else %}
+            <p class="app-muted">対象なし</p>
+          {% endif %}
+        </div>
       </div>
-      <div class="app-form__group">
-        <h3>サバイブ側に残る連絡先</h3>
-        {% if undo_preview.contacts_remaining_in_surviving %}
-          <dl class="app-detail-list">
-            {% for c in undo_preview.contacts_remaining_in_surviving %}
-              {% url 'contacts:contact_detail' pk=c.pk as c_url %}
-              <div class="app-detail-item">
-                <dt class="app-detail-label">{{ c.full_name|default:"(氏名なし)" }}</dt>
-                <dd class="app-detail-value">
-                  <a href="{% append_back_url c_url back %}">
-                    {{ c.organization|default:"-" }}
-                  </a>
-                </dd>
-              </div>
-            {% endfor %}
-          </dl>
-        {% else %}
-          <p class="app-muted">対象なし</p>
-        {% endif %}
+      <div class="app-form-grid" style="margin-top:10px;">
+        <div class="app-form__group">
+          <h3>案件の相手方（{{ undo_preview.deal_persons_to_restore_count }}件）</h3>
+          {% if undo_preview.deal_persons_to_restore %}
+            <dl class="app-detail-list">
+              {% for dp in undo_preview.deal_persons_to_restore %}
+                <div class="app-detail-item">
+                  <dt class="app-detail-label">{{ dp.deal.name }}</dt>
+                  <dd class="app-detail-value">{{ dp.get_role_display }}</dd>
+                </div>
+              {% endfor %}
+            </dl>
+          {% else %}
+            <p class="app-muted">対象なし</p>
+          {% endif %}
+        </div>
+        <div class="app-form__group">
+          <h3>活動の参加者（{{ undo_preview.activity_persons_to_restore_count }}件）</h3>
+          {% if undo_preview.activity_persons_to_restore %}
+            <dl class="app-detail-list">
+              {% for ap in undo_preview.activity_persons_to_restore %}
+                <div class="app-detail-item">
+                  <dt class="app-detail-label">{{ ap.activity }}</dt>
+                  <dd class="app-detail-value">{{ ap.get_role_display }}</dd>
+                </div>
+              {% endfor %}
+            </dl>
+          {% else %}
+            <p class="app-muted">対象なし</p>
+          {% endif %}
+        </div>
       </div>
-    </div>
-    <div class="app-form-grid" style="margin-top:16px;">
-      <div class="app-form__group">
-        <h3>案件の相手方（{{ undo_preview.deal_persons_to_restore_count }}件）</h3>
-        {% if undo_preview.deal_persons_to_restore %}
-          <dl class="app-detail-list">
-            {% for dp in undo_preview.deal_persons_to_restore %}
-              <div class="app-detail-item">
-                <dt class="app-detail-label">{{ dp.deal.name }}</dt>
-                <dd class="app-detail-value">{{ dp.get_role_display }}</dd>
-              </div>
-            {% endfor %}
-          </dl>
-        {% else %}
-          <p class="app-muted">対象なし</p>
-        {% endif %}
-      </div>
-      <div class="app-form__group">
-        <h3>活動の参加者（{{ undo_preview.activity_persons_to_restore_count }}件）</h3>
-        {% if undo_preview.activity_persons_to_restore %}
-          <dl class="app-detail-list">
-            {% for ap in undo_preview.activity_persons_to_restore %}
-              <div class="app-detail-item">
-                <dt class="app-detail-label">{{ ap.activity }}</dt>
-                <dd class="app-detail-value">{{ ap.get_role_display }}</dd>
-              </div>
-            {% endfor %}
-          </dl>
-        {% else %}
-          <p class="app-muted">対象なし</p>
-        {% endif %}
-      </div>
-    </div>
-  </section>
+    </section>
+  {% endif %}
 
-  {% if is_undoable %}
+  {% if can_undo %}
     <section class="app-card" style="max-width:1100px;">
       <div class="app-action-area" style="margin-top:0;">
         {% url 'duplicates:merge_log_confirm_undo' pk=merge_log.pk as confirm_undo_url %}

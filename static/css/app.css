@@ -3648,6 +3648,23 @@ ul.app-radio-list li label {
   padding-top: 8px;
 }
 
+.app-hform__row--inline {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+.app-hform__row--inline .app-hform__label {
+  white-space: normal;
+}
+
+.app-hform__row--inline .app-hform__control {
+  flex: 0 1 auto;
+}
+
 .app-hform__control {
   min-width: 0;
 }

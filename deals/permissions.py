@@ -85,6 +85,13 @@ def can_reassign_deal_primary_person(user, deal: Deal) -> bool:
     return can_edit_deal(user, deal)
 
 
+def can_reassign_deal_list(user, deal: Deal | None) -> bool:
+    """案件の所属案件リストを付け替えられるか判定する（§4.5 / §4.10）。"""
+    from permissions.services import AccessListService
+
+    return AccessListService.can_reassign_deal_list(user, deal)
+
+
 def can_delete_deal(user, deal: Deal | None) -> bool:
     """案件の削除権限判定（§4.15：deals.delete_deal かつ 現 owner(編集者以上)・ACL 管理者・スーパーユーザー）。"""
     if (

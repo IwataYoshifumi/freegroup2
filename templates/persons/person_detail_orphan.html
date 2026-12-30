@@ -50,6 +50,16 @@
 
   <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
     <div class="app-detail-item">
+      <div class="app-detail-label">パーソンリスト</div>
+      <div class="app-detail-value" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <strong>{{ person.person_list.name }}</strong>
+        {% if can_reassign_person_list %}
+          {% url 'persons:person_reassign_list' pk=person.id as reassign_pl_url %}
+          <a href="{% append_back_url reassign_pl_url back %}" class="app-btn app-btn--secondary app-btn--sm">パーソンリストを付け替え</a>
+        {% endif %}
+      </div>
+    </div>
+    <div class="app-detail-item">
       <div class="app-detail-label">作成日時</div>
       <div class="app-detail-value">{{ person.created_at|date:"Y/m/d H:i:s" }}</div>
     </div>

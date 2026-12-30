@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from common.archive import ARCHIVED_OPERATION_ERROR, ensure_not_archived
-from deals.models import Deal, DealPerson, PersonRole
+from deals.models import Deal, DealList, DealPerson, PersonRole
 from permissions.services import AccessListService
 from deals.permissions import (
     can_approve_deal,
@@ -222,6 +222,7 @@ def reassign_deal_owner(deal: Deal, new_owner, user) -> Deal:
             raise ValidationError(
                 "新担当者はこの案件リストの編集者以上である必要があります。"
             )
+        old_owner = locked_deal.owner
         old_owner_id = locked_deal.owner_id
 
         # new_owner が既存の DealUser なら重複防止のため削除
@@ -237,8 +238,53 @@ def reassign_deal_owner(deal: Deal, new_owner, user) -> Deal:
             content_object=locked_deal,
             object_repr=locked_deal.name,
             data={
+                "target_type": "deal",
+                "target_id": str(locked_deal.pk),
+                "target_name": locked_deal.name,
                 "old_owner_id": str(old_owner_id) if old_owner_id else None,
+                "old_owner_username": old_owner.username if old_owner else None,
                 "new_owner_id": str(new_owner.id),
+                "new_owner_username": new_owner.username,
+            },
+        )
+        return locked_deal
+
+
+def reassign_deal_list(deal: Deal, new_deal_list: DealList, user) -> Deal:
+    """案件の所属案件リストを付け替える（ACL §4.5 / §4.9 / §4.10）。"""
+    with transaction.atomic():
+        locked_deal = (
+            Deal.objects.select_for_update(of=("self",))
+            .select_related("deal_list")
+            .get(pk=deal.pk)
+        )
+        ensure_not_archived(locked_deal)
+        if not AccessListService.can_reassign_deal_list(user, locked_deal):
+            raise PermissionDenied("この案件の案件リストを変更する権限がありません。")
+        if new_deal_list is None or getattr(new_deal_list, "is_disabled", True):
+            raise ValidationError("有効な案件リストを選択してください。")
+        if new_deal_list.pk == locked_deal.deal_list_id:
+            raise ValidationError("現在と同じ案件リストは選択できません。")
+        if new_deal_list.pk not in set(AccessListService.editable_deal_list_ids(user)):
+            raise ValidationError("付け替え先の案件リストに対する編集権限がありません。")
+
+        old_deal_list = locked_deal.deal_list
+        locked_deal.deal_list = new_deal_list
+        locked_deal.updated_by = user
+        locked_deal.save(update_fields=["deal_list", "updated_by", "updated_at"])
+
+        ActionLog.record(
+            user=user,
+            action="deal_list_changed",
+            content_object=locked_deal,
+            object_repr=locked_deal.name,
+            data={
+                "old_deal_list_id": str(old_deal_list.pk) if old_deal_list else None,
+                "old_deal_list_name": old_deal_list.name if old_deal_list else "",
+                "new_deal_list_id": str(new_deal_list.pk),
+                "new_deal_list_name": new_deal_list.name,
+                "operator_id": str(user.pk),
+                "operator_username": user.username,
             },
         )
         return locked_deal
