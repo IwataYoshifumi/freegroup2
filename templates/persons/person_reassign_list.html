@@ -1,5 +1,6 @@
 {% extends "cards/app_base.html" %}
 {% load back_tags %}
+{% load list_pref_tags %}
 
 {% block title %}パーソンリストの付け替え — {{ person }} — FreeGroup2{% endblock %}
 
@@ -45,7 +46,7 @@
 
       <div class="app-hform__row">
         <span class="app-hform__label">現在のパーソンリスト</span>
-        <div class="app-hform__control" style="font-weight: 600;">{{ person.person_list.name }}</div>
+        <div class="app-hform__control">{% list_badge person.person_list person_list_pref_map %}</div>
       </div>
 
       <div class="app-hform__row app-hform__row--top">

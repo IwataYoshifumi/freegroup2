@@ -1,5 +1,5 @@
 {% extends "companies/app_base.html" %}
-{% load back_tags phone_tags %}
+{% load back_tags phone_tags list_pref_tags %}
 
 {% block title %}{{ company.organization }} — 会社詳細 — FreeGroup2{% endblock %}
 
@@ -123,6 +123,19 @@
     </div>
   </section>
 
+  <section class="app-card" style="padding:10px 16px; margin-bottom:16px;">
+    <form method="get" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0;">
+      {% if request.GET.back_stack %}
+        <input type="hidden" name="back_stack" value="{{ request.GET.back_stack }}">
+      {% endif %}
+      <label style="display:inline-flex; align-items:center; gap:6px; font-weight:600; cursor:pointer; font-size:13px;">
+        <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+        <span>非表示のリストも含める</span>
+      </label>
+      <span class="app-muted" style="font-size:12px;">※ 関連案件・活動報告・所属コンタクトに適用されます</span>
+    </form>
+  </section>
+
   {# 関連案件 #}
   <section class="app-card" style="margin-bottom:24px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
@@ -141,6 +154,7 @@
         <thead>
           <tr>
             <th style="font-size: 12px; color: var(--app-muted, #64748b);">案件名</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b);">案件リスト</th>
             <th style="font-size: 12px; color: var(--app-muted, #64748b);">ステージ</th>
             <th style="font-size: 12px; color: var(--app-muted, #64748b);">金額</th>
             <th style="font-size: 12px; color: var(--app-muted, #64748b);">主担当</th>
@@ -156,6 +170,7 @@
               <td>
                 <a href="{% append_back_url deal_detail_url back %}" style="font-weight:600;">{{ deal.name }}</a>
               </td>
+              <td>{% list_badge deal.deal_list deal_list_pref_map %}</td>
               <td><span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.get_stage_display }}</span></td>
               <td>{% if deal.amount is not None %}¥{{ deal.amount|floatformat:0 }}{% else %}-{% endif %}</td>
               <td>{{ deal.primary_partner|default:"-" }}</td>
@@ -167,7 +182,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="7" class="app-muted" style="text-align:center; padding:16px;">紐づく案件はありません。</td>
+              <td colspan="8" class="app-muted" style="text-align:center; padding:16px;">紐づく案件はありません。</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -242,6 +257,7 @@
         <thead>
           <tr>
             <th style="font-size: 12px; color: var(--app-muted, #64748b);">氏名</th>
+            <th style="font-size: 12px; color: var(--app-muted, #64748b);">パーソンリスト</th>
             <th style="font-size: 12px; color: var(--app-muted, #64748b);">役職</th>
             <th style="font-size: 12px; color: var(--app-muted, #64748b);">部署</th>
             <th style="font-size: 12px; color: var(--app-muted, #64748b);">メール</th>
@@ -256,6 +272,7 @@
               <td>
                 <a href="{% append_back_url contact_detail_url back %}" style="font-weight:600;">{{ contact.full_name }}</a>
               </td>
+              <td>{% list_badge contact.person.person_list person_list_pref_map %}</td>
               <td>{{ contact.title|default:"-" }}</td>
               <td>{{ contact.department|default:"-" }}</td>
               <td>{{ contact.email|default:"-" }}</td>
@@ -270,7 +287,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="6" class="app-muted" style="text-align:center; padding:16px;">所属するコンタクトはありません。</td>
+              <td colspan="7" class="app-muted" style="text-align:center; padding:16px;">所属するコンタクトはありません。</td>
             </tr>
           {% endfor %}
         </tbody>

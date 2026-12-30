@@ -4027,3 +4027,35 @@ class AccessListService:
             ),
         )
         return result
+
+    # ------------------------------------------------------------------
+    # ユーザー別リスト表示設定（色・非表示、§4.11。権限判定には使わない）
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def hidden_deal_list_ids(cls, user) -> set[uuid.UUID]:
+        """本人が非表示設定にしている DealList ID 集合を返す（§4.11.4）。"""
+        from permissions.list_pref_services import hidden_list_ids
+
+        return hidden_list_ids(user, "deal_list")
+
+    @classmethod
+    def hidden_person_list_ids(cls, user) -> set[uuid.UUID]:
+        """本人が非表示設定にしている PersonList ID 集合を返す（§4.11.4）。"""
+        from permissions.list_pref_services import hidden_list_ids
+
+        return hidden_list_ids(user, "person_list")
+
+    @classmethod
+    def get_deal_list_pref_map(cls, user) -> dict[uuid.UUID, dict]:
+        """本人の DealList 表示設定辞書（色・非表示）を 1 クエリで返す（§4.11.3）。"""
+        from permissions.list_pref_services import get_list_pref_map
+
+        return get_list_pref_map(user, "deal_list")
+
+    @classmethod
+    def get_person_list_pref_map(cls, user) -> dict[uuid.UUID, dict]:
+        """本人の PersonList 表示設定辞書（色・非表示）を 1 クエリで返す（§4.11.3）。"""
+        from permissions.list_pref_services import get_list_pref_map
+
+        return get_list_pref_map(user, "person_list")

@@ -1,5 +1,6 @@
 """AccessList / ACLEntry / AccessListUserRole モデル定義（ACL設計方針 v1.29 §4.1〜§4.3, 別表A〜D）。"""
 
+import re
 import uuid
 
 from django.conf import settings
@@ -8,6 +9,17 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def validate_hex_color(value: str) -> None:
+    """#RRGGBB 形式（空文字は既定色として許容）を検証する（§4.11.5）。"""
+    if value in (None, ""):
+        return
+    if not isinstance(value, str) or not _HEX_COLOR_RE.fullmatch(value):
+        raise ValidationError("色は #RRGGBB 形式で入力してください（例: #e0f2fe）。")
 
 
 class AclPermissionLevel(models.TextChoices):
@@ -226,3 +238,38 @@ class BaseAccessScopedList(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class BaseAccessScopedListPreference(models.Model):
+    """ユーザー別リスト表示設定（色・非表示）の共通基底モデル（ACL設計方針 v1.29 §4.11.2 / 別表H）。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    background_color = models.CharField(
+        "背景色",
+        max_length=7,
+        blank=True,
+        default="",
+        validators=[validate_hex_color],
+    )
+    text_color = models.CharField(
+        "文字色",
+        max_length=7,
+        blank=True,
+        default="",
+        validators=[validate_hex_color],
+    )
+    is_hidden = models.BooleanField("非表示", default=False)
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        abstract = True
+
+    def clean(self):
+        super().clean()
+        if self.background_color:
+            self.background_color = self.background_color.strip().lower()
+            validate_hex_color(self.background_color)
+        if self.text_color:
+            self.text_color = self.text_color.strip().lower()
+            validate_hex_color(self.text_color)

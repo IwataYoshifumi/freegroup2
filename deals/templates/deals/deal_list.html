@@ -1,5 +1,6 @@
 {% extends "deals/app_base.html" %}
 {% load back_tags %}
+{% load list_pref_tags %}
 
 {% block title %}案件一覧 — FreeGroup2{% endblock %}
 
@@ -46,6 +47,12 @@
           <option value="all" {% if current_status == "all" %}selected{% endif %}>全件</option>
         </select>
       </div>
+      <div class="app-form__group" style="margin-bottom:0;">
+        <label style="display:inline-flex; align-items:center; gap:6px; min-height:38px; font-weight:600; cursor:pointer; font-size:13px;">
+          <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+          <span>非表示のリストも含める</span>
+        </label>
+      </div>
       <div style="display:flex; gap:8px;">
         <button type="submit" class="app-btn app-btn--primary app-btn--sm" style="font-size: 12px;">絞り込み</button>
         <a href="{% url 'deals:deal_list' %}?view={{ current_view }}" class="app-btn app-btn--secondary app-btn--sm" style="font-size: 12px;">リセット</a>
@@ -64,11 +71,12 @@
   {% else %}
     <section class="app-card">
       <div class="app-table-wrapper">
-        <table class="app-table app-table--nowrap" style="font-size: 13px;">
+        <table class="app-table app-table--auto-nowrap" style="font-size: 13px;">
           <thead>
             <tr>
               <th style="width:80px; min-width:80px; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);">操作</th>
               <th style="font-size: 12px; color: var(--app-muted, #64748b);">案件名</th>
+              <th style="font-size: 12px; color: var(--app-muted, #64748b);">案件リスト</th>
               <th style="font-size: 12px; color: var(--app-muted, #64748b);">会社名</th>
               <th style="font-size: 12px; color: var(--app-muted, #64748b);">相手方主担当</th>
               <th style="font-size: 12px; color: var(--app-muted, #64748b);">ステージ</th>
@@ -88,6 +96,7 @@
                 <td>
                   <a href="{% append_back_url detail_url back %}" style="font-size: 13px; font-weight: 600; color: var(--app-text, #0f172a); text-decoration: none;">{{ deal.name }}</a>
                 </td>
+                <td>{% list_badge deal.deal_list deal_list_pref_map %}</td>
                 <td>
                   {% if deal.company %}
                     {{ deal.company.organization }}
@@ -116,7 +125,7 @@
               </tr>
             {% empty %}
               <tr>
-                <td colspan="9" class="app-muted" style="text-align:center; padding:24px;">該当する案件がありません。</td>
+                <td colspan="10" class="app-muted" style="text-align:center; padding:24px;">該当する案件がありません。</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -126,11 +135,11 @@
       {% if is_paginated %}
         <div class="app-pagination" style="display:flex; justify-content:center; gap:8px; margin-top:16px;">
           {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}{% if current_q %}&q={{ current_q }}{% endif %}{% if current_stage %}&stage={{ current_stage }}{% endif %}{% if current_status %}&status={{ current_status }}{% endif %}" class="app-btn app-btn--secondary app-btn--sm">前へ</a>
+            <a href="?page={{ page_obj.previous_page_number }}{% if current_q %}&q={{ current_q|urlencode }}{% endif %}{% if current_stage %}&stage={{ current_stage|urlencode }}{% endif %}{% if current_status %}&status={{ current_status|urlencode }}{% endif %}{% if include_hidden %}&include_hidden=1{% endif %}" class="app-btn app-btn--secondary app-btn--sm">前へ</a>
           {% endif %}
           <span style="align-self:center; font-size:14px;">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
           {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}{% if current_q %}&q={{ current_q }}{% endif %}{% if current_stage %}&stage={{ current_stage }}{% endif %}{% if current_status %}&status={{ current_status }}{% endif %}" class="app-btn app-btn--secondary app-btn--sm">次へ</a>
+            <a href="?page={{ page_obj.next_page_number }}{% if current_q %}&q={{ current_q|urlencode }}{% endif %}{% if current_stage %}&stage={{ current_stage|urlencode }}{% endif %}{% if current_status %}&status={{ current_status|urlencode }}{% endif %}{% if include_hidden %}&include_hidden=1{% endif %}" class="app-btn app-btn--secondary app-btn--sm">次へ</a>
           {% endif %}
         </div>
       {% endif %}

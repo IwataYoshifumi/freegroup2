@@ -1,5 +1,6 @@
 {% extends "permissions/app_base.html" %}
 {% load back_tags %}
+{% load list_pref_tags %}
 
 {% block title %}{{ spec.kind_label }}一覧 — FreeGroup2{% endblock %}
 
@@ -19,10 +20,16 @@
       </div>
     </div>
 
-    {% if can_create %}
+    {% if can_create or supports_preferences %}
       <div class="app-action-area" style="justify-content:flex-start; margin-bottom:12px; gap:8px;">
-        {% url spec.create_url_name as create_url %}
-        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規作成</a>
+        {% if can_create %}
+          {% url spec.create_url_name as create_url %}
+          <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規作成</a>
+        {% endif %}
+        {% if supports_preferences %}
+          {% url 'permissions:list_pref_index' as list_pref_url %}
+          <a href="{% append_back_url list_pref_url back %}" class="app-btn app-btn--secondary">表示設定</a>
+        {% endif %}
       </div>
     {% endif %}
 
@@ -38,9 +45,17 @@
             <span>無効も含める</span>
           </label>
         </div>
+        {% if supports_preferences %}
+          <div class="app-form__group" style="margin-bottom:0;">
+            <label style="display:inline-flex; align-items:center; gap:6px; min-height:38px; font-weight:600; cursor:pointer;">
+              <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+              <span>非表示のリストも含める</span>
+            </label>
+          </div>
+        {% endif %}
         <div style="display:flex; gap:8px;">
           <button type="submit" class="app-btn app-btn--secondary app-btn--sm">検索</button>
-          {% if q or include_disabled %}
+          {% if can_clear_filters %}
             <a href="{% url spec.list_url_name %}" class="app-btn app-btn--secondary app-btn--sm">クリア</a>
           {% endif %}
         </div>
@@ -87,12 +102,19 @@
                   </div>
                 </td>
                 <td>
-                  <span style="font-weight:600;">{{ row.obj.name }}</span>
+                  {% if supports_preferences %}
+                    {% list_badge row.obj list_pref_map %}
+                  {% else %}
+                    <span style="font-weight:600;">{{ row.obj.name }}</span>
+                  {% endif %}
                   {% if row.obj.is_default %}
                     <span class="app-status-badge app-status-badge--info" style="margin-left:4px;">デフォルト</span>
                   {% endif %}
                   {% if row.obj.is_disabled %}
                     <span class="app-status-badge app-status-badge--muted" style="margin-left:4px;">無効</span>
+                  {% endif %}
+                  {% if row.is_hidden %}
+                    <span class="app-status-badge app-status-badge--warning" style="margin-left:4px;">非表示</span>
                   {% endif %}
                 </td>
                 <td class="app-list-mgmt-table__desc-col">
@@ -131,7 +153,7 @@
             {% empty %}
               <tr>
                 <td colspan="8">
-                  {% if q or include_disabled %}
+                  {% if q or include_disabled or include_hidden %}
                     条件に一致する{{ spec.kind_label }}がありません。
                   {% else %}
                     表示できる{{ spec.kind_label }}がありません。

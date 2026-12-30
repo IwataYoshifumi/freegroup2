@@ -193,7 +193,13 @@ class PersonListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         # v1.6 Phase 1b: 検索ロジックを persons.services.person_search に切り出し（論点 A-1）。
         # ACL §3-2a：PersonList の可視判定で絞り込む（created_by 特例は含めない）。
         # HIG 第6章：?sort=key,-key,... があればサーバー側で全件多段ソート、無ければ既定並びを維持。
-        qs = search_persons(self.request.GET, user=self.request.user)
+        qs = search_persons(self.request.GET, user=self.request.user).select_related(
+            "person_list"
+        )
+        if self.request.GET.get("include_hidden") != "1":
+            hidden_ids = AccessListService.hidden_person_list_ids(self.request.user)
+            if hidden_ids:
+                qs = qs.exclude(person_list_id__in=hidden_ids)
         # 氏名セルの「要確認」バッジ用（primary_contact の未確認 low/mid が 1 件でもあれば True）。
         # primary_contact NULL の Person は OuterRef が NULL となり False（バッジ非表示）。
         qs = qs.annotate(
@@ -219,6 +225,7 @@ class PersonListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
                 "tel",
                 "address",
                 "status",
+                "include_hidden",
                 "searched",
                 # HIG 6.1：並び替え・ページ状態を戻るで復元するため sort を追加（単一パラメータ）。
                 "sort",
@@ -227,6 +234,10 @@ class PersonListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
             ],
         )
         context["back"] = back
+        context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
+        context["person_list_pref_map"] = AccessListService.get_person_list_pref_map(
+            self.request.user
+        )
 
         # 検索フォーム内ソートコントロール用（sort_rows / sort_is_active / sort_value）。
         context.update(_person_sort_context(self.request.GET))
@@ -395,6 +406,9 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
         context["can_reassign_person_list"] = can_reassign_person_list(
             request.user, person
         )
+        context["person_list_pref_map"] = AccessListService.get_person_list_pref_map(
+            request.user
+        )
 
         context.update(
             {
@@ -531,6 +545,9 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
         )
         context["can_reassign_person_list"] = can_reassign_person_list(
             self.request.user, person
+        )
+        context["person_list_pref_map"] = AccessListService.get_person_list_pref_map(
+            self.request.user
         )
 
         return context
@@ -730,6 +747,9 @@ class PersonReassignListView(LoginRequiredMixin, FormView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["person"] = self.person
+        context["person_list_pref_map"] = AccessListService.get_person_list_pref_map(
+            self.request.user
+        )
         context["back"] = BackNavigator(self.request)
         context["fallback_detail_url"] = reverse(
             "persons:person_detail", kwargs={"pk": self.person.pk}

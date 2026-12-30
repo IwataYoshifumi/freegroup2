@@ -1,5 +1,6 @@
 {% extends "deals/app_base.html" %}
 {% load back_tags %}
+{% load list_pref_tags %}
 
 {% block title %}{{ deal.name }} — 案件詳細 — FreeGroup2{% endblock %}
 
@@ -118,7 +119,7 @@
       <div style="display:flex; align-items:center; gap:8px; padding-bottom:8px; border-bottom:1px dashed var(--app-border, #f1f5f9); flex-wrap:wrap;">
         <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">案件リスト:</span>
         <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span style="word-break:break-word; font-size:13px; font-weight:600; color:var(--app-text, #0f172a);">{{ deal.deal_list.name }}</span>
+          {% list_badge deal.deal_list deal_list_pref_map %}
           {% if can_reassign_deal_list %}
             {% url 'deals:deal_reassign_list' pk=deal.id as reassign_list_url %}
             <a href="{% append_back_url reassign_list_url back %}" class="app-btn app-btn--secondary app-btn--sm" style="padding:2px 8px; font-size:12px; text-decoration:none; white-space:nowrap;">案件リストを付け替え</a>

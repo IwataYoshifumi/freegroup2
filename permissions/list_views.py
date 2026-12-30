@@ -66,6 +66,8 @@ class EntityListIndexView(_BaseEntityListView):
         model_cls = spec.get_model()
         accessible_acl_ids = AccessListService.accessible_access_list_ids(request.user)
         include_disabled = request.GET.get("include_disabled") == "1"
+        include_hidden = request.GET.get("include_hidden") == "1"
+        supports_preferences = spec.key in ("deal_list", "person_list")
         q = request.GET.get("q", "").strip()
 
         qs = model_cls.objects.select_related("access_list", "created_by").order_by(
@@ -75,6 +77,21 @@ class EntityListIndexView(_BaseEntityListView):
             qs = qs.filter(access_list_id__in=accessible_acl_ids)
         if not include_disabled:
             qs = qs.filter(is_disabled=False)
+
+        list_pref_map = {}
+        hidden_ids: set = set()
+        if supports_preferences:
+            from .list_pref_services import get_list_pref_map
+
+            list_pref_map = get_list_pref_map(request.user, spec.key)
+            hidden_ids = {
+                list_id
+                for list_id, pref in list_pref_map.items()
+                if pref.get("is_hidden")
+            }
+            if not include_hidden and hidden_ids:
+                qs = qs.exclude(pk__in=hidden_ids)
+
         if q:
             qs = qs.filter(
                 Q(name__icontains=q)
@@ -93,11 +110,15 @@ class EntityListIndexView(_BaseEntityListView):
                     "can_edit": can_edit_entity_list(request.user, spec, obj),
                     "can_delete": can_delete_entity_list(request.user, spec, obj),
                     "can_view_acl": obj.access_list_id in accessible_acl_ids,
+                    "is_hidden": obj.pk in hidden_ids,
                 }
             )
 
         back = BackNavigator(request)
-        back.push_current(f"{spec.kind_label}一覧", ["q", "include_disabled", "page"])
+        push_keys = ["q", "include_disabled", "page"]
+        if supports_preferences:
+            push_keys.append("include_hidden")
+        back.push_current(f"{spec.kind_label}一覧", push_keys)
 
         return render(
             request,
@@ -109,6 +130,12 @@ class EntityListIndexView(_BaseEntityListView):
                 "back": back,
                 "q": q,
                 "include_disabled": include_disabled,
+                "include_hidden": include_hidden,
+                "supports_preferences": supports_preferences,
+                "list_pref_map": list_pref_map,
+                "can_clear_filters": bool(
+                    q or include_disabled or (supports_preferences and include_hidden)
+                ),
                 "items": items,
                 "page_obj": page_obj,
                 "paginator": paginator,

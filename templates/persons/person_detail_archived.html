@@ -1,6 +1,7 @@
 {% extends "cards/app_base.html" %}
 {% load back_tags %}
 {% load badge_tags %}
+{% load list_pref_tags %}
 
 {% block title %}パーソン詳細（アーカイブ済み） — FreeGroup2{% endblock %}
 
@@ -35,7 +36,7 @@
     </div>
     <div class="app-detail-item">
       <div class="app-detail-label">パーソンリスト</div>
-      <div class="app-detail-value"><strong>{{ person.person_list.name }}</strong></div>
+      <div class="app-detail-value">{% list_badge person.person_list person_list_pref_map %}</div>
     </div>
     <div class="app-detail-item">
       <div class="app-detail-label">作成日時</div>

@@ -2,6 +2,7 @@
 {% load back_tags %}
 {% load badge_tags %}
 {% load lang_tags %}
+{% load list_pref_tags %}
 
 {% block title %}コンタクト一覧 — FreeGroup2{% endblock %}
 
@@ -41,11 +42,12 @@
         js-contact-page-sort：列見出しクリックの「現在ページ内DOMソート」対象（app.js）。
         サーバー側多段フォームソート（?sort=）とは別系統で、URLは書き換えない。
       {% endcomment %}
-      <table class="app-table app-table--nowrap js-contact-page-sort">
+      <table class="app-table app-table--auto-nowrap js-contact-page-sort">
         <thead>
           <tr>
             <th class="app-table__col--action">操作</th>
             <th class="app-table__col--name" data-col-key="name" data-sort-col>氏名</th>
+            <th data-col-key="person_list" data-sort-col>パーソンリスト</th>
             <th class="app-table__col--status" data-col-key="status" data-sort-col>状態</th>
             <th class="app-table__col--organization" data-col-key="company" data-sort-col>会社</th>
             <th class="app-table__col--dept" data-col-key="title" data-sort-col>役職</th>
@@ -62,6 +64,7 @@
                 <a href="{% append_back_url detail_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="詳細" aria-label="詳細"><i class="bi bi-search"></i></a>
               </td>
               <td data-col-key="name" data-sort-key="{{ contact.phonetic_name }}">{{ contact.full_name|default:"-" }}{% if contact.has_unconfirmed_low_mid %} <span class="app-status-badge app-status-badge--warning" title="未確認の低信頼項目があります" aria-label="要確認">要確認</span>{% endif %}</td>
+              <td data-col-key="person_list">{% list_badge contact.person.person_list person_list_pref_map %}</td>
               <td data-col-key="status" data-sort-key="{{ contact|status_sort_key }}">
                 {% status_badge contact %}
               </td>
@@ -82,7 +85,7 @@
               <td data-col-key="updated_at">{{ contact.updated_at|date:"Y/m/d H:i" }}</td>
             </tr>
           {% empty %}
-            <tr><td colspan="8" class="app-muted">
+            <tr><td colspan="9" class="app-muted">
               該当するコンタクトがありません。新しい名刺を取り込むか、コンタクトを新規作成しましょう。
               <a href="{% url 'cards:card_upload' %}">名刺を取り込む →</a>
               <a href="{% append_back_url create_url back %}" style="margin-left:12px;">コンタクト新規作成 →</a>
@@ -99,6 +102,7 @@
           <div class="app-list-card__main">
             <strong>{{ contact.full_name|default:"(氏名なし)" }}</strong>{% if contact.has_unconfirmed_low_mid %} <span class="app-status-badge app-status-badge--warning" title="未確認の低信頼項目があります" aria-label="要確認">要確認</span>{% endif %}
             {% status_badge contact %}
+            <div style="margin-top:4px;">{% list_badge contact.person.person_list person_list_pref_map %}</div>
             {% if contact.organization %}<div>{{ contact.organization }}</div>{% endif %}
             {% if contact.title %}<div class="app-muted">{{ contact.title }}</div>{% endif %}
           </div>

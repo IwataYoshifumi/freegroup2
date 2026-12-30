@@ -2,7 +2,7 @@
 
 from django.urls import path
 
-from . import list_views, views
+from . import list_pref_views, list_views, views
 from .list_registry import LIST_SPECS
 
 app_name = "permissions"
@@ -62,6 +62,31 @@ urlpatterns = [
         "access-lists/<uuid:pk>/entries/<uuid:entry_pk>/delete/",
         views.ACLEntryDeleteView.as_view(),
         name="acl_entry_delete",
+    ),
+    path(
+        "list-prefs/",
+        list_pref_views.ListPrefIndexView.as_view(),
+        name="list_pref_index",
+    ),
+    path(
+        "list-prefs/deal-lists/<uuid:list_pk>/colors/",
+        list_pref_views.DealListPreferenceColorUpdateView.as_view(),
+        name="deal_list_pref_colors",
+    ),
+    path(
+        "list-prefs/person-lists/<uuid:list_pk>/colors/",
+        list_pref_views.PersonListPreferenceColorUpdateView.as_view(),
+        name="person_list_pref_colors",
+    ),
+    path(
+        "list-prefs/deal-lists/<uuid:list_pk>/toggle-visibility/",
+        list_pref_views.DealListPreferenceToggleVisibilityView.as_view(),
+        name="deal_list_pref_toggle_visibility",
+    ),
+    path(
+        "list-prefs/person-lists/<uuid:list_pk>/toggle-visibility/",
+        list_pref_views.PersonListPreferenceToggleVisibilityView.as_view(),
+        name="person_list_pref_toggle_visibility",
     ),
 ]
 

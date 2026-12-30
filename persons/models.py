@@ -7,7 +7,7 @@ from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 from config.constants import DuplicateMergeReason
-from permissions.models import BaseAccessScopedList
+from permissions.models import BaseAccessScopedList, BaseAccessScopedListPreference
 
 
 class PersonQuerySet(models.QuerySet):
@@ -585,3 +585,33 @@ class PersonList(BaseAccessScopedList):
                 name="persons_personlist_default_not_disabled",
             ),
         ]
+
+
+class PersonListPreference(BaseAccessScopedListPreference):
+    """ユーザー別のパーソンリスト表示設定（ACL設計方針 v1.29 §4.11.2 / 別表H）。"""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="person_list_prefs",
+        verbose_name="ユーザー",
+    )
+    person_list = models.ForeignKey(
+        PersonList,
+        on_delete=models.CASCADE,
+        related_name="user_prefs",
+        verbose_name="パーソンリスト",
+    )
+
+    class Meta:
+        verbose_name = "パーソンリスト表示設定"
+        verbose_name_plural = "パーソンリスト表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "person_list"],
+                name="persons_personlistpref_unique_user_list",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.person_list}"

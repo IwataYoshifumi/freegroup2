@@ -25,6 +25,7 @@
     <div class="app-user-dropdown" role="menu">
       <a href="{% url 'accounts:profile' %}" role="menuitem">プロフィール</a>
       <a href="{% url 'accounts:signature_update' %}" role="menuitem">署名を編集</a>
+      <a href="{% url 'permissions:list_pref_index' %}" role="menuitem">リスト表示設定</a>
       {% if user.is_staff %}
         <a href="{% url 'admin:index' %}" role="menuitem">管理画面</a>
       {% endif %}

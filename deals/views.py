@@ -150,19 +150,31 @@ class DealListView(LoginRequiredMixin, ListView):
                 )
             ).distinct()
 
-        return qs.select_related("company", "owner").prefetch_related(
+        if self.request.GET.get("include_hidden") != "1":
+            hidden_ids = AccessListService.hidden_deal_list_ids(self.request.user)
+            if hidden_ids:
+                qs = qs.exclude(deal_list_id__in=hidden_ids)
+
+        return qs.select_related("deal_list", "company", "owner").prefetch_related(
             Deal.primary_partner_prefetch()
         )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         back = BackNavigator(self.request)
-        back.push_current(title="案件一覧", keys=["q", "stage", "status", "page", "view"])
+        back.push_current(
+            title="案件一覧",
+            keys=["q", "stage", "status", "include_hidden", "page", "view"],
+        )
         context["back"] = back
         context["stages"] = Stage.choices
         context["current_stage"] = self.request.GET.get("stage", "")
         context["current_status"] = self.request.GET.get("status", "active")
         context["current_q"] = self.request.GET.get("q", "")
+        context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
+        )
         context["active_menu"] = "deals:deal_list"
 
         current_view = self.request.GET.get("view", "list")
@@ -266,6 +278,9 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         )
         context["can_reassign_deal_list"] = can_reassign_deal_list(
             self.request.user, deal
+        )
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
         )
         from quotations.models import InvoiceStatus, QuotationStatus
         from quotations.permissions import can_view_deal_cost, is_document_admin
@@ -813,6 +828,9 @@ class DealReassignListView(LoginRequiredMixin, FormView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["deal"] = self.deal
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
+        )
         context["back"] = BackNavigator(self.request)
         context["fallback_detail_url"] = reverse(
             "deals:deal_detail", kwargs={"pk": self.deal.pk}
