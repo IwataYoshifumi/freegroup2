@@ -5,9 +5,13 @@ MailingConfigForm: シングルトン MailingConfig の編集フォーム。
 """
 
 from django import forms
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 
-from .models import Campaign, EmailTemplate, MailingConfig, MailingList
+from .models import Campaign, CampaignList, EmailTemplate, MailingConfig, MailingList
+from .services.permissions import (
+    editable_campaign_list_ids,
+    validate_editable_campaign_list,
+)
 
 
 class _AppInputMixin:
@@ -169,12 +173,13 @@ class CampaignForm(_AppInputMixin, forms.ModelForm):
     必須/任意制御のみ。
     """
 
-    CREATE_VISIBLE_FIELDS = ("name",)
+    CREATE_VISIBLE_FIELDS = ("name", "campaign_list")
 
     class Meta:
         model = Campaign
         fields = [
             "name",
+            "campaign_list",
             "mailing_list",
             "sender_mode",
             "sender_email",
@@ -184,6 +189,7 @@ class CampaignForm(_AppInputMixin, forms.ModelForm):
         ]
         labels = {
             "name": "キャンペーン名",
+            "campaign_list": "キャンペーンリスト",
             "mailing_list": "宛先リスト",
             "sender_mode": "送信元方式",
             "sender_email": "差出人アドレス",
@@ -196,13 +202,33 @@ class CampaignForm(_AppInputMixin, forms.ModelForm):
             "scheduled_at": forms.DateTimeInput(attrs={"type": "datetime-local"}),
         }
 
-    def __init__(self, *args, is_create=False, **kwargs):
+    def __init__(self, *args, is_create=False, user=None, **kwargs):
+        self.is_create = is_create
+        self.user = user
         super().__init__(*args, **kwargs)
-        # 新規作成時はキャンペーン名のみ表示。残りは詳細→基本情報編集で埋める運用。
+        # 新規作成時はキャンペーン名とキャンペーンリストのみ表示。残りは詳細→基本情報編集で埋める運用。
         if is_create:
             for fname in list(self.fields.keys()):
                 if fname not in self.CREATE_VISIBLE_FIELDS:
                     del self.fields[fname]
+        else:
+            # 編集画面ではリストの付け替えを行わない（§4.10 / 5-3 で専用画面化）
+            self.fields.pop("campaign_list", None)
+
+        if "campaign_list" in self.fields:
+            qs = CampaignList.objects.filter(
+                pk__in=editable_campaign_list_ids(user),
+                is_disabled=False,
+            ).order_by("name")
+            field = self.fields["campaign_list"]
+            field.queryset = qs
+            field.empty_label = "--- 選択してください ---"
+            field.required = True
+            field.error_messages["required"] = "キャンペーンリストを選択してください。"
+            self.has_editable_campaign_lists = qs.exists()
+        else:
+            self.has_editable_campaign_lists = True
+
         if "mailing_list" in self.fields:
             # アーカイブ済みリストは選択肢から除外。
             self.fields["mailing_list"].queryset = MailingList.objects.filter(
@@ -233,3 +259,75 @@ class CampaignForm(_AppInputMixin, forms.ModelForm):
             if fname in self.fields:
                 self.fields[fname].required = False
         self._apply_widget_classes()
+
+    def _post_clean(self):
+        # 新規作成フォームは owner / created_by をサービス層（create_campaign_with_template）
+        # で設定するため、ModelForm 自動の instance.full_clean 前に未設定なら skip にならないよう扱う
+        super()._post_clean()
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.is_create and "campaign_list" in self.fields:
+            cl = cleaned.get("campaign_list")
+            if cl is not None and self.user is not None:
+                try:
+                    validate_editable_campaign_list(self.user, cl, required=True)
+                except ValidationError as exc:
+                    for field, msgs in exc.message_dict.items():
+                        for msg in msgs:
+                            self.add_error(field, msg)
+                except PermissionDenied as exc:
+                    self.add_error("campaign_list", str(exc))
+        return cleaned
+
+
+class CampaignDuplicateForm(_AppInputMixin, forms.Form):
+    """キャンペーン複製時に名前とキャンペーンリストを選び直すフォーム（§4.13.3）。"""
+
+    name = forms.CharField(
+        label="キャンペーン名",
+        max_length=200,
+        required=True,
+        error_messages={"required": "キャンペーン名を入力してください。"},
+    )
+    campaign_list = forms.ModelChoiceField(
+        label="キャンペーンリスト",
+        queryset=CampaignList.objects.none(),
+        required=True,
+        empty_label="--- 選択してください ---",
+        error_messages={"required": "キャンペーンリストを選択してください。"},
+    )
+
+    def __init__(self, *args, user, original_campaign: Campaign, **kwargs):
+        self.user = user
+        self.original_campaign = original_campaign
+        super().__init__(*args, **kwargs)
+        qs = CampaignList.objects.filter(
+            pk__in=editable_campaign_list_ids(user),
+            is_disabled=False,
+        ).order_by("name")
+        self.fields["campaign_list"].queryset = qs
+        self.has_editable_campaign_lists = qs.exists()
+        if not self.is_bound:
+            self.initial.setdefault("name", f"{original_campaign.name} のコピー")
+            if (
+                original_campaign.campaign_list_id
+                and qs.filter(pk=original_campaign.campaign_list_id).exists()
+            ):
+                self.initial.setdefault(
+                    "campaign_list", original_campaign.campaign_list_id
+                )
+        self._apply_widget_classes()
+
+    def clean(self):
+        cleaned = super().clean()
+        cl = cleaned.get("campaign_list")
+        try:
+            validate_editable_campaign_list(self.user, cl, required=True)
+        except ValidationError as exc:
+            for field, msgs in exc.message_dict.items():
+                for msg in msgs:
+                    self.add_error(field, msg)
+        except PermissionDenied as exc:
+            self.add_error("campaign_list", str(exc))
+        return cleaned

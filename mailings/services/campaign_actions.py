@@ -20,10 +20,11 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from mailings.models import Campaign, EmailTemplate
+from mailings.services.permissions import validate_editable_campaign_list
 
 
 def create_campaign_with_template(form, user):
-    """新規 Campaign + 空 EmailTemplate を atomic 生成（(b) §5.1、仕様書 §4.3 rev17）。
+    """新規 Campaign + 空 EmailTemplate を atomic 生成（(b) §5.1、仕様書 §4.3 rev17 / §4.13.1）。
 
     [性質] 副作用あり（DB 書込：EmailTemplate + Campaign を 1 トランザクション内で作成）
     [入力] form: CampaignForm（is_valid() 済み、cleaned_data を使う）、user: CustomUser
@@ -32,6 +33,8 @@ def create_campaign_with_template(form, user):
     OneToOne 制約上、EmailTemplate を先に作って Campaign.template に紐付ける。
     両者を 1 atomic で囲むことで「Campaign は作られたのに template だけ無い」を構造的に防ぐ。
     """
+    campaign_list = form.cleaned_data.get("campaign_list")
+    validate_editable_campaign_list(user, campaign_list, required=True)
     with transaction.atomic():
         template = EmailTemplate.objects.create(
             name=form.cleaned_data["name"],
@@ -41,6 +44,8 @@ def create_campaign_with_template(form, user):
         )
         campaign = form.save(commit=False)
         campaign.template = template
+        campaign.campaign_list = campaign_list
+        campaign.owner = user
         campaign.created_by = user
         campaign.full_clean()
         campaign.save()
@@ -150,16 +155,17 @@ def run_test_send(campaign, recipient_email):
     _send_email_via_backend(ctx)
 
 
-def duplicate_campaign(original_campaign, user, new_name=None):
-    """Campaign + EmailTemplateを複製する。
+def duplicate_campaign(original_campaign, user, new_name=None, campaign_list=None):
+    """Campaign + EmailTemplateを複製する（§4.13.3）。
 
     [性質] 副作用あり（DB書込：新規Campaign・EmailTemplate作成）
     [入力] original_campaign: Campaign, user: User,
-           new_name: str | None
+           new_name: str | None, campaign_list: CampaignList | None
     [出力] 新規作成されたCampaign
     """
+    validate_editable_campaign_list(user, campaign_list, required=True)
     with transaction.atomic():
-        name = new_name or f"{original_campaign.name} のコピー"
+        name = (new_name or "").strip() or f"{original_campaign.name} のコピー"
         orig_tpl = original_campaign.template
         new_template = EmailTemplate.objects.create(
             name=name,
@@ -172,12 +178,14 @@ def duplicate_campaign(original_campaign, user, new_name=None):
         new_campaign = Campaign(
             name=name,
             template=new_template,
+            campaign_list=campaign_list,
             mailing_list=original_campaign.mailing_list,
             sender_mode=original_campaign.sender_mode,
             sender_email=original_campaign.sender_email,
             sender_name=original_campaign.sender_name,
             apply_unsubscribe_filter=original_campaign.apply_unsubscribe_filter,
             status=Campaign.Status.DRAFT,
+            owner=user,
             created_by=user,
         )
         new_campaign.full_clean()

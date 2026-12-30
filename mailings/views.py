@@ -3759,21 +3759,32 @@ class CampaignCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
     form_class = CampaignForm
     template_name = "mailings/campaign_form.html"
     permission_required = "mailings.add_campaign"
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        # 新規作成画面は name のみ表示する（CampaignForm 側の出し分け）。
+        # 新規作成画面は name と campaign_list を表示する（CampaignForm 側の出し分け）。
         kwargs["is_create"] = True
+        kwargs["user"] = self.request.user
         return kwargs
 
     def form_valid(self, form):
         from .services.campaign_actions import create_campaign_with_template
 
-        from django.core.exceptions import ValidationError
+        from django.core.exceptions import PermissionDenied, ValidationError
 
         try:
             campaign = create_campaign_with_template(form, self.request.user)
         except ValidationError as e:
-            form.add_error(None, e)
+            if hasattr(e, "message_dict"):
+                for field, msgs in e.message_dict.items():
+                    target_field = field if field in form.fields else None
+                    for msg in msgs:
+                        form.add_error(target_field, msg)
+            else:
+                form.add_error(None, e)
+            return self.form_invalid(form)
+        except PermissionDenied as e:
+            form.add_error(None, str(e) or "この操作を行う権限がありません。")
             return self.form_invalid(form)
         # 作成後の詳細でも「戻る」が出るよう back スタックを引き継いでリダイレクトする
         # （一覧→新規作成→作成→詳細 の一連で戻り導線を切らさない、HIG 3.2）。
@@ -3815,7 +3826,7 @@ class CampaignDetailView(
     def get_queryset(self):
         # アーカイブ済み Campaign も詳細閲覧は許可する（閲覧専用画面として表示）
         return Campaign.objects.select_related(
-            "template", "mailing_list", "created_by"
+            "template", "mailing_list", "campaign_list", "owner", "created_by"
         )
 
     def get_context_data(self, **kwargs):
@@ -4145,23 +4156,75 @@ class CampaignTestSendView(_CampaignActionBaseView):
 
 
 class CampaignDuplicateView(LoginRequiredMixin, PermissionRequiredMixin, View):
-    """Campaign 複製（下書きとして新規複製）。POST 専用。
+    """Campaign 複製（下書きとして新規複製、キャンペーンリストを選び直す・§4.13.3）。
 
     認可：mailings.add_campaign
     """
 
     permission_required = "mailings.add_campaign"
+    template_name = "mailings/campaign_duplicate.html"
+
+    def _render_form(self, request, campaign, form):
+        return render(
+            request,
+            self.template_name,
+            {
+                "original_campaign": campaign,
+                "form": form,
+                "back": BackNavigator(request),
+                "active_app": "mailings",
+                "active_menu": "mailings:campaign_list",
+            },
+        )
+
+    def get(self, request, pk):
+        from .forms import CampaignDuplicateForm
+
+        campaign = get_object_or_404(
+            Campaign.objects.select_related("campaign_list"), pk=pk
+        )
+        form = CampaignDuplicateForm(user=request.user, original_campaign=campaign)
+        return self._render_form(request, campaign, form)
 
     def post(self, request, pk):
         from django.contrib import messages
+        from django.core.exceptions import PermissionDenied, ValidationError
+        from .forms import CampaignDuplicateForm
         from .services.campaign_actions import duplicate_campaign
 
-        campaign = get_object_or_404(Campaign, pk=pk)
-        new_campaign = duplicate_campaign(campaign, request.user)
-        messages.success(request, f"キャンペーン「{new_campaign.name}」を複製しました。")
-        back = BackNavigator(request)
-        list_url = reverse("mailings:campaign_list")
-        return redirect(back.append_url(list_url))
+        campaign = get_object_or_404(
+            Campaign.objects.select_related("campaign_list", "template"), pk=pk
+        )
+        form = CampaignDuplicateForm(
+            request.POST, user=request.user, original_campaign=campaign
+        )
+        if form.is_valid():
+            try:
+                new_campaign = duplicate_campaign(
+                    campaign,
+                    request.user,
+                    new_name=form.cleaned_data["name"],
+                    campaign_list=form.cleaned_data["campaign_list"],
+                )
+            except ValidationError as exc:
+                if hasattr(exc, "message_dict"):
+                    for field, msgs in exc.message_dict.items():
+                        target = field if field in form.fields else None
+                        for msg in msgs:
+                            form.add_error(target, msg)
+                else:
+                    form.add_error(None, exc)
+            except PermissionDenied as exc:
+                form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+            else:
+                messages.success(
+                    request, f"キャンペーン「{new_campaign.name}」を複製しました。"
+                )
+                back = BackNavigator(request)
+                list_url = reverse("mailings:campaign_list")
+                return redirect(back.append_url(list_url))
+
+        return self._render_form(request, campaign, form)
 
 
 # ======================================================================

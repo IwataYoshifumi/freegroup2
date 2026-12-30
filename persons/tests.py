@@ -11,7 +11,7 @@ from config.constants import DuplicateMergeReason
 from contacts.models import Contact, ContactSns
 from duplicates.models import PersonMergeLog
 from persons.models import Person
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_test_activity, create_test_deal, create_test_person
 
 
 User = get_user_model()
@@ -2018,7 +2018,7 @@ class PersonDetailActionButtonsTests(TestCase):
         )
 
         # 関連活動
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             deal=self.deal1,
             activity_type=ActivityType.VISIT,
             occurred_at=timezone.now(),

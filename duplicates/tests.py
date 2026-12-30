@@ -26,7 +26,7 @@ from duplicates.services.duplicate_score import (
     get_matched_fields,
 )
 from persons.models import Person
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_test_activity, create_test_deal, create_test_person
 
 
 User = get_user_model()
@@ -2891,7 +2891,7 @@ class PersonMergeLogDetailViewTests(_PersonMergeLogViewTestBase):
             previous_person=self.merged,
             role=PersonRole.TECHNICAL,
         )
-        act = Activity.objects.create(
+        act = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -3028,7 +3028,7 @@ class PersonMergeLogConfirmUndoViewTests(_PersonMergeLogViewTestBase):
             previous_person=self.merged,
             role=PersonRole.CONTACT_WINDOW,
         )
-        act = Activity.objects.create(
+        act = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -3152,7 +3152,7 @@ class PersonMergeLogDetailUndoLinkTests(_PersonMergeLogViewTestBase):
             previous_person=self.merged,
             role=PersonRole.TECHNICAL,
         )
-        act = Activity.objects.create(
+        act = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -3355,7 +3355,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         )
 
         # 活動1: A（ATTENDEE, ""）と B（DECISION_MAKER, "重要決裁"）が両方存在（アーカイブ済み）
-        act_both = Activity.objects.create(
+        act_both = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -3489,7 +3489,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
             deal=deal, person=x, role=PersonRole.ATTENDEE
         )
 
-        act = Activity.objects.create(
+        act = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.PHONE,
             user=self.user,

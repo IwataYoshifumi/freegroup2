@@ -210,7 +210,7 @@ class AttachmentMigration0002Tests(TransactionTestCase):
             old_acl = OldAccessList.objects.create(name="att_mig_acl", created_by=old_u)
             old_dl = OldDealList.objects.create(name="att_mig_dl", access_list=old_acl, created_by=old_u)
             d = OldDeal.objects.create(name="既存案件", deal_list=old_dl)
-            act = OldActivity.objects.create(activity_type="phone", occurred_at=timezone.now())
+            act = OldActivity.objects.create(deal=d, owner=old_u, activity_type="phone", occurred_at=timezone.now())
             att_d = OldAttachment.objects.create(deal_id=d.id, file="dummy_d.txt", original_filename="d.txt")
             att_a = OldAttachment.objects.create(activity_id=act.id, file="dummy_a.txt", original_filename="a.txt")
 

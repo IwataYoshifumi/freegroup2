@@ -4,18 +4,26 @@
 {% block title %}{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動報告の作成 (1/4) 基本情報 — FreeGroup2{% else %}活動報告の編集 — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
-  <div class="app-page-header" style="max-width: 840px; margin-left: 0; margin-right: auto; margin-bottom: 16px;">
+  <div class="app-page-header" style="max-width: 800px; margin-left: 0; margin-right: auto; margin-bottom: 12px;">
     <div>
       <h1>{% if is_create or request.GET.wizard == "1" or not form.instance.pk %}活動報告の作成 (1/4) 基本情報{% else %}活動報告の編集{% endif %}</h1>
     </div>
-    <div class="app-action-area">
-      {% back_all_link back %}
-      {% back_link back %}
+    <div class="app-page-header__actions">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% elif form.instance.pk %}
+        {% url 'activities:activity_detail' pk=form.instance.pk as back_detail_url %}
+        <a href="{{ back_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% else %}
+        {% url 'activities:activity_list' as back_list_url %}
+        <a href="{{ back_list_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
     </div>
   </div>
 
   {% if is_create or request.GET.wizard == "1" or not form.instance.pk %}
-    <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; max-width:840px; margin-left:0; margin-right:auto; flex-wrap:wrap;">
+    <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:16px; max-width:800px; margin-left:0; margin-right:auto; flex-wrap:wrap;">
       <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">1. 基本情報</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
       <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">2. 相手方関係者</span>
@@ -26,7 +34,7 @@
     </div>
   {% endif %}
 
-  <section class="app-card" style="max-width: 840px; margin-left: 0; margin-right: auto;">
+  <section class="app-card" style="max-width: 800px; margin-left: 0; margin-right: auto;">
     <form method="post" novalidate>
       {% csrf_token %}
       {% hidden_back_field back %}
@@ -39,7 +47,7 @@
       {% endif %}
 
       {% if selected_company or selected_person %}
-        <div class="app-alert app-alert--info" style="margin-bottom:16px; display:flex; gap:16px; flex-wrap:wrap; font-size:13px;">
+        <div class="app-alert app-alert--info" style="margin-bottom:16px; display:flex; gap:16px; flex-wrap:wrap;">
           {% if selected_company %}
             <div><strong>対象会社:</strong> {{ selected_company.organization }}</div>
           {% endif %}
@@ -49,109 +57,160 @@
         </div>
       {% endif %}
 
+      {% if not form.has_editable_activity_lists %}
+        <div class="app-alert app-alert--warning" role="alert" style="margin-bottom:16px;">
+          選択可能な活動リストがありません。関連案件または関連キャンペーンを選ぶか、管理者に編集できる活動リストの権限付与を依頼してください。
+        </div>
+      {% endif %}
+
       {% if form.non_field_errors %}
         <div class="app-alert app-alert--danger" style="margin-bottom:16px;">
           {{ form.non_field_errors }}
         </div>
       {% endif %}
 
-      <div class="app-form-grid app-form-grid-edit">
-        {# タイトル（件名）: 1行・全幅 #}
-        <div class="app-form__group app-form__group--full">
-          <label class="app-form__label" for="{{ form.title.id_for_label }}">
-            {{ form.title.label }}{% if form.title.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
+      {# タイトル #}
+      <div class="app-hform__row">
+        <label class="app-hform__label" for="{{ form.title.id_for_label }}">
+          {{ form.title.label }}{% if form.title.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
+        </label>
+        <div class="app-hform__control">
           {{ form.title }}
-          {% if form.title.errors %}<div class="app-form__error">{{ form.title.errors }}</div>{% endif %}
-        </div>
-
-        {# 場所・会議URL: 1行・全幅 #}
-        <div class="app-form__group app-form__group--full">
-          <label class="app-form__label" for="{{ form.place.id_for_label }}">
-            {{ form.place.label }}{% if form.place.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
-          {{ form.place }}
-          {% if form.place.errors %}<div class="app-form__error">{{ form.place.errors }}</div>{% endif %}
-        </div>
-
-        {# 活動日時 & 実施者 #}
-        <div class="app-form__group">
-          <label class="app-form__label" for="{{ form.occurred_at.id_for_label }}">
-            {{ form.occurred_at.label }}{% if form.occurred_at.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            {{ form.occurred_at }}
-            <button type="button" class="app-btn app-btn--secondary app-btn--sm" id="btn-occurred-at-ok" onclick="var el = document.getElementById('{{ form.occurred_at.id_for_label }}'); if(el) el.blur();">OK</button>
-          </div>
-          <div style="display: flex; gap: 6px; margin-top: 6px;">
-            <button type="button" class="app-btn app-btn--secondary app-btn--sm" id="btn-occurred-at-today" style="font-size: 12px; padding: 2px 10px;">今日</button>
-            <button type="button" class="app-btn app-btn--secondary app-btn--sm" id="btn-occurred-at-yesterday" style="font-size: 12px; padding: 2px 10px;">昨日</button>
-          </div>
-          {% if form.occurred_at.errors %}<div class="app-form__error">{{ form.occurred_at.errors }}</div>{% endif %}
-        </div>
-        <div class="app-form__group">
-          <label class="app-form__label">実施者</label>
-          <div style="display:flex; align-items:center; height:38px;">
-            {% if is_create %}
-              <span class="app-status-badge" style="font-size:13px; font-weight:600; padding:6px 12px; background:var(--app-bg-subtle, #f1f5f9); color:var(--app-text, #334155); border:1px solid var(--app-border, #e2e8f0);">
-                {{ request.user.display_name|default:request.user.username }}
-              </span>
-            {% else %}
-              <span class="app-status-badge" style="font-size:13px; font-weight:600; padding:6px 12px; background:var(--app-bg-subtle, #f1f5f9); color:var(--app-text, #334155); border:1px solid var(--app-border, #e2e8f0);">
-                {{ form.instance.user.display_name|default:form.instance.user.username|default:"-" }}
-              </span>
-            {% endif %}
-          </div>
-        </div>
-
-        {# 活動種別 & 受発信種別 #}
-        <div class="app-form__group">
-          <label class="app-form__label" for="{{ form.activity_type.id_for_label }}">
-            {{ form.activity_type.label }}{% if form.activity_type.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
-          {{ form.activity_type }}
-          {% if form.activity_type.errors %}<div class="app-form__error">{{ form.activity_type.errors }}</div>{% endif %}
-        </div>
-        <div class="app-form__group">
-          <label class="app-form__label" for="{{ form.direction.id_for_label }}">
-            {{ form.direction.label }}{% if form.direction.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
-          {{ form.direction }}
-          {% if form.direction.errors %}<div class="app-form__error">{{ form.direction.errors }}</div>{% endif %}
-        </div>
-
-        {# 関連案件 & 関連キャンペーン #}
-        <div class="app-form__group">
-          <label class="app-form__label" for="{{ form.deal.id_for_label }}">
-            {{ form.deal.label }}{% if form.deal.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
-          {{ form.deal }}
-          {% if form.deal.errors %}<div class="app-form__error">{{ form.deal.errors }}</div>{% endif %}
-        </div>
-        <div class="app-form__group">
-          <label class="app-form__label" for="{{ form.campaign.id_for_label }}">
-            {{ form.campaign.label }}{% if form.campaign.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
-          {{ form.campaign }}
-          {% if form.campaign.errors %}<div class="app-form__error">{{ form.campaign.errors }}</div>{% endif %}
-        </div>
-
-        {# 活動内容メモ: 1行・全幅 #}
-        <div class="app-form__group app-form__group--full">
-          <label class="app-form__label" for="{{ form.memo.id_for_label }}">
-            {{ form.memo.label }}{% if form.memo.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
-          {{ form.memo }}
-          {% if form.memo.errors %}<div class="app-form__error">{{ form.memo.errors }}</div>{% endif %}
+          {% if form.title.errors %}<div class="app-field__error" style="color:#dc2626; margin-top:4px;">{{ form.title.errors }}</div>{% endif %}
         </div>
       </div>
 
-      <div class="app-action-area" style="margin-top:24px;">
-        {% back_all_link back %}
-        {% back_link back %}
-        <button type="submit" class="app-btn {% if is_create or is_wizard or request.GET.wizard == "1" or not form.instance.pk %}app-btn--primary{% else %}app-btn--success{% endif %}">
-          {% if is_create or is_wizard or request.GET.wizard == "1" or not form.instance.pk %}次へ{% else %}保存する{% endif %}
-        </button>
+      {# 場所・会議URL #}
+      <div class="app-hform__row">
+        <label class="app-hform__label" for="{{ form.place.id_for_label }}">
+          {{ form.place.label }}{% if form.place.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
+        </label>
+        <div class="app-hform__control">
+          {{ form.place }}
+          {% if form.place.errors %}<div class="app-field__error" style="color:#dc2626; margin-top:4px;">{{ form.place.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      {# 活動日時 #}
+      <div class="app-hform__row app-hform__row--top">
+        <label class="app-hform__label" for="{{ form.occurred_at.id_for_label }}">
+          {{ form.occurred_at.label }}{% if form.occurred_at.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
+        </label>
+        <div class="app-hform__control">
+          <div style="display:flex; gap:8px; align-items:center;">
+            {{ form.occurred_at }}
+            <button type="button" class="app-btn app-btn--secondary app-btn--sm" id="btn-occurred-at-ok" onclick="var el = document.getElementById('{{ form.occurred_at.id_for_label }}'); if(el) el.blur();">OK</button>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:6px;">
+            <button type="button" class="app-btn app-btn--secondary app-btn--sm" id="btn-occurred-at-today" style="padding:2px 10px;">今日</button>
+            <button type="button" class="app-btn app-btn--secondary app-btn--sm" id="btn-occurred-at-yesterday" style="padding:2px 10px;">昨日</button>
+          </div>
+          {% if form.occurred_at.errors %}<div class="app-field__error" style="color:#dc2626; margin-top:4px;">{{ form.occurred_at.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      {# 実施者 #}
+      <div class="app-hform__row">
+        <span class="app-hform__label">実施者</span>
+        <div class="app-hform__control">
+          {% if is_create %}
+            <span class="app-status-badge" style="font-weight:600; padding:6px 12px; background:var(--app-bg-subtle, #f1f5f9); color:var(--app-text, #334155); border:1px solid var(--app-border, #e2e8f0);">
+              {{ request.user.display_name|default:request.user.username }}
+            </span>
+          {% else %}
+            <span class="app-status-badge" style="font-weight:600; padding:6px 12px; background:var(--app-bg-subtle, #f1f5f9); color:var(--app-text, #334155); border:1px solid var(--app-border, #e2e8f0);">
+              {{ form.instance.user.display_name|default:form.instance.user.username|default:"-" }}
+            </span>
+          {% endif %}
+        </div>
+      </div>
+
+      {# 活動種別 #}
+      <div class="app-hform__row">
+        <label class="app-hform__label" for="{{ form.activity_type.id_for_label }}">
+          {{ form.activity_type.label }}{% if form.activity_type.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
+        </label>
+        <div class="app-hform__control">
+          {{ form.activity_type }}
+          {% if form.activity_type.errors %}<div class="app-field__error" style="color:#dc2626; margin-top:4px;">{{ form.activity_type.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      {# 受発信種別 #}
+      <div class="app-hform__row">
+        <label class="app-hform__label" for="{{ form.direction.id_for_label }}">
+          {{ form.direction.label }}{% if form.direction.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
+        </label>
+        <div class="app-hform__control">
+          {{ form.direction }}
+          {% if form.direction.errors %}<div class="app-field__error" style="color:#dc2626; margin-top:4px;">{{ form.direction.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      {# 関連案件 #}
+      <div class="app-hform__row">
+        <label class="app-hform__label" for="{{ form.deal.id_for_label }}">
+          {{ form.deal.label }}{% if form.deal.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
+        </label>
+        <div class="app-hform__control">
+          {{ form.deal }}
+          {% if form.deal.errors %}<div class="app-field__error" style="color:#dc2626; margin-top:4px;">{{ form.deal.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      {# 関連キャンペーン #}
+      <div class="app-hform__row">
+        <label class="app-hform__label" for="{{ form.campaign.id_for_label }}">
+          {{ form.campaign.label }}{% if form.campaign.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
+        </label>
+        <div class="app-hform__control">
+          {{ form.campaign }}
+          {% if form.campaign.errors %}<div class="app-field__error" style="color:#dc2626; margin-top:4px;">{{ form.campaign.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      {# 活動リスト（関連案件・関連キャンペーンが両方空のとき必須） #}
+      <div class="app-hform__row" id="activity-list-row">
+        <label class="app-hform__label" for="{{ form.activity_list.id_for_label }}">
+          {{ form.activity_list.label }} <span id="activity-list-required-mark" style="color:var(--app-color-danger, #ef4444);">*</span>
+        </label>
+        <div class="app-hform__control">
+          <div id="activity-list-select-wrap">
+            {{ form.activity_list }}
+          </div>
+          <div id="activity-list-linked-note" style="display:none; padding:6px 10px; background:#f8fafc; border:1px solid var(--app-border, #e2e8f0); border-radius:6px; color:var(--app-muted, #64748b);">
+            関連案件または関連キャンペーンに連動します
+          </div>
+          {% if form.activity_list.errors %}<div class="app-field__error" style="color:#dc2626; margin-top:4px;">{{ form.activity_list.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      {# 活動内容メモ #}
+      <div class="app-hform__row app-hform__row--top">
+        <label class="app-hform__label" for="{{ form.memo.id_for_label }}">
+          {{ form.memo.label }}{% if form.memo.field.required %} <span style="color:var(--app-color-danger, #ef4444);">*</span>{% endif %}
+        </label>
+        <div class="app-hform__control">
+          {{ form.memo }}
+          {% if form.memo.errors %}<div class="app-field__error" style="color:#dc2626; margin-top:4px;">{{ form.memo.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top:20px;">
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_link back %}
+          {% elif form.instance.pk %}
+            {% url 'activities:activity_detail' pk=form.instance.pk as back_detail_url %}
+            <a href="{{ back_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+          {% else %}
+            {% url 'activities:activity_list' as back_list_url %}
+            <a href="{{ back_list_url }}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+          <button type="submit" class="app-btn {% if is_create or is_wizard or request.GET.wizard == "1" or not form.instance.pk %}app-btn--primary{% else %}app-btn--success{% endif %}">
+            {% if is_create or is_wizard or request.GET.wizard == "1" or not form.instance.pk %}次へ{% else %}保存する{% endif %}
+          </button>
+        </div>
       </div>
     </form>
   </section>
@@ -187,6 +246,25 @@
           setActivityDate(d);
         });
       }
+
+      var dealSelect = document.getElementById('{{ form.deal.id_for_label }}');
+      var campaignSelect = document.getElementById('{{ form.campaign.id_for_label }}');
+      var alSelect = document.getElementById('{{ form.activity_list.id_for_label }}');
+      var alWrap = document.getElementById('activity-list-select-wrap');
+      var alNote = document.getElementById('activity-list-linked-note');
+      var alReq = document.getElementById('activity-list-required-mark');
+      function syncActivityListState() {
+        var hasTarget = Boolean((dealSelect && dealSelect.value) || (campaignSelect && campaignSelect.value));
+        if (alWrap) alWrap.style.display = hasTarget ? 'none' : '';
+        if (alNote) alNote.style.display = hasTarget ? '' : 'none';
+        if (alReq) alReq.style.display = hasTarget ? 'none' : '';
+        if (alSelect && hasTarget) {
+          alSelect.value = '';
+        }
+      }
+      if (dealSelect) dealSelect.addEventListener('change', syncActivityListState);
+      if (campaignSelect) campaignSelect.addEventListener('change', syncActivityListState);
+      syncActivityListState();
     })();
   </script>
 {% endblock %}

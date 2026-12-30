@@ -484,13 +484,17 @@ def backfill_default_entity_list(
     model_name: str,
     fk_field: str,
     list_key: str,
+    extra_filters: dict | None = None,
 ) -> None:
     """データマイグレーション共通処理：未設定レコードがあればデフォルトリストを作成・設定する（§9.1 / §9.2）。"""
     from permissions.services import AccessListService
 
     spec = LIST_SPEC_BY_KEY[list_key]
     target_model = apps.get_model(app_label, model_name)
-    null_qs = target_model.objects.filter(**{f"{fk_field}__isnull": True})
+    filters = {f"{fk_field}__isnull": True}
+    if extra_filters:
+        filters.update(extra_filters)
+    null_qs = target_model.objects.filter(**filters)
     if not null_qs.exists():
         # データのない（または移行済み）DB では何もせず正常終了
         return
@@ -525,3 +529,64 @@ def resolve_default_person_list(*, operator=None):
         return default_pl
     result = AccessListService.setup_initial_acls(superuser=operator)
     return result.default_lists["person_list"]["object"]
+
+
+def _is_active_authenticated(user) -> bool:
+    return bool(
+        user
+        and getattr(user, "is_authenticated", False)
+        and getattr(user, "is_active", False)
+    )
+
+
+def accessible_entity_list_ids(list_model, user):
+    """閲覧可能なリストの ID 集合（values_list QuerySet、無効含む、スーパーユーザー全件・§4.10 / §6.2）。"""
+    if not _is_active_authenticated(user):
+        return list_model.objects.none().values_list("id", flat=True)
+    if getattr(user, "is_superuser", False):
+        return list_model.objects.values_list("id", flat=True)
+    return (
+        list_model.objects.filter(access_list__user_roles__user_id=user.pk)
+        .distinct()
+        .values_list("id", flat=True)
+    )
+
+
+def editable_entity_list_ids(list_model, user):
+    """編集者以上の有効なリストの ID 集合（無効除外、スーパーユーザーは有効全件・§4.10 / §6.2）。"""
+    from permissions.models import AclRole
+
+    active = list_model.objects.filter(is_disabled=False)
+    if not _is_active_authenticated(user):
+        return list_model.objects.none().values_list("id", flat=True)
+    if getattr(user, "is_superuser", False):
+        return active.values_list("id", flat=True)
+    return (
+        active.filter(
+            access_list__user_roles__user_id=user.pk,
+            access_list__user_roles__role__in=[AclRole.EDITOR, AclRole.ADMIN],
+        )
+        .distinct()
+        .values_list("id", flat=True)
+    )
+
+
+def validate_editable_entity_list(
+    list_model,
+    user,
+    list_obj,
+    *,
+    field_name: str,
+    label: str,
+    required: bool = False,
+):
+    """対象リストが有効かつ user に編集権限があることを検証する（§4.10 / §4.13）。"""
+    if list_obj is None:
+        if required:
+            raise ValidationError({field_name: f"{label}を選択してください。"})
+        return None
+    if list_obj.is_disabled:
+        raise ValidationError({field_name: f"無効化された{label}は選択できません。"})
+    if not editable_entity_list_ids(list_model, user).filter(pk=list_obj.pk).exists():
+        raise PermissionDenied(f"選択した{label}に編集権限がありません。")
+    return list_obj

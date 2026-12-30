@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from django.utils import timezone
+
 from accounts.models import CustomUser
+from activities.models import Activity, ActivityList
 from deals.models import Deal, DealList
+from mailings.models import Campaign, CampaignList, EmailTemplate
 from permissions.models import AccessList, AclPermissionLevel
 from permissions.services import AccessListService
 from persons.models import Person, PersonList
@@ -266,3 +270,131 @@ def create_test_invoice(**kwargs) -> Invoice:
     ):
         kwargs["quotation_list"] = get_or_create_test_quotation_list()
     return Invoice.objects.create(**kwargs)
+
+
+def get_or_create_test_campaign_list(
+    *,
+    name: str = "テストキャンペーンリスト",
+    created_by: CustomUser | None = None,
+    access_list: AccessList | None = None,
+    edit_scope: str = CampaignList.EditScope.ALL_EDITORS,
+    is_disabled: bool = False,
+) -> CampaignList:
+    """テスト用の CampaignList を取得または作成する（既存のテストリストがあれば再利用・既定は全員編集可）。"""
+    existing = CampaignList.objects.filter(name=name).first()
+    if existing is not None:
+        return existing
+    owner = created_by or _get_or_create_helper_admin()
+    acl = access_list or get_or_create_test_acl(created_by=owner)
+    return CampaignList.objects.create(
+        name=name,
+        access_list=acl,
+        edit_scope=edit_scope,
+        is_disabled=is_disabled,
+        is_default=False,
+        created_by=owner,
+    )
+
+
+def create_restricted_campaign_list(
+    owner: CustomUser,
+    *,
+    name: str | None = None,
+    edit_scope: str = CampaignList.EditScope.ALL_EDITORS,
+    extra_viewers: tuple[CustomUser, ...] | list[CustomUser] = (),
+) -> CampaignList:
+    """指定ユーザーのみが ACL 上アクセス可能な限定 CampaignList を作成する。"""
+    acl = create_restricted_acl(owner, extra_viewers=extra_viewers)
+    return CampaignList.objects.create(
+        name=name or f"限定キャンペーンリスト_{owner.username}_{CampaignList.objects.count() + 1}",
+        access_list=acl,
+        edit_scope=edit_scope,
+        is_disabled=False,
+        is_default=False,
+        created_by=owner,
+    )
+
+
+def create_test_campaign(**kwargs) -> Campaign:
+    """owner・campaign_list・template 未指定時にテスト用値を補完して Campaign を作成する。"""
+    if "created_by" not in kwargs and "created_by_id" not in kwargs:
+        kwargs["created_by"] = kwargs.get("owner") or _get_or_create_helper_admin()
+    if "owner" not in kwargs and "owner_id" not in kwargs:
+        kwargs["owner"] = kwargs["created_by"]
+    if "campaign_list" not in kwargs and "campaign_list_id" not in kwargs:
+        kwargs["campaign_list"] = get_or_create_test_campaign_list()
+    if "template" not in kwargs and "template_id" not in kwargs:
+        kwargs["template"] = EmailTemplate.objects.create(
+            name=kwargs.get("name", "テストテンプレ"),
+            subject="件名",
+            body="本文",
+            created_by=kwargs["created_by"],
+        )
+    return Campaign.objects.create(**kwargs)
+
+
+def get_or_create_test_activity_list(
+    *,
+    name: str = "テスト活動リスト",
+    created_by: CustomUser | None = None,
+    access_list: AccessList | None = None,
+    edit_scope: str = ActivityList.EditScope.ALL_EDITORS,
+    is_disabled: bool = False,
+) -> ActivityList:
+    """テスト用の ActivityList を取得または作成する（既存のテストリストがあれば再利用・既定は全員編集可）。"""
+    existing = ActivityList.objects.filter(name=name).first()
+    if existing is not None:
+        return existing
+    owner = created_by or _get_or_create_helper_admin()
+    acl = access_list or get_or_create_test_acl(created_by=owner)
+    return ActivityList.objects.create(
+        name=name,
+        access_list=acl,
+        edit_scope=edit_scope,
+        is_disabled=is_disabled,
+        is_default=False,
+        created_by=owner,
+    )
+
+
+def create_restricted_activity_list(
+    owner: CustomUser,
+    *,
+    name: str | None = None,
+    edit_scope: str = ActivityList.EditScope.ALL_EDITORS,
+    extra_viewers: tuple[CustomUser, ...] | list[CustomUser] = (),
+) -> ActivityList:
+    """指定ユーザーのみが ACL 上アクセス可能な限定 ActivityList を作成する。"""
+    acl = create_restricted_acl(owner, extra_viewers=extra_viewers)
+    return ActivityList.objects.create(
+        name=name or f"限定活動リスト_{owner.username}_{ActivityList.objects.count() + 1}",
+        access_list=acl,
+        edit_scope=edit_scope,
+        is_disabled=False,
+        is_default=False,
+        created_by=owner,
+    )
+
+
+def create_test_activity(**kwargs) -> Activity:
+    """owner・activity_list 未指定時にテスト用値を補完して Activity を作成する。"""
+    if "occurred_at" not in kwargs:
+        kwargs["occurred_at"] = timezone.now()
+    if "owner" not in kwargs and "owner_id" not in kwargs:
+        deal = kwargs.get("deal")
+        kwargs["owner"] = (
+            kwargs.get("created_by")
+            or kwargs.get("user")
+            or (deal.owner if deal is not None else None)
+            or _get_or_create_helper_admin()
+        )
+    if (
+        kwargs.get("deal") is None
+        and kwargs.get("deal_id") is None
+        and kwargs.get("campaign") is None
+        and kwargs.get("campaign_id") is None
+        and "activity_list" not in kwargs
+        and "activity_list_id" not in kwargs
+    ):
+        kwargs["activity_list"] = get_or_create_test_activity_list()
+    return Activity.objects.create(**kwargs)

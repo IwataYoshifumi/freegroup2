@@ -57,11 +57,8 @@
       </div>
       <div style="display:flex; align-items:center; gap:8px;">
         {% if not campaign.is_archived %}
-          <form method="post" action="{% url 'mailings:campaign_duplicate' pk=campaign.pk %}" style="margin:0;" onsubmit="return confirm('「{{ campaign.name }}」を複製します。よろしいですか？');">
-            {% csrf_token %}
-            {% hidden_back_field back %}
-            <button type="submit" class="app-icon-btn" style="color:var(--app-text);" title="複製" aria-label="複製"><i class="bi bi-copy"></i></button>
-          </form>
+          {% url 'mailings:campaign_duplicate' pk=campaign.pk as dup_url %}
+          <a href="{% append_back_url dup_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="複製" aria-label="複製"><i class="bi bi-copy"></i></a>
         {% endif %}
         {% if not campaign.is_archived and campaign.status != 'sending' %}
           <button type="button"
@@ -79,6 +76,10 @@
       <div class="app-detail-item">
         <span class="app-detail-label">配信件数</span>
         <span class="app-detail-value">{{ recipient_count }} 件</span>
+      </div>
+      <div class="app-detail-item">
+        <span class="app-detail-label">アクセス権</span>
+        <span class="app-detail-value">{{ campaign.access_right_display }}</span>
       </div>
       <div class="app-detail-item">
         <span class="app-detail-label">作成者 / 作成日時</span>

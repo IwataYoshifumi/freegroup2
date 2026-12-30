@@ -15,7 +15,7 @@ from companies.models import Company, CompanyDuplicateCandidate
 from companies.services import link_contact_to_company
 from contacts.models import Contact
 from persons.models import Person
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_test_activity, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -1106,7 +1106,7 @@ class CompanyDetailActionButtonsTests(TestCase):
             company=self.company,
             owner=self.user,
         )
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=deal,
             activity_type=ActivityType.VISIT,
             occurred_at=self.company.created_at,
@@ -1146,7 +1146,7 @@ class CompanyDetailActivityTitleTests(TestCase):
         )
         self.client.login(username="comp_act_user", password="password")
         self.company = Company.objects.create(organization="会社活動会社")
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             title="会社詳細表示用タイトル",
             occurred_at=self.company.created_at,
             activity_type=ActivityType.VISIT,

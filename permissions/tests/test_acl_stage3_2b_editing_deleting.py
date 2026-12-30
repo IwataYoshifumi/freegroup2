@@ -51,6 +51,7 @@ from permissions.services import AccessListService
 from permissions.test_helpers import (
     create_restricted_deal_list,
     create_restricted_person_list,
+    create_test_activity,
     create_test_deal,
     create_test_person,
 )
@@ -558,7 +559,7 @@ class AclStage32bEditingAndDeletingTests(TestCase):
         self.addCleanup(lambda: shutil.rmtree(tmp_dir, ignore_errors=True))
 
         with override_settings(PROTECTED_MEDIA_ROOT=tmp_dir):
-            act = Activity.objects.create(
+            act = create_test_activity(
                 deal=self.deal_all,
                 activity_type=ActivityType.EMAIL,
                 occurred_at=timezone.now(),

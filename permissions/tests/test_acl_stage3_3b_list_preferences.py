@@ -31,6 +31,7 @@ from permissions.services import AccessListService
 from permissions.test_helpers import (
     create_restricted_deal_list,
     create_restricted_person_list,
+    create_test_activity,
     create_test_deal,
 )
 from persons.models import Person, PersonList, PersonListPreference
@@ -235,14 +236,14 @@ class AclStage33bListPreferencesTests(TestCase):
         cls.deal_2.company = cls.company
         cls.deal_2.save(update_fields=["company"])
 
-        cls.act_1 = Activity.objects.create(
+        cls.act_1 = create_test_activity(
             title="活動_編集1案件連動",
             deal=cls.deal_1,
             activity_type=ActivityType.VISIT,
             occurred_at=timezone.now(),
             user=cls.user_a,
         )
-        cls.act_2 = Activity.objects.create(
+        cls.act_2 = create_test_activity(
             title="活動_編集2案件連動",
             deal=cls.deal_2,
             activity_type=ActivityType.VISIT,

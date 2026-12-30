@@ -54,6 +54,7 @@ from permissions.services import AccessListService
 from permissions.test_helpers import (
     create_restricted_deal_list,
     create_restricted_person_list,
+    create_test_activity,
     create_test_deal,
     create_test_person,
 )
@@ -363,14 +364,14 @@ class AclStage32aVisibilityTests(TestCase):
 
     def test_company_tags_duplicates_and_pickers_scoped(self):
         # 会社詳細の案件・コンタクト・活動絞り込み
-        act_b = Activity.objects.create(
+        act_b = create_test_activity(
             title="秘密活動B",
             deal=self.deal_b,
             activity_type=ActivityType.VISIT,
             occurred_at=timezone.now(),
             user=self.owner_b,
         )
-        act_a = Activity.objects.create(
+        act_a = create_test_activity(
             title="可視活動A",
             deal=self.deal_a,
             activity_type=ActivityType.VISIT,

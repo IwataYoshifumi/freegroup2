@@ -4,26 +4,42 @@
 {% block title %}{% if is_create %}キャンペーン新規作成{% else %}キャンペーン編集{% endif %} — FreeGroup2{% endblock %}
 
 {% block content %}
-  {# HIG v1.3 §2.1：外側のカード枠ごと中央寄せ。視覚的に揃えるためヘッダー・メッセージも同じ max-width に揃える。 #}
-  <div class="app-page-header" style="max-width: 720px; margin-left: 0; margin-right: auto;">
+  <div class="app-page-header" style="max-width: 800px; margin-left: 0; margin-right: auto; margin-bottom: 12px;">
     <div>
       <h1>{% if is_create %}キャンペーン新規作成{% else %}キャンペーン編集：{{ campaign.name }}{% endif %}</h1>
+    </div>
+    <div class="app-page-header__actions">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% elif not is_create and campaign %}
+        {% url 'mailings:campaign_detail' pk=campaign.pk as back_detail_url %}
+        <a href="{{ back_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% else %}
+        {% url 'mailings:campaign_list' as back_list_url %}
+        <a href="{{ back_list_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
     </div>
   </div>
 
   {% if messages %}
     {% for message in messages %}
-      <section class="app-card" style="max-width: 720px; margin-left: 0; margin-right: auto;">
+      <section class="app-card" style="max-width: 800px; margin-left: 0; margin-right: auto;">
         <div class="app-message">{{ message }}</div>
       </section>
     {% endfor %}
   {% endif %}
 
-  <section class="app-card" style="max-width: 720px; margin-left: 0; margin-right: auto;">
+  <section class="app-card" style="max-width: 800px; margin-left: 0; margin-right: auto;">
     {% if is_create %}
       <p class="app-muted" style="margin-bottom:12px;">
-        保存すると Campaign と空の EmailTemplate が同時に作成されます。件名・本文は詳細画面の「件名・本文を編集」から編集します。
+        保存するとキャンペーンと空のメールテンプレートが同時に作成されます。件名・本文は詳細画面の「件名・本文を編集」から編集します。
       </p>
+      {% if not form.has_editable_campaign_lists %}
+        <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+          選択可能なキャンペーンリストがありません。管理者に編集できるキャンペーンリストの権限付与を依頼してください。
+        </div>
+      {% endif %}
     {% endif %}
 
     <form method="post"
@@ -35,26 +51,47 @@
       {% hidden_back_field back %}
 
       {% if form.non_field_errors %}
-        <div class="app-message app-message--error">{{ form.non_field_errors }}</div>
+        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">{{ form.non_field_errors }}</div>
       {% endif %}
 
-      <div class="app-form-grid" style="grid-template-columns: 1fr;">
-        {% for field in form %}
-          <div class="app-form__group">
-            <label class="app-form__label" for="{{ field.id_for_label }}">
-              {{ field.label }}{% if field.help_text %}<span class="app-help-icon" data-tooltip="{{ field.help_text }}" tabindex="0">?</span>{% endif %}
+      {% for field in form %}
+        {% if field.name == "sender_mode" or field.name == "apply_unsubscribe_filter" %}
+          <div class="app-hform__row">
+            <label class="app-hform__label" for="{{ field.id_for_label }}">
+              {{ field.label }}{% if field.field.required %} <span style="color: var(--app-color-danger, #ef4444);">*</span>{% endif %}{% if field.help_text %}<span class="app-help-icon" data-tooltip="{{ field.help_text }}" tabindex="0">?</span>{% endif %}
             </label>
-            {{ field }}
-            {% if field.errors %}<div class="app-message app-message--error">{{ field.errors }}</div>{% endif %}
+            <div class="app-hform__control app-hform__radios">
+              {{ field }}
+              {% if field.errors %}<div class="app-field__error" style="color: #dc2626; margin-top: 4px;">{{ field.errors }}</div>{% endif %}
+            </div>
           </div>
-        {% endfor %}
-      </div>
+        {% else %}
+          <div class="app-hform__row">
+            <label class="app-hform__label" for="{{ field.id_for_label }}">
+              {{ field.label }}{% if field.field.required %} <span style="color: var(--app-color-danger, #ef4444);">*</span>{% endif %}{% if field.help_text %}<span class="app-help-icon" data-tooltip="{{ field.help_text }}" tabindex="0">?</span>{% endif %}
+            </label>
+            <div class="app-hform__control">
+              {{ field }}
+              {% if field.errors %}<div class="app-field__error" style="color: #dc2626; margin-top: 4px;">{{ field.errors }}</div>{% endif %}
+            </div>
+          </div>
+        {% endif %}
+      {% endfor %}
 
-      <div class="app-action-area" style="margin-top:24px;">
-        {% back_all_link back %}
-        {% back_link back %}
-        {# HIG v1.3 §3.6：新規作成=primary(青)、既存編集の保存=success(緑) #}
-        <button type="submit" class="app-btn {% if is_create %}app-btn--primary{% else %}app-btn--success{% endif %}">{% if is_create %}作成して詳細へ{% else %}保存して詳細へ{% endif %}</button>
+      <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top:20px;">
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_link back %}
+          {% elif not is_create and campaign %}
+            {% url 'mailings:campaign_detail' pk=campaign.pk as back_detail_url %}
+            <a href="{{ back_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+          {% else %}
+            {% url 'mailings:campaign_list' as back_list_url %}
+            <a href="{{ back_list_url }}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+          {# HIG v1.3 §3.6：新規作成=primary(青)、既存編集の保存=success(緑) #}
+          <button type="submit" class="app-btn {% if is_create %}app-btn--primary{% else %}app-btn--success{% endif %}" {% if is_create and not form.has_editable_campaign_lists %}disabled{% endif %}>{% if is_create %}作成して詳細へ{% else %}保存して詳細へ{% endif %}</button>
+        </div>
       </div>
     </form>
   </section>

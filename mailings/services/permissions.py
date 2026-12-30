@@ -10,6 +10,41 @@ Campaign の判定に従属）。
 """
 
 
+from mailings.models import CampaignList
+from permissions.list_services import (
+    accessible_entity_list_ids,
+    editable_entity_list_ids,
+    validate_editable_entity_list,
+)
+
+
+def accessible_campaign_list_ids(user):
+    """閲覧可能な CampaignList の ID 集合（values_list QuerySet、無効含む、スーパーユーザー全件・§4.13.1 / §6.2）。"""
+    return accessible_entity_list_ids(CampaignList, user)
+
+
+def editable_campaign_list_ids(user):
+    """編集者以上の有効な CampaignList の ID 集合（無効除外、スーパーユーザーは有効全件・§4.10 / §4.13.1）。"""
+    return editable_entity_list_ids(CampaignList, user)
+
+
+def validate_editable_campaign_list(
+    user,
+    campaign_list: CampaignList | None,
+    *,
+    required: bool = True,
+) -> CampaignList | None:
+    """キャンペーンリストが有効かつ user に編集権限があることを検証する（§4.13.1）。"""
+    return validate_editable_entity_list(
+        CampaignList,
+        user,
+        campaign_list,
+        field_name="campaign_list",
+        label="キャンペーンリスト",
+        required=required,
+    )
+
+
 def can_view_campaign(user, campaign):
     """単一 Campaign の所有者詳細判定の正本（rev20 §14.5.2）。
 

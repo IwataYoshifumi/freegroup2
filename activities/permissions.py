@@ -1,7 +1,39 @@
 from django.db import models
 
-from activities.models import Activity
+from activities.models import Activity, ActivityList
 from deals.permissions import can_view_deal
+from permissions.list_services import (
+    accessible_entity_list_ids,
+    editable_entity_list_ids,
+    validate_editable_entity_list,
+)
+
+
+def accessible_activity_list_ids(user):
+    """閲覧可能な ActivityList の ID 集合（values_list QuerySet、無効含む、スーパーユーザー全件・§4.13.2 / §6.2）。"""
+    return accessible_entity_list_ids(ActivityList, user)
+
+
+def editable_activity_list_ids(user):
+    """編集者以上の有効な ActivityList の ID 集合（無効除外、スーパーユーザーは有効全件・§4.10 / §4.13.2）。"""
+    return editable_entity_list_ids(ActivityList, user)
+
+
+def validate_editable_activity_list(
+    user,
+    activity_list: ActivityList | None,
+    *,
+    required: bool = False,
+) -> ActivityList | None:
+    """活動リストが有効かつ user に編集権限があることを検証する（§4.13.2）。"""
+    return validate_editable_entity_list(
+        ActivityList,
+        user,
+        activity_list,
+        field_name="activity_list",
+        label="活動リスト",
+        required=required,
+    )
 
 
 def can_view_activity(user, activity: Activity) -> bool:

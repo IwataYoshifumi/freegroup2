@@ -37,23 +37,37 @@ class Activity(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     deal = models.ForeignKey(
         "deals.Deal",
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name="activities",
     )
     campaign = models.ForeignKey(
         "mailings.Campaign",
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name="activities",
+    )
+    activity_list = models.ForeignKey(
+        "activities.ActivityList",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="activities",
+        verbose_name="活動リスト",
     )
     activity_type = models.CharField(max_length=30, choices=ActivityType.choices)
     direction = models.CharField(
         max_length=10, choices=Direction.choices, blank=True, default=""
     )
     occurred_at = models.DateTimeField()
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_activities",
+        verbose_name="担当者",
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -93,16 +107,57 @@ class Activity(models.Model):
                 ),
                 name="activity_at_most_one_target",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(deal__isnull=False)
+                    | models.Q(campaign__isnull=False)
+                    | models.Q(activity_list__isnull=False)
+                ),
+                name="activity_require_target_or_activity_list",
+            ),
         ]
         permissions = [
             ("view_all_activities", "Can view all activities"),
             ("edit_all_activities", "Can edit all activities"),
         ]
 
+    @property
+    def effective_access_list(self):
+        """この活動の実効 AccessList を返す（§4.13.2）。"""
+        if self.activity_list_id is not None:
+            return self.activity_list.access_list
+        if self.deal_id is not None and self.deal.deal_list_id is not None:
+            return self.deal.deal_list.access_list
+        if self.campaign_id is not None and self.campaign.campaign_list_id is not None:
+            return self.campaign.campaign_list.access_list
+        return None
+
+    @property
+    def access_right_display(self) -> str:
+        """詳細表示用のアクセス権表記を返す。"""
+        if self.activity_list_id is not None:
+            return self.activity_list.name
+        if self.deal_id is not None:
+            return "案件に連動"
+        if self.campaign_id is not None:
+            return "キャンペーンに連動"
+        return "-"
+
     def clean(self):
         super().clean()
+        errors = {}
         if self.occurred_at and self.occurred_at > timezone.now():
-            raise ValidationError({"occurred_at": "実施日時に未来の日時は指定できません。"})
+            errors["occurred_at"] = "実施日時に未来の日時は指定できません。"
+        if self.deal_id is not None and self.campaign_id is not None:
+            errors["campaign"] = "案件とキャンペーンは同時に設定できません。"
+        if (
+            self.deal_id is None
+            and self.campaign_id is None
+            and self.activity_list_id is None
+        ):
+            errors["activity_list"] = "案件もキャンペーンも指定しない場合は活動リストを選択してください。"
+        if errors:
+            raise ValidationError(errors)
 
     @property
     def grouped_activity_persons(self):

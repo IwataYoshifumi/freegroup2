@@ -1,13 +1,18 @@
 from django import forms
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Q
 from django.utils import timezone
 
-from activities.models import Activity, ActivityPerson, ActivityUser
+from activities.models import Activity, ActivityList, ActivityPerson, ActivityUser
+from activities.permissions import (
+    editable_activity_list_ids,
+    validate_editable_activity_list,
+)
 from persons.models import Person
 
 
 class ActivityForm(forms.ModelForm):
-    """活動記録フォーム（仕様書 v1.5 第3章）。"""
+    """活動記録フォーム（仕様書 v1.5 第3章 / §4.13.2）。"""
 
     class Meta:
         model = Activity
@@ -20,6 +25,7 @@ class ActivityForm(forms.ModelForm):
             "memo",
             "deal",
             "campaign",
+            "activity_list",
         ]
         labels = {
             "title": "タイトル",
@@ -30,6 +36,7 @@ class ActivityForm(forms.ModelForm):
             "memo": "活動内容メモ",
             "deal": "関連案件",
             "campaign": "関連キャンペーン",
+            "activity_list": "活動リスト",
         }
         widgets = {
             "title": forms.TextInput(attrs={"class": "app-input", "placeholder": "件名・タイトルを入力"}),
@@ -43,21 +50,55 @@ class ActivityForm(forms.ModelForm):
             "memo": forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 4, "placeholder": "活動内容・議事録等"}),
             "deal": forms.Select(attrs={"class": "app-select app-input"}),
             "campaign": forms.Select(attrs={"class": "app-select app-input"}),
+            "activity_list": forms.Select(attrs={"class": "app-select app-input"}),
         }
 
     def __init__(self, *args, company=None, user=None, **kwargs):
+        self.user = user
         super().__init__(*args, **kwargs)
+        self._initial_activity_list_id = (
+            self.instance.activity_list_id if self.instance.pk else None
+        )
         if not self.instance.pk and "occurred_at" not in self.initial:
             self.initial["occurred_at"] = timezone.localtime().strftime("%Y-%m-%dT%H:%M")
+
+        editable_qs = ActivityList.objects.filter(
+            pk__in=editable_activity_list_ids(user),
+            is_disabled=False,
+        )
+        self.has_editable_activity_lists = editable_qs.exists()
+        al_qs = editable_qs
+        if self.instance.pk and self.instance.activity_list_id:
+            al_qs = (
+                editable_qs
+                | ActivityList.objects.filter(pk=self.instance.activity_list_id)
+            ).distinct()
+        self.fields["activity_list"].queryset = al_qs.order_by("name")
+        self.fields["activity_list"].empty_label = "--- 選択してください ---"
+        self.fields["activity_list"].required = False
+
         if user is not None:
-            from django.db.models import Q
             from deals.permissions import visible_deals_for
+            from mailings.models import Campaign
+            from mailings.services.permissions import visible_campaigns_for
 
             visible_qs = visible_deals_for(user)
             deal_q = Q(pk__in=visible_qs.values("pk"))
             if self.instance.pk and self.instance.deal_id:
                 deal_q |= Q(pk=self.instance.deal_id)
             self.fields["deal"].queryset = self.fields["deal"].queryset.filter(deal_q)
+
+            if user.has_perm("mailings.view_campaign"):
+                camp_qs = visible_campaigns_for(
+                    user, Campaign.objects.filter(is_archived=False)
+                )
+            else:
+                camp_qs = Campaign.objects.none()
+            if self.instance.pk and self.instance.campaign_id:
+                camp_qs = (
+                    camp_qs | Campaign.objects.filter(pk=self.instance.campaign_id)
+                ).distinct()
+            self.fields["campaign"].queryset = camp_qs.order_by("-created_at")
         if company:
             qs = self.fields["deal"].queryset.filter(company=company, is_archived=False)
             if self.instance.pk and self.instance.deal_id:
@@ -69,6 +110,42 @@ class ActivityForm(forms.ModelForm):
         if occurred_at and occurred_at > timezone.now():
             raise ValidationError("未来日時の活動は記録できません。")
         return occurred_at
+
+    def clean(self):
+        cleaned_data = super().clean()
+        deal = cleaned_data.get("deal")
+        campaign = cleaned_data.get("campaign")
+        activity_list = cleaned_data.get("activity_list")
+
+        if deal is not None and campaign is not None:
+            # ModelForm._post_clean() が Activity.clean() で重複登録しないようここでは追加せず任せる
+            return cleaned_data
+
+        if deal is not None or campaign is not None:
+            # 案件またはキャンペーンがある場合は連動（空）にする
+            cleaned_data["activity_list"] = None
+            return cleaned_data
+
+        if activity_list is None:
+            # ModelForm._post_clean() が Activity.clean() で 1 回だけ必須エラーを付与する
+            return cleaned_data
+
+        is_changed = (
+            not self.instance.pk
+            or activity_list.pk != self._initial_activity_list_id
+        )
+        if self.user is not None and is_changed:
+            try:
+                validate_editable_activity_list(
+                    self.user, activity_list, required=True
+                )
+            except ValidationError as exc:
+                for field, msgs in exc.message_dict.items():
+                    for msg in msgs:
+                        self.add_error(field, msg)
+            except PermissionDenied as exc:
+                self.add_error("activity_list", str(exc))
+        return cleaned_data
 
 
 class ActivityPersonForm(forms.ModelForm):

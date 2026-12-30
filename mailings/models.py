@@ -275,6 +275,12 @@ class Campaign(models.Model):
         blank=True,
         help_text="このキャンペーンの宛先リスト。配信を予約する時点までに必ず選んでください。",
     )
+    campaign_list = models.ForeignKey(
+        "mailings.CampaignList",
+        on_delete=models.PROTECT,
+        related_name="campaigns",
+        verbose_name="キャンペーンリスト",
+    )
     scheduled_at = models.DateTimeField(
         null=True,
         blank=True,
@@ -304,6 +310,12 @@ class Campaign(models.Model):
     apply_unsubscribe_filter = models.BooleanField(
         default=True,
         help_text="配信停止を希望した宛先には送らない設定です。通常はオンのままにしてください。メルマガとして配信する場合は常時オンに固定されます。",
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_campaigns",
+        verbose_name="担当者",
     )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -419,6 +431,16 @@ class Campaign(models.Model):
 
         if errors:
             raise ValidationError(errors)
+
+    @property
+    def effective_access_list(self):
+        """このキャンペーンの実効 AccessList を返す（§4.13.1）。"""
+        return self.campaign_list.access_list if self.campaign_list_id else None
+
+    @property
+    def access_right_display(self) -> str:
+        """詳細表示用のアクセス権表記（キャンペーンリスト名）を返す。"""
+        return self.campaign_list.name if self.campaign_list_id else "-"
 
     @property
     def is_mailing_list_ready(self):

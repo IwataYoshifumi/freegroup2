@@ -17,7 +17,12 @@ from attachments.admin import AttachmentAdmin
 from attachments.models import Attachment
 from deals.models import Deal, DealPerson, DealUser, PersonRole, UserRole
 from persons.models import Person
-from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_test_activity,
+    create_test_deal,
+    create_test_person,
+)
 
 User = get_user_model()
 
@@ -42,7 +47,7 @@ class AttachmentModelConstraintTests(TestCase):
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             deal=self.deal,
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -129,7 +134,7 @@ class AttachmentDeletionSignalTests(TransactionTestCase):
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             deal=self.deal,
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -189,7 +194,8 @@ class AttachmentDeletionSignalTests(TransactionTestCase):
         file_path = attachment.file.name
         self.assertTrue(storage.exists(file_path))
 
-        # 親 Deal を削除（CASCADE で Attachment も削除）
+        # 親 Deal を削除（Activity.deal は PROTECT のため紐づく Activity を先に削除、CASCADE で Attachment も削除）
+        self.activity.delete()
         self.deal.delete()
         self.assertFalse(storage.exists(file_path))
 

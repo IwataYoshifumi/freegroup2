@@ -18,6 +18,7 @@ from quotations.models import Quotation
 from quotations.services import create_quotation
 from permissions.test_helpers import (
     create_restricted_deal_list,
+    create_test_activity,
     create_test_deal,
     create_test_person,
     get_or_create_test_quotation_list,
@@ -356,7 +357,7 @@ class QuotationWizardAndSearchTests(TestCase):
         self.assertNotContains(act_create_res, "見積書を検索して選ぶ")
         self.assertNotIn("quotation", act_create_res.context["form"].fields)
 
-        act = Activity.objects.create(
+        act = create_test_activity(
             title="既存活動",
             activity_type=ActivityType.VISIT,
             user=self.sales_a,

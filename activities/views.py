@@ -349,7 +349,7 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
 
     def get_queryset(self):
         return Activity.objects.select_related(
-            "deal", "campaign", "user", "created_by"
+            "deal", "campaign", "activity_list", "owner", "user", "created_by"
         )
 
     def get_object(self, queryset=None):
@@ -468,6 +468,7 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
     def form_valid(self, form):
         form.instance.user = self.request.user
         form.instance.created_by = self.request.user
+        form.instance.owner = self.request.user
         activity = form.save()
         self.object = activity
 

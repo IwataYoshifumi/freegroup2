@@ -21,6 +21,8 @@ from back_navigator.back_navigator import BackNavigator
 from permissions.test_helpers import (
     _get_or_create_helper_admin,
     create_restricted_deal_list,
+    create_test_activity,
+    create_test_campaign,
     create_test_deal,
     create_test_person,
     get_or_create_test_deal_list,
@@ -608,7 +610,7 @@ class DealViewTests(TestCase):
         self.client.login(username="deal_owner", password="password")
         template = EmailTemplate.objects.create(name="T", subject="S", body="B", created_by=self.owner)
         ml = MailingList.objects.create(name="ML", created_by=self.owner)
-        campaign = Campaign.objects.create(name="テストCP", template=template, mailing_list=ml, created_by=self.owner)
+        campaign = create_test_campaign(name="テストCP", template=template, mailing_list=ml, created_by=self.owner)
 
         nav = BackNavigator(self.client.get("/").wsgi_request)
         back_stack = nav._calc_encode_stack([{"url": f"/mailings/campaigns/{campaign.pk}/report/", "title": "配信レポート"}])
@@ -653,7 +655,7 @@ class DealViewTests(TestCase):
         self.client.login(username="deal_owner", password="password")
         template = EmailTemplate.objects.create(name="T", subject="S", body="B", created_by=self.owner)
         ml = MailingList.objects.create(name="ML", created_by=self.owner)
-        campaign = Campaign.objects.create(name="クリックCP", template=template, mailing_list=ml, created_by=self.owner)
+        campaign = create_test_campaign(name="クリックCP", template=template, mailing_list=ml, created_by=self.owner)
 
         clicked_list_url = f"/mailings/campaigns/{campaign.pk}/report/clicked/"
         nav = BackNavigator(self.client.get("/").wsgi_request)
@@ -1830,7 +1832,7 @@ class DealViewTests(TestCase):
         template = EmailTemplate.objects.create(
             name="テンプレート", subject="件名", body="本文", created_by=self.owner
         )
-        campaign = Campaign.objects.create(
+        campaign = create_test_campaign(
             name="春のプロモ", template=template, mailing_list=ml, created_by=self.owner
         )
         self.deal.source_campaign = campaign
@@ -1844,7 +1846,7 @@ class DealViewTests(TestCase):
         person2.save(update_fields=["primary_contact"])
         DealPerson.objects.create(deal=self.deal, person=person2, role=PersonRole.DECISION_MAKER)
 
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -1909,11 +1911,11 @@ class DealViewTests(TestCase):
         template = EmailTemplate.objects.create(
             name="テンプレート2", subject="件名2", body="本文2", created_by=self.owner
         )
-        campaign = Campaign.objects.create(
+        campaign = create_test_campaign(
             name="夏キャンペーン", template=template, mailing_list=ml, created_by=self.owner
         )
 
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.VISIT,
             occurred_at=timezone.now(),
@@ -1921,7 +1923,7 @@ class DealViewTests(TestCase):
             memo="訪問商談",
         )
 
-        activity_camp = Activity.objects.create(
+        activity_camp = create_test_activity(
             campaign=campaign,
             activity_type=ActivityType.EMAIL,
             occurred_at=timezone.now(),
@@ -3035,7 +3037,7 @@ class DealDetailActivityTitleTests(TestCase):
             company=self.company,
             owner=self.user,
         )
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             deal=self.deal,
             title="案件紐づけ活動タイトル",
             occurred_at=timezone.now(),
@@ -3707,7 +3709,7 @@ class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
     def test_deal_views_group_same_person_rows_and_show_grouped_count(self):
         from activities.models import Activity, ActivityPerson, ActivityType
 
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.VISIT,
             occurred_at=timezone.now(),

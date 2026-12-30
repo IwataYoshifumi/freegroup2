@@ -36,6 +36,8 @@ from quotations.services import (
 )
 from permissions.test_helpers import (
     create_restricted_deal_list,
+    create_test_activity,
+    create_test_campaign,
     create_test_deal,
     get_or_create_test_quotation_list,
 )
@@ -86,7 +88,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             company=self.company,
             deal=self.deal_1,
         )
-        act = Activity.objects.create(
+        act = create_test_activity(
             deal=self.deal_1,
             activity_type=Activity.ActivityType.EMAIL,
             occurred_at=timezone.now(),
@@ -138,7 +140,7 @@ class QuotationDealAndActivitiesTests(TestCase):
         q = finalize_quotation(q, self.user_a)
         q = mark_quotation_submitted(q, self.user_a)
 
-        act_no_deal = Activity.objects.create(
+        act_no_deal = create_test_activity(
             deal=None,
             activity_type=Activity.ActivityType.EMAIL,
             occurred_at=timezone.now(),
@@ -160,10 +162,10 @@ class QuotationDealAndActivitiesTests(TestCase):
         tpl = EmailTemplate.objects.create(
             name="テストテンプレ", subject="件名", body="本文", created_by=self.user_a
         )
-        camp = Campaign.objects.create(
+        camp = create_test_campaign(
             name="キャンペーン", template=tpl, mailing_list=ml, created_by=self.user_a
         )
-        Activity.objects.create(
+        create_test_activity(
             campaign=camp,
             activity_type=Activity.ActivityType.OTHER,
             occurred_at=timezone.now(),
@@ -338,7 +340,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             apply_won_quotations_to_deal_amount(self.deal_1, self.user_a)
 
     def test_activity_create_and_edit_views_do_not_have_quotation_field(self):
-        act = Activity.objects.create(
+        act = create_test_activity(
             deal=self.deal_1,
             activity_type=Activity.ActivityType.EMAIL,
             occurred_at=timezone.now(),
