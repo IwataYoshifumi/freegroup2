@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from permissions.admin import AccessScopedAdminMixin, AccessScopedRelatedListFilter
+
 from .models import (
     BusinessCard,
     OriginalImage,
@@ -7,7 +9,7 @@ from .models import (
 
 
 @admin.register(OriginalImage)
-class OriginalImageAdmin(admin.ModelAdmin):
+class OriginalImageAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = (
         "id",
         "user",
@@ -17,7 +19,11 @@ class OriginalImageAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
-    list_filter = ("status", "uploaded_person_list", "created_at")
+    list_filter = (
+        "status",
+        ("uploaded_person_list", AccessScopedRelatedListFilter),
+        "created_at",
+    )
     search_fields = ("id", "user__username", "error_message")
     # v1.5.0: OriginalImage.raw_json は読み出し廃止（BC.raw_json_1/2 を参照）。
     # フィールド自体は物理残置されているが admin の表示からは外す。
@@ -38,7 +44,7 @@ class OriginalImageAdmin(admin.ModelAdmin):
 
 
 @admin.register(BusinessCard)
-class BusinessCardAdmin(admin.ModelAdmin):
+class BusinessCardAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = (
         "id", "original_image", "card_index", "ocr_status", "ocr_result",
         "card_image", "created_at", "updated_at",

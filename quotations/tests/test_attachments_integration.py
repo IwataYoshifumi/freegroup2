@@ -5,7 +5,7 @@ import shutil
 import tempfile
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -58,6 +58,9 @@ class QuotationAttachmentsPermissionsTests(TestCase):
 
         self.viewer = User.objects.create_user(username="att_viewer", password="pw", role=viewer_role)
         self.viewer.groups.add(self.doc_viewer_grp)
+        self.viewer.user_permissions.add(
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        )
 
         self.outsider = User.objects.create_user(username="att_outsider", password="pw", role=viewer_role)
         self.outsider.groups.add(self.doc_editor_grp)

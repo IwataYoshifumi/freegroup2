@@ -27,6 +27,8 @@ def can_view_attachment(user, attachment: Attachment) -> bool:
 
 def can_edit_attachment(user, attachment: Attachment) -> bool:
     """添付ファイル（メモ等）の編集権限判定（仕様書 §7.4 / 見積書DB §12.2）。親オブジェクトに委譲。"""
+    if not can_view_attachment(user, attachment):
+        return False
     if attachment.deal_id is not None:
         return can_edit_deal(user, attachment.deal)
     if attachment.activity_id is not None:
@@ -52,6 +54,8 @@ def can_delete_attachment(user, attachment: Attachment) -> bool:
       帳票管理者、親案件オーナー／案件なし作成者（編集権限付き）が削除できる。
     """
     if attachment.auto_generated_kind:
+        return False
+    if not can_view_attachment(user, attachment):
         return False
 
     if attachment.quotation_item_id is not None:

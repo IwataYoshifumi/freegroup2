@@ -17,6 +17,7 @@ from common.urls import resolve_safe_next_url
 from companies.forms import CompanyForm, CompanyMergeConfirmForm
 from companies.models import Company, CompanyDuplicateCandidate
 from companies.services import execute_company_merge, mark_as_different_company, normalize_website
+from contacts.models import Contact
 from contacts.services.normalization import normalize_organization, normalize_phone_value
 
 
@@ -73,21 +74,26 @@ class CompanyDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         company = self.object
-        context["contacts"] = company.contacts.order_by(
-            "last_name", "first_name"
+        user = self.request.user
+        context["contacts"] = (
+            Contact.objects.visible_for(user)
+            .filter(company=company)
+            .order_by("last_name", "first_name")
         )
+        from activities.permissions import visible_activities_for
         from deals.models import Deal
 
         deals = (
-            company.deals.filter(is_archived=False)
+            Deal.objects.visible_for(user)
+            .filter(company=company, is_archived=False)
             .select_related("owner")
             .prefetch_related(Deal.primary_partner_prefetch())
             .order_by("-created_at")
         )
         context["deals"] = deals
-        from activities.models import Activity
         context["activities"] = (
-            Activity.objects.filter(deal__in=deals, is_archived=False)
+            visible_activities_for(user)
+            .filter(deal__in=deals, is_archived=False)
             .select_related("deal", "user")
             .order_by("-occurred_at")
         )

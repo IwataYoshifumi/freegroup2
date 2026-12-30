@@ -129,3 +129,119 @@ class BaseAccessScopedListAdmin(admin.ModelAdmin):
             if not self._can_manage_obj(request, obj):
                 raise PermissionDenied("このリストを削除する権限がありません。")
         super().delete_queryset(request, queryset)
+
+
+def _filter_scoped_admin_queryset(model, user, qs):
+    """Django Admin 用のモデル別可視範囲フィルタを一元化する（§4.17）。
+
+    全件閲覧はスーパーユーザーのみ。ModelAdmin の get_queryset / autocomplete /
+    formfield_for_foreignkey / list_filter から共通で呼び出す。
+    """
+    if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return qs.none()
+    if getattr(user, "is_superuser", False):
+        return qs
+
+    from permissions.services import AccessListService
+
+    app_label = model._meta.app_label
+    model_name = model._meta.model_name
+    key = (app_label, model_name)
+
+    if key == ("deals", "deal"):
+        return qs.filter(pk__in=model.objects.visible_for(user).values("pk"))
+    if key in {("deals", "dealperson"), ("deals", "dealuser")}:
+        from deals.models import Deal
+
+        return qs.filter(deal_id__in=Deal.objects.visible_for(user).values("pk"))
+    if key == ("deals", "deallist"):
+        return qs.filter(pk__in=AccessListService.accessible_deal_list_ids(user))
+
+    if key == ("persons", "person"):
+        return qs.filter(pk__in=model.objects.visible_for(user).values("pk"))
+    if key == ("persons", "personlist"):
+        return qs.filter(pk__in=AccessListService.accessible_person_list_ids(user))
+
+    if key == ("contacts", "contact"):
+        return qs.filter(pk__in=model.objects.visible_for(user).values("pk"))
+    if key == ("contacts", "contactfieldconfidence"):
+        from contacts.models import Contact
+
+        return qs.filter(contact_id__in=Contact.objects.visible_for(user).values("pk"))
+
+    if key == ("cards", "originalimage"):
+        return qs.filter(pk__in=model.objects.visible_for(user).values("pk"))
+    if key == ("cards", "businesscard"):
+        return qs.filter(pk__in=model.objects.visible_for(user).values("pk"))
+
+    if key == ("duplicates", "duplicatecandidate"):
+        return qs.filter(pk__in=model.objects.visible_for(user).values("pk"))
+    if key == ("duplicates", "personmergelog"):
+        if not (
+            user.has_perm("persons.view_person") or user.has_perm("persons.merge_person")
+        ):
+            return qs.none()
+        accessible_ids = set(AccessListService.accessible_person_list_ids(user))
+        if not accessible_ids:
+            return qs.none()
+        return qs.filter(
+            surviving_person__person_list_id__in=accessible_ids,
+            merged_person__person_list_id__in=accessible_ids,
+        )
+
+    return qs
+
+
+class AccessScopedRelatedListFilter(admin.RelatedFieldListFilter):
+    """list_filter に見えないレコード・リスト名を出さない共通フィルタ（§4.17）。"""
+
+    def field_choices(self, field, request, model_admin):
+        target_model = field.remote_field.model
+        scoped_qs = _filter_scoped_admin_queryset(
+            target_model, request.user, target_model._default_manager.all()
+        )
+        return field.get_choices(
+            include_blank=False,
+            limit_choices_to={"pk__in": list(scoped_qs.values_list("pk", flat=True))},
+        )
+
+
+class AccessScopedAdminMixin:
+    """ACL 対象モデル用 Django Admin の共通 Mixin（§4.17）。
+
+    get_queryset / formfield_for_foreignkey / autocomplete（get_search_results）を
+    一元的にスーパーユーザー以外の可視範囲へ絞り込む。
+    """
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return _filter_scoped_admin_queryset(
+            self.model, getattr(request, "user", None), qs
+        )
+
+    def get_search_results(self, request, queryset, search_term):
+        qs, may_have_duplicates = super().get_search_results(
+            request, queryset, search_term
+        )
+        return (
+            _filter_scoped_admin_queryset(
+                self.model, getattr(request, "user", None), qs
+            ),
+            may_have_duplicates,
+        )
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        target_model = getattr(db_field.remote_field, "model", None)
+        user = getattr(request, "user", None)
+        if (
+            target_model is not None
+            and user is not None
+            and not getattr(user, "is_superuser", False)
+        ):
+            base_qs = kwargs.get("queryset")
+            if base_qs is None:
+                base_qs = target_model._default_manager.all()
+            kwargs["queryset"] = _filter_scoped_admin_queryset(
+                target_model, user, base_qs
+            )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)

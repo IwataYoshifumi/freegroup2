@@ -17,7 +17,7 @@ PersonMergeLogConfirmUndoView：マージ復元確認 + 実行（URL 21 番、D-
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import (
     Case,
     Count,
@@ -428,7 +428,7 @@ class DuplicateCandidateGroupListView(
         if not selected_ranks or not selected_progress:
             return DuplicateCandidate.objects.none()
 
-        qs = DuplicateCandidate.objects.filter(
+        qs = DuplicateCandidate.objects.visible_for(self.request.user).filter(
             group_id__isnull=False,
             rank__in=selected_ranks,
         )
@@ -670,13 +670,17 @@ class DuplicateCandidateGroupDetailView(
     template_name = "duplicates/duplicate_group_detail.html"
 
     def get(self, request, group_id):
-        candidates = DuplicateCandidate.objects.filter(
-            group_id=group_id
-        ).select_related(
-            "person_a__primary_contact",
-            "person_b__primary_contact",
+        candidates = (
+            DuplicateCandidate.objects.visible_for(request.user)
+            .filter(group_id=group_id)
+            .select_related(
+                "person_a__primary_contact",
+                "person_b__primary_contact",
+            )
         )
         if not candidates.exists():
+            if DuplicateCandidate.objects.filter(group_id=group_id).exists():
+                raise PermissionDenied
             raise Http404("Duplicate candidate group not found.")
 
         pending_candidates = candidates.filter(
@@ -979,18 +983,14 @@ class DuplicateCandidateGroupUpdateView(
         }
         return render(request, self.template_name, context)
 
-    def _get_pending_candidate(self, group_id, pair_id):
-        """指定 group_id・pair_id・pending な DC を取得（POST 検証用）。
-
-        [性質] 準関数（DB 読み取りのみ）
-        [入力] group_id: UUID（URL から）/ pair_id: str | None（POST から、形式不正可）
-        [出力] DuplicateCandidate | None（pair_id 不正 / 不存在 / 競合いずれも None）
-        """
+    def _get_pending_candidate(self, user, group_id, pair_id):
+        """指定 group_id・pair_id・pending な DC を取得（POST 検証用 + §10.2 ACL）。"""
         if not pair_id:
             return None
         try:
             return (
-                DuplicateCandidate.objects.filter(
+                DuplicateCandidate.objects.visible_for(user)
+                .filter(
                     pk=pair_id,
                     group_id=group_id,
                     review_status=DuplicateCandidate.ReviewStatus.PENDING,
@@ -1048,7 +1048,8 @@ class DuplicateCandidateGroupUpdateView(
         reviewed_pair_ids = request.session.get(session_key, [])
 
         candidate = (
-            DuplicateCandidate.objects.filter(
+            DuplicateCandidate.objects.visible_for(request.user)
+            .filter(
                 group_id=group_id,
                 review_status=DuplicateCandidate.ReviewStatus.PENDING,
             )
@@ -1086,11 +1087,19 @@ class DuplicateCandidateGroupUpdateView(
                 "duplicates:duplicate_group_detail", group_id=group_id
             )
 
+        if (
+            DuplicateCandidate.objects.filter(group_id=group_id).exists()
+            and not DuplicateCandidate.objects.visible_for(request.user)
+            .filter(group_id=group_id)
+            .exists()
+        ):
+            raise PermissionDenied
+
         return redirect("duplicates:duplicate_group_list")
 
     def post(self, request, group_id):
         pair_id = request.POST.get("pair_id")
-        candidate = self._get_pending_candidate(group_id, pair_id)
+        candidate = self._get_pending_candidate(request.user, group_id, pair_id)
         if candidate is None:
             messages.error(request, self._CONFLICT_MESSAGE)
             return redirect(

@@ -143,7 +143,8 @@ def _resolve_wizard_entities(state: dict, user):
     person_id = (state.get("person_id") or "").strip()
     if person_id:
         person = (
-            Person.objects.filter(pk=person_id, status=Person.Status.ACTIVE)
+            Person.objects.visible_for(user)
+            .filter(pk=person_id, status=Person.Status.ACTIVE)
             .select_related("primary_contact__company")
             .first()
         )
@@ -541,7 +542,8 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
 
         if person_param:
             person_obj = (
-                Person.objects.filter(pk=person_param, status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(pk=person_param, status=Person.Status.ACTIVE)
                 .select_related("primary_contact__company")
                 .first()
             )
@@ -1244,7 +1246,9 @@ class QuotationUpdateView(_QuotationObjectMixin, View):
             if person_param:
                 draft["person"] = person_param
             request.session[draft_key] = draft
-            form = QuotationHeaderForm(quotation=quotation, initial=draft)
+            form = QuotationHeaderForm(
+                quotation=quotation, initial=draft, user=request.user
+            )
         elif company_param or person_param:
             request.session.pop(draft_key, None)
             initial = {
@@ -1258,10 +1262,12 @@ class QuotationUpdateView(_QuotationObjectMixin, View):
                 "note": quotation.note,
                 "memo": quotation.memo,
             }
-            form = QuotationHeaderForm(quotation=quotation, initial=initial)
+            form = QuotationHeaderForm(
+                quotation=quotation, initial=initial, user=request.user
+            )
         else:
             request.session.pop(draft_key, None)
-            form = QuotationHeaderForm(quotation=quotation)
+            form = QuotationHeaderForm(quotation=quotation, user=request.user)
 
         return self._render_edit(request, quotation, form)
 
@@ -1307,7 +1313,7 @@ class QuotationUpdateView(_QuotationObjectMixin, View):
                 )
             return redirect(edit_keep_url)
 
-        form = QuotationHeaderForm(request.POST, quotation=quotation)
+        form = QuotationHeaderForm(request.POST, quotation=quotation, user=request.user)
         if form.is_valid():
             cd = form.cleaned_data
             try:

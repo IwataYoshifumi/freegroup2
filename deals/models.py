@@ -78,8 +78,49 @@ class UserRole(models.TextChoices):
     OTHER = "other", _("その他")
 
 
+class DealQuerySet(models.QuerySet):
+    """案件 QuerySet（ACL 設計方針 §4.18 / §8.1）。"""
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("deals.view_deal")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        from permissions.services import AccessListService
+
+        accessible_ids = AccessListService.accessible_deal_list_ids(user)
+        return self.filter(
+            Q(owner=user)
+            | Q(deal_users__user=user)
+            | Q(deal_list_id__in=accessible_ids)
+        ).distinct()
+
+    def visible_for_acl_only(self, user):
+        """CSV 出力等、閲覧特例（owner / DealUser）を除いた ACL のみの可視範囲（§4.18）。"""
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("deals.view_deal")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        from permissions.services import AccessListService
+
+        accessible_ids = AccessListService.accessible_deal_list_ids(user)
+        return self.filter(deal_list_id__in=accessible_ids)
+
+
 class Deal(models.Model):
     """案件（仕様書 v1.5 第2章）。"""
+
+    objects = DealQuerySet.as_manager()
 
     Stage = Stage
     DealType = DealType

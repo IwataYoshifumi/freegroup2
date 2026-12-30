@@ -12,8 +12,35 @@ from config.constants import DUPLICATE_CHECK_FIELDS
 from persons.models import Person
 
 
+class ContactQuerySet(models.QuerySet):
+    """連絡先 QuerySet（ACL 設計方針 §4.18 / §8.3.1 / §8.3.4）。
+
+    一覧・検索では PersonList の ACL のみで絞り込み、Contact.created_by 特例は含めない。
+    """
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("contacts.view_contact")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        from permissions.services import AccessListService
+
+        accessible_ids = AccessListService.accessible_person_list_ids(user)
+        return self.filter(person__person_list_id__in=accessible_ids)
+
+    def visible_for_acl_only(self, user):
+        return self.visible_for(user)
+
+
 class Contact(models.Model):
     """連絡先DB（仕様書 v1.4.2 §4.4）。1 名刺 = 1 Contact のスナップショット設計（§4.4.0）。"""
+
+    objects = ContactQuerySet.as_manager()
 
     class Status(models.TextChoices):
         """Contact のステータス（仕様書 §4.4.2 / 別表 C.10）。"""

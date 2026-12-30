@@ -186,6 +186,18 @@ def editable_document_ids_for(user, docs, perm_name: str) -> set:
     if not user.has_perm(perm_name):
         return set()
 
+    visible_deal_ids = (
+        set(
+            visible_deals_for(user)
+            .filter(
+                pk__in={doc.deal_id for doc in docs_list if doc.deal_id is not None}
+            )
+            .values_list("pk", flat=True)
+        )
+        if any(doc.deal_id is not None for doc in docs_list)
+        else set()
+    )
+
     edit_all_deals = user.has_perm("deals.edit_all_deals")
     change_deal = user.has_perm("deals.change_deal")
     candidate_deal_ids = {
@@ -193,6 +205,7 @@ def editable_document_ids_for(user, docs, perm_name: str) -> set:
         for doc in docs_list
         if (
             doc.deal_id is not None
+            and doc.deal_id in visible_deal_ids
             and change_deal
             and not edit_all_deals
             and doc.deal.owner_id != user.id
@@ -216,9 +229,12 @@ def editable_document_ids_for(user, docs, perm_name: str) -> set:
         if doc.deal_id is None:
             if doc.created_by_id == user.id:
                 editable_ids.add(doc.pk)
-        elif edit_all_deals or (
-            change_deal
-            and (doc.deal.owner_id == user.id or doc.deal_id in editable_deal_user_ids)
+        elif doc.deal_id in visible_deal_ids and (
+            edit_all_deals
+            or (
+                change_deal
+                and (doc.deal.owner_id == user.id or doc.deal_id in editable_deal_user_ids)
+            )
         ):
             editable_ids.add(doc.pk)
     return editable_ids

@@ -1966,8 +1966,11 @@ class PersonDetailActionButtonsTests(TestCase):
         from django.contrib.auth.models import Permission
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
             Permission.objects.get(codename="add_activity", content_type__app_label="activities"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
             Permission.objects.get(codename="change_contact", content_type__app_label="contacts"),
+            Permission.objects.get(codename="view_contact", content_type__app_label="contacts"),
             Permission.objects.get(codename="change_person", content_type__app_label="persons"),
             Permission.objects.get(codename="merge_person", content_type__app_label="persons"),
         )

@@ -38,7 +38,7 @@ from quotations.services import (
     create_quotation,
     finalize_quotation,
 )
-from permissions.test_helpers import create_test_deal
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal
 
 User = get_user_model()
 
@@ -76,6 +76,7 @@ class QuotationGroupsAndPermissionsTests(TestCase):
             company=cls.company,
             owner=cls.sales_a,
             stage=Stage.INITIAL_MEETING,
+            deal_list=create_restricted_deal_list(cls.sales_a),
         )
         # viewer_u には deal_a を閲覧のみ許可
         DealUser.objects.create(deal=cls.deal_a, user=cls.viewer_u, can_edit=False)

@@ -43,7 +43,7 @@ from quotations.services import (
     register_internal_quotation_order,
     register_web_quotation_order,
 )
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -127,8 +127,10 @@ class QuotationOrderStep4aTests(TestCase):
             company=cls.company,
             owner=cls.sales_a,
             stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_a),
         )
         DealUser.objects.create(deal=cls.deal, user=cls.viewer_u, can_edit=False)
+        DealUser.objects.create(deal=cls.deal, user=cls.quote_editor_no_deal, can_edit=False)
 
         cls.tax10 = TaxCategory.objects.get(is_default=True)
         cls.tax_usd = (

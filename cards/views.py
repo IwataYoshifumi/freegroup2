@@ -33,6 +33,8 @@ from back_navigator.back_navigator import BackNavigator
 
 from .forms import BusinessCardEditForm, OriginalImageUploadForm
 from .models import BusinessCard, DebugMask, OriginalImage
+from .permissions import can_view_business_card, can_view_original_image
+from contacts.services.permissions import can_edit_contact
 from .services.image_processor import (
     convert_to_jpeg,
     extract_exif_to_json,
@@ -315,7 +317,7 @@ class OriginalListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
     def get_queryset(self):
         user = self.request.user
         qs = (
-            OriginalImage.objects.filter(user=user)
+            OriginalImage.objects.visible_for(user)
             # user__person はアップロード者列の Person 氏名表示（N+1 回避）。
             .select_related("user", "user__person")
             .annotate(
@@ -380,8 +382,7 @@ class OriginalDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        user = self.request.user
-        return OriginalImage.objects.filter(user=user)
+        return OriginalImage.objects.visible_for(self.request.user)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -1383,7 +1384,7 @@ class CardListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         # 「未確認」を区別する（DEBUG=True 時のみ表示）。
         selected = self._selected_ocr_filters()
         qs = (
-            BusinessCard.objects.filter(original_image__user=user)
+            BusinessCard.objects.visible_for(user)
             .filter(self._build_filter_q(selected))
             .select_related("original_image", "contact")
             .annotate(
@@ -1536,18 +1537,27 @@ class CardDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        user = self.request.user
         return (
-            BusinessCard.objects.filter(original_image__user=user)
-            .select_related("original_image", "contact", "contact__person")
-            .prefetch_related("contact__confidences")
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ).prefetch_related("contact__confidences")
         )
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset=queryset)
+        if not can_view_business_card(self.request.user, obj):
+            raise PermissionDenied
+        return obj
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["active_app"] = "cards"
         context["active_menu"] = "cards:card_list"
         context["back"] = BackNavigator(self.request)
+        can_view_original = can_view_original_image(
+            self.request.user, self.object.original_image
+        )
+        context["can_view_original"] = can_view_original
 
         contact = getattr(self.object, "contact", None)
         context["contact"] = contact
@@ -1564,17 +1574,25 @@ class CardDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             context["is_editable"] = (
                 contact.status in (Contact.Status.PRIMARY, Contact.Status.ACTIVE)
                 and contact.person.status == "active"
+                and can_edit_contact(self.request.user, contact)
             )
         else:
             context["field_confidences"] = {}
             context["is_editable"] = False
 
-        sibling_cards = (
-            BusinessCard.objects.filter(original_image=self.object.original_image)
-            .exclude(pk=self.object.pk)
-            .select_related("contact")
-            .order_by("card_index")
-        )
+        if can_view_original:
+            sibling_cards = [
+                c
+                for c in BusinessCard.objects.filter(
+                    original_image=self.object.original_image
+                )
+                .exclude(pk=self.object.pk)
+                .select_related("original_image", "contact", "contact__person")
+                .order_by("card_index")
+                if can_view_business_card(self.request.user, c)
+            ]
+        else:
+            sibling_cards = []
         context["sibling_cards"] = sibling_cards
 
         # v1.5.0: BC.raw_json_1 / raw_json_2 を dict のまま渡す（テンプレで json_script フィルタ →

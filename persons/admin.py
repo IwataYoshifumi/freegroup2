@@ -1,15 +1,23 @@
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 
-from permissions.admin import BaseAccessScopedListAdmin
+from permissions.admin import (
+    AccessScopedAdminMixin,
+    AccessScopedRelatedListFilter,
+    BaseAccessScopedListAdmin,
+)
 
 from .models import Person, PersonList
 
 
 @admin.register(Person)
-class PersonAdmin(admin.ModelAdmin):
+class PersonAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("id", "person_list", "status", "created_at", "updated_at")
-    list_filter = ("status", "person_list", "created_at")
+    list_filter = (
+        "status",
+        ("person_list", AccessScopedRelatedListFilter),
+        "created_at",
+    )
     search_fields = ("id",)
     ordering = ("-created_at",)
 
@@ -79,5 +87,5 @@ class PersonAdmin(admin.ModelAdmin):
 
 
 @admin.register(PersonList)
-class PersonListAdmin(BaseAccessScopedListAdmin):
+class PersonListAdmin(AccessScopedAdminMixin, BaseAccessScopedListAdmin):
     pass

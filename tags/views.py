@@ -25,6 +25,7 @@ from django.views.generic import CreateView, DetailView, ListView, TemplateView,
 
 from back_navigator.back_navigator import BackNavigator
 from config.constants import BULK_TAGGING_MAX_PERSONS
+from permissions.services import AccessListService
 from persons.models import Person
 from persons.services.person_search import SEARCH_PARAMS, search_persons
 
@@ -263,10 +264,14 @@ class TagCategoryDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailV
             tag_qs = tag_qs.filter(is_archived=True)
         else:
             tag_qs = tag_qs.filter(is_archived=False)
+        visible_persons = Person.objects.visible_for(self.request.user)
         tag_qs = tag_qs.annotate(
             person_count=Count(
                 "assignments",
-                filter=Q(assignments__person__status=Person.Status.ACTIVE),
+                filter=Q(
+                    assignments__person__status=Person.Status.ACTIVE,
+                    assignments__person__in=visible_persons,
+                ),
             )
         ).order_by("-updated_at", "-created_at")
         paginator = Paginator(tag_qs, 20)
@@ -365,11 +370,15 @@ class TagListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         category_ids = [c for c in self.request.GET.getlist("category") if c]
         if category_ids:
             qs = qs.filter(category_id__in=category_ids)
-        # 付与 Person 数（active のみ集計、§7.3 手順 3 / §11.7.1 と整合）。
+        # 付与 Person 数（active かつ閲覧可能な Person のみ集計）。
+        visible_persons = Person.objects.visible_for(self.request.user)
         qs = qs.annotate(
             person_count=Count(
                 "assignments",
-                filter=Q(assignments__person__status=Person.Status.ACTIVE),
+                filter=Q(
+                    assignments__person__status=Person.Status.ACTIVE,
+                    assignments__person__in=visible_persons,
+                ),
             )
         )
         # 既定並びは category__sort_order, name。?sort= があれば許可リスト経由の多段ソートへ。
@@ -504,7 +513,8 @@ class TagDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
 
         context = super().get_context_data(**kwargs)
         person_qs = (
-            Person.objects.filter(
+            Person.objects.visible_for(self.request.user)
+            .filter(
                 status=Person.Status.ACTIVE,
                 tag_assignments__tag=self.object,
             )
@@ -628,6 +638,11 @@ class TagAssignView(PermissionRequiredMixin, View):
         if not person_id or not tag_id:
             return JsonResponse({"ok": False, "error": "missing_params"}, status=400)
         person = get_object_or_404(Person, pk=person_id)
+        if not getattr(request.user, "is_superuser", False) and (
+            person.person_list_id
+            not in set(AccessListService.accessible_person_list_ids(request.user))
+        ):
+            return JsonResponse({"ok": False, "error": "forbidden"}, status=403)
         tag = get_object_or_404(Tag, pk=tag_id, is_archived=False)
         assignment, _created = TagAssignment.objects.get_or_create(
             tag=tag,
@@ -661,6 +676,12 @@ class TagUnassignView(PermissionRequiredMixin, View):
         person_id, tag_id = _parse_assign_payload(request)
         if not person_id or not tag_id:
             return JsonResponse({"ok": False, "error": "missing_params"}, status=400)
+        person = get_object_or_404(Person, pk=person_id)
+        if not getattr(request.user, "is_superuser", False) and (
+            person.person_list_id
+            not in set(AccessListService.accessible_person_list_ids(request.user))
+        ):
+            return JsonResponse({"ok": False, "error": "forbidden"}, status=403)
         TagAssignment.objects.filter(person_id=person_id, tag_id=tag_id).delete()
         return JsonResponse({"ok": True, "tag_id": tag_id})
 
@@ -699,6 +720,11 @@ class TagBulkAssignView(PermissionRequiredMixin, View):
             return JsonResponse({"ok": False, "error": "missing_params"}, status=400)
 
         person = get_object_or_404(Person, pk=person_id)
+        if not getattr(request.user, "is_superuser", False) and (
+            person.person_list_id
+            not in set(AccessListService.accessible_person_list_ids(request.user))
+        ):
+            return JsonResponse({"ok": False, "error": "forbidden"}, status=403)
 
         requested_tag_str_set = set(str(tid) for tid in tag_ids)
         valid_tags = list(Tag.objects.filter(id__in=requested_tag_str_set, is_archived=False).select_related("category"))
@@ -826,7 +852,9 @@ class BulkTaggingView(LoginRequiredMixin, TemplateView):
         if self.request.GET.get("searched") == "1":
             search_params = self.request.GET.copy()
             search_params.setlist("status", ["active"])
-            context["result_persons"] = search_persons(search_params)
+            context["result_persons"] = search_persons(
+                search_params, user=self.request.user
+            )
             context["has_results"] = True
         else:
             context["result_persons"] = Person.objects.none()
@@ -855,7 +883,9 @@ class BulkTaggingView(LoginRequiredMixin, TemplateView):
                 f"検索条件で絞り込んでから操作してください。"
             )
             return self.render_to_response(context)
-        persons = list(Person.objects.filter(pk__in=person_ids))
+        persons = list(
+            Person.objects.visible_for(request.user).filter(pk__in=person_ids)
+        )
         tags = list(Tag.objects.filter(pk__in=tag_ids, is_archived=False))
         created_count = _bulk_assign_tags(persons, tags, request.user)
         # 固定モードは付与後にタグ詳細へ戻す（success メッセージ付き）。

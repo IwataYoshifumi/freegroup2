@@ -1,10 +1,12 @@
 from django.contrib import admin
 
+from permissions.admin import AccessScopedAdminMixin
+
 from .models import Contact, ContactFieldConfidence
 
 
 @admin.register(Contact)
-class ContactAdmin(admin.ModelAdmin):
+class ContactAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("id", "full_name", "organization", "department", "title", "created_at")
     list_filter = ("created_at",)
     search_fields = (
@@ -22,7 +24,7 @@ class ContactAdmin(admin.ModelAdmin):
 
 
 @admin.register(ContactFieldConfidence)
-class ContactFieldConfidenceAdmin(admin.ModelAdmin):
+class ContactFieldConfidenceAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("id", "contact", "field_name", "confidence", "confirmed_at", "created_at")
     list_filter = ("confidence", "confirmed_at", "created_at")
     search_fields = ("id", "field_name", "contact__full_name")

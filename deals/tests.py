@@ -20,6 +20,7 @@ from persons.models import Person
 from back_navigator.back_navigator import BackNavigator
 from permissions.test_helpers import (
     _get_or_create_helper_admin,
+    create_restricted_deal_list,
     create_test_deal,
     create_test_person,
     get_or_create_test_deal_list,
@@ -341,18 +342,27 @@ class DealPermissionTests(TestCase):
         self.privileged_user = User.objects.create_user(username="privileged", password="password")
 
         # 権限の付与
+        view_deal_perm = Permission.objects.get(codename="view_deal")
         change_deal_perm = Permission.objects.get(codename="change_deal")
         view_all_perm = Permission.objects.get(codename="view_all_deals")
         edit_all_perm = Permission.objects.get(codename="edit_all_deals")
 
-        self.owner.user_permissions.add(change_deal_perm)
-        self.member.user_permissions.add(change_deal_perm)
-        self.privileged_user.user_permissions.add(change_deal_perm, view_all_perm, edit_all_perm)
+        self.owner.user_permissions.add(view_deal_perm, change_deal_perm)
+        self.member.user_permissions.add(view_deal_perm, change_deal_perm)
+        self.outsider.user_permissions.add(view_deal_perm)
+        self.privileged_user.user_permissions.add(
+            view_deal_perm, change_deal_perm, view_all_perm, edit_all_perm
+        )
 
         self.person = create_test_person()
+        restricted_dl = create_restricted_deal_list(
+            self.owner,
+            extra_viewers=(self.privileged_user,),
+        )
         self.deal = create_test_deal(
             name="認可テスト案件",
             owner=self.owner,
+            deal_list=restricted_dl,
         )
         DealPerson.objects.create(
             deal=self.deal,
@@ -436,7 +446,12 @@ class DealPermissionTests(TestCase):
     def test_visible_deals_for(self):
         from deals.permissions import visible_deals_for
 
-        deal2 = create_test_deal(name="部外者案件", owner=self.outsider)
+        su = User.objects.create_superuser(username="su_deals_vis", email="", password="pw")
+        deal2 = create_test_deal(
+            name="部外者案件",
+            owner=self.outsider,
+            deal_list=create_restricted_deal_list(self.outsider),
+        )
         DealPerson.objects.create(
             deal=deal2,
             person=self.person,
@@ -444,8 +459,9 @@ class DealPermissionTests(TestCase):
             is_primary=True,
         )
 
-        # privileged_user は全件（2件）
-        self.assertEqual(visible_deals_for(self.privileged_user).count(), 2)
+        # スーパーユーザーのみ全件（view_all_deals では限定リスト外は見えない）
+        self.assertEqual(set(visible_deals_for(su)), {self.deal, deal2})
+        self.assertEqual(set(visible_deals_for(self.privileged_user)), {self.deal})
 
         # owner は担当案件のみ（1件）
         qs_owner = visible_deals_for(self.owner)
@@ -471,13 +487,21 @@ class DealViewTests(TestCase):
         self.owner = User.objects.create_user(username="deal_owner", password="password", role=viewer_role)
         self.editor = User.objects.create_user(username="deal_editor", password="password", role=viewer_role)
         self.outsider = User.objects.create_user(username="deal_outsider", password="password", role=viewer_role)
+        self.perm_view = Permission.objects.get(codename="view_deal")
         self.perm_add = Permission.objects.get(codename="add_deal")
         self.perm_change = Permission.objects.get(codename="change_deal")
         self.perm_view_all = Permission.objects.get(codename="view_all_deals")
         self.perm_edit_all = Permission.objects.get(codename="edit_all_deals")
+        self.perm_view_person = Permission.objects.get(
+            codename="view_person", content_type__app_label="persons"
+        )
 
-        self.owner.user_permissions.add(self.perm_add, self.perm_change)
-        self.editor.user_permissions.add(self.perm_add, self.perm_change)
+        self.owner.user_permissions.add(
+            self.perm_view, self.perm_add, self.perm_change, self.perm_view_person
+        )
+        self.editor.user_permissions.add(
+            self.perm_view, self.perm_add, self.perm_change, self.perm_view_person
+        )
 
         self.person = create_test_person()
         self.company = Company.objects.create(organization="テスト株式会社")
@@ -1589,7 +1613,7 @@ class DealViewTests(TestCase):
         user_iwata = User.objects.create_user(
             username="iwata", email="iwata@example.com", password="password", person=person, role=viewer_role
         )
-        user_iwata.user_permissions.add(self.perm_change)
+        user_iwata.user_permissions.add(self.perm_view, self.perm_change)
         self.deal.owner = user_iwata
         self.deal.save(update_fields=["owner"])
 
@@ -1939,9 +1963,13 @@ class DealCreateInitialParamTests(TestCase):
     def setUp(self):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="test_deal_user", password="password", role=viewer_role)
+        perm_view = Permission.objects.get(codename="view_deal")
         perm_add = Permission.objects.get(codename="add_deal")
         perm_change = Permission.objects.get(codename="change_deal")
-        self.user.user_permissions.add(perm_add, perm_change)
+        perm_view_person = Permission.objects.get(
+            codename="view_person", content_type__app_label="persons"
+        )
+        self.user.user_permissions.add(perm_view, perm_add, perm_change, perm_view_person)
         self.client.login(username="test_deal_user", password="password")
 
         self.company = Company.objects.create(organization="株式会社テスト商事")
@@ -2359,9 +2387,10 @@ class DealDetailAttachmentModalTests(TestCase):
         self.user = User.objects.create_user(
             username="att_deal_user", password="password", first_name="添付", last_name="テスト", role=viewer_role
         )
+        perm_view_deal = Permission.objects.get(codename="view_deal")
         perm_change_deal = Permission.objects.get(codename="change_deal")
         perm_add_att = Permission.objects.get(codename="add_attachment")
-        self.user.user_permissions.add(perm_change_deal, perm_add_att)
+        self.user.user_permissions.add(perm_view_deal, perm_change_deal, perm_add_att)
         self.company = Company.objects.create(organization="添付テスト企業", created_by=self.user)
         self.deal = create_test_deal(
             name="添付テスト案件",
@@ -2414,6 +2443,7 @@ class DealKanbanViewTests(TestCase):
     def setUp(self):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="kanban_user", password="password", role=viewer_role)
+        self.user.user_permissions.add(Permission.objects.get(codename="view_deal"))
         self.client.login(username="kanban_user", password="password")
         self.company = Company.objects.create(organization="テスト株式会社", created_by=self.user)
 
@@ -2591,8 +2621,9 @@ class DealUpdateBackNavigatorTests(TestCase):
     def setUp(self):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="deal_edit_user", password="password", role=viewer_role)
+        perm_view_deal = Permission.objects.get(codename="view_deal")
         perm_change_deal = Permission.objects.get(codename="change_deal")
-        self.user.user_permissions.add(perm_change_deal)
+        self.user.user_permissions.add(perm_view_deal, perm_change_deal)
         self.client.login(username="deal_edit_user", password="password")
 
         self.company = Company.objects.create(organization="テスト企業", created_by=self.user)
@@ -2673,9 +2704,10 @@ class DealFormStageValidationTests(TestCase):
     def setUp(self):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="stage_user", password="password", role=viewer_role)
+        perm_view_deal = Permission.objects.get(codename="view_deal")
         perm_change_deal = Permission.objects.get(codename="change_deal")
         perm_add_deal = Permission.objects.get(codename="add_deal")
-        self.user.user_permissions.add(perm_change_deal, perm_add_deal)
+        self.user.user_permissions.add(perm_view_deal, perm_change_deal, perm_add_deal)
         self.client.login(username="stage_user", password="password")
         self.company = Company.objects.create(organization="ステージテスト企業", created_by=self.user)
         self.deal = create_test_deal(
@@ -2977,6 +3009,10 @@ class DealDetailActivityTitleTests(TestCase):
         from activities.models import Activity, ActivityType
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="deal_act_user", password="password", role=viewer_role)
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_deal"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
+        )
         self.client.login(username="deal_act_user", password="password")
         self.company = Company.objects.create(organization="案件活動会社")
         self.deal = create_test_deal(
@@ -3475,6 +3511,7 @@ class DealPhase4aIsPrimaryViewTests(TestCase):
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),
             Permission.objects.get(codename="view_deal"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.company = Company.objects.create(organization="フェーズ4a商事")
 
@@ -3582,6 +3619,7 @@ class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),
             Permission.objects.get(codename="view_deal"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.superuser = User.objects.create_superuser(
             username="p4b_admin", email="p4b@example.com", password="password"

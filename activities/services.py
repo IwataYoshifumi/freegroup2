@@ -17,7 +17,7 @@ from persons.models import Person
 ensure_activity_not_archived = ensure_not_archived
 
 
-def get_unfollowed_campaign_persons(campaign):
+def get_unfollowed_campaign_persons(campaign, *, user=None):
     """クリックしたが、まだこのキャンペーンに紐づく有効なActivityがない Person 一覧を返す（仕様書 §3.5.2）。"""
     clicked_persons = Person.objects.filter(
         tracking_links__campaign=campaign,
@@ -35,9 +35,14 @@ def get_unfollowed_campaign_persons(campaign):
         p.get_surviving_person().id for p in clicked_persons
     } - followed_surviving_ids
 
-    return Person.objects.filter(
-        id__in=surviving_clicker_ids
-    ).select_related("primary_contact")
+    base_qs = (
+        Person.objects.visible_for(user)
+        if user is not None
+        else Person.objects.all()
+    )
+    return base_qs.filter(id__in=surviving_clicker_ids).select_related(
+        "primary_contact"
+    )
 
 
 get_unfollowed_clickers = get_unfollowed_campaign_persons

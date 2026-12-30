@@ -31,7 +31,7 @@ from quotations.services import (
     finalize_quotation,
     mark_quotation_submitted,
 )
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -103,7 +103,11 @@ class QuotationScreenTests(TestCase):
         cls.archived_person.mark_as_archived()
 
         cls.deal_a = create_test_deal(
-            name="案件A", company=cls.company, owner=cls.sales_a, stage=Stage.QUOTATION
+            name="案件A",
+            company=cls.company,
+            owner=cls.sales_a,
+            stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_a),
         )
         create_deal_with_primary_person(
             cls.deal_a, cls.person_a, cls.sales_a, role=PersonRole.CONTACT_WINDOW
@@ -112,7 +116,11 @@ class QuotationScreenTests(TestCase):
         DealUser.objects.create(deal=cls.deal_a, user=cls.viewer_u, can_edit=False)
 
         cls.deal_b = create_test_deal(
-            name="案件B", company=cls.company, owner=cls.sales_b, stage=Stage.QUOTATION
+            name="案件B",
+            company=cls.company,
+            owner=cls.sales_b,
+            stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_b),
         )
         cls.deal_archived = create_test_deal(
             name="アーカイブ案件",

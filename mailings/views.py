@@ -627,7 +627,11 @@ class MailingListAddMemberView(LoginRequiredMixin, PermissionRequiredMixin, View
         person_ids = _parse_person_ids(request)
         if not person_ids:
             return JsonResponse({"ok": False, "error": "missing_person_ids"}, status=400)
-        persons = list(Person.objects.filter(pk__in=person_ids).select_related("primary_contact"))
+        persons = list(
+            Person.objects.visible_for(request.user)
+            .filter(pk__in=person_ids)
+            .select_related("primary_contact")
+        )
         to_create = [
             MailingListMember(mailing_list=mailing_list, person=p, added_by=request.user)
             for p in persons
@@ -1067,11 +1071,10 @@ class _MemberSelectionView(LoginRequiredMixin, PermissionRequiredMixin, View):
             )
         )
         if self.mode == "add":
-            # 母集合：このリストに未所属の status='active' な Person
-            # （is_unsubscribed は問わない、§6.7）。
-            # filter(status='active') は URL クエリで status=archived 等を直手入力された
-            # ケースでも active 限定を担保するための二重防衛。
-            qs = search_persons(params, default_statuses=("active",))
+            # 母集合：このリストに未所属かつ閲覧可能な status='active' な Person
+            qs = search_persons(
+                params, default_statuses=("active",), user=self.request.user
+            )
             qs = qs.filter(status="active").exclude(pk__in=existing_member_ids)
             return _apply_sort_to_persons(qs, params)
         # remove: 母集合：このリストの現メンバー全件（status / is_unsubscribed は問わない、§6.7）。
@@ -1150,7 +1153,12 @@ class _MemberConfirmView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 request, "選択がリセットされました。もう一度選択してください。"
             )
             return redirect(_selection_url_name(self.mode), pk=mailing_list.pk)
-        persons_qs = Person.objects.filter(pk__in=person_ids).select_related(
+        base_qs = (
+            Person.objects.visible_for(request.user)
+            if self.mode == "add"
+            else Person.objects.all()
+        )
+        persons_qs = base_qs.filter(pk__in=person_ids).select_related(
             "primary_contact"
         )
         persons = list(_apply_sort_to_persons(persons_qs, request.GET))
@@ -1217,7 +1225,9 @@ class _MemberCommitView(LoginRequiredMixin, PermissionRequiredMixin, View):
             return redirect(_selection_url_name(self.mode), pk=mailing_list.pk)
         with transaction.atomic():
             if self.mode == "add":
-                persons = list(Person.objects.filter(pk__in=person_ids))
+                persons = list(
+                    Person.objects.visible_for(request.user).filter(pk__in=person_ids)
+                )
                 to_create = [
                     MailingListMember(
                         mailing_list=mailing_list, person=p, added_by=request.user
@@ -1316,8 +1326,10 @@ class MemberAddByTagView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "タグ条件が指定されていません。1 つ以上の含むタグまたは横断除外タグを指定してください。",
             )
             return self._render(request, mailing_list, conditions, status=400)
-        # 抽出（active のみ、is_unsubscribed 不問）
-        extracted_qs = extract_persons_by_tag_conditions(conditions)
+        # 抽出（active かつ閲覧可能のみ、is_unsubscribed 不問）
+        extracted_qs = extract_persons_by_tag_conditions(
+            conditions, user=request.user
+        )
         extracted_ids = list(extracted_qs.values_list("pk", flat=True))
         # 既登録（同リストの現メンバー）を除外して「新規追加対象」を snapshot
         existing_ids = set(
@@ -1402,8 +1414,10 @@ class MemberAddByTagConfirmView(LoginRequiredMixin, PermissionRequiredMixin, Vie
             return redirect(
                 "mailings:list_member_add_by_tag", pk=mailing_list.pk
             )
-        persons_qs = Person.objects.filter(pk__in=snapshot_ids).select_related(
-            "primary_contact"
+        persons_qs = (
+            Person.objects.visible_for(request.user)
+            .filter(pk__in=snapshot_ids)
+            .select_related("primary_contact")
         )
         persons = list(_apply_sort_to_persons(persons_qs, request.GET))
         sort_key, sort_dir = _resolve_sort(request.GET)
@@ -1474,7 +1488,9 @@ class MemberAddByTagCommitView(LoginRequiredMixin, PermissionRequiredMixin, View
             )
             return redirect("mailings:list_member_add_by_tag", pk=mailing_list.pk)
         with transaction.atomic():
-            persons = list(Person.objects.filter(pk__in=snapshot_ids))
+            persons = list(
+                Person.objects.visible_for(request.user).filter(pk__in=snapshot_ids)
+            )
             to_create = [
                 MailingListMember(
                     mailing_list=mailing_list, person=p, added_by=request.user
@@ -1995,7 +2011,7 @@ class NewListTagSelectionView(LoginRequiredMixin, PermissionRequiredMixin, View)
             request.session.modified = True
             return self._render(request, state, status=400)
         # snapshot を生成（§9.2-26、確定時に再抽出しないため必須）
-        qs = extract_persons_by_tag_conditions(conditions)
+        qs = extract_persons_by_tag_conditions(conditions, user=request.user)
         snapshot_ids = [str(pk) for pk in qs.values_list("pk", flat=True)]
         _new_list_save(
             request,
@@ -2055,7 +2071,8 @@ class NewListConfirmView(LoginRequiredMixin, PermissionRequiredMixin, View):
         state = _new_list_state(request)
         snapshot_ids = state.get("snapshot_person_ids") or []
         person_qs = (
-            Person.objects.filter(pk__in=snapshot_ids)
+            Person.objects.visible_for(request.user)
+            .filter(pk__in=snapshot_ids)
             .select_related("primary_contact")
             .order_by("id")
         )
@@ -2119,7 +2136,9 @@ class NewListCommitView(LoginRequiredMixin, PermissionRequiredMixin, View):
             # （snapshot から落ちている Person は ignore_conflicts ではなく
             # filter で自然に消える。snapshot 後に Person が CASCADE 削除されたら
             # その分だけ件数が減る。1-D 表示件数とのズレは詳細画面の実カウントが正、§9.2-38）。
-            persons = Person.objects.filter(pk__in=snapshot_ids)
+            persons = Person.objects.visible_for(request.user).filter(
+                pk__in=snapshot_ids
+            )
             to_create = [
                 MailingListMember(
                     mailing_list=mailing_list,
@@ -2417,7 +2436,8 @@ class PreviewV2View(LoginRequiredMixin, PermissionRequiredMixin, View):
             {
                 "categories": filtered_specs,
                 "global_exclude_tag_ids": filtered_global_exclude,
-            }
+            },
+            user=request.user,
         )
         total_count = qs.count()
 
@@ -4201,6 +4221,7 @@ class MailingListMemberExportView(LoginRequiredMixin, PermissionRequiredMixin, V
             EXPORT_COLUMNS,
             IMPORTABLE_KEYS,
             generate_mailing_list_csv,
+            get_exportable_members,
             make_export_disposition_header,
             make_export_filename,
         )
@@ -4224,7 +4245,7 @@ class MailingListMemberExportView(LoginRequiredMixin, PermissionRequiredMixin, V
                 },
             )
 
-        members = list(mailing_list.members.all())
+        exportable_rows = get_exportable_members(mailing_list, user=request.user)
         filename = make_export_filename(mailing_list)
 
         from actionlogs.models import ActionLog
@@ -4233,17 +4254,19 @@ class MailingListMemberExportView(LoginRequiredMixin, PermissionRequiredMixin, V
             user=request.user,
             action="contact_export",
             object_repr=mailing_list.name,
-            note=f"メーリングリストCSVエクスポート完了: {len(members)}件 (リスト: {mailing_list.name})",
+            note=f"メーリングリストCSVエクスポート完了: {len(exportable_rows)}件 (リスト: {mailing_list.name})",
             data={
                 "mailing_list_id": str(mailing_list.id),
                 "mailing_list_name": mailing_list.name,
-                "count": len(members),
+                "count": len(exportable_rows),
                 "fields": selected_fields,
                 "filename": filename,
             },
         )
 
-        csv_text = generate_mailing_list_csv(mailing_list, selected_fields)
+        csv_text = generate_mailing_list_csv(
+            mailing_list, selected_fields, exportable_rows=exportable_rows
+        )
         response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = make_export_disposition_header(mailing_list)
         return response

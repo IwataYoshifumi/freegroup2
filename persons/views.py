@@ -17,6 +17,7 @@ PersonAddAdditionalRoleView は書込系で LoginRequiredMixin のみ（権限�
 """
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
@@ -30,8 +31,13 @@ from back_navigator.back_navigator import BackNavigator
 from contacts.forms import ContactAddAdditionalRoleForm, build_contact_sns_formset
 from contacts.models import Contact, ContactFieldConfidence
 from contacts.services.detail_context import build_contact_detail_context
+from contacts.services.permissions import (
+    can_view_person,
+    can_view_person_via_acl,
+)
 from contacts.views import _create_sns_from_formset
 from duplicates.models import PersonMergeLog
+from permissions.services import AccessListService
 
 from .models import Person
 from .services.person_search import SEARCH_PARAMS, search_persons
@@ -174,8 +180,9 @@ class PersonListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
 
     def get_queryset(self):
         # v1.6 Phase 1b: 検索ロジックを persons.services.person_search に切り出し（論点 A-1）。
+        # ACL §3-2a：PersonList の可視判定で絞り込む（created_by 特例は含めない）。
         # HIG 第6章：?sort=key,-key,... があればサーバー側で全件多段ソート、無ければ既定並びを維持。
-        qs = search_persons(self.request.GET)
+        qs = search_persons(self.request.GET, user=self.request.user)
         # 氏名セルの「要確認」バッジ用（primary_contact の未確認 low/mid が 1 件でもあれば True）。
         # primary_contact NULL の Person は OuterRef が NULL となり False（バッジ非表示）。
         qs = qs.annotate(
@@ -255,9 +262,18 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             "primary_contact", "merged_into__primary_contact"
         )
 
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset=queryset)
+        if not can_view_person(self.request.user, obj):
+            raise PermissionDenied
+        return obj
+
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
         person = self.object
+
+        if not can_view_person_via_acl(request.user, person):
+            return self._render_created_by_only_person_detail(request, person)
 
         if person.status == Person.Status.ACTIVE:
             if person.primary_contact_id is not None:
@@ -355,7 +371,7 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             .order_by("-mailing_list__members_frozen_at", "mailing_list__name")
         )
 
-        deals, activities = self._get_person_deals_and_activities(person)
+        deals, activities = self._get_person_deals_and_activities(person, request.user)
         context["deals"] = deals
         context["activities"] = activities
 
@@ -369,13 +385,47 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
         )
         return render(request, "persons/person_detail_active.html", context)
 
+    def _render_created_by_only_person_detail(self, request, person):
+        """Contact.created_by 特例のみで閲覧するパーソン詳細を描画する（§8.3.4）。
+
+        他人が作成した Contact・重複候補・マージ履歴・元画像・タグ等は非表示とし、
+        Person の基本情報・自作 Contact（＋切り抜き名刺画像）・閲覧可能な関連案件と活動のみ表示する。
+        """
+        own_contact_rows = [
+            {
+                "contact": c,
+                "business_card": getattr(c, "business_card", None),
+            }
+            for c in person.contact_set.filter(created_by=request.user)
+            .select_related("business_card")
+            .order_by("-created_at")
+        ]
+        deals, activities = self._get_person_deals_and_activities(person, request.user)
+        back = BackNavigator(request)
+        back.push_current("パーソン詳細", ["page"])
+        return render(
+            request,
+            "persons/person_detail_created_by_only.html",
+            {
+                "person": person,
+                "own_contacts": own_contact_rows,
+                "deals": deals,
+                "activities": activities,
+                "back": back,
+                "page_title": "パーソン詳細",
+                "active_app": "persons",
+                "active_menu": "persons:person_list",
+            },
+        )
+
     @staticmethod
-    def _get_person_deals_and_activities(person):
-        from activities.models import Activity
+    def _get_person_deals_and_activities(person, user):
+        from activities.permissions import visible_activities_for
         from deals.models import Deal
 
         deals = (
-            Deal.objects.filter(
+            Deal.objects.visible_for(user)
+            .filter(
                 deal_persons__person=person,
                 is_archived=False,
             )
@@ -385,7 +435,8 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             .order_by("-updated_at")
         )
         activities = (
-            Activity.objects.filter(
+            visible_activities_for(user)
+            .filter(
                 activity_persons__person=person,
                 is_archived=False,
             )
@@ -481,6 +532,11 @@ class PersonAddAdditionalRoleView(LoginRequiredMixin, PermissionRequiredMixin, F
             raise Http404(
                 "PersonAddAdditionalRoleView is only for active Persons."
             )
+        if request.user.is_authenticated and not getattr(request.user, "is_superuser", False):
+            if person.person_list_id not in set(
+                AccessListService.accessible_person_list_ids(request.user)
+            ):
+                raise PermissionDenied
         self.person = person
         return super().dispatch(request, *args, **kwargs)
 
@@ -571,6 +627,11 @@ class PersonArchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         person = get_object_or_404(Person, pk=pk)
+        if not getattr(request.user, "is_superuser", False):
+            if person.person_list_id not in set(
+                AccessListService.accessible_person_list_ids(request.user)
+            ):
+                raise PermissionDenied
         person.mark_as_archived()
         back = BackNavigator(request)
         if back.back_exist:
@@ -588,6 +649,11 @@ class PersonUnarchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         person = get_object_or_404(Person, pk=pk)
+        if not getattr(request.user, "is_superuser", False):
+            if person.person_list_id not in set(
+                AccessListService.accessible_person_list_ids(request.user)
+            ):
+                raise PermissionDenied
         person.mark_as_active()
         back = BackNavigator(request)
         if back.back_exist:

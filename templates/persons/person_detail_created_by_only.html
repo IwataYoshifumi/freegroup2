@@ -1,0 +1,158 @@
+{% extends "cards/app_base.html" %}
+{% load back_tags %}
+{% load badge_tags %}
+
+{% block title %}パーソン詳細 — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-page-header" style="max-width:1100px;">
+    <div>
+      <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <h1>パーソン詳細</h1>
+        {% status_badge person %}
+      </div>
+    </div>
+    <div class="app-action-area">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <section class="app-card" style="max-width:1100px;">
+    <div class="app-detail-item">
+      <div class="app-detail-label">氏名</div>
+      <div class="app-detail-value"><strong>{{ person.display_name|default:"(氏名なし)" }}</strong></div>
+    </div>
+    <p class="app-muted" style="margin:8px 0 0;">
+      パーソンリストの閲覧権限がないため、ご自身が作成したコンタクト情報と閲覧可能な関連案件のみを表示しています。
+    </p>
+  </section>
+
+  <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
+    <div class="app-section__header"><h2>作成したコンタクト</h2></div>
+    {% if own_contacts %}
+      {% for item in own_contacts %}
+        {% with c=item.contact bc=item.business_card %}
+          <div style="border-bottom:1px solid var(--app-border, #e5e7eb); padding:12px 0; display:grid; grid-template-columns:1fr{% if bc and bc.card_image %} minmax(220px,300px){% endif %}; gap:16px; align-items:start;">
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                <strong>{{ c.full_name|default:"(氏名なし)" }}</strong>
+                {% status_badge c %}
+                {% url 'contacts:contact_detail' pk=c.id as c_detail_url %}
+                <a href="{% append_back_url c_detail_url back %}" class="app-btn app-btn--secondary app-btn--sm">コンタクト詳細</a>
+              </div>
+              <div class="app-detail-list">
+                {% if c.organization %}
+                  <div class="app-detail-item"><div class="app-detail-label">会社</div><div class="app-detail-value">{{ c.organization }}</div></div>
+                {% endif %}
+                {% if c.department %}
+                  <div class="app-detail-item"><div class="app-detail-label">部署</div><div class="app-detail-value">{{ c.department }}</div></div>
+                {% endif %}
+                {% if c.title %}
+                  <div class="app-detail-item"><div class="app-detail-label">役職</div><div class="app-detail-value">{{ c.title }}</div></div>
+                {% endif %}
+                {% if c.email %}
+                  <div class="app-detail-item"><div class="app-detail-label">メール</div><div class="app-detail-value">{{ c.email }}</div></div>
+                {% endif %}
+                {% if c.mobile_phone or c.personal_phone %}
+                  <div class="app-detail-item"><div class="app-detail-label">電話</div><div class="app-detail-value">{{ c.mobile_phone|default:c.personal_phone }}</div></div>
+                {% endif %}
+              </div>
+            </div>
+            {% if bc and bc.card_image %}
+              <div>
+                <img src="{{ bc.get_card_image_url_busted }}"
+                     alt="名刺画像"
+                     style="max-width:100%; width:100%; border-radius:8px; cursor:pointer;"
+                     data-action="open-modal"
+                     data-target="commonImageModal"
+                     data-image-url="{{ bc.get_card_image_url_busted }}">
+              </div>
+            {% endif %}
+          </div>
+        {% endwith %}
+      {% endfor %}
+    {% else %}
+      <p class="app-muted">作成したコンタクトはありません。</p>
+    {% endif %}
+  </section>
+
+  {% if deals %}
+    <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
+      <div class="app-section__header"><h2>関連案件（{{ deals|length }}件）</h2></div>
+      <div class="app-table-wrapper">
+        <table class="app-table">
+          <thead>
+            <tr>
+              <th>案件名</th>
+              <th>ステージ</th>
+              <th>金額</th>
+              <th>担当者</th>
+              <th>更新日時</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for deal in deals %}
+              <tr>
+                <td>
+                  {% url 'deals:deal_detail' pk=deal.id as deal_detail_url %}
+                  <a href="{% append_back_url deal_detail_url back %}" style="font-weight:600;">{{ deal.name }}</a>
+                </td>
+                <td><span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.get_stage_display }}</span></td>
+                <td>{% if deal.amount is not None %}¥{{ deal.amount|floatformat:0 }}{% else %}-{% endif %}</td>
+                <td>{{ deal.owner|default:"-" }}</td>
+                <td>{{ deal.updated_at|date:"Y-m-d H:i" }}</td>
+                <td>
+                  {% url 'deals:deal_detail' pk=deal.id as deal_detail_url %}
+                  <a href="{% append_back_url deal_detail_url back %}" class="app-btn app-btn--ghost app-btn--sm">詳細</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if activities %}
+    <section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
+      <div class="app-section__header"><h2>活動報告（{{ activities|length }}件）</h2></div>
+      <div class="app-table-wrapper">
+        <table class="app-table">
+          <thead>
+            <tr>
+              <th>日時</th>
+              <th>タイトル</th>
+              <th>種別</th>
+              <th>実施者</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for activity in activities %}
+              <tr>
+                <td>{{ activity.occurred_at|date:"Y-m-d H:i" }}</td>
+                <td>
+                  {% url 'activities:activity_detail' pk=activity.id as act_detail_url %}
+                  <a href="{% append_back_url act_detail_url back %}" style="font-weight:600;">{{ activity.title|default:"（タイトルなし）" }}</a>
+                </td>
+                <td><span class="app-status-badge">{{ activity.get_activity_type_display }}</span></td>
+                <td>{{ activity.user|default:"-" }}</td>
+                <td>
+                  {% url 'activities:activity_detail' pk=activity.id as act_detail_url %}
+                  <a href="{% append_back_url act_detail_url back %}" class="app-btn app-btn--ghost app-btn--sm">詳細</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  <div class="app-action-area" style="margin-top:24px; max-width:1100px;">
+    {% back_all_link back %}
+    {% back_link back %}
+  </div>
+{% endblock %}

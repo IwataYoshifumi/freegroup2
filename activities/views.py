@@ -381,7 +381,7 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
             can_edit_activity(self.request.user, activity) and not activity.is_archived
         )
         context["can_archive"] = can_archive_activity(self.request.user, activity)
-        context["activity_person_form"] = ActivityPersonForm()
+        context["activity_person_form"] = ActivityPersonForm(user=self.request.user)
         context["activity_user_form"] = ActivityUserForm()
         from attachments.forms import AttachmentUploadForm
 
@@ -420,7 +420,12 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         )
         if person_id:
             try:
-                person = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
+                person = (
+                    Person.objects.visible_for(self.request.user)
+                    .select_related("primary_contact__company")
+                    .filter(pk=person_id)
+                    .first()
+                )
                 if person and person.primary_contact and person.primary_contact.company:
                     return person.primary_contact.company
             except Exception:
@@ -496,7 +501,7 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         )
         if person_id:
             try:
-                person = Person.objects.get(pk=person_id)
+                person = Person.objects.visible_for(self.request.user).get(pk=person_id)
                 if (
                     person.status == Person.Status.ACTIVE
                     and get_activity_person_row(activity, person) is None
@@ -532,7 +537,12 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         context["person_id"] = person_id
         if person_id:
             try:
-                context["selected_person"] = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
+                context["selected_person"] = (
+                    Person.objects.visible_for(self.request.user)
+                    .select_related("primary_contact__company")
+                    .filter(pk=person_id)
+                    .first()
+                )
             except Exception:
                 pass
 
@@ -660,7 +670,9 @@ class CampaignUnfollowedListView(LoginRequiredMixin, ListView):
     def get_queryset(self):
         campaign_id = self.kwargs.get("campaign_id")
         self.campaign = get_object_or_404(Campaign, pk=campaign_id)
-        return get_unfollowed_campaign_persons(self.campaign).order_by("id")
+        return get_unfollowed_campaign_persons(
+            self.campaign, user=self.request.user
+        ).order_by("id")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -679,7 +691,7 @@ class ActivityAddPersonView(LoginRequiredMixin, View):
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
-        form = ActivityPersonForm(request.POST, activity=activity)
+        form = ActivityPersonForm(request.POST, activity=activity, user=request.user)
         if form.is_valid():
             try:
                 rel = add_activity_person(
@@ -808,7 +820,8 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.filter(status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -1053,7 +1066,8 @@ class ActivityMembersView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.filter(status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(

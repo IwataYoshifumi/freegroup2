@@ -169,7 +169,7 @@ class QuotationHeaderForm(forms.Form):
         widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
     )
 
-    def __init__(self, *args, quotation: Quotation, **kwargs):
+    def __init__(self, *args, quotation: Quotation, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.quotation = quotation
 
@@ -180,7 +180,14 @@ class QuotationHeaderForm(forms.Form):
             "organization"
         )
 
-        person_q = Q(status=Person.Status.ACTIVE)
+        visible_person_qs = (
+            Person.objects.visible_for(user)
+            if user is not None
+            else Person.objects.all()
+        )
+        person_q = Q(
+            pk__in=visible_person_qs.filter(status=Person.Status.ACTIVE).values("pk")
+        )
         if quotation.person_id and quotation.person.status != Person.Status.MERGED:
             person_q |= Q(pk=quotation.person_id)
         self.fields["person"].queryset = Person.objects.filter(person_q).select_related(

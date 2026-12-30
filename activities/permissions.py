@@ -46,11 +46,10 @@ def visible_activities_for(user):
 
     q = models.Q(user=user) | models.Q(activity_users__user=user)
 
-    # Deal 経由の認可委譲
-    if user.has_perm("deals.view_all_deals"):
-        q |= models.Q(deal__isnull=False)
-    else:
-        q |= models.Q(deal__owner=user) | models.Q(deal__deal_users__user=user)
+    # Deal 経由の認可委譲（ACL §3-2a / §8.2：view_all_deals 廃止に伴い visible_deals_for に一本化）
+    from deals.permissions import visible_deals_for
+
+    q |= models.Q(deal__in=visible_deals_for(user))
 
     # Campaign 経由の認可委譲
     if user.has_perm("mailings.view_all_campaigns"):

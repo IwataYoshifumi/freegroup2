@@ -375,6 +375,9 @@ class CompanyViewTests(TestCase):
             Permission.objects.get(codename="change_company"),
             Permission.objects.get(codename="delete_company"),
             Permission.objects.get(codename="merge_company"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_contact", content_type__app_label="contacts"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
         )
         self.company = Company.objects.create(
             organization="テスト株式会社",
@@ -1053,8 +1056,15 @@ class CompanyDetailActionButtonsTests(TestCase):
     """会社詳細画面の「新規案件」「活動記録」ボタンの表示・パラメータ連携を検証。"""
 
     def setUp(self):
+        from django.contrib.auth.models import Permission
+
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="comp_user", password="password", role=viewer_role)
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_contact", content_type__app_label="contacts"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
+        )
         self.client.login(username="comp_user", password="password")
         self.company = Company.objects.create(organization="テスト連携株式会社")
 
@@ -1126,9 +1136,14 @@ class CompanyDetailActivityTitleTests(TestCase):
     """会社詳細画面の活動履歴テーブルにおけるタイトル表示検証。"""
 
     def setUp(self):
+        from django.contrib.auth.models import Permission
         from activities.models import Activity, ActivityType
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="comp_act_user", password="password", role=viewer_role)
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
+        )
         self.client.login(username="comp_act_user", password="password")
         self.company = Company.objects.create(organization="会社活動会社")
         self.activity = Activity.objects.create(
@@ -1163,8 +1178,13 @@ class CompanyDetailContactPhoneTests(TestCase):
     """会社詳細画面の所属コンタクト一覧における電話番号（org_phone / mobile_phone）表示検証。"""
 
     def setUp(self):
+        from django.contrib.auth.models import Permission
+
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="comp_phone_user", password="password", role=viewer_role)
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_contact", content_type__app_label="contacts"),
+        )
         self.client.login(username="comp_phone_user", password="password")
         self.company = Company.objects.create(organization="電話番号テスト会社")
         self.person1 = create_test_person()

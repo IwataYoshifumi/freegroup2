@@ -27,34 +27,20 @@ SEARCH_PARAMS = (
 VALID_STATUSES = ("active", "merged", "archived")
 
 
-def search_persons(params, *, default_statuses=("active",)):
+def search_persons(params, *, default_statuses=("active",), user=None):
     """検索条件パラメータから Person の QuerySet を返す（純粋に絞り込みのみ）。
 
-    [性質] 準関数（DB 読み取りのみ、副作用なし）
-    [入力] params: QueryDict もしくは dict 様（request.GET 等を受ける）
-           default_statuses: tuple[str]（searched=1 が無いときに使う status の既定値、
-                             既定は ("active",)）
-    [出力] QuerySet[Person]（遅延評価、list 化しない）
-
-    既存 PersonListView の挙動と完全互換：
-      - searched=1 が無ければ status='active' のみ表示
-      - searched=1 があれば params["status"] のチェック値（不正値は捨てる、空は 0 件）
-      - 7 項目（name / organization / department / title / email / tel / address）は
-        primary_contact 経由で icontains フィルタ
-      - tel は personal_phone / mobile_phone / personal_fax の OR
-      - select_related("primary_contact") + annotate(active_count) を付与
-      - 並び順は -updated_at, -created_at
-
-    Phase 1b 注意：本関数はあくまで Phase 1 で既存挙動を切り出した純粋 refactoring。
-    タグ抽出（カテゴリ内 OR・カテゴリ間 AND）は別関数 `extract_persons_by_tags`
-    （mailings.services.tag_extraction）が担当する。
+    user が指定された場合は Person.objects.visible_for(user) を基底にして ACL で絞り込む。
     """
     selected = _resolve_statuses(params, default_statuses=default_statuses)
     if not selected:
         return Person.objects.none()
 
+    base_qs = (
+        Person.objects.visible_for(user) if user is not None else Person.objects.all()
+    )
     qs = (
-        Person.objects.filter(status__in=selected)
+        base_qs.filter(status__in=selected)
         .select_related("primary_contact")
         .annotate(
             active_count=Count(

@@ -49,6 +49,15 @@ class ActivityForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if not self.instance.pk and "occurred_at" not in self.initial:
             self.initial["occurred_at"] = timezone.localtime().strftime("%Y-%m-%dT%H:%M")
+        if user is not None:
+            from django.db.models import Q
+            from deals.permissions import visible_deals_for
+
+            visible_qs = visible_deals_for(user)
+            deal_q = Q(pk__in=visible_qs.values("pk"))
+            if self.instance.pk and self.instance.deal_id:
+                deal_q |= Q(pk=self.instance.deal_id)
+            self.fields["deal"].queryset = self.fields["deal"].queryset.filter(deal_q)
         if company:
             qs = self.fields["deal"].queryset.filter(company=company, is_archived=False)
             if self.instance.pk and self.instance.deal_id:
@@ -65,10 +74,15 @@ class ActivityForm(forms.ModelForm):
 class ActivityPersonForm(forms.ModelForm):
     """活動関係者（社外パーソン）追加フォーム（previous_person を問わず全行重複チェック、active 限定）。"""
 
-    def __init__(self, *args, activity=None, **kwargs):
+    def __init__(self, *args, activity=None, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.activity = activity
-        self.fields["person"].queryset = Person.objects.filter(
+        base_qs = (
+            Person.objects.visible_for(user)
+            if user is not None
+            else Person.objects.all()
+        )
+        self.fields["person"].queryset = base_qs.filter(
             status=Person.Status.ACTIVE
         )
 

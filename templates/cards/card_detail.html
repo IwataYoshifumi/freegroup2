@@ -9,7 +9,7 @@
     <div>
       <div style="display:flex; align-items:center; gap:12px;">
         <h1>名刺詳細</h1>
-        {% if card.original_image %}
+        {% if card.original_image and can_view_original %}
           <a href="{% url 'originals:original_detail' pk=card.original_image.id %}"
              class="app-btn app-btn--secondary app-btn--sm">
             元画像を見る
@@ -226,9 +226,11 @@
     <details class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
       <summary style="cursor:pointer; font-weight:bold; padding:var(--app-space-sm) 0;">開発用情報</summary>
       <div style="margin-top:var(--app-space-md);">
-        <div class="app-section__header"><h2>元画像</h2></div>
-        {% url 'originals:original_detail' pk=card.original_image.id as original_url %}
-        <a href="{% append_back_url original_url back %}">元画像の詳細画面へ</a>
+        {% if card.original_image and can_view_original %}
+          <div class="app-section__header"><h2>元画像</h2></div>
+          {% url 'originals:original_detail' pk=card.original_image.id as original_url %}
+          <a href="{% append_back_url original_url back %}">元画像の詳細画面へ</a>
+        {% endif %}
 
         {# OSD 向き判定（Tesseract 由来・OCR前）。上の Claude orientation バッジとは別物。 #}
         <div class="app-section__header" style="margin-top:var(--app-space-md);">

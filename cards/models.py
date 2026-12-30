@@ -6,12 +6,56 @@ from django.db import models
 from django.utils import timezone
 
 
+class OriginalImageQuerySet(models.QuerySet):
+    """元画像 QuerySet（ACL 設計方針 §8.3.3：アップロード者＋スーパーユーザー）。"""
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("cards.view_originalimage")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        return self.filter(user=user)
+
+
+class BusinessCardQuerySet(models.QuerySet):
+    """名刺 QuerySet（ACL 設計方針 §8.3.1 / §8.3.2 / §8.3.4）。
+
+    - Contact あり：Contact.person.person_list 経由で ACL 判定（一覧には created_by 特例なし）。
+    - Contact なし：元画像のアップロード者（またはスーパーユーザー）。
+    """
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("cards.view_businesscard")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        from permissions.services import AccessListService
+
+        accessible_ids = AccessListService.accessible_person_list_ids(user)
+        return self.filter(
+            models.Q(contact__isnull=False, contact__person__person_list_id__in=accessible_ids)
+            | models.Q(contact__isnull=True, original_image__user=user)
+        )
+
+
 class OriginalImage(models.Model):
     """原画像DB（仕様書 v1.2.1 §4.2）。
 
     ユーザーがアップロードした画像本体を保管する。OCR 結果 JSON 全体（cards 配列含む）
     も raw_json に集約して保存する（v1.2.0 で導入）。
     """
+
+    objects = OriginalImageQuerySet.as_manager()
 
     STATUS_PENDING = "pending"
     STATUS_OPENCV_PROCESSING = "opencv_processing"
@@ -144,6 +188,8 @@ class BusinessCard(models.Model):
     持たず、OriginalImage.raw_json["cards"][card_index] の該当要素を参照する。
     切り抜き失敗時は card_image=null で作成する（v1.2.1）。
     """
+
+    objects = BusinessCardQuerySet.as_manager()
 
     ORIENTATION_NORMAL = "normal"
     ORIENTATION_90_CW = "rotate_90_cw"

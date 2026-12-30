@@ -46,6 +46,9 @@ class _MemberEditTestBase(TestCase):
             "delete_mailinglist",
         ):
             self.user.user_permissions.add(Permission.objects.get(codename=_cn))
+        self.user.user_permissions.add(
+            Permission.objects.get(content_type__app_label="persons", codename="view_person")
+        )
         self.client = Client()
         self.client.force_login(self.user)
 
@@ -1005,6 +1008,9 @@ class _TagExtractionTestBase(TestCase):
             "delete_mailinglist",
         ):
             self.user.user_permissions.add(Permission.objects.get(codename=_cn))
+        self.user.user_permissions.add(
+            Permission.objects.get(content_type__app_label="persons", codename="view_person")
+        )
         self.client = Client()
         self.client.force_login(self.user)
         # 2 カテゴリ × 3 タグずつ、合計 6 タグ

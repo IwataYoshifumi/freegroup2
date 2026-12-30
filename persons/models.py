@@ -10,12 +10,37 @@ from config.constants import DuplicateMergeReason
 from permissions.models import BaseAccessScopedList
 
 
+class PersonQuerySet(models.QuerySet):
+    """人物 QuerySet（ACL 設計方針 §4.18 / §8.3.1）。"""
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("persons.view_person")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        from permissions.services import AccessListService
+
+        accessible_ids = AccessListService.accessible_person_list_ids(user)
+        return self.filter(person_list_id__in=accessible_ids)
+
+    def visible_for_acl_only(self, user):
+        """CSV 出力等向け（Person はリスト経由のみであり visible_for と同一、§4.18 / §8.3.4）。"""
+        return self.visible_for(user)
+
+
 class Person(models.Model):
     """人物DB（仕様書 v1.4.2 §4.5）。
 
     Person.primary_contact が代表 Contact の正本、Contact.status='primary' が派生情報
     （二重管理の設計趣旨は §4.5.2 参照）。
     """
+
+    objects = PersonQuerySet.as_manager()
 
     class Status(models.TextChoices):
         """Person のステータス（仕様書 §4.5.1 / 別表 C.11）。"""

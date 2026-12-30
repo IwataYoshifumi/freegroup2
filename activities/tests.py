@@ -378,9 +378,16 @@ class ActivityViewTests(TestCase):
 
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
+        view_perm = Permission.objects.get(codename="view_activity")
         add_att_perm = Permission.objects.get(codename="add_attachment")
-        self.user.user_permissions.add(add_perm, change_perm, add_att_perm)
-        self.attendee.user_permissions.add(add_perm, change_perm)
+        view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        view_person_perm = Permission.objects.get(codename="view_person", content_type__app_label="persons")
+        self.user.user_permissions.add(
+            add_perm, change_perm, view_perm, add_att_perm, view_deal_perm, view_person_perm
+        )
+        self.attendee.user_permissions.add(
+            add_perm, change_perm, view_perm, view_deal_perm, view_person_perm
+        )
 
         self.person = create_test_person()
         self.deal = create_test_deal(name="提案中案件", owner=self.user)
@@ -1331,7 +1338,9 @@ class ActivityCreateInitialParamTests(TestCase):
         self.user = User.objects.create_user(username="test_act_user", password="password", role=viewer_role)
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
-        self.user.user_permissions.add(add_perm, change_perm)
+        view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        view_person_perm = Permission.objects.get(codename="view_person", content_type__app_label="persons")
+        self.user.user_permissions.add(add_perm, change_perm, view_deal_perm, view_person_perm)
         self.client.login(username="test_act_user", password="password")
 
         self.company1 = Company.objects.create(organization="株式会社テスト商事")
@@ -1421,7 +1430,11 @@ class ActivityWizardTests(TestCase):
         change_perm = Permission.objects.get(codename="change_activity")
         view_perm = Permission.objects.get(codename="view_activity")
         att_perm = Permission.objects.get(codename="add_attachment")
-        self.user.user_permissions.add(add_perm, change_perm, view_perm, att_perm)
+        view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        view_person_perm = Permission.objects.get(codename="view_person", content_type__app_label="persons")
+        self.user.user_permissions.add(
+            add_perm, change_perm, view_perm, att_perm, view_deal_perm, view_person_perm
+        )
         self.company = Company.objects.create(organization="活動ウィザード社")
         self.person = create_test_person()
         Contact.objects.create(
@@ -1974,6 +1987,8 @@ class ActivityWizardBackNavigationTests(TestCase):
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.client.login(username="wizard_act_user", password="password")
         self.company = Company.objects.create(organization="ウィザードテスト会社")
@@ -2074,6 +2089,8 @@ class ActivityTitleFieldTests(TestCase):
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.client.login(username="title_test_user", password="password")
         self.company = Company.objects.create(organization="タイトルテスト株式会社")
@@ -2180,6 +2197,8 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.company = Company.objects.create(organization="フェーズ2活動会社")
         self.p_active1 = create_test_person()
@@ -2341,6 +2360,8 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.superuser = User.objects.create_superuser(
             username="p4b_act_admin", email="p4b_act@example.com", password="password"

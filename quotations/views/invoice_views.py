@@ -142,7 +142,8 @@ def _resolve_invoice_wizard_entities(state: dict, user):
     person_id = (state.get("person_id") or "").strip()
     if person_id:
         person = (
-            Person.objects.filter(pk=person_id, status=Person.Status.ACTIVE)
+            Person.objects.visible_for(user)
+            .filter(pk=person_id, status=Person.Status.ACTIVE)
             .select_related("primary_contact__company")
             .first()
         )
@@ -591,7 +592,8 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
 
             if person_param:
                 person_obj = (
-                    Person.objects.filter(pk=person_param, status=Person.Status.ACTIVE)
+                    Person.objects.visible_for(request.user)
+                    .filter(pk=person_param, status=Person.Status.ACTIVE)
                     .select_related("primary_contact__company")
                     .first()
                 )
@@ -1155,7 +1157,7 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
             if person_param:
                 draft["person"] = person_param
             request.session[draft_key] = draft
-            form = InvoiceHeaderForm(invoice=invoice, initial=draft)
+            form = InvoiceHeaderForm(invoice=invoice, initial=draft, user=request.user)
         elif company_param or person_param:
             request.session.pop(draft_key, None)
             initial = {
@@ -1169,10 +1171,10 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
                 "note": invoice.note,
                 "memo": invoice.memo,
             }
-            form = InvoiceHeaderForm(invoice=invoice, initial=initial)
+            form = InvoiceHeaderForm(invoice=invoice, initial=initial, user=request.user)
         else:
             request.session.pop(draft_key, None)
-            form = InvoiceHeaderForm(invoice=invoice)
+            form = InvoiceHeaderForm(invoice=invoice, user=request.user)
 
         return self._render_edit(request, invoice, form)
 
@@ -1217,7 +1219,7 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
                 )
             return redirect(edit_keep_url)
 
-        form = InvoiceHeaderForm(request.POST, invoice=invoice)
+        form = InvoiceHeaderForm(request.POST, invoice=invoice, user=request.user)
         if form.is_valid():
             cd = form.cleaned_data
             try:

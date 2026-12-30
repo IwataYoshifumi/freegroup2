@@ -353,7 +353,7 @@ class DealReassignOwnerForm(forms.Form):
 
 
 class DealReassignPrimaryPersonForm(forms.Form):
-    """案件主担当者（相手方Person）付け替えフォーム（仕様書 v1.16 §2.6.1 / §5.2）。"""
+    """案件主担当者（相手方Person）付け替えフォーム（仕様書 v1.5 §2.6.1 / §5.2）。"""
 
     new_person = forms.ModelChoiceField(
         queryset=Person.objects.filter(status=Person.Status.ACTIVE),
@@ -361,14 +361,26 @@ class DealReassignPrimaryPersonForm(forms.Form):
         label="新主担当者（相手方）",
     )
 
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if user is not None:
+            self.fields["new_person"].queryset = Person.objects.visible_for(user).filter(
+                status=Person.Status.ACTIVE
+            )
+
 
 class DealPersonForm(forms.ModelForm):
     """案件関係者（社外）追加フォーム（previous_person を問わず全行重複チェック、active 限定）。"""
 
-    def __init__(self, *args, deal=None, **kwargs):
+    def __init__(self, *args, deal=None, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.deal = deal
-        self.fields["person"].queryset = Person.objects.filter(
+        base_qs = (
+            Person.objects.visible_for(user)
+            if user is not None
+            else Person.objects.all()
+        )
+        self.fields["person"].queryset = base_qs.filter(
             status=Person.Status.ACTIVE
         )
 

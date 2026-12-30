@@ -52,7 +52,7 @@ from .forms import (
 )
 from .models import Contact, ContactFieldConfidence, ContactSns
 from .services.detail_context import build_contact_detail_context
-from .services.permissions import can_edit_contact
+from .services.permissions import can_edit_contact, can_view_contact
 
 
 # ----------------------------------------------------------------------
@@ -190,12 +190,15 @@ class ContactListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         if not selected:
             return Contact.objects.none()
 
-        qs = Contact.objects.filter(
-            status__in=selected, person__status="active"
-        ).select_related("person", "business_card").annotate(
-            # 氏名セルの「要確認」バッジ用（未確認 low/mid が 1 件でもあれば True）。
-            # 行が Contact 自身なので contact_ref="pk"。Exists 1 本で N+1 を避ける。
-            has_unconfirmed_low_mid=ContactFieldConfidence.unconfirmed_low_mid_exists("pk"),
+        qs = (
+            Contact.objects.visible_for(self.request.user)
+            .filter(status__in=selected, person__status="active")
+            .select_related("person", "business_card")
+            .annotate(
+                # 氏名セルの「要確認」バッジ用（未確認 low/mid が 1 件でもあれば True）。
+                # 行が Contact 自身なので contact_ref="pk"。Exists 1 本で N+1 を避ける。
+                has_unconfirmed_low_mid=ContactFieldConfidence.unconfirmed_low_mid_exists("pk"),
+            )
         )
 
         # Person 絞り込み（人物詳細「コンタクト一覧」導線用、?person=<uuid>）。
@@ -367,6 +370,12 @@ class ContactDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView)
         return Contact.objects.select_related(
             "person", "business_card", "previous_person"
         )
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset=queryset)
+        if not can_view_contact(self.request.user, obj):
+            raise PermissionDenied
+        return obj
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -1124,6 +1133,8 @@ class PreviewContactView(LoginRequiredMixin, PermissionRequiredMixin, View):
             Contact.objects.select_related("person", "business_card"),
             pk=pk,
         )
+        if not can_view_contact(request.user, contact):
+            raise PermissionDenied
         return render(
             request,
             self.template_name,

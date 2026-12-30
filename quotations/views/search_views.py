@@ -176,8 +176,10 @@ class PersonPickerView(_BasePickerSearchView):
         return list(ids)
 
     def get_queryset(self):
-        qs = Person.objects.filter(status=Person.Status.ACTIVE).select_related(
-            "primary_contact__company"
+        qs = (
+            Person.objects.visible_for(self.request.user)
+            .filter(status=Person.Status.ACTIVE)
+            .select_related("primary_contact__company")
         )
         filter_company = self._get_filter_company()
         if filter_company is not None:

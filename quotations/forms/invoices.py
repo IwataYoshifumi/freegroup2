@@ -174,7 +174,7 @@ class InvoiceHeaderForm(forms.Form):
         widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
     )
 
-    def __init__(self, *args, invoice: Invoice, **kwargs):
+    def __init__(self, *args, invoice: Invoice, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.invoice = invoice
 
@@ -185,7 +185,14 @@ class InvoiceHeaderForm(forms.Form):
             "organization"
         )
 
-        person_q = Q(status=Person.Status.ACTIVE)
+        visible_person_qs = (
+            Person.objects.visible_for(user)
+            if user is not None
+            else Person.objects.all()
+        )
+        person_q = Q(
+            pk__in=visible_person_qs.filter(status=Person.Status.ACTIVE).values("pk")
+        )
         if invoice.person_id and invoice.person.status != Person.Status.MERGED:
             person_q |= Q(pk=invoice.person_id)
         self.fields["person"].queryset = Person.objects.filter(person_q).select_related(

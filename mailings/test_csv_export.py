@@ -41,7 +41,12 @@ class BaseCSVExportTestCase(TestCase):
         self.view_list_perm = Permission.objects.get(
             content_type__app_label="mailings", codename="view_mailinglist"
         )
-        self.user.user_permissions.add(self.export_perm, self.view_list_perm)
+        self.view_person_perm = Permission.objects.get(
+            content_type__app_label="persons", codename="view_person"
+        )
+        self.user.user_permissions.add(
+            self.export_perm, self.view_list_perm, self.view_person_perm
+        )
 
         self.client = Client()
         self.client.force_login(self.user)

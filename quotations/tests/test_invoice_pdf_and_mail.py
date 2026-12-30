@@ -7,7 +7,7 @@ import tempfile
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.core import mail
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase, override_settings
@@ -83,6 +83,9 @@ class _InvoiceStep6bMixin:
             role=viewer_role,
         )
         self.admin_user.groups.add(Group.objects.get(name="document_admin"))
+        self.admin_user.user_permissions.add(
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        )
 
         self.sales_user = User.objects.create_user(
             username="inv6b_sales",

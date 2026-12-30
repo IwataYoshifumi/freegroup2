@@ -35,7 +35,7 @@ from quotations.services import (
     mark_quotation_submitted,
     revise_quotation,
 )
-from permissions.test_helpers import create_test_deal
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal
 
 User = get_user_model()
 
@@ -70,7 +70,11 @@ class QuotationItemsScreenTests(TestCase):
 
         cls.company = Company.objects.create(organization="明細画面テスト株式会社")
         cls.deal_a = create_test_deal(
-            name="明細テスト案件A", company=cls.company, owner=cls.sales_a, stage=Stage.QUOTATION
+            name="明細テスト案件A",
+            company=cls.company,
+            owner=cls.sales_a,
+            stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_a),
         )
         DealUser.objects.create(deal=cls.deal_a, user=cls.viewer_u, can_edit=False)
 

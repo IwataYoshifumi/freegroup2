@@ -17,7 +17,7 @@ from attachments.admin import AttachmentAdmin
 from attachments.models import Attachment
 from deals.models import Deal, DealPerson, DealUser, PersonRole, UserRole
 from persons.models import Person
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -243,10 +243,21 @@ class AttachmentServiceTests(TransactionTestCase):
 
         from django.contrib.auth.models import Permission
         edit_all_deals_perm = Permission.objects.get(codename="edit_all_deals")
+        view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        for u in (self.owner, self.attendee, self.uploader, self.privileged_user):
+            u.user_permissions.add(view_deal_perm)
         self.privileged_user.user_permissions.add(edit_all_deals_perm)
 
         self.person = create_test_person()
-        self.deal = create_test_deal(name="添付ファイルテスト案件", owner=self.owner)
+        restricted_dl = create_restricted_deal_list(
+            self.owner,
+            extra_viewers=(self.uploader, self.privileged_user),
+        )
+        self.deal = create_test_deal(
+            name="添付ファイルテスト案件",
+            owner=self.owner,
+            deal_list=restricted_dl,
+        )
         DealPerson.objects.create(
             deal=self.deal,
             person=self.person,
@@ -328,12 +339,17 @@ class AttachmentViewTests(TestCase):
                 Permission.objects.get(codename="change_attachment"),
                 Permission.objects.get(codename="delete_attachment"),
                 Permission.objects.get(codename="view_attachment"),
+                Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
                 Permission.objects.get(codename="change_deal"),
                 Permission.objects.get(codename="add_deal"),
             )
 
         self.person = create_test_person()
-        self.deal = create_test_deal(name="ViewTest案件", owner=self.owner)
+        self.deal = create_test_deal(
+            name="ViewTest案件",
+            owner=self.owner,
+            deal_list=create_restricted_deal_list(self.owner),
+        )
         DealPerson.objects.create(
             deal=self.deal,
             person=self.person,

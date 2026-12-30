@@ -40,7 +40,7 @@ from quotations.services import (
     send_quotation_email,
     unfinalize_invoice,
 )
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -98,6 +98,7 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
             name="履歴テスト案件",
             company=cls.company,
             owner=cls.sales_user,
+            deal_list=create_restricted_deal_list(cls.sales_user),
         )
         profile = CompanyProfile.load()
         profile.company_name = "自社テスト株式会社"

@@ -2700,8 +2700,9 @@ class DuplicateCandidateGroupUpdateViewContextTests(
             self._add_sns(merged_primary, "twitter", f"@b{i}")
             self._add_sns(surviving_primary, "facebook", f"fb_a_{i}")
 
-        # 強制誘導ミドルウェア（SecuritySetting 1 回）および acl_navigation コンテキストプロセッサ（3 回）を含む
-        with self.assertNumQueries(16):
+        # 強制誘導ミドルウェア（SecuritySetting 1 回）・acl_navigation（3 回）・
+        # DuplicateCandidate ACL 可視判定（2 回）を含む固定クエリ数。
+        with self.assertNumQueries(18):
             self.client.get(self._url())
 
 

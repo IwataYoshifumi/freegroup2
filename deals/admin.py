@@ -1,7 +1,11 @@
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 
-from permissions.admin import BaseAccessScopedListAdmin
+from permissions.admin import (
+    AccessScopedAdminMixin,
+    AccessScopedRelatedListFilter,
+    BaseAccessScopedListAdmin,
+)
 
 from .models import Deal, DealList, DealPerson, DealUser
 
@@ -19,9 +23,15 @@ class DealPersonInline(admin.TabularInline):
 
 
 @admin.register(Deal)
-class DealAdmin(admin.ModelAdmin):
+class DealAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("name", "deal_list", "company", "owner", "stage", "amount", "is_archived")
-    list_filter = ("stage", "is_archived", "deal_type", "lead_source", "deal_list")
+    list_filter = (
+        "stage",
+        "is_archived",
+        "deal_type",
+        "lead_source",
+        ("deal_list", AccessScopedRelatedListFilter),
+    )
     search_fields = ("name",)
     fields = (
         "name",
@@ -118,7 +128,7 @@ class DealAdmin(admin.ModelAdmin):
 
 
 @admin.register(DealPerson)
-class DealPersonAdmin(admin.ModelAdmin):
+class DealPersonAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("deal", "person", "role", "is_primary", "created_at")
     list_filter = ("role", "is_primary")
     autocomplete_fields = ("deal", "person")
@@ -145,12 +155,12 @@ class DealPersonAdmin(admin.ModelAdmin):
 
 
 @admin.register(DealUser)
-class DealUserAdmin(admin.ModelAdmin):
+class DealUserAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("deal", "user", "role", "created_at")
     list_filter = ("role",)
     autocomplete_fields = ("deal", "user")
 
 
 @admin.register(DealList)
-class DealListAdmin(BaseAccessScopedListAdmin):
+class DealListAdmin(AccessScopedAdminMixin, BaseAccessScopedListAdmin):
     pass

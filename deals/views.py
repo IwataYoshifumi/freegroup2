@@ -421,6 +421,11 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
         kwargs["user"] = self.request.user
         return kwargs
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
     def get_initial(self):
         initial = super().get_initial()
         initial["owner"] = self.request.user
@@ -428,7 +433,12 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
         person_id = self.request.GET.get("person") or self.request.GET.get("person_id")
         if person_id:
             try:
-                person = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
+                person = (
+                    Person.objects.visible_for(self.request.user)
+                    .select_related("primary_contact__company")
+                    .filter(pk=person_id)
+                    .first()
+                )
                 if person:
                     if not company_id and person.primary_contact and person.primary_contact.company_id:
                         company_id = str(person.primary_contact.company_id)
@@ -471,7 +481,12 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
         person_obj = None
         if person_id:
             try:
-                person_obj = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
+                person_obj = (
+                    Person.objects.visible_for(self.request.user)
+                    .select_related("primary_contact__company")
+                    .filter(pk=person_id)
+                    .first()
+                )
             except Exception:
                 pass
 
@@ -750,6 +765,11 @@ class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
     def get_initial(self):
         initial = super().get_initial()
         primary_partner = self.deal.primary_partner
@@ -827,7 +847,7 @@ class DealAddPersonView(LoginRequiredMixin, View):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
-        form = DealPersonForm(request.POST, deal=deal)
+        form = DealPersonForm(request.POST, deal=deal, user=request.user)
         if form.is_valid():
             try:
                 person_rel = add_deal_person(
@@ -946,7 +966,8 @@ class DealPersonManageView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.filter(status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -1192,7 +1213,8 @@ class DealMembersView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.filter(status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(

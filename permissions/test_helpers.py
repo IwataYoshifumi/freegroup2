@@ -122,3 +122,75 @@ def create_test_person(**kwargs) -> Person:
     if "person_list" not in kwargs and "person_list_id" not in kwargs:
         kwargs["person_list"] = get_or_create_test_person_list()
     return Person.objects.create(**kwargs)
+
+
+def create_restricted_acl(
+    owner: CustomUser,
+    *,
+    name: str | None = None,
+    extra_viewers: tuple[CustomUser, ...] | list[CustomUser] = (),
+) -> AccessList:
+    """指定ユーザーのみが管理・閲覧できる限定 ACL を作成する。"""
+    acl_name = name or f"__restricted_acl_{owner.username}_{AccessList.objects.count() + 1}"
+    entries: list[dict] = [
+        {
+            "order": 1,
+            "permission_level": AclPermissionLevel.ADMIN,
+            "target": owner,
+        },
+    ]
+    for idx, viewer in enumerate(extra_viewers, start=2):
+        if viewer.pk != owner.pk:
+            entries.append(
+                {
+                    "order": idx,
+                    "permission_level": AclPermissionLevel.VIEWER,
+                    "target": viewer,
+                }
+            )
+    res = AccessListService.create_access_list(
+        name=acl_name,
+        created_by=owner,
+        description="テスト用の限定アクセスリスト",
+        entries=entries,
+        enforce_permissions=False,
+    )
+    return res.access_list
+
+
+def create_restricted_deal_list(
+    owner: CustomUser,
+    *,
+    name: str | None = None,
+    edit_scope: str = DealList.EditScope.ALL_EDITORS,
+    extra_viewers: tuple[CustomUser, ...] | list[CustomUser] = (),
+) -> DealList:
+    """指定ユーザーのみが ACL 上アクセス可能な限定 DealList を作成する。"""
+    acl = create_restricted_acl(owner, extra_viewers=extra_viewers)
+    return DealList.objects.create(
+        name=name or f"限定案件リスト_{owner.username}_{DealList.objects.count() + 1}",
+        access_list=acl,
+        edit_scope=edit_scope,
+        is_disabled=False,
+        is_default=False,
+        created_by=owner,
+    )
+
+
+def create_restricted_person_list(
+    owner: CustomUser,
+    *,
+    name: str | None = None,
+    edit_scope: str = PersonList.EditScope.ALL_EDITORS,
+    extra_viewers: tuple[CustomUser, ...] | list[CustomUser] = (),
+) -> PersonList:
+    """指定ユーザーのみが ACL 上アクセス可能な限定 PersonList を作成する。"""
+    acl = create_restricted_acl(owner, extra_viewers=extra_viewers)
+    return PersonList.objects.create(
+        name=name or f"限定パーソンリスト_{owner.username}_{PersonList.objects.count() + 1}",
+        access_list=acl,
+        edit_scope=edit_scope,
+        is_disabled=False,
+        is_default=False,
+        created_by=owner,
+    )

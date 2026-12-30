@@ -16,7 +16,7 @@ from deals.models import Deal, DealPerson, DealUser, PersonRole, Stage
 from persons.models import Person
 from quotations.models import Quotation
 from quotations.services import create_quotation
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -115,12 +115,13 @@ class QuotationWizardAndSearchTests(TestCase):
             is_primary=True,
         )
 
-        # 3) comp_b の案件で、閲覧不可（sales_b 所有）
+        # 3) comp_b の案件で、閲覧不可（sales_b 所有・限定リスト）
         cls.deal_secret_b = create_test_deal(
             name="営業B秘匿ベータ案件",
             company=cls.comp_b,
             owner=cls.sales_b,
             stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_b),
         )
 
         # 4) アーカイブ案件（sales_a 所有）
