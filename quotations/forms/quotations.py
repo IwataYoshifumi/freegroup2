@@ -15,7 +15,7 @@ from deals.permissions import can_edit_deal, visible_deals_for
 from persons.models import Person
 from quotations.currencies import get_enabled_currency_choices
 from quotations.models import CompanyProfile, OrderChannel, Quotation, QuotationList
-from quotations.permissions import editable_quotation_list_ids, is_document_admin
+from quotations.permissions import editable_quotation_list_ids
 
 
 def configure_quotation_list_field(
@@ -54,15 +54,11 @@ def get_selectable_deals_queryset(
     require_edit: bool = False,
     exclude_deal_id=None,
 ):
-    """見積作成・コピー・案件変更で選択可能な案件の QuerySet を返す（§6.3 / §6.7 / §13.1）。
-
-    帳票管理者はアーカイブ済み以外の全案件、一般利用者は visible_deals_for() の範囲から選ぶ。
-    """
-    qs = Deal.objects.all() if is_document_admin(user) else visible_deals_for(user)
-    qs = qs.filter(is_archived=False).select_related("company")
+    """見積作成・コピー・案件変更で選択可能な案件の QuerySet を返す（§6.3 / §6.7 / §8.5）。"""
+    qs = visible_deals_for(user).filter(is_archived=False).select_related("company")
     if exclude_deal_id is not None:
         qs = qs.exclude(pk=exclude_deal_id)
-    if require_edit and not is_document_admin(user):
+    if require_edit:
         editable_ids = [d.pk for d in qs if can_edit_deal(user, d)]
         qs = Deal.objects.filter(pk__in=editable_ids).select_related("company")
     return qs.order_by("-created_at", "name")
@@ -316,7 +312,7 @@ class QuotationCopyForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.user = user
         self.quotation = quotation
-        qs = get_selectable_deals_queryset(user)
+        qs = get_selectable_deals_queryset(user, require_edit=True)
         self.fields["target_deal"].queryset = qs
         if (
             not self.is_bound

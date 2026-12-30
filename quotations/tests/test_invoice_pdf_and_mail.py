@@ -85,7 +85,8 @@ class _InvoiceStep6bMixin:
         )
         self.admin_user.groups.add(Group.objects.get(name="document_admin"))
         self.admin_user.user_permissions.add(
-            Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
         )
 
         self.sales_user = User.objects.create_user(

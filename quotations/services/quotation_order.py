@@ -123,16 +123,16 @@ def _build_internal_quotation_detail_url(
 def _resolve_web_order_notify_email(
     quotation: Quotation, profile: CompanyProfile
 ) -> str:
-    """Web 受注通知の宛先メールアドレスを解決する（§8.4 / §15.2 / §17）。
+    """Web 受注通知の宛先メールアドレスを解決する（§8.4 / §8.5）。
 
-    対象担当者: 案件オーナー（案件なし・オーナー空なら見積書．作成者）。
+    対象担当者: 案件オーナー（案件なし・オーナー空なら見積書．owner）。
     対象担当者のメールアドレスが空（または対象担当者不在）のときは自社設定．メールアドレスへ送る。
     """
     target_user = None
     if quotation.deal_id is not None and quotation.deal.owner_id is not None:
         target_user = quotation.deal.owner
-    elif quotation.created_by_id is not None:
-        target_user = quotation.created_by
+    elif quotation.owner_id is not None:
+        target_user = quotation.owner
 
     if target_user is not None:
         user_email = (target_user.email or "").strip()

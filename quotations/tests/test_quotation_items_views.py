@@ -140,9 +140,9 @@ class QuotationItemsScreenTests(TestCase):
         self.client.force_login(self.sales_b)
         self.assertEqual(self.client.get(items_url).status_code, 403)
 
-        # 3. 帳票管理者は閲覧・編集可
+        # 3. ACL 権限のない帳票管理者は 403（4-2 でバイパス廃止）
         self.client.force_login(self.doc_admin)
-        self.assertEqual(self.client.get(items_url).status_code, 200)
+        self.assertEqual(self.client.get(items_url).status_code, 403)
 
         # 4. 営業A（DEBUG=True）：ヘッダ情報・ヘッダ編集リンク・セル内直接編集・下部固定バー・原価スイッチ
         self.client.force_login(self.sales_a)

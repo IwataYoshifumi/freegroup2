@@ -283,45 +283,33 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             self.request.user
         )
         from quotations.models import InvoiceStatus, QuotationStatus
-        from quotations.permissions import can_view_deal_cost, is_document_admin
+        from quotations.permissions import (
+            can_create_invoice_from_quotation,
+            can_view_deal_cost,
+            editable_document_ids_for,
+        )
         from quotations.services import (
             build_deal_invoice_summary,
             build_deal_quotation_summary,
         )
 
-        is_doc_admin = is_document_admin(self.request.user)
-        can_view_quotations = self.request.user.has_perm(
-            "quotations.view_quotation"
-        ) or is_doc_admin
-        can_view_invoices = self.request.user.has_perm(
-            "quotations.view_invoice"
-        ) or is_doc_admin
+        can_view_quotations = self.request.user.has_perm("quotations.view_quotation")
+        can_view_invoices = self.request.user.has_perm("quotations.view_invoice")
         can_view_cost_flag = can_view_deal_cost(self.request.user, deal)
         can_edit_deal_flag = can_edit_deal(self.request.user, deal)
-        can_edit_deal_quotation = is_doc_admin or (
-            self.request.user.has_perm("quotations.change_quotation")
-            and can_edit_deal_flag
-        )
-        can_edit_deal_invoice = is_doc_admin or (
-            self.request.user.has_perm("quotations.change_invoice")
-            and can_edit_deal_flag
-        )
 
         context["can_create_quotation"] = (
             not deal.is_archived
-            and can_view_deal(self.request.user, deal)
-            and (
-                self.request.user.has_perm("quotations.add_quotation")
-                or is_doc_admin
-            )
+            and can_edit_deal_flag
+            and self.request.user.has_perm("quotations.add_quotation")
+        )
+        context["can_copy_quotation"] = self.request.user.has_perm(
+            "quotations.add_quotation"
         )
         context["can_create_invoice"] = (
             not deal.is_archived
-            and can_view_deal(self.request.user, deal)
-            and (
-                self.request.user.has_perm("quotations.add_invoice")
-                or is_doc_admin
-            )
+            and can_edit_deal_flag
+            and self.request.user.has_perm("quotations.add_invoice")
         )
         context["can_edit_deal"] = can_edit_deal_flag
         context["open_stage_choices"] = Deal.Stage.active_choices()
@@ -348,11 +336,14 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         has_archived_invoices = False
         has_cancelled_quotations = False
         has_cancelled_invoices = False
+        context["hidden_quotation_count"] = 0
+        context["hidden_invoice_count"] = 0
         if can_view_quotations:
             summary = build_deal_quotation_summary(
-                deal, include_cost=can_view_cost_flag
+                deal, include_cost=can_view_cost_flag, user=self.request.user
             )
             context["quotation_summary"] = summary
+            context["hidden_quotation_count"] = summary.hidden_count
             has_archived_quotations = any(q.is_archived for q in summary.quotations)
             has_cancelled_quotations = any(
                 q.status == QuotationStatus.CANCELLED
@@ -365,11 +356,17 @@ class DealDetailView(LoginRequiredMixin, DetailView):
                 if (show_archived_docs or not q.is_archived)
                 and (show_cancelled_quotations or q.status != QuotationStatus.CANCELLED)
             ]
+            editable_q_ids = editable_document_ids_for(
+                self.request.user, deal_quotations, "quotations.change_quotation"
+            )
             for q in deal_quotations:
                 q.can_edit_row = (
                     not q.is_archived
                     and q.status == QuotationStatus.DRAFT
-                    and can_edit_deal_quotation
+                    and q.pk in editable_q_ids
+                )
+                q.can_create_invoice_row = can_create_invoice_from_quotation(
+                    self.request.user, q
                 )
             context["deal_quotations"] = deal_quotations
             context["has_non_jpy_won_quotations"] = any(
@@ -381,9 +378,12 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["has_cancelled_quotations"] = has_cancelled_quotations
         if can_view_invoices:
             inv_summary = build_deal_invoice_summary(
-                deal, include_won_comparison=can_view_quotations
+                deal,
+                include_won_comparison=can_view_quotations,
+                user=self.request.user,
             )
             context["invoice_summary"] = inv_summary
+            context["hidden_invoice_count"] = inv_summary.hidden_count
             has_archived_invoices = any(inv.is_archived for inv in inv_summary.invoices)
             has_cancelled_invoices = any(
                 inv.status == InvoiceStatus.CANCELLED
@@ -396,11 +396,14 @@ class DealDetailView(LoginRequiredMixin, DetailView):
                 if (show_archived_docs or not inv.is_archived)
                 and (show_cancelled_invoices or inv.status != InvoiceStatus.CANCELLED)
             ]
+            editable_inv_ids = editable_document_ids_for(
+                self.request.user, deal_invoices, "quotations.change_invoice"
+            )
             for inv in deal_invoices:
                 inv.can_edit_row = (
                     not inv.is_archived
                     and inv.status == InvoiceStatus.DRAFT
-                    and can_edit_deal_invoice
+                    and inv.pk in editable_inv_ids
                 )
             context["deal_invoices"] = deal_invoices
         else:
@@ -409,10 +412,8 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["has_cancelled_invoices"] = has_cancelled_invoices
         show_apply_quotation_amount = False
         if context["can_edit_deal"] and not deal.is_archived:
-            q_summary_for_amount = (
-                summary
-                if can_view_quotations
-                else build_deal_quotation_summary(deal, include_cost=False)
+            q_summary_for_amount = build_deal_quotation_summary(
+                deal, include_cost=False
             )
             jpy_wt = next(
                 (wt for wt in q_summary_for_amount.won_totals if wt.currency == "JPY"),

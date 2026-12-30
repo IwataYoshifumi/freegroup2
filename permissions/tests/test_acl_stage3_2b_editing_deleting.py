@@ -501,7 +501,7 @@ class AclStage32bEditingAndDeletingTests(TestCase):
         self.assertFalse(can_assign_tag_to_person(self.viewer_user, self.person_all))
 
     def test_quotation_invoice_editable_document_ids_align_with_deal(self):
-        """見積・請求の編集可否と editable_document_ids_for が案件と連動し、document_admin 維持・edit_all_deals 無視を検証する。"""
+        """見積・請求の編集可否と editable_document_ids_for が案件と連動し、document_admin も ACL なしで編集不可・edit_all_deals 無視を検証する（4-2）。"""
         q_all = Quotation.objects.create(
             deal=self.deal_all,
             number="Q-32B-1",
@@ -545,12 +545,12 @@ class AclStage32bEditingAndDeletingTests(TestCase):
             editable_document_ids_for(self.viewer_user, [q_all, q_co], "quotations.change_quotation"),
             set(),
         )
-        # document_admin は変更なし（すべて編集可）
+        # document_admin でも ACL 権限がなければ編集不可（4-2 でバイパス廃止）
         doc_admin = User.objects.create_user(
             username="acl32b_docadmin", password="pw", role=self.viewer_role
         )
         doc_admin.groups.add(Group.objects.get(name="document_admin"))
-        self.assertTrue(can_edit_quotation(doc_admin, q_co))
+        self.assertFalse(can_edit_quotation(doc_admin, q_co))
 
     def test_attachment_deletion_delegates_to_parent_without_delete_attachment_perm(self):
         """添付ファイル削除（案件/活動/見積/請求/明細）：親を直せる人は attachments.delete_attachment 不要、自動生成PDFは不可。"""

@@ -48,12 +48,12 @@ from quotations.models import (
     QuotationStatus,
 )
 from quotations.permissions import (
+    can_create_invoice_from_quotation,
     can_edit_quotation,
     can_finalize_quotation,
     can_view_cost,
     can_view_quotation,
     editable_document_ids_for,
-    is_document_admin,
     visible_quotations_for,
 )
 from quotations.services import (
@@ -154,7 +154,7 @@ def _resolve_wizard_entities(state: dict, user):
     deal_id = (state.get("deal_id") or "").strip()
     if deal_id:
         deal = (
-            get_selectable_deals_queryset(user)
+            get_selectable_deals_queryset(user, require_edit=True)
             .filter(pk=deal_id)
             .select_related("company")
             .first()
@@ -268,14 +268,13 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
     paginate_by = 30
 
     def test_func(self):
-        return self.request.user.has_perm("quotations.view_quotation") or is_document_admin(
-            self.request.user
-        )
+        return self.request.user.has_perm("quotations.view_quotation")
 
     def get_queryset(self):
         qs = visible_quotations_for(self.request.user).select_related(
             "deal",
             "deal__owner",
+            "quotation_list",
             "company",
             "person__primary_contact",
             "created_by",
@@ -395,6 +394,9 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
                 and q.status == QuotationStatus.DRAFT
                 and q.pk in editable_ids
             )
+            q.can_create_invoice_row = can_create_invoice_from_quotation(
+                self.request.user, q
+            )
         context["quotations"] = page_quotations
 
         back = BackNavigator(self.request)
@@ -414,12 +416,10 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         )
         context["back"] = back
         context["active_menu"] = "quotations:quotation_list"
-        context["can_create"] = self.request.user.has_perm(
-            "quotations.add_quotation"
-        ) or is_document_admin(self.request.user)
+        context["can_create"] = self.request.user.has_perm("quotations.add_quotation")
         context["can_create_invoice"] = self.request.user.has_perm(
             "quotations.add_invoice"
-        ) or is_document_admin(self.request.user)
+        )
         context["status_choices"] = list(QuotationStatus.choices)
         filter_submitted = self.request.GET.get("filter_submitted") == "1"
         raw_statuses = self.request.GET.getlist("status")
@@ -469,9 +469,7 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
 
 class _WizardPermissionMixin(LoginRequiredMixin, UserPassesTestMixin):
     def test_func(self):
-        return self.request.user.has_perm("quotations.add_quotation") or is_document_admin(
-            self.request.user
-        )
+        return self.request.user.has_perm("quotations.add_quotation")
 
 
 class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
@@ -506,7 +504,7 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
             state = _new_wizard_state()
             if deal_param:
                 deal = (
-                    get_selectable_deals_queryset(request.user)
+                    get_selectable_deals_queryset(request.user, require_edit=True)
                     .filter(pk=deal_param)
                     .select_related("company")
                     .prefetch_related(Deal.primary_partner_prefetch())
@@ -650,7 +648,7 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
     template_name = "quotations/quotations/quotation_wizard_step2.html"
 
     def _get_related_deals(self, user, company, person):
-        base_qs = get_selectable_deals_queryset(user)
+        base_qs = get_selectable_deals_queryset(user, require_edit=True)
         rel_q = Q()
         if company is not None:
             rel_q |= Q(company=company)
@@ -678,7 +676,7 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
         picked_deal_id = (request.GET.get("deal_id") or "").strip()
         if picked_deal_id:
             picked = (
-                get_selectable_deals_queryset(request.user)
+                get_selectable_deals_queryset(request.user, require_edit=True)
                 .filter(pk=picked_deal_id)
                 .first()
             )
@@ -705,6 +703,7 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
                 {
                     "next": step2_return_url,
                     "param": "deal_id",
+                    "require_edit": "1",
                 }
             )
         )
@@ -740,7 +739,9 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
                 state["locked_from_deal"] = False
             else:
                 picked = (
-                    get_selectable_deals_queryset(request.user).filter(pk=choice).first()
+                    get_selectable_deals_queryset(request.user, require_edit=True)
+                    .filter(pk=choice)
+                    .first()
                 )
                 if picked is not None:
                     state["deal_id"] = str(picked.pk)
@@ -916,7 +917,7 @@ class QuotationDetailView(_QuotationObjectMixin, View):
 
         can_edit = can_edit_quotation(user, quotation)
         can_finalize = can_finalize_quotation(user, quotation)
-        can_copy = user.has_perm("quotations.add_quotation") or is_document_admin(user)
+        can_copy = user.has_perm("quotations.add_quotation")
         can_view_cost_flag = can_view_cost(user, quotation)
         can_view_deal_flag = bool(quotation.deal_id and can_view_deal(user, quotation.deal))
         can_view_source = bool(
@@ -1160,8 +1161,7 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED)
             and not has_won_sibling,
             "cancel_order": can_edit and st == QuotationStatus.WON,
-            "create_invoice": st == QuotationStatus.WON
-            and (user.has_perm("quotations.add_invoice") or is_document_admin(user)),
+            "create_invoice": can_create_invoice_from_quotation(user, quotation),
         }
         finalize_blocker = (
             get_quotation_finalize_blocker(quotation)
@@ -1683,8 +1683,8 @@ class QuotationCopyView(_QuotationObjectMixin, View):
     template_name = "quotations/quotations/quotation_copy.html"
 
     def _has_copy_perm(self, user, quotation) -> bool:
-        return can_view_quotation(user, quotation) and (
-            user.has_perm("quotations.add_quotation") or is_document_admin(user)
+        return can_view_quotation(user, quotation) and user.has_perm(
+            "quotations.add_quotation"
         )
 
     def _render_copy(self, request, quotation: Quotation, form: QuotationCopyForm):
@@ -1705,6 +1705,7 @@ class QuotationCopyView(_QuotationObjectMixin, View):
                 {
                     "next": next_copy_url,
                     "param": "deal_id",
+                    "require_edit": "1",
                 }
             )
         )

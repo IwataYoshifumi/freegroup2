@@ -33,6 +33,7 @@ from quotations.services import (
 )
 from permissions.test_helpers import (
     create_restricted_deal_list,
+    create_restricted_quotation_list,
     create_test_deal,
     create_test_person,
     get_or_create_test_quotation_list,
@@ -260,7 +261,7 @@ class QuotationScreenTests(TestCase):
         q_a_no_deal = create_quotation(
             self.sales_a,
             deal=None,
-            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
+            quotation_list=create_restricted_quotation_list(self.sales_a),
             company=None,
             person=self.person_a,
             title="個人向け案件なし",
@@ -390,14 +391,21 @@ class QuotationScreenTests(TestCase):
         self.assertNotContains(res_viewer, "関連する活動報告")
         self.assertNotContains(res_viewer, "活動報告を書く")
 
-        # 2. 案件を見られない帳票管理者：詳細・編集ボタン・原価は見えるが、案件リンクは外れる
+        # 2. 案件を見られない帳票管理者：ACL なしなら 403（4-2）、見積リストを共有された場合は案件リンクなしで見える
         self.client.force_login(self.doc_admin_no_deal)
+        res_admin_denied = self.client.get(detail_url)
+        self.assertEqual(res_admin_denied.status_code, 403)
+
+        q.quotation_list = create_restricted_quotation_list(self.doc_admin_no_deal)
+        q.save(update_fields=["quotation_list"])
         res_admin = self.client.get(detail_url)
         self.assertEqual(res_admin.status_code, 200)
         self.assertContains(res_admin, self.deal_a.name)
         self.assertNotContains(res_admin, reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk}))
         self.assertContains(res_admin, "基本情報を編集")
         self.assertNotContains(res_admin, "関連する活動報告")
+        q.quotation_list = None
+        q.save(update_fields=["quotation_list"])
 
         # 3. 添付アップロードが quotation_detail へリダイレクトして一覧に表示される
         self.client.force_login(self.sales_a)
@@ -419,7 +427,7 @@ class QuotationScreenTests(TestCase):
         q = create_quotation(
             self.sales_a,
             deal=None,
-            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
+            quotation_list=create_restricted_quotation_list(self.sales_a),
             company=self.company,
             person=self.person_a,
             title="ライフサイクルテスト",

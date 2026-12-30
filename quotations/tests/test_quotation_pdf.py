@@ -661,8 +661,9 @@ class QuotationPdfTests(TestCase):
         self.assertIn(f"filename*=UTF-8''{expected_fname}", res_draft_pdf["Content-Disposition"])
         self.assertIn("下書き", "\n".join(extract_pdf_text_per_page(res_draft_pdf.content)))
 
+        # ACL 権限のない帳票管理者（doc_admin）は 403（4-2 でバイパス廃止）
         self.client.force_login(self.doc_admin)
-        self.assertEqual(self.client.get(pdf_url).status_code, 200)
+        self.assertEqual(self.client.get(pdf_url).status_code, 403)
 
         # 確定確認画面 POST で PDF 生成失敗時 → 確認画面に日本語エラーが出て状態は下書きのまま（UUID等を出さない）
         self.client.force_login(self.sales_a)

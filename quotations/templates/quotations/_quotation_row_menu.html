@@ -24,17 +24,15 @@
            class="qt-row-menu__item"
            role="menuitem">同じ内容で見積書を作成</a>
       {% endif %}
-      {% if can_create_invoice and quotation.status == 'won' and not quotation.is_archived %}
-        {% if not quotation.deal_id or not quotation.deal.is_archived %}
-          {% url 'quotations:invoice_create' as inv_create_url %}
-          {% with q_id_str=quotation.pk|stringformat:"s" %}
-            {% with inv_from_q_url=inv_create_url|add:"?quotation_id="|add:q_id_str %}
-              <a href="{% append_back_url inv_from_q_url back %}"
-                 class="qt-row-menu__item qt-row-menu__item--primary"
-                 role="menuitem">同じ内容で請求書を作成</a>
-            {% endwith %}
+      {% if quotation.can_create_invoice_row %}
+        {% url 'quotations:invoice_create' as inv_create_url %}
+        {% with q_id_str=quotation.pk|stringformat:"s" %}
+          {% with inv_from_q_url=inv_create_url|add:"?quotation_id="|add:q_id_str %}
+            <a href="{% append_back_url inv_from_q_url back %}"
+               class="qt-row-menu__item qt-row-menu__item--primary"
+               role="menuitem">同じ内容で請求書を作成</a>
           {% endwith %}
-        {% endif %}
+        {% endwith %}
       {% endif %}
     </div>
   </details>

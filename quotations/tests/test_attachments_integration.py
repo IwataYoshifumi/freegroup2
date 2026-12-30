@@ -153,9 +153,9 @@ class QuotationAttachmentsPermissionsTests(TestCase):
         self.assertEqual(res.status_code, 302)
         att = Attachment.objects.get(quotation_item=self.heading_item)
 
-        # 閲覧可：viewer（閲覧のみでも原価権限で可）、owner、doc_admin／不可：outsider
+        # 閲覧可：viewer（閲覧のみでも原価権限で可）、owner／不可：outsider、ACLなし doc_admin（4-2 でバイパス廃止）
         self.assertTrue(can_view_attachment(self.viewer, att))
-        self.assertTrue(can_view_attachment(self.doc_admin, att))
+        self.assertFalse(can_view_attachment(self.doc_admin, att))
         self.assertFalse(can_view_attachment(self.outsider, att))
 
         # 見積項目の添付は「見積書を編集できる人」ならアップロード者でなくても削除できる（§7.8）

@@ -15,8 +15,8 @@ from quotations.models import Invoice, InvoiceStatus
 from quotations.permissions import (
     can_edit_invoice,
     can_finalize_invoice,
-    is_document_admin,
     resolve_quotation_list_on_detach_deal,
+    visible_invoices_for,
 )
 from quotations.services.quotation_deal import (
     DealCurrencyTotal,
@@ -44,18 +44,25 @@ class DealInvoiceComparisonRow:
     invoice_count: int
 
 
-def build_deal_invoice_comparison(deal: Deal | None) -> list[DealInvoiceComparisonRow]:
-    """同一案件の受注見積合計と有効請求書合計（取消除く）を通貨別比較用に集計する（§10.2）。"""
+def build_deal_invoice_comparison(
+    deal: Deal | None, *, user=None
+) -> list[DealInvoiceComparisonRow]:
+    """同一案件の受注見積合計と有効請求書合計（取消除く）を通貨別比較用に集計する（§10.2 / §8.5）。"""
     if deal is None:
         return []
 
-    q_summary = build_deal_quotation_summary(deal, include_cost=False)
+    q_summary = build_deal_quotation_summary(deal, include_cost=False, user=user)
     won_by_currency: dict[str, DealCurrencyTotal] = {
         wt.currency: wt for wt in q_summary.won_totals
     }
 
+    inv_base_qs = (
+        visible_invoices_for(user).filter(deal=deal)
+        if user is not None
+        else deal.invoices.all()
+    )
     active_invoices = list(
-        deal.invoices.exclude(status=InvoiceStatus.CANCELLED)
+        inv_base_qs.exclude(status=InvoiceStatus.CANCELLED)
         .prefetch_related("items__tax_category")
         .order_by("-issued_on", "-created_at")
     )
@@ -128,7 +135,7 @@ def reassign_invoice_deal(
             raise ValidationError("すでに案件なしの請求書です。")
 
         if new_deal is not None:
-            if not (is_document_admin(user) or can_edit_deal(user, new_deal)):
+            if not can_edit_deal(user, new_deal):
                 raise PermissionDenied("付け替え先の案件を編集する権限がありません。")
             if new_deal.is_archived:
                 raise ValidationError("アーカイブ済みの案件には付け替えられません。")
@@ -177,7 +184,7 @@ def link_invoice_to_deal(
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書に案件を紐づける権限がありません。")
         ensure_not_archived(invoice)
-        if not (is_document_admin(user) or can_edit_deal(user, deal)):
+        if not can_edit_deal(user, deal):
             raise PermissionDenied("紐づけ先の案件を編集する権限がありません。")
 
         if invoice.deal_id is not None:
@@ -239,20 +246,28 @@ class DealInvoiceSummary:
 
     invoices: list[Invoice]
     currency_totals: list[DealInvoiceCurrencyTotal]
+    hidden_count: int = 0
 
 
 def build_deal_invoice_summary(
-    deal: Deal | None, *, include_won_comparison: bool = True
+    deal: Deal | None, *, include_won_comparison: bool = True, user=None
 ) -> DealInvoiceSummary:
-    """案件に紐づく請求一覧と、下書き・取消を除いた通貨別請求・入金済・受注比較を返す（§11.4）。"""
+    """案件に紐づく請求一覧と、下書き・取消を除いた通貨別請求・入金済・受注比較を返す（§11.4 / §8.5）。"""
     if deal is None:
         return DealInvoiceSummary(invoices=[], currency_totals=[])
 
+    total_count = deal.invoices.count() if user is not None else None
+    inv_qs = (
+        visible_invoices_for(user).filter(deal=deal)
+        if user is not None
+        else deal.invoices.all()
+    )
     invoices = list(
-        deal.invoices.select_related("company", "person__primary_contact")
+        inv_qs.select_related("company", "person__primary_contact", "quotation_list")
         .prefetch_related("items__tax_category")
         .order_by("-issued_on", "-created_at")
     )
+    hidden_count = max(0, total_count - len(invoices)) if total_count is not None else 0
     from quotations.services.calculation import get_document_list_total
 
     for inv in invoices:
@@ -262,7 +277,7 @@ def build_deal_invoice_summary(
 
     won_by_currency: dict[str, DealCurrencyTotal] = {}
     if include_won_comparison:
-        q_summary = build_deal_quotation_summary(deal, include_cost=False)
+        q_summary = build_deal_quotation_summary(deal, include_cost=False, user=user)
         won_by_currency = {wt.currency: wt for wt in q_summary.won_totals}
 
     active_statuses = {
@@ -338,4 +353,5 @@ def build_deal_invoice_summary(
     return DealInvoiceSummary(
         invoices=invoices,
         currency_totals=currency_totals,
+        hidden_count=hidden_count,
     )

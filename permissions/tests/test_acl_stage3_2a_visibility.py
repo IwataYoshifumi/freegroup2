@@ -60,7 +60,7 @@ from permissions.test_helpers import (
 from persons.models import Person, PersonList
 from quotations.forms.invoices import InvoiceHeaderForm
 from quotations.forms.quotations import QuotationHeaderForm
-from quotations.models import Invoice, Quotation, TaxCategory
+from quotations.models import Invoice, InvoiceItem, Quotation, QuotationItem, QuotationList, TaxCategory
 from quotations.permissions import can_edit_quotation
 from tags.models import Tag, TagAssignment, TagCategory
 
@@ -481,6 +481,11 @@ class AclStage32aVisibilityTests(TestCase):
             BusinessCard,
             DuplicateCandidate,
             PersonMergeLog,
+            Quotation,
+            QuotationItem,
+            Invoice,
+            InvoiceItem,
+            QuotationList,
         }
         for model in expected_scoped_models:
             self.assertIn(model, admin.site._registry)

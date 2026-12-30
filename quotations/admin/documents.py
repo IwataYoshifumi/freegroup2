@@ -3,6 +3,8 @@
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 
+from deals.permissions import can_edit_deal
+from permissions.admin import AccessScopedAdminMixin
 from quotations.models import Invoice, InvoiceItem, Quotation, QuotationItem, QuotationList
 from quotations.permissions import editable_quotation_list_ids
 
@@ -88,11 +90,19 @@ class _QuotationListAdminMixin:
             ):
                 raise PermissionDenied("選択した見積リストへの編集権限がありません。")
 
+        if (
+            not getattr(request.user, "is_superuser", False)
+            and obj.quotation_list_id is None
+            and obj.deal_id is not None
+            and not can_edit_deal(request.user, obj.deal)
+        ):
+            raise PermissionDenied("選択した案件を編集する権限がありません。")
+
         super().save_model(request, obj, form, change)
 
 
 @admin.register(Quotation)
-class QuotationAdmin(_QuotationListAdminMixin, admin.ModelAdmin):
+class QuotationAdmin(AccessScopedAdminMixin, _QuotationListAdminMixin, admin.ModelAdmin):
     list_display = (
         "number",
         "branch_no",
@@ -157,7 +167,7 @@ class QuotationAdmin(_QuotationListAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(QuotationItem)
-class QuotationItemAdmin(admin.ModelAdmin):
+class QuotationItemAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("quotation", "sort_order", "item_type", "name", "quantity", "amount")
     list_filter = ("item_type", "is_overhead")
     search_fields = ("name", "quotation__number")
@@ -169,7 +179,7 @@ class QuotationItemAdmin(admin.ModelAdmin):
 
 
 @admin.register(Invoice)
-class InvoiceAdmin(_QuotationListAdminMixin, admin.ModelAdmin):
+class InvoiceAdmin(AccessScopedAdminMixin, _QuotationListAdminMixin, admin.ModelAdmin):
     list_display = (
         "number",
         "title",
@@ -226,7 +236,7 @@ class InvoiceAdmin(_QuotationListAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(InvoiceItem)
-class InvoiceItemAdmin(admin.ModelAdmin):
+class InvoiceItemAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("invoice", "sort_order", "item_type", "name", "quantity", "amount")
     list_filter = ("item_type",)
     search_fields = ("name", "invoice__number")

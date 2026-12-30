@@ -207,6 +207,27 @@ def _filter_scoped_admin_queryset(model, user, qs):
             | Q(quotation_item__quotation_id__in=visible_quots)
         )
 
+    if key == ("quotations", "quotation"):
+        from quotations.permissions import visible_quotations_for
+
+        return qs.filter(pk__in=visible_quotations_for(user).values("pk"))
+    if key == ("quotations", "quotationitem"):
+        from quotations.permissions import visible_quotations_for
+
+        return qs.filter(quotation_id__in=visible_quotations_for(user).values("pk"))
+    if key == ("quotations", "invoice"):
+        from quotations.permissions import visible_invoices_for
+
+        return qs.filter(pk__in=visible_invoices_for(user).values("pk"))
+    if key == ("quotations", "invoiceitem"):
+        from quotations.permissions import visible_invoices_for
+
+        return qs.filter(invoice_id__in=visible_invoices_for(user).values("pk"))
+    if key == ("quotations", "quotationlist"):
+        from quotations.permissions import accessible_quotation_list_ids
+
+        return qs.filter(pk__in=accessible_quotation_list_ids(user))
+
     return qs
 
 
@@ -229,7 +250,7 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
         return can_edit_deal(user, obj)
     if key in {("deals", "dealperson"), ("deals", "dealuser")}:
         return obj.deal_id is not None and AccessListService.can_edit_deal(user, obj.deal)
-    if key in {("deals", "deallist"), ("persons", "personlist")}:
+    if key in {("deals", "deallist"), ("persons", "personlist"), ("quotations", "quotationlist")}:
         return True
 
     if key == ("persons", "person"):
@@ -267,6 +288,25 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
 
         return can_edit_attachment(user, obj)
 
+    if key == ("quotations", "quotation"):
+        from quotations.permissions import can_edit_quotation
+
+        return can_edit_quotation(user, obj)
+    if key == ("quotations", "quotationitem"):
+        from quotations.permissions import can_edit_quotation
+
+        return obj.quotation_id is not None and can_edit_quotation(user, obj.quotation)
+    if key == ("quotations", "invoice"):
+        from quotations.permissions import can_edit_invoice
+
+        return can_edit_invoice(user, obj)
+    if key == ("quotations", "invoiceitem"):
+        from quotations.permissions import can_edit_invoice
+
+        return obj.invoice_id is not None and can_edit_invoice(user, obj.invoice)
+    if key == ("quotations", "quotationlist"):
+        return True
+
     return True
 
 
@@ -294,7 +334,7 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
         return can_delete_deal(user, obj)
     if key in {("deals", "dealperson"), ("deals", "dealuser")}:
         return obj.deal_id is not None and AccessListService.can_edit_deal(user, obj.deal)
-    if key in {("deals", "deallist"), ("persons", "personlist")}:
+    if key in {("deals", "deallist"), ("persons", "personlist"), ("quotations", "quotationlist")}:
         return True
 
     if key == ("persons", "person"):

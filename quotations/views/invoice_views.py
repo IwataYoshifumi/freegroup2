@@ -46,11 +46,11 @@ from quotations.models import (
     QuotationStatus,
 )
 from quotations.permissions import (
+    can_create_invoice_from_quotation,
     can_edit_invoice,
     can_finalize_invoice,
     can_view_invoice,
     editable_document_ids_for,
-    is_document_admin,
     visible_invoices_for,
     visible_quotations_for,
 )
@@ -158,7 +158,7 @@ def _resolve_invoice_wizard_entities(state: dict, user):
     deal_id = (state.get("deal_id") or "").strip()
     if deal_id:
         deal = (
-            get_selectable_deals_queryset(user)
+            get_selectable_deals_queryset(user, require_edit=True)
             .filter(pk=deal_id)
             .select_related("company")
             .first()
@@ -194,9 +194,7 @@ class _InvoiceObjectMixin(LoginRequiredMixin):
 
 class _InvoiceWizardPermissionMixin(LoginRequiredMixin, UserPassesTestMixin):
     def test_func(self):
-        return self.request.user.has_perm("quotations.add_invoice") or is_document_admin(
-            self.request.user
-        )
+        return self.request.user.has_perm("quotations.add_invoice")
 
 
 
@@ -214,14 +212,13 @@ class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
     paginate_by = 30
 
     def test_func(self):
-        return self.request.user.has_perm("quotations.view_invoice") or is_document_admin(
-            self.request.user
-        )
+        return self.request.user.has_perm("quotations.view_invoice")
 
     def get_queryset(self):
         qs = visible_invoices_for(self.request.user).select_related(
             "deal",
             "deal__owner",
+            "quotation_list",
             "company",
             "person__primary_contact",
             "created_by",
@@ -316,9 +313,7 @@ class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         )
         context["back"] = back
         context["active_menu"] = "quotations:invoice_list"
-        context["can_create"] = self.request.user.has_perm(
-            "quotations.add_invoice"
-        ) or is_document_admin(self.request.user)
+        context["can_create"] = self.request.user.has_perm("quotations.add_invoice")
         context["status_choices"] = list(InvoiceStatus.choices)
         filter_submitted = self.request.GET.get("filter_submitted") == "1"
         raw_statuses = self.request.GET.getlist("status")
@@ -356,6 +351,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
             "next": return_url,
             "param": "quotation_id",
             "status": QuotationStatus.WON,
+            "for_invoice": "1",
         }
         if state.get("locked_from_deal") and state.get("deal_id"):
             q_params["deal_id"] = state["deal_id"]
@@ -376,7 +372,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
-            + urlencode({"next": return_url, "param": "deal_id"})
+            + urlencode({"next": return_url, "param": "deal_id", "require_edit": "1"})
         )
         return (
             search_quotation_url,
@@ -389,20 +385,22 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
         qs = (
             visible_quotations_for(user)
             .filter(status=QuotationStatus.WON)
-            .select_related("deal", "company", "person__primary_contact")
+            .select_related("deal", "deal__deal_list", "quotation_list", "company", "person__primary_contact")
             .order_by("-issued_on", "-created_at")
         )
         if deal is not None:
             qs = qs.filter(deal=deal)
-        items = list(qs[:30])
-        if selected_quotation is not None and all(
-            q.pk != selected_quotation.pk for q in items
+        items = [q for q in qs[:60] if can_create_invoice_from_quotation(user, q)][:30]
+        if (
+            selected_quotation is not None
+            and can_create_invoice_from_quotation(user, selected_quotation)
+            and all(q.pk != selected_quotation.pk for q in items)
         ):
             items.insert(0, selected_quotation)
         return items
 
     def _get_related_deals(self, user, company, person):
-        base_qs = get_selectable_deals_queryset(user)
+        base_qs = get_selectable_deals_queryset(user, require_edit=True)
         rel_q = Q()
         if company is not None:
             rel_q |= Q(company=company)
@@ -435,7 +433,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
             else deal
         )
         deal_comparison = (
-            build_deal_invoice_comparison(comparison_deal)
+            build_deal_invoice_comparison(comparison_deal, user=request.user)
             if comparison_deal is not None
             else []
         )
@@ -500,6 +498,11 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                                 )
                             )
                         )
+                    if not can_create_invoice_from_quotation(request.user, q_obj):
+                        err = "この見積書から請求書を作成する権限がありません。"
+                        messages.error(request, err)
+                        request.session[INVOICE_WIZARD_SESSION_KEY] = state
+                        return self._render_step1(request, state, error_message=err)
                     state["mode"] = "quotation"
                     state["quotation_id"] = str(q_obj.pk)
                     state["locked_from_quotation"] = True
@@ -515,7 +518,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                 return self._render_step1(request, state, error_message=err)
             elif deal_param:
                 deal = (
-                    get_selectable_deals_queryset(request.user)
+                    get_selectable_deals_queryset(request.user, require_edit=True)
                     .filter(pk=deal_param)
                     .select_related("company")
                     .prefetch_related(Deal.primary_partner_prefetch())
@@ -533,11 +536,16 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                         surv_person = partner.get_surviving_person()
                         if surv_person.status == Person.Status.ACTIVE:
                             state["person_id"] = str(surv_person.pk)
-                    won_list = list(
-                        visible_quotations_for(request.user)
-                        .filter(deal=deal, status=QuotationStatus.WON)
-                        .order_by("-issued_on", "-created_at")[:2]
-                    )
+                    won_list = [
+                        q
+                        for q in (
+                            visible_quotations_for(request.user)
+                            .filter(deal=deal, status=QuotationStatus.WON)
+                            .select_related("deal", "deal__deal_list", "quotation_list")
+                            .order_by("-issued_on", "-created_at")[:10]
+                        )
+                        if can_create_invoice_from_quotation(request.user, q)
+                    ]
                     if len(won_list) == 1:
                         only_q = won_list[0]
                         state["mode"] = "quotation"
@@ -624,7 +632,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
 
             if deal_param:
                 deal_obj = (
-                    get_selectable_deals_queryset(request.user)
+                    get_selectable_deals_queryset(request.user, require_edit=True)
                     .filter(pk=deal_param)
                     .first()
                 )
@@ -699,6 +707,13 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                     request,
                     state,
                     error_message="作成元の受注済み見積書を選択してください（または「空の請求書を作成」を選んでください）。",
+                )
+            if not can_create_invoice_from_quotation(request.user, quotation):
+                request.session[INVOICE_WIZARD_SESSION_KEY] = state
+                return self._render_step1(
+                    request,
+                    state,
+                    error_message="この見積書から請求書を作成する権限がありません。",
                 )
             if not state.get("content_saved") and not state.get("title"):
                 state["title"] = quotation.title
@@ -802,7 +817,7 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
             target_deal = deal
             mismatch_warning = self._get_company_mismatch_warning(company, deal)
 
-        deal_comparison = build_deal_invoice_comparison(target_deal)
+        deal_comparison = build_deal_invoice_comparison(target_deal, user=request.user)
         copy_mode = state.get("copy_mode") or INVOICE_COPY_MODE_ALL
         copy_mode_label = (
             "見出し単位でまとめる"

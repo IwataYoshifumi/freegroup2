@@ -416,6 +416,7 @@ def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
         raise PermissionDenied("この案件を編集する権限がありません。")
 
     from quotations.models import Quotation, QuotationStatus
+    from quotations.permissions import visible_quotations_for
 
     with transaction.atomic():
         locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
@@ -427,6 +428,14 @@ def apply_won_quotations_to_deal_amount(deal: Deal, user) -> Deal:
                 status=QuotationStatus.WON,
             )
         )
+        if target_quotations:
+            visible_ids = set(
+                visible_quotations_for(user)
+                .filter(pk__in=[q.pk for q in target_quotations])
+                .values_list("pk", flat=True)
+            )
+            if len(visible_ids) < len(target_quotations):
+                raise ValidationError("閲覧できない受注見積があるため反映できません。")
         total_subtotal = Decimal("0")
         for q in target_quotations:
             if q.subtotal is not None:

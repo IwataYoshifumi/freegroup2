@@ -12,7 +12,7 @@ from actionlogs.models import ActionLog
 from attachments.models import Attachment
 from common.archive import ARCHIVED_OPERATION_ERROR
 from companies.models import Company
-from deals.permissions import can_view_deal
+from deals.permissions import can_edit_deal
 from persons.models import Person
 from quotations.currencies import get_enabled_currency_codes
 from quotations.models import (
@@ -32,7 +32,6 @@ from quotations.permissions import (
     can_edit_invoice,
     can_finalize_invoice,
     can_view_quotation,
-    is_document_admin,
     validate_editable_quotation_list,
 )
 from quotations.services.calculation import calc_item_amount, calculate_document_totals
@@ -417,8 +416,8 @@ def create_invoice(
     """空の請求書を下書きで新規作成する（§10.2 / §14-1 / §4.12.4）。"""
     if not user or not user.is_authenticated or not user.has_perm("quotations.add_invoice"):
         raise PermissionDenied("請求書を作成する権限がありません。")
-    if deal is not None and not (is_document_admin(user) or can_view_deal(user, deal)):
-        raise PermissionDenied("指定された案件を閲覧する権限がありません。")
+    if deal is not None and not can_edit_deal(user, deal):
+        raise PermissionDenied("指定された案件を編集する権限がありません。")
     if deal is not None and deal.is_archived:
         raise ValidationError(ARCHIVED_OPERATION_ERROR)
     eff_quotation_list = validate_editable_quotation_list(
@@ -528,11 +527,22 @@ def create_invoice_from_quotation(
 
         if quotation.deal_id is not None:
             if quotation_list is _UNSET:
-                eff_quotation_list = quotation.quotation_list
+                if quotation.quotation_list_id is None:
+                    if not can_edit_deal(user, quotation.deal):
+                        raise PermissionDenied("元の見積書の案件を編集する権限がありません。")
+                    eff_quotation_list = None
+                else:
+                    eff_quotation_list = validate_editable_quotation_list(
+                        user, quotation.quotation_list, required=True
+                    )
             else:
                 eff_quotation_list = validate_editable_quotation_list(
                     user, quotation_list, required=False
                 )
+                if eff_quotation_list is None and not can_edit_deal(
+                    user, quotation.deal
+                ):
+                    raise PermissionDenied("元の見積書の案件を編集する権限がありません。")
         else:
             candidate_ql = (
                 quotation.quotation_list if quotation_list is _UNSET else quotation_list

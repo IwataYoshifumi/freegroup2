@@ -467,14 +467,16 @@ class QuotationOrderStep4aTests(TestCase):
 
         # 3. 受注通知の宛先代替順と送信失敗耐性（案件オーナーのメール空 → 自社設定メール、案件なし → 作成者 → 自社設定メール）
         mail.outbox.clear()
+        sales_role = self.sales_a.role
         owner_no_email = User.objects.create_user(
-            username="owner_no_email", password="pw", email=""
+            username="owner_no_email", password="pw", email="", role=sales_role
         )
+        owner_no_email.groups.add(*sales_role.default_groups.all())
         deal_no_owner_email = create_test_deal(
             name="オーナーメール空案件", company=self.company, owner=owner_no_email
         )
         q_fallback_profile = self._create_finalized_quote(
-            deal=deal_no_owner_email, creator=self.doc_admin_no_deal
+            deal=deal_no_owner_email, creator=owner_no_email
         )
         with self.captureOnCommitCallbacks(execute=True):
             register_web_quotation_order(
@@ -499,12 +501,12 @@ class QuotationOrderStep4aTests(TestCase):
         self.assertEqual(Activity.objects.count(), 0)
         self.assertEqual(mail.outbox[1].to, ["sales_b@example.jp"])
 
-        # 案件なし・作成者なし・自社設定メール空 → 社内通知送らずエラーログ、メール失敗でも受注成功
+        # 案件なし・見積オーナーのメール空・自社設定メール空 → 社内通知送らずエラーログ、メール失敗でも受注成功
         mail.outbox.clear()
         profile = CompanyProfile.load()
         profile.email = ""
         profile.save()
-        q_no_actor = self._create_finalized_quote(deal=None, creator=self.doc_admin_no_deal)
+        q_no_actor = self._create_finalized_quote(deal=None, creator=owner_no_email)
         Quotation.objects.filter(pk=q_no_actor.pk).update(created_by=None)
 
         with (

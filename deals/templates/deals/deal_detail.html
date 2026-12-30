@@ -486,7 +486,7 @@
             {% for q in deal_quotations %}
               <tr {% if q.status == 'lost' or q.status == 'cancelled' or q.status == 'revised' %}style="color: var(--app-muted, #64748b);"{% endif %}>
                 <td style="text-align: left; white-space: nowrap;">
-                  {% include "quotations/_quotation_row_menu.html" with quotation=q back=back can_create=can_create_quotation can_create_invoice=can_create_invoice %}
+                  {% include "quotations/_quotation_row_menu.html" with quotation=q back=back can_create=can_copy_quotation can_create_invoice=can_create_invoice %}
                 </td>
                 <td style="white-space: nowrap;">
                   {% url 'quotations:quotation_detail' pk=q.pk as q_detail_url %}
@@ -563,6 +563,11 @@
           </tfoot>
         </table>
       </div>
+      {% if hidden_quotation_count %}
+        <p class="app-muted" style="font-size: 14px; margin: 0 0 8px;">
+          閲覧できない見積書が {{ hidden_quotation_count }} 件あります（集計に含まれていません）。
+        </p>
+      {% endif %}
       {% if has_non_jpy_won_quotations and can_edit_deal and not deal.is_archived %}
         <p style="font-size: 12px; color: var(--app-muted, #64748b); margin: 0 0 8px;">
           ※ 円以外の受注見積があるため、金額反映は日本円（JPY）の受注見積のみ合計します。
@@ -683,6 +688,11 @@
               {% endif %}
             </table>
           </div>
+          {% if hidden_invoice_count %}
+            <p class="app-muted" style="font-size: 14px; margin: 0 0 8px;">
+              閲覧できない請求書が {{ hidden_invoice_count }} 件あります（集計に含まれていません）。
+            </p>
+          {% endif %}
 
       </div>
     </section>

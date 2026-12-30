@@ -493,16 +493,22 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertNotContains(res_mark, "「見積提示」に変更しますか")
         self.assertNotContains(res_mark, stage_url)
 
-        # 案件編集権限のない viewer_u / doc_admin_no_deal からの手動ステージ変更は 403
-        for no_deal_edit_user in (self.viewer_u, self.doc_admin_no_deal):
-            self.client.force_login(no_deal_edit_user)
-            res_other = self.client.get(detail_url)
-            self.assertEqual(res_other.status_code, 200)
-            self.assertNotContains(res_other, "「見積提示」に変更しますか")
-            self.assertEqual(
-                self.client.post(stage_url, {"stage": Stage.QUOTATION}).status_code,
-                403,
-            )
+        # 案件編集権限のない viewer_u からの手動ステージ変更は 403（詳細表示は可）
+        self.client.force_login(self.viewer_u)
+        res_other = self.client.get(detail_url)
+        self.assertEqual(res_other.status_code, 200)
+        self.assertNotContains(res_other, "「見積提示」に変更しますか")
+        self.assertEqual(
+            self.client.post(stage_url, {"stage": Stage.QUOTATION}).status_code,
+            403,
+        )
+        # ACL 権限のない doc_admin_no_deal は詳細もステージ変更も 403（4-2）
+        self.client.force_login(self.doc_admin_no_deal)
+        self.assertEqual(self.client.get(detail_url).status_code, 403)
+        self.assertEqual(
+            self.client.post(stage_url, {"stage": Stage.QUOTATION}).status_code,
+            403,
+        )
 
         # 案件側の手動操作（deals:deal_change_stage）で「見積提示」へ変更でき、操作ログが記録される
         self.client.force_login(self.sales_a)
