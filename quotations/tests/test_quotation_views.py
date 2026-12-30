@@ -283,7 +283,9 @@ class QuotationScreenTests(TestCase):
         self.assertContains(res, "確定（失効）")
         self.assertContains(res, "¥11,000")
         self.assertContains(
-            res, '<td style="text-align: right; white-space: nowrap;">—</td>', html=True
+            res,
+            '<td class="app-doc-list-table__nowrap" data-col-key="total" style="text-align: right;">—</td>',
+            html=True,
         )
         self.assertNotContains(res, q_a_no_deal.display_number)
         self.assertNotContains(res, q_b_secret.display_number)
@@ -2472,14 +2474,16 @@ class QuotationScreenTests(TestCase):
         self.assertIn("明細を編集", html)
         self.assertIn(q.display_number, html)
 
-        # 案件表示・非表示トグルと列クラスが存在すること
-        self.assertIn("quotationDealColumnToggle", html)
-        self.assertIn("案件を表示", html)
+        # 表示列選択（案件を含む切替UI）と列クラスが存在すること
+        self.assertIn("js-doc-column-toggle", html)
+        self.assertIn("quotation_list_visible_columns", html)
+        self.assertIn("表示列を選択", html)
+        self.assertIn('data-col-key="deal"', html)
         self.assertIn("qt-col-deal", html)
 
-        # 列ヘッダの並び順（操作 → 見積番号 → 宛先 → 件名 → 状態 → 金額 → 案件 → 見積日 → 有効期限）
+        # 列ヘッダの並び順（操作 → 見積番号 → 宛先 → 件名 → 状態 → 金額 → 案件 → リスト → 見積日 → 有効期限）
         thead_html = html.split("<thead>")[1].split("</thead>")[0]
-        labels = ["操作", "見積番号", "宛先", "件名", "状態", "金額", "案件", "見積日", "有効期限"]
+        labels = ["操作", "見積番号", "宛先", "件名", "状態", "金額", "案件", "リスト", "見積日", "有効期限"]
         positions = [thead_html.index(lbl) for lbl in labels]
         self.assertEqual(positions, sorted(positions))
 
