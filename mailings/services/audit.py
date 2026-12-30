@@ -39,6 +39,13 @@ ACTION_SEND_CAMPAIGN = "campaign_send_started"
 ACTION_UNSUBSCRIBE_FILTER_OFF_SEND = "campaign_sent_with_unsubscribe_filter_off"
 ACTION_UNSUBSCRIBE_BY_ADMIN = "person_unsubscribed_by_admin"
 ACTION_CANCEL_UNSUBSCRIBE = "person_unsubscribe_cancelled"
+ACTION_CAMPAIGN_SCHEDULED = "campaign_scheduled"
+ACTION_CAMPAIGN_RETURNED_TO_DRAFT = "campaign_returned_to_draft"
+
+RETURNED_TO_DRAFT_REASON_MESSAGES = {
+    "inactive_owner": "担当者が無効なため送信せず下書きに戻しました。",
+    "no_recipients": "送信可能な宛先が 0 件のため送信せず下書きに戻しました。",
+}
 
 
 def record_send_campaign_action(user, campaign: "Campaign") -> None:
@@ -140,3 +147,93 @@ def record_cancel_unsubscribe_action(
         },
         note=note or "管理者による配信停止解除（§9.3.1）",
     )
+
+
+def record_campaign_scheduled_action(user, campaign: "Campaign") -> None:
+    """キャンペーン配信予約を ActionLog に記録する（ACL §4.9 / §8.8）。"""
+    ActionLog.record(
+        user=user,
+        action=ACTION_CAMPAIGN_SCHEDULED,
+        content_object=campaign,
+        object_repr=campaign.name,
+        data={
+            "campaign_id": str(campaign.pk),
+            "owner_id": str(campaign.owner_id) if campaign.owner_id else None,
+            "scheduled_at": (
+                campaign.scheduled_at.isoformat() if campaign.scheduled_at else None
+            ),
+        },
+    )
+
+
+def record_campaign_returned_to_draft_action(
+    user,
+    campaign: "Campaign",
+    *,
+    reason: str,
+    reason_message: str | None = None,
+) -> None:
+    """送信不可により下書きへ戻した事実と理由を ActionLog に記録する（ACL §4.9 / §8.8）。"""
+    message = reason_message or RETURNED_TO_DRAFT_REASON_MESSAGES.get(
+        reason, "送信条件を満たさないため送信せず下書きに戻しました。"
+    )
+    ActionLog.record(
+        user=user,
+        action=ACTION_CAMPAIGN_RETURNED_TO_DRAFT,
+        content_object=campaign,
+        object_repr=campaign.name,
+        data={
+            "campaign_id": str(campaign.pk),
+            "owner_id": str(campaign.owner_id) if campaign.owner_id else None,
+            "reason": reason,
+            "message": message,
+        },
+        note=message,
+    )
+
+
+def get_campaign_returned_to_draft_reason(campaign: "Campaign") -> dict | None:
+    """下書き状態のキャンペーンに直近の下書き戻し理由があれば返す（ACL §8.8）。
+
+    条件：現在 status == DRAFT かつ、最後の campaign_returned_to_draft 記録が
+    最後の campaign_scheduled 記録より新しい場合のみ返す。
+    """
+    from django.contrib.contenttypes.models import ContentType
+
+    if campaign is None or campaign.status != campaign.Status.DRAFT:
+        return None
+    ct = ContentType.objects.get_for_model(campaign)
+    base_qs = ActionLog.objects.filter(
+        content_type=ct,
+        object_id=str(campaign.pk),
+    )
+    latest_returned = (
+        base_qs.filter(action=ACTION_CAMPAIGN_RETURNED_TO_DRAFT)
+        .order_by("-created_at")
+        .first()
+    )
+    if latest_returned is None:
+        return None
+    latest_scheduled = (
+        base_qs.filter(action=ACTION_CAMPAIGN_SCHEDULED)
+        .order_by("-created_at")
+        .first()
+    )
+    if (
+        latest_scheduled is not None
+        and latest_returned.created_at <= latest_scheduled.created_at
+    ):
+        return None
+    data = latest_returned.data or {}
+    reason = data.get("reason", "")
+    message = (
+        data.get("message")
+        or RETURNED_TO_DRAFT_REASON_MESSAGES.get(reason)
+        or latest_returned.note
+        or "送信条件を満たさないため送信せず下書きに戻しました。"
+    )
+    return {
+        "reason": reason,
+        "message": message,
+        "created_at": latest_returned.created_at,
+    }

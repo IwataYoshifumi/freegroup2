@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.core.exceptions import PermissionDenied
 
 from permissions.admin import AccessScopedAdminMixin, BaseAccessScopedListAdmin
 
@@ -36,6 +37,65 @@ class MailingListMemberAdmin(admin.ModelAdmin):
     list_select_related = ("mailing_list", "person", "added_by")
     autocomplete_fields = ("mailing_list", "person")
     readonly_fields = ("created_at",)
+
+    def get_queryset(self, request):
+        from persons.models import Person
+
+        qs = super().get_queryset(request)
+        if getattr(request.user, "is_superuser", False):
+            return qs
+        return qs.filter(
+            person_id__in=Person.objects.visible_for(request.user).values("pk")
+        )
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "person" and not getattr(
+            request.user, "is_superuser", False
+        ):
+            from persons.models import Person
+
+            kwargs["queryset"] = Person.objects.visible_for(request.user)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def _can_access_member_obj(self, request, obj=None) -> bool:
+        from persons.models import Person
+
+        if getattr(request.user, "is_superuser", False):
+            return True
+        if obj is None:
+            return True
+        return (
+            Person.objects.visible_for(request.user)
+            .filter(pk=obj.person_id)
+            .exists()
+        )
+
+    def has_view_permission(self, request, obj=None):
+        return super().has_view_permission(request, obj=obj) and self._can_access_member_obj(
+            request, obj
+        )
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj=obj) and self._can_access_member_obj(
+            request, obj
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj=obj) and self._can_access_member_obj(
+            request, obj
+        )
+
+    def save_model(self, request, obj, form, change):
+        from persons.models import Person
+
+        if not getattr(request.user, "is_superuser", False):
+            if not (
+                Person.objects.visible_for(request.user)
+                .filter(pk=obj.person_id)
+                .exists()
+            ):
+                raise PermissionDenied("閲覧権限のないパーソンはリストに登録できません。")
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(EmailTemplate)

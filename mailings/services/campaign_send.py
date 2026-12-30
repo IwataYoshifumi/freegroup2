@@ -36,6 +36,7 @@ from config.constants import (
 )
 from mailings.models import Campaign, DeliveryHistory, MailingList
 from mailings.services.audit import (
+    record_campaign_returned_to_draft_action,
     record_send_campaign_action,
     record_unsubscribe_filter_off_send,
 )
@@ -304,10 +305,40 @@ def execute_campaign_send(
     # 2. 差出ドメイン検証（newsletter のときのみ、§7.8.3）
     validate_sender_domain(campaign)
 
-    # 3. 初回起動：DeliveryHistory を全件 pending で初期化、ActionLog 記録、status=sending
+    # 3. 初回起動：担当者有効性・宛先0件検証（ACL §8.8）→ DeliveryHistory 初期化 + ActionLog + status=sending
     is_first_invocation = campaign.status == Campaign.Status.SCHEDULED
     if is_first_invocation:
-        _ensure_delivery_histories(campaign)
+        if campaign.owner_id is None or not campaign.owner.is_active:
+            campaign.status = Campaign.Status.DRAFT
+            campaign.save(update_fields=["status", "updated_at"])
+            record_campaign_returned_to_draft_action(
+                actor, campaign, reason="inactive_owner"
+            )
+            return {
+                "processed": 0,
+                "sent": 0,
+                "failed": 0,
+                "finally_failed": 0,
+                "done": False,
+                "returned_to_draft": True,
+                "return_reason": "inactive_owner",
+            }
+        total_recipients = _ensure_delivery_histories(campaign)
+        if total_recipients == 0:
+            campaign.status = Campaign.Status.DRAFT
+            campaign.save(update_fields=["status", "updated_at"])
+            record_campaign_returned_to_draft_action(
+                actor, campaign, reason="no_recipients"
+            )
+            return {
+                "processed": 0,
+                "sent": 0,
+                "failed": 0,
+                "finally_failed": 0,
+                "done": False,
+                "returned_to_draft": True,
+                "return_reason": "no_recipients",
+            }
         invocation_actor = actor or campaign.created_by
         record_send_campaign_action(invocation_actor, campaign)
         if not campaign.apply_unsubscribe_filter:

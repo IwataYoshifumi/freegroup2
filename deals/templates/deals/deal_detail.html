@@ -271,8 +271,15 @@
       {# カード内下部: メタ情報 #}
       <div style="display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:16px; margin-top:4px; padding-top:8px; border-top:1px solid var(--app-border, #f1f5f9); font-size:11px; color:var(--app-muted, #94a3b8);">
         {% if deal.primary_partner %}
-          {% url 'persons:person_detail' pk=deal.primary_partner.effective_person.id as primary_partner_url %}
-          <div>相手方主担当: <a href="{% append_back_url primary_partner_url back %}" style="color:var(--app-muted, #64748b);">{{ deal.primary_partner.display_name }}</a></div>
+          <div>
+            相手方主担当:
+            {% if can_view_primary_partner %}
+              {% url 'persons:person_detail' pk=deal.primary_partner.effective_person.id as primary_partner_url %}
+              <a href="{% append_back_url primary_partner_url back %}" style="color:var(--app-muted, #64748b);">{{ deal.primary_partner.display_name }}</a>
+            {% else %}
+              <span>{{ deal.primary_partner.display_name }}</span>
+            {% endif %}
+          </div>
         {% endif %}
         <div>作成者: {{ deal.created_by.display_name|default:"-" }}</div>
         <div>更新日時: {{ deal.updated_at|date:"Y-m-d H:i" }}</div>
@@ -327,8 +334,12 @@
                       {{ dp.person.effective_department|default:"-" }}
                     </td>
                     <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      {% url 'persons:person_detail' pk=dp.person.effective_person.id as dp_person_url %}
-                      <a href="{% append_back_url dp_person_url back %}" style="font-weight:600;">{{ dp.person.display_name }}</a>
+                      {% if dp.can_view_person %}
+                        {% url 'persons:person_detail' pk=dp.person.effective_person.id as dp_person_url %}
+                        <a href="{% append_back_url dp_person_url back %}" style="font-weight:600;">{{ dp.person.display_name }}</a>
+                      {% else %}
+                        <span style="font-weight:600;">{{ dp.person.display_name }}</span>
+                      {% endif %}
                     </td>
                     <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
                       <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ dp.role_display }}</span>

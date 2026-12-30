@@ -27,6 +27,14 @@
     {% include "_archive_banner.html" with banner_message="このキャンペーンはアーカイブ済みです。一覧の初期表示には出ません。" banner_style="max-width: 1100px; margin-left: 0; margin-right: auto;" modal_id="campaignUnarchiveModal" can_unarchive=can_archive %}
   {% endif %}
 
+  {% if returned_to_draft_reason %}
+    <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
+      <div class="app-message app-message--warning">
+        前回予約した配信は、送信せずに下書きへ戻されました：{{ returned_to_draft_reason.message }}
+      </div>
+    </section>
+  {% endif %}
+
   {% if messages %}
     {% for message in messages %}
       <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
@@ -443,8 +451,10 @@
           </tbody>
         </table>
         {% if recipient_count > sample_recipients|length %}
-          <p class="app-muted" style="margin-top:6px;">先頭 {{ sample_recipients|length }} 件のみ表示（全 {{ recipient_count }} 件）。</p>
+          <p class="app-muted" style="margin-top:6px;">表示できる先頭 {{ sample_recipients|length }} 件のみ表示（全体対象件数：{{ recipient_count }} 件）。</p>
         {% endif %}
+      {% elif recipient_count > 0 %}
+        <p class="app-muted">あなたが見られる配信対象 Person がいません（全体の対象件数：{{ recipient_count }} 件）。</p>
       {% else %}
         <p class="app-muted">配信対象 Person がいません。</p>
       {% endif %}
@@ -542,6 +552,11 @@
         </header>
         <div class="app-modal__body">
           <p>{{ campaign.scheduled_at|date:"Y-m-d H:i"|default:"（基本情報で予約日時を設定してください）" }} に配信を予約します。よろしいですか？</p>
+          {% if owner_hidden_recipient_count > 0 %}
+            <p class="app-message app-message--warning" style="margin-top:8px;">
+              担当者が見られない宛先が {{ owner_hidden_recipient_count }} 件あります（送信対象から除外されます）。
+            </p>
+          {% endif %}
           <form method="post" action="{% url 'mailings:campaign_schedule' pk=campaign.pk %}" style="margin-top:16px;">
             {% csrf_token %}
             <div class="app-action-area">

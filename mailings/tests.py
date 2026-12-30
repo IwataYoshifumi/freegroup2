@@ -3846,6 +3846,9 @@ class _Phase3TestBase(TestCase):
         )
         self.user.signature = "山田 太郎\n株式会社サンプル"
         self.user.save(update_fields=["signature"])
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_person", content_type__app_label="persons")
+        )
         self.template = EmailTemplate.objects.create(
             name="T1",
             subject="{{会社名}}の{{宛名}}へ：ご案内",
@@ -6661,7 +6664,7 @@ class _Phase6TestBase(TestCase):
         )
         # Phase 7 ⑤：閲覧/CSV の粗い Permission を付与（所有者性は created_by=self.user で担保。
         # view_all_campaigns は付けない＝「自分のみ vs 全件」の境界テストを壊さないため）。
-        for _cn in ("view_campaign", "export_report"):
+        for _cn in ("view_campaign", "export_report", "view_person"):
             self.user.user_permissions.add(Permission.objects.get(codename=_cn))
         self.client.force_login(self.user)
 

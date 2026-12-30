@@ -52,23 +52,30 @@ def create_campaign_with_template(form, user):
         return campaign
 
 
-def schedule_campaign(campaign):
-    """DRAFT → SCHEDULED 遷移（(b) §5.4、仕様書 §4.2 / §7.8.4）。
+def schedule_campaign(campaign, *, actor=None):
+    """DRAFT → SCHEDULED 遷移（(b) §5.4、仕様書 §4.2 / §7.8.4 / ACL §8.8）。"""
+    from mailings.services.audit import record_campaign_scheduled_action
+    from mailings.services.recipient_extraction import extract_recipients
 
-    [性質] 副作用あり（DB 書込：Campaign.status / updated_at）
-    [入力] campaign: Campaign（status=DRAFT、scheduled_at 確定済み）
-    [例外] ValidationError（過去日時・必須欠落・組み合わせ禁止）、TransitionError 相当
-
-    Campaign.clean() が scheduled_at の未来日時必須・newsletter 系必須・OFF 組み合わせ禁止
-    すべてを担う。本関数は status 遷移 + 保存のみ。
-    """
     if campaign.status != Campaign.Status.DRAFT:
         raise ValidationError(
             f"DRAFT 状態のキャンペーンのみ予約できます（現在: {campaign.status}）"
         )
+    if campaign.owner_id is None or not campaign.owner.is_active:
+        raise ValidationError(
+            {"owner": ["担当者が無効なため予約できません。有効な担当者を設定してください。"]}
+        )
     campaign.status = Campaign.Status.SCHEDULED
-    campaign.full_clean()
+    try:
+        campaign.full_clean()
+    except ValidationError:
+        campaign.status = Campaign.Status.DRAFT
+        raise
+    if not extract_recipients(campaign).exists():
+        campaign.status = Campaign.Status.DRAFT
+        raise ValidationError("送信可能な宛先が 0 件のため予約できません。")
     campaign.save(update_fields=["status", "updated_at"])
+    record_campaign_scheduled_action(actor, campaign)
 
 
 def cancel_scheduled_campaign(campaign):
@@ -122,32 +129,20 @@ def unarchive_campaign(campaign):
 
 
 
-def run_test_send(campaign, recipient_email):
-    """テスト送信（(b) §5.7、仕様書 §7.7）。
+def run_test_send(campaign, recipient_email, *, user=None):
+    """テスト送信（(b) §5.7、仕様書 §7.7、ACL §8.7）。
 
-    [性質] 副作用あり（外部 SMTP 送信、DeliveryHistory / TrackingLink / UnsubscribeLink
-            は作成しない＝EmailMode.TEST が build を呼ばない、§7.4.6.4 / §7.7 手順 3）
-    [入力] campaign: Campaign、recipient_email: str（操作者本人のメアドを想定、指示書 §3.2）
-    [出力] None
-    [例外] ValueError（代表 Person 不在）、SMTPException 等（呼び出し元の View が捕捉）
-
-    処理順（仕様書 §7.7）：
-      1. extract_recipients(campaign).first() で代表 Person 抽出
-      2. EmailContext.prepare(campaign, person, mode=EmailMode.TEST) で組み立て
-         （TEST モードは build を呼ばず素リンク化、TrackingLink/UnsubscribeLink を発行しない）
-      3. dataclasses.replace(ctx, to_email=recipient_email) で宛先差し替え（§4.3 / §7.4.1.3）
-      4. _send_email_via_backend(ctx) で実送信（既存 campaign_send.py 関数を import 再利用、
-         campaign_send.py 本体には手を入れない）
-      5. DeliveryHistory は作らない（テスト配信は集計に影響しない、§7.7 手順 3）
+    代表 Person は操作者（未指定時は campaign.owner）が閲覧可能な有効宛先から選ぶ。
     """
     from mailings.services.campaign_send import _send_email_via_backend
     from mailings.services.email_context import EmailContext, EmailMode
     from mailings.services.recipient_extraction import extract_recipients
 
-    person = extract_recipients(campaign).first()
+    target_user = user if user is not None else campaign.owner
+    person = extract_recipients(campaign, for_user=target_user).first()
     if person is None:
         raise ValueError(
-            "テスト送信の代表 Person が見つかりません（宛先リストが空、または有効な"
+            "テスト送信の代表 Person が見つかりません（操作者が閲覧可能な宛先が 0 件、または有効な"
             "メールアドレスを持つ Person がいません）"
         )
     ctx = EmailContext.prepare(campaign, person, EmailMode.TEST)

@@ -300,7 +300,27 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             .select_related("person__primary_contact__company")
             .all()
         )
-        context["deal_persons"] = group_persons_for_display(raw_deal_persons)
+        grouped_deal_persons = group_persons_for_display(raw_deal_persons)
+        person_ids_to_check = {dp.person.effective_person.id for dp in grouped_deal_persons}
+        primary_partner = deal.primary_partner
+        if primary_partner is not None:
+            person_ids_to_check.add(primary_partner.effective_person.id)
+        visible_person_ids = (
+            set(
+                Person.objects.visible_for(self.request.user)
+                .filter(pk__in=person_ids_to_check)
+                .values_list("pk", flat=True)
+            )
+            if person_ids_to_check
+            else set()
+        )
+        for dp in grouped_deal_persons:
+            dp.can_view_person = dp.person.effective_person.id in visible_person_ids
+        context["deal_persons"] = grouped_deal_persons
+        context["can_view_primary_partner"] = bool(
+            primary_partner is not None
+            and primary_partner.effective_person.id in visible_person_ids
+        )
         context["deal_users"] = deal.deal_users.select_related("user").all()
         attachments = list(deal.attachments.select_related("uploaded_by").all())
         for att in attachments:
