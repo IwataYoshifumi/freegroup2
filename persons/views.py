@@ -38,6 +38,12 @@ from contacts.services.permissions import (
 from contacts.views import _create_sns_from_formset
 from duplicates.models import PersonMergeLog
 from permissions.services import AccessListService
+from persons.permissions import (
+    can_add_additional_role,
+    can_archive_person,
+    can_assign_tag_to_person,
+    can_edit_person,
+)
 
 from .models import Person
 from .services.person_search import SEARCH_PARAMS, search_persons
@@ -374,6 +380,13 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
         deals, activities = self._get_person_deals_and_activities(person, request.user)
         context["deals"] = deals
         context["activities"] = activities
+        editable_person = can_edit_person(request.user, person)
+        context["can_edit_person"] = editable_person
+        context["can_archive_person"] = can_archive_person(request.user, person)
+        context["can_add_additional_role"] = can_add_additional_role(
+            request.user, person
+        )
+        context["tag_readonly"] = not can_assign_tag_to_person(request.user, person)
 
         context.update(
             {
@@ -499,6 +512,15 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             .select_related("mailing_list")
             .order_by("-mailing_list__members_frozen_at", "mailing_list__name")
         )
+        editable_person = can_edit_person(self.request.user, person)
+        context["can_edit_person"] = editable_person
+        context["can_archive_person"] = can_archive_person(self.request.user, person)
+        context["can_add_additional_role"] = can_add_additional_role(
+            self.request.user, person
+        )
+        context["tag_readonly"] = not can_assign_tag_to_person(
+            self.request.user, person
+        )
 
         return context
 
@@ -532,11 +554,10 @@ class PersonAddAdditionalRoleView(LoginRequiredMixin, PermissionRequiredMixin, F
             raise Http404(
                 "PersonAddAdditionalRoleView is only for active Persons."
             )
-        if request.user.is_authenticated and not getattr(request.user, "is_superuser", False):
-            if person.person_list_id not in set(
-                AccessListService.accessible_person_list_ids(request.user)
-            ):
-                raise PermissionDenied
+        if request.user.is_authenticated and not can_add_additional_role(
+            request.user, person
+        ):
+            raise PermissionDenied
         self.person = person
         return super().dispatch(request, *args, **kwargs)
 
@@ -627,11 +648,8 @@ class PersonArchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         person = get_object_or_404(Person, pk=pk)
-        if not getattr(request.user, "is_superuser", False):
-            if person.person_list_id not in set(
-                AccessListService.accessible_person_list_ids(request.user)
-            ):
-                raise PermissionDenied
+        if not can_archive_person(request.user, person):
+            raise PermissionDenied
         person.mark_as_archived()
         back = BackNavigator(request)
         if back.back_exist:
@@ -649,11 +667,8 @@ class PersonUnarchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         person = get_object_or_404(Person, pk=pk)
-        if not getattr(request.user, "is_superuser", False):
-            if person.person_list_id not in set(
-                AccessListService.accessible_person_list_ids(request.user)
-            ):
-                raise PermissionDenied
+        if not can_archive_person(request.user, person):
+            raise PermissionDenied
         person.mark_as_active()
         back = BackNavigator(request)
         if back.back_exist:

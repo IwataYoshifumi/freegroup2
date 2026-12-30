@@ -279,10 +279,8 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return redirect(redirect_url)
 
 
-class AttachmentDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
-    """添付ファイル削除View（仕様書 v1.5 §4.4.2）。"""
-
-    permission_required = "attachments.delete_attachment"
+class AttachmentDeleteView(LoginRequiredMixin, View):
+    """添付ファイル削除View（仕様書 v1.5 §4.4.2, ACL 3-2b §4.15）。"""
 
     def dispatch(self, request, *args, **kwargs):
         self.attachment = get_object_or_404(Attachment, pk=kwargs["pk"])

@@ -330,6 +330,212 @@ class AccessListService:
             .values_list("id", flat=True)
         )
 
+    @staticmethod
+    def _is_active_authenticated(user) -> bool:
+        return bool(
+            user is not None
+            and getattr(user, "is_authenticated", False)
+            and getattr(user, "is_active", False)
+        )
+
+    @classmethod
+    def _get_user_acl_role(cls, user, access_list_id) -> str | None:
+        if not cls._is_active_authenticated(user) or access_list_id is None:
+            return None
+        return (
+            AccessListUserRole.objects.filter(
+                access_list_id=access_list_id,
+                user_id=user.pk,
+            )
+            .values_list("role", flat=True)
+            .first()
+        )
+
+    @classmethod
+    def can_edit_deal(cls, user, deal) -> bool:
+        """データレベル権限として案件を編集できるか判定する（§6.2 / 機能権限は呼び出し側で AND）。"""
+        if not cls._is_active_authenticated(user) or deal is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if getattr(deal, "deal_list_id", None) is None:
+            return False
+        role = cls._get_user_acl_role(user, deal.deal_list.access_list_id)
+        if role not in (AclRole.EDITOR, AclRole.ADMIN):
+            return False
+        if role == AclRole.ADMIN:
+            return True
+        scope = deal.deal_list.edit_scope
+        if scope == "creator_only":
+            return deal.owner_id == user.pk
+        if scope == "creator_and_participants":
+            return (
+                deal.owner_id == user.pk
+                or deal.deal_users.filter(user_id=user.pk, can_edit=True).exists()
+            )
+        return True
+
+    @classmethod
+    def can_delete_deal(cls, user, deal) -> bool:
+        """データレベル権限として案件を削除できるか判定する（§4.15）。"""
+        if not cls._is_active_authenticated(user) or deal is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if getattr(deal, "deal_list_id", None) is None:
+            return False
+        role = cls._get_user_acl_role(user, deal.deal_list.access_list_id)
+        if role == AclRole.ADMIN:
+            return True
+        if role == AclRole.EDITOR:
+            return deal.owner_id == user.pk
+        return False
+
+    @classmethod
+    def can_reassign_deal_owner(cls, user, deal) -> bool:
+        """データレベル権限として案件担当者(owner)を付け替えられるか判定する（§4.14.1）。"""
+        return cls.can_delete_deal(user, deal)
+
+    @classmethod
+    def can_add_deal_participant(cls, deal, target_user) -> bool:
+        """対象ユーザーが案件リストで閲覧者以上（参加者として追加可能）か判定する（§4.16）。"""
+        if not cls._is_active_authenticated(target_user) or deal is None:
+            return False
+        if getattr(target_user, "is_superuser", False):
+            return True
+        if getattr(deal, "deal_list_id", None) is None:
+            return False
+        role = cls._get_user_acl_role(target_user, deal.deal_list.access_list_id)
+        return role in (AclRole.VIEWER, AclRole.EDITOR, AclRole.ADMIN)
+
+    @classmethod
+    def is_user_deal_list_editor_or_admin(cls, deal_list, target_user) -> bool:
+        """対象ユーザーが指定案件リストで実効の編集者以上か判定する（§4.14.1）。"""
+        if not cls._is_active_authenticated(target_user) or deal_list is None:
+            return False
+        if getattr(target_user, "is_superuser", False):
+            return True
+        role = cls._get_user_acl_role(target_user, deal_list.access_list_id)
+        return role in (AclRole.EDITOR, AclRole.ADMIN)
+
+    @classmethod
+    def deal_list_viewer_user_ids(cls, deal_list) -> set[int]:
+        """指定案件リストで閲覧者以上の有効ユーザー ID 集合（スーパーユーザー含む）を返す。"""
+        if deal_list is None:
+            return set()
+        role_user_ids = set(
+            AccessListUserRole.objects.filter(
+                access_list_id=deal_list.access_list_id,
+                role__in=[AclRole.VIEWER, AclRole.EDITOR, AclRole.ADMIN],
+                user__is_active=True,
+            ).values_list("user_id", flat=True)
+        )
+        superuser_ids = set(
+            CustomUser.objects.filter(is_active=True, is_superuser=True).values_list("pk", flat=True)
+        )
+        return role_user_ids | superuser_ids
+
+    @classmethod
+    def deal_list_editor_user_ids(cls, deal_list) -> set[int]:
+        """指定案件リストで実効の編集者以上の有効ユーザー ID 集合（スーパーユーザー含む）を返す。"""
+        if deal_list is None:
+            return set()
+        role_user_ids = set(
+            AccessListUserRole.objects.filter(
+                access_list_id=deal_list.access_list_id,
+                role__in=[AclRole.EDITOR, AclRole.ADMIN],
+                user__is_active=True,
+            ).values_list("user_id", flat=True)
+        )
+        superuser_ids = set(
+            CustomUser.objects.filter(is_active=True, is_superuser=True).values_list("pk", flat=True)
+        )
+        return role_user_ids | superuser_ids
+
+    @classmethod
+    def get_deal_list_acl_admins(cls, deal_list) -> list[CustomUser]:
+        """指定案件リストの ACL 管理者（有効ユーザー）の一覧を返す（§4.16 依頼案内用）。"""
+        if deal_list is None:
+            return []
+        admin_user_ids = list(
+            AccessListUserRole.objects.filter(
+                access_list_id=deal_list.access_list_id,
+                role=AclRole.ADMIN,
+                user__is_active=True,
+            ).values_list("user_id", flat=True)
+        )
+        if not admin_user_ids:
+            return []
+        return list(
+            CustomUser.objects.filter(pk__in=admin_user_ids, is_active=True).order_by(
+                "last_name", "first_name", "username"
+            )
+        )
+
+    @classmethod
+    def can_edit_person(cls, user, person) -> bool:
+        """データレベル権限として Person 本体を編集できるか判定する（§6.2 / 機能権限は呼び出し側で AND）。"""
+        if not cls._is_active_authenticated(user) or person is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if getattr(person, "person_list_id", None) is None:
+            return False
+        role = cls._get_user_acl_role(user, person.person_list.access_list_id)
+        if role == AclRole.ADMIN:
+            return True
+        if role == AclRole.EDITOR:
+            return person.person_list.edit_scope == "all_editors"
+        return False
+
+    @classmethod
+    def can_delete_person_or_contact(cls, user, person) -> bool:
+        """データレベル権限として Person・Contact・コンタクト付き名刺を削除できるか判定する（§4.15）。"""
+        if not cls._is_active_authenticated(user) or person is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if getattr(person, "person_list_id", None) is None:
+            return False
+        return (
+            cls._get_user_acl_role(user, person.person_list.access_list_id)
+            == AclRole.ADMIN
+        )
+
+    @classmethod
+    def can_edit_contact(cls, user, contact) -> bool:
+        """データレベル権限として単一 Contact を編集できるか判定する（§6.2 / §8.3.4 作成者特例）。"""
+        if not cls._is_active_authenticated(user) or contact is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if contact.created_by_id == user.pk:
+            return True
+        if contact.person_id is None:
+            return False
+        return cls.can_edit_person(user, contact.person)
+
+    @classmethod
+    def can_merge_person_acl(cls, user, person_a, person_b) -> bool:
+        """両方のパーソンリストで編集者以上か判定する（§10.3 マージ実行データ権限）。"""
+        if not cls._is_active_authenticated(user) or person_a is None or person_b is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if (
+            getattr(person_a, "person_list_id", None) is None
+            or getattr(person_b, "person_list_id", None) is None
+        ):
+            return False
+        allowed = (AclRole.EDITOR, AclRole.ADMIN)
+        role_a = cls._get_user_acl_role(user, person_a.person_list.access_list_id)
+        if role_a not in allowed:
+            return False
+        if person_a.person_list_id == person_b.person_list_id:
+            return True
+        role_b = cls._get_user_acl_role(user, person_b.person_list.access_list_id)
+        return role_b in allowed
+
     @classmethod
     def can_use_access_list_menu(cls, user) -> bool:
         """ACL 管理メニュー・一覧画面に入場可能か判定する。"""

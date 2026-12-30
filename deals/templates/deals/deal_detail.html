@@ -794,15 +794,7 @@
               <td>{{ att.uploaded_by|default:"-" }}</td>
               <td>{{ att.created_at|date:"Y-m-d H:i" }}</td>
               <td>
-                {% if perms.attachments.delete_attachment and not deal.is_archived %}
-                  {% if att.uploaded_by_id == request.user.id or deal.owner_id == request.user.id or perms.deals.edit_all_deals %}
-                    {% include "attachments/_attachment_actions.html" with attachment=att can_delete=True back=back %}
-                  {% else %}
-                    {% include "attachments/_attachment_actions.html" with attachment=att can_delete=False %}
-                  {% endif %}
-                {% else %}
-                  {% include "attachments/_attachment_actions.html" with attachment=att can_delete=False %}
-                {% endif %}
+                {% include "attachments/_attachment_actions.html" with attachment=att can_delete=att.can_delete back=back %}
               </td>
             </tr>
           {% empty %}

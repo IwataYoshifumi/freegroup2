@@ -146,9 +146,9 @@ class Phase7CardEditRotateAuthTests(TestCase):
     def test_edit_with_permission_ok(self):
         self.assertEqual(_client(self.owner).get(self._edit_url()).status_code, 200)
 
-    def test_edit_non_owner_404(self):
+    def test_edit_non_owner_forbidden(self):
         stranger = _user_with("change_businesscard")
-        self.assertEqual(_client(stranger).get(self._edit_url()).status_code, 404)
+        self.assertEqual(_client(stranger).get(self._edit_url()).status_code, 403)
 
     # ---- card_rotate (POST) ----
     def test_rotate_anonymous_redirects(self):
@@ -170,11 +170,11 @@ class Phase7CardEditRotateAuthTests(TestCase):
         self.assertNotEqual(resp.status_code, 403)
         self.assertEqual(resp.status_code, 302)
 
-    def test_rotate_non_owner_404(self):
+    def test_rotate_non_owner_forbidden(self):
         stranger = _user_with("change_businesscard")
         self.assertEqual(
             _client(stranger).post(
                 self._rotate_url(), {"direction": "cw"}
             ).status_code,
-            404,
+            403,
         )

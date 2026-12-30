@@ -17,6 +17,7 @@ from django.views.generic import CreateView, DetailView, FormView, ListView, Upd
 
 from actionlogs.models import ActionLog
 from activities.models import Activity
+from attachments.permissions import can_delete_attachment
 from back_navigator.back_navigator import BackNavigator
 from common.archive import ensure_not_archived, format_validation_error
 from common.urls import resolve_safe_next_url
@@ -55,6 +56,7 @@ from deals.services import (
     reassign_deal_primary_person,
     unarchive_deal,
 )
+from permissions.services import AccessListService
 from persons.models import Person
 
 
@@ -246,7 +248,12 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         )
         context["deal_persons"] = group_persons_for_display(raw_deal_persons)
         context["deal_users"] = deal.deal_users.select_related("user").all()
-        context["attachments"] = deal.attachments.select_related("uploaded_by").all()
+        attachments = list(deal.attachments.select_related("uploaded_by").all())
+        for att in attachments:
+            att.can_delete = not deal.is_archived and can_delete_attachment(
+                self.request.user, att
+            )
+        context["attachments"] = attachments
         context["can_edit"] = can_edit_deal(self.request.user, deal) and not deal.is_archived
         context["can_archive"] = can_archive_deal(self.request.user, deal)
         context["can_reassign_owner"] = can_reassign_deal_owner(self.request.user, deal)
@@ -415,11 +422,6 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
     form_class = DealCreateForm
     template_name = "deals/deal_form.html"
     permission_required = "deals.add_deal"
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["user"] = self.request.user
-        return kwargs
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -692,6 +694,11 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["deal"] = self.deal
+        return kwargs
+
     def get_initial(self):
         initial = super().get_initial()
         if self.deal.owner:
@@ -726,8 +733,11 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
         q = self.request.GET.get("q", "").strip()
         if q:
             User = get_user_model()
+            allowed_editor_ids = AccessListService.deal_list_editor_user_ids(
+                self.deal.deal_list
+            )
             user_qs = (
-                User.objects.filter(is_active=True)
+                User.objects.filter(is_active=True, pk__in=allowed_editor_ids)
                 .select_related("person__primary_contact")
                 .order_by("username")
             )
@@ -905,6 +915,10 @@ class DealAddUserView(LoginRequiredMixin, View):
                 with transaction.atomic():
                     locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
                     ensure_not_archived(locked_deal)
+                    if not AccessListService.can_add_deal_participant(locked_deal, user_rel.user):
+                        raise ValidationError(
+                            "この案件リストの閲覧権限がないため追加できません。リストの管理者にACLへの追加を依頼してください。"
+                        )
                     user_rel.deal = locked_deal
                     user_rel.full_clean()
                     user_rel.save()
@@ -1083,9 +1097,10 @@ class DealUserManageView(LoginRequiredMixin, View):
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
+        allowed_viewer_ids = AccessListService.deal_list_viewer_user_ids(deal.deal_list)
         if is_searched:
             user_qs = (
-                User.objects.filter(is_active=True)
+                User.objects.filter(is_active=True, pk__in=allowed_viewer_ids)
                 .exclude(id__in=existing_user_ids)
                 .select_related("person__primary_contact")
                 .order_by("username")
@@ -1106,6 +1121,8 @@ class DealUserManageView(LoginRequiredMixin, View):
         else:
             user_qs = User.objects.none()
 
+        acl_admins = AccessListService.get_deal_list_acl_admins(deal.deal_list)
+
         back = BackNavigator(request)
         deal_detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         is_wizard = request.GET.get("wizard") == "1"
@@ -1123,6 +1140,7 @@ class DealUserManageView(LoginRequiredMixin, View):
                 "deal": deal,
                 "deal_users": deal_users,
                 "candidate_users": user_qs,
+                "acl_admins": acl_admins,
                 "current_q": q,
                 "q": q,
                 "is_searched": is_searched,
@@ -1320,8 +1338,12 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
 
-        attachments = deal.attachments.select_related("uploaded_by").all()
+        attachments = list(deal.attachments.select_related("uploaded_by").all())
         can_edit = can_edit_deal(request.user, deal)
+        for att in attachments:
+            att.can_delete = not deal.is_archived and can_delete_attachment(
+                request.user, att
+            )
 
         back = BackNavigator(request)
         deal_detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})

@@ -244,8 +244,11 @@ class AttachmentServiceTests(TransactionTestCase):
         from django.contrib.auth.models import Permission
         edit_all_deals_perm = Permission.objects.get(codename="edit_all_deals")
         view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        change_deal_perm = Permission.objects.get(codename="change_deal", content_type__app_label="deals")
         for u in (self.owner, self.attendee, self.uploader, self.privileged_user):
             u.user_permissions.add(view_deal_perm)
+        self.owner.user_permissions.add(change_deal_perm)
+        self.uploader.user_permissions.add(change_deal_perm)
         self.privileged_user.user_permissions.add(edit_all_deals_perm)
 
         self.person = create_test_person()
@@ -288,13 +291,13 @@ class AttachmentServiceTests(TransactionTestCase):
     def test_can_delete_attachment_permissions(self):
         from attachments.permissions import can_delete_attachment
 
-        # アップロード者本人: 削除可
-        self.assertTrue(can_delete_attachment(self.uploader, self.attachment))
-        # 親 Deal の owner: 削除可
+        # 親 Deal を直せる人（owner かつ deals.change_deal 持ち）: attachments.delete_attachment なしでも削除可
         self.assertTrue(can_delete_attachment(self.owner, self.attachment))
-        # 特権保持者（edit_all_deals）: 削除可
-        self.assertTrue(can_delete_attachment(self.privileged_user, self.attachment))
-        # DealUser（同席者・関係者）: 削除不可（仕様書 §7.4 厳守）
+        # アップロード者本人でも親リストの編集権限（viewer のみ）がなければ削除不可（§4.15）
+        self.assertFalse(can_delete_attachment(self.uploader, self.attachment))
+        # 旧特権 edit_all_deals だけでは削除不可（別表 I）
+        self.assertFalse(can_delete_attachment(self.privileged_user, self.attachment))
+        # 親 Deal の閲覧権限すらない DealUser: 削除不可
         self.assertFalse(can_delete_attachment(self.attendee, self.attachment))
         # 部外者: 削除不可
         self.assertFalse(can_delete_attachment(self.outsider, self.attachment))

@@ -8,6 +8,7 @@ from django.utils import timezone
 from actionlogs.models import ActionLog
 from common.archive import ARCHIVED_OPERATION_ERROR, ensure_not_archived
 from deals.models import Deal, DealPerson, PersonRole
+from permissions.services import AccessListService
 from deals.permissions import (
     can_approve_deal,
     can_archive_deal,
@@ -209,10 +210,18 @@ def close_deal(deal: Deal, stage: str, user, closed_at=None, lost_reason="") -> 
 
 
 def reassign_deal_owner(deal: Deal, new_owner, user) -> Deal:
-    """案件担当者（owner）を変更する（仕様書 §2.6）。"""
+    """案件担当者（owner）を変更する（仕様書 §2.6, ACL §4.14.1）。"""
     with transaction.atomic():
         locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
         ensure_not_archived(locked_deal)
+        if not getattr(new_owner, "is_active", False):
+            raise ValidationError("新担当者が有効ユーザーではありません。")
+        if locked_deal.deal_list_id and not AccessListService.is_user_deal_list_editor_or_admin(
+            locked_deal.deal_list, new_owner
+        ):
+            raise ValidationError(
+                "新担当者はこの案件リストの編集者以上である必要があります。"
+            )
         old_owner_id = locked_deal.owner_id
 
         # new_owner が既存の DealUser なら重複防止のため削除

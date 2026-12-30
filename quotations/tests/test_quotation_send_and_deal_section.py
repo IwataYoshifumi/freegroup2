@@ -44,7 +44,7 @@ from quotations.services import (
     unfinalize_quotation,
 )
 from quotations.views.quotation_views import QuotationSendMailView
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -108,6 +108,10 @@ class QuotationSendAndDealSectionTests(TestCase):
             company=cls.company,
             owner=cls.sales_a,
             stage=Stage.INITIAL_MEETING,
+            deal_list=create_restricted_deal_list(
+                cls.sales_a,
+                extra_viewers=(cls.viewer_u, cls.deal_only_u, cls.sales_b),
+            ),
         )
         DealUser.objects.create(deal=cls.deal_early, user=cls.viewer_u, can_edit=False)
         DealUser.objects.create(deal=cls.deal_early, user=cls.deal_only_u, can_edit=False)

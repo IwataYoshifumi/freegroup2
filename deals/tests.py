@@ -357,8 +357,21 @@ class DealPermissionTests(TestCase):
         self.person = create_test_person()
         restricted_dl = create_restricted_deal_list(
             self.owner,
+            edit_scope="creator_and_participants",
             extra_viewers=(self.privileged_user,),
         )
+        from django.contrib.contenttypes.models import ContentType
+        from permissions.models import ACLEntry, AclPermissionLevel
+        from permissions.services import AccessListService
+
+        ACLEntry.objects.create(
+            access_list=restricted_dl.access_list,
+            order=50,
+            permission_level=AclPermissionLevel.EDITOR,
+            target_content_type=ContentType.objects.get_for_model(User),
+            target_object_id=str(self.member.pk),
+        )
+        AccessListService.rebuild_for_access_list(restricted_dl.access_list)
         self.deal = create_test_deal(
             name="認可テスト案件",
             owner=self.owner,
@@ -383,10 +396,10 @@ class DealPermissionTests(TestCase):
     def test_can_edit_deal(self):
         from deals.permissions import can_edit_deal
 
-        # change_deal 権限を持つ owner, member, privileged は可
+        # change_deal 権限を持ち ACL 編集範囲内の owner, member は可、edit_all_deals のみの privileged_user は不可
         self.assertTrue(can_edit_deal(self.owner, self.deal))
         self.assertTrue(can_edit_deal(self.member, self.deal))
-        self.assertTrue(can_edit_deal(self.privileged_user, self.deal))
+        self.assertFalse(can_edit_deal(self.privileged_user, self.deal))
         self.assertFalse(can_edit_deal(self.outsider, self.deal))
 
         # DealUser の can_edit が False の場合、change_deal 権限があっても編集不可
@@ -407,8 +420,9 @@ class DealPermissionTests(TestCase):
     def test_can_approve_deal(self):
         from deals.permissions import can_approve_deal
 
-        # privileged_user は edit_all_deals を持つため承認可能
-        self.assertTrue(can_approve_deal(self.privileged_user, self.deal))
+        # ACL 管理者の owner は承認可能、旧特権 edit_all_deals だけの privileged_user は不可
+        self.assertTrue(can_approve_deal(self.owner, self.deal))
+        self.assertFalse(can_approve_deal(self.privileged_user, self.deal))
 
         # member は role=SUPPORT のため承認不可
         self.assertFalse(can_approve_deal(self.member, self.deal))
@@ -429,17 +443,18 @@ class DealPermissionTests(TestCase):
     def test_can_archive_deal(self):
         from deals.permissions import can_archive_deal
 
-        # owner と edit_all_deals 保持者は可、DealUser（member）は不可
+        # ACL 3-2b: 案件を直せる人（owner, 編集可 member）はアーカイブ可、閲覧者のみの privileged_user や部外者は不可
         self.assertTrue(can_archive_deal(self.owner, self.deal))
-        self.assertTrue(can_archive_deal(self.privileged_user, self.deal))
-        self.assertFalse(can_archive_deal(self.member, self.deal))
+        self.assertTrue(can_archive_deal(self.member, self.deal))
+        self.assertFalse(can_archive_deal(self.privileged_user, self.deal))
         self.assertFalse(can_archive_deal(self.outsider, self.deal))
 
     def test_can_reassign_deal_owner(self):
         from deals.permissions import can_reassign_deal_owner
 
+        # ACL §4.14.1: 現在の担当者（編集者以上）/ ACL 管理者のみ可、一般参加者(member)や edit_all_deals のみは不可
         self.assertTrue(can_reassign_deal_owner(self.owner, self.deal))
-        self.assertTrue(can_reassign_deal_owner(self.privileged_user, self.deal))
+        self.assertFalse(can_reassign_deal_owner(self.privileged_user, self.deal))
         self.assertFalse(can_reassign_deal_owner(self.member, self.deal))
         self.assertFalse(can_reassign_deal_owner(self.outsider, self.deal))
 

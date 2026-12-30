@@ -24,6 +24,7 @@ from activities.permissions import (
     can_view_activity,
     visible_activities_for,
 )
+from attachments.permissions import can_delete_attachment
 from activities.services import (
     add_activity_person,
     add_activity_user,
@@ -376,7 +377,12 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
         )
         context["activity_persons"] = group_persons_for_display(raw_activity_persons)
         context["activity_users"] = activity.activity_users.select_related("user").all()
-        context["attachments"] = activity.attachments.select_related("uploaded_by").all()
+        attachments = list(activity.attachments.select_related("uploaded_by").all())
+        for att in attachments:
+            att.can_delete = not activity.is_archived and can_delete_attachment(
+                self.request.user, att
+            )
+        context["attachments"] = attachments
         context["can_edit"] = (
             can_edit_activity(self.request.user, activity) and not activity.is_archived
         )
@@ -1202,8 +1208,12 @@ class ActivityAttachmentManageView(LoginRequiredMixin, View):
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
 
-        attachments = activity.attachments.select_related("uploaded_by").all()
+        attachments = list(activity.attachments.select_related("uploaded_by").all())
         can_edit = can_edit_activity(request.user, activity)
+        for att in attachments:
+            att.can_delete = not activity.is_archived and can_delete_attachment(
+                request.user, att
+            )
 
         back = BackNavigator(request)
         activity_detail_url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})

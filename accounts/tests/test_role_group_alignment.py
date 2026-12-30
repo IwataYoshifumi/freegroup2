@@ -71,11 +71,16 @@ class ContactGroupPermissionTests(TestCase):
                 ("contacts", "add_contact"),
                 ("contacts", "change_contact"),
                 ("contacts", "delete_contact"),
-                ("contacts", "edit_all_contacts"),
                 ("contacts", "export_contact"),
                 ("contacts", "import_contact"),
             },
         )
+
+    def test_legacy_all_perms_removed_from_groups(self):
+        """ACL 3-2b (0029): view_all_deals / edit_all_deals / edit_all_contacts が全グループから除外されていること。"""
+        self.assertNotIn(("contacts", "edit_all_contacts"), _group_perms("contact_admin"))
+        self.assertNotIn(("deals", "view_all_deals"), _group_perms("deal_admin"))
+        self.assertNotIn(("deals", "edit_all_deals"), _group_perms("deal_admin"))
 
     def test_edit_all_contacts_only_in_admin(self):
         self.assertNotIn(("contacts", "edit_all_contacts"), _group_perms("contact_editor"))
@@ -282,7 +287,7 @@ class ForwardIdempotencyTests(TestCase):
 
         before = self._snapshot()
         migration = import_module(
-            "accounts.migrations.0008_align_role_group_permissions"
+            "accounts.migrations.0029_remove_legacy_all_perms_from_groups"
         )
         # 2 回目の forward を流す（apply 済みの状態に対する再実行）。
         migration.forward(global_apps, None)
@@ -313,9 +318,14 @@ class RoleHasPermTests(TestCase):
             "cards.change_originalimage", "cards.delete_originalimage",
             "contacts.view_contact", "contacts.add_contact",
             "contacts.change_contact", "contacts.delete_contact",
-            "contacts.edit_all_contacts",
         ):
             self.assertTrue(self.admin.has_perm(p), f"admin should have {p}")
+        for p in (
+            "contacts.edit_all_contacts",
+            "deals.view_all_deals",
+            "deals.edit_all_deals",
+        ):
+            self.assertFalse(self.admin.has_perm(p), f"admin should NOT have legacy {p}")
 
     def test_sales_view_add_change_not_delete(self):
         for p in (

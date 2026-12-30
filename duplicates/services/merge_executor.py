@@ -566,6 +566,14 @@ def _check_merge_permission(user, surviving_person, merged_person):
             "両方が User に紐付いている Person 同士はマージできません"
         )
 
+    if not getattr(user, "has_perm", lambda _perm: False)("persons.merge_person"):
+        raise PermissionDenied("パーソンマージ権限がありません")
+
+    from permissions.services import AccessListService
+
+    if not AccessListService.can_merge_person_acl(user, surviving_person, merged_person):
+        raise PermissionDenied("両方のパーソンリストに対する編集者以上の権限がありません")
+
     from accounts.services import can_merge_person
 
     if not can_merge_person(user, surviving_person):
@@ -595,6 +603,14 @@ def _check_different_person_permission(user, person_a, person_b):
     別人マークは「紐付けない」操作なので、両方 User 紐付きの ValidationError は不要
     （§13.5 のガードで両方紐付きペアは DC に上がらない前提）。
     """
+    if not getattr(user, "has_perm", lambda _perm: False)("persons.merge_person"):
+        raise PermissionDenied("パーソンマージ権限がありません")
+
+    from permissions.services import AccessListService
+
+    if not AccessListService.can_merge_person_acl(user, person_a, person_b):
+        raise PermissionDenied("両方のパーソンリストに対する編集者以上の権限がありません")
+
     from accounts.services import can_merge_person
 
     if not can_merge_person(user, person_a):

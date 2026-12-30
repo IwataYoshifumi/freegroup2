@@ -250,7 +250,11 @@
 
         <div class="app-action-area" style="margin-top:var(--app-space-sm); display:flex; gap:var(--app-space-sm);">
           {% back_link back %}
-          <button type="submit" class="app-btn app-btn--primary" style="flex:1;">決定</button>
+          {% if can_execute_merge %}
+            <button type="submit" class="app-btn app-btn--primary" style="flex:1;">決定</button>
+          {% else %}
+            <span class="app-muted" style="flex:1; font-size:12px; align-self:center;">両方のパーソンリストの編集権限がないため確定できません</span>
+          {% endif %}
         </div>
       </div>
     </div>

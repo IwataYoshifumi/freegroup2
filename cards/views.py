@@ -33,7 +33,12 @@ from back_navigator.back_navigator import BackNavigator
 
 from .forms import BusinessCardEditForm, OriginalImageUploadForm
 from .models import BusinessCard, DebugMask, OriginalImage
-from .permissions import can_view_business_card, can_view_original_image
+from .permissions import (
+    can_delete_business_card,
+    can_edit_business_card,
+    can_view_business_card,
+    can_view_original_image,
+)
 from contacts.services.permissions import can_edit_contact
 from .services.image_processor import (
     convert_to_jpeg,
@@ -1191,7 +1196,14 @@ class CardDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         user = request.user
-        bc = get_object_or_404(BusinessCard, pk=pk, original_image__user=user)
+        bc = get_object_or_404(
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ),
+            pk=pk,
+        )
+        if not can_delete_business_card(user, bc):
+            raise PermissionDenied
         if not bc.can_delete:
             messages.error(request, "正規の名刺データは削除できません。")
             return redirect("cards:card_detail", pk=bc.id)
@@ -1205,7 +1217,7 @@ class CardBulkDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
     """選択された名刺を一括削除する（POST 専用）。
 
     BusinessCard.ocr_result == 'business_card'（正規名刺）はガードにより削除対象外とする。
-    所有者スコープ（original_image__user=user）で絞り込む。
+    所有者／パーソンリスト ACL 管理者権限（can_delete_business_card）で絞り込む。
     削除後、一覧画面（リファラまたは cards:card_list）へリダイレクトする。
     """
 
@@ -1218,14 +1230,15 @@ class CardBulkDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
             messages.warning(request, "削除対象が選択されていません。")
             return redirect(request.META.get("HTTP_REFERER") or "cards:card_list")
 
-        # ユーザースコープかつ can_delete（DELETABLE_OCR_RESULTS に含まれるもの）だけを取得
-        bcs = list(
-            BusinessCard.objects.filter(
+        candidate_bcs = list(
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ).filter(
                 id__in=card_ids,
-                original_image__user=user,
                 ocr_result__in=BusinessCard.DELETABLE_OCR_RESULTS,
             )
         )
+        bcs = [bc for bc in candidate_bcs if can_delete_business_card(user, bc)]
 
         deleted_count = 0
         for bc in bcs:
@@ -1517,6 +1530,14 @@ class CardListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         # 取り込み期間（日付入力の値差し戻し）。
         context["uploaded_after"] = self.request.GET.get("uploaded_after", "")
         context["uploaded_before"] = self.request.GET.get("uploaded_before", "")
+        cards_page = list(context.get("cards") or [])
+        for card in cards_page:
+            card.can_delete_by_user = card.can_delete and can_delete_business_card(
+                self.request.user, card
+            )
+        context["has_deletable_cards"] = any(
+            card.can_delete_by_user for card in cards_page
+        )
         return context
 
 
@@ -1566,6 +1587,11 @@ class CardDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
         # BC でのみ表示する。判定はサーバ側で行い、None と空文字を厳密に区別する（モデル default=None 基準）。
         # Contact 紐付け済みのガードはテンプレ側 {% if contact %} 分岐が従来どおり担う。
         context["can_create_contact"] = self.object.ocr_result is None
+        context["can_edit_card"] = can_edit_business_card(self.request.user, self.object)
+        context["can_delete_card"] = (
+            self.object.can_delete
+            and can_delete_business_card(self.request.user, self.object)
+        )
 
         # Contact 編集 UI 用 context（ContactDetailView と同等、_contact_field.html 再利用）。
         # contact が None なら編集セクションを丸ごと出さないため、空辞書 + False で安全に。
@@ -1643,13 +1669,16 @@ class CardEditView(LoginRequiredMixin, PermissionRequiredMixin, View):
     template_name = "cards/card_edit.html"
 
     def _get_editable_bc(self, request, pk):
-        """編集可能な BC を取得する。Contact 済みなら (None, redirect) を返す。"""
+        """編集可能な BC を取得する。権限なしなら PermissionDenied、Contact 済みなら redirect。"""
         user = request.user
         bc = get_object_or_404(
-            BusinessCard.objects.select_related("original_image", "contact"),
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ),
             pk=pk,
-            original_image__user=user,
         )
+        if not can_edit_business_card(user, bc):
+            raise PermissionDenied
         if getattr(bc, "contact", None) is not None:
             messages.error(
                 request, "この名刺は既にコンタクトが紐づいているため編集できません。"
@@ -1756,10 +1785,13 @@ class CardRotateView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def post(self, request, pk):
         user = request.user
         bc = get_object_or_404(
-            BusinessCard.objects.select_related("original_image", "contact"),
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ),
             pk=pk,
-            original_image__user=user,
         )
+        if not can_edit_business_card(user, bc):
+            raise PermissionDenied
         if getattr(bc, "contact", None) is not None:
             messages.error(
                 request, "この名刺は既にコンタクトが紐づいているため回転できません。"

@@ -189,7 +189,152 @@ def _filter_scoped_admin_queryset(model, user, qs):
             merged_person__person_list_id__in=accessible_ids,
         )
 
+    if key == ("attachments", "attachment"):
+        from django.db.models import Q
+        from activities.permissions import visible_activities_for
+        from deals.models import Deal
+        from quotations.permissions import visible_invoices_for, visible_quotations_for
+
+        visible_deals = Deal.objects.visible_for(user).values("pk")
+        visible_acts = visible_activities_for(user).values("pk")
+        visible_quots = visible_quotations_for(user).values("pk")
+        visible_invs = visible_invoices_for(user).values("pk")
+        return qs.filter(
+            Q(deal_id__in=visible_deals)
+            | Q(activity_id__in=visible_acts)
+            | Q(quotation_id__in=visible_quots)
+            | Q(invoice_id__in=visible_invs)
+            | Q(quotation_item__quotation_id__in=visible_quots)
+        )
+
     return qs
+
+
+def _can_change_scoped_admin_obj(model, user, obj) -> bool:
+    """Django Admin 用のモデル別変更可否判定を一元化する（§4.17）。"""
+    if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+    if obj is None:
+        return True
+
+    from permissions.services import AccessListService
+
+    key = (model._meta.app_label, model._meta.model_name)
+
+    if key == ("deals", "deal"):
+        from deals.permissions import can_edit_deal
+
+        return can_edit_deal(user, obj)
+    if key in {("deals", "dealperson"), ("deals", "dealuser")}:
+        return obj.deal_id is not None and AccessListService.can_edit_deal(user, obj.deal)
+    if key in {("deals", "deallist"), ("persons", "personlist")}:
+        return True
+
+    if key == ("persons", "person"):
+        from persons.permissions import can_edit_person
+
+        return can_edit_person(user, obj)
+
+    if key == ("contacts", "contact"):
+        from contacts.services.permissions import can_edit_contact
+
+        return can_edit_contact(user, obj)
+    if key == ("contacts", "contactfieldconfidence"):
+        from contacts.services.permissions import can_edit_contact
+
+        return obj.contact_id is not None and can_edit_contact(user, obj.contact)
+
+    if key == ("cards", "originalimage"):
+        from cards.permissions import can_edit_original_image
+
+        return can_edit_original_image(user, obj)
+    if key == ("cards", "businesscard"):
+        from cards.permissions import can_edit_business_card
+
+        return can_edit_business_card(user, obj)
+
+    if key == ("duplicates", "duplicatecandidate"):
+        return AccessListService.can_merge_person_acl(user, obj.person_a, obj.person_b)
+    if key == ("duplicates", "personmergelog"):
+        return AccessListService.can_merge_person_acl(
+            user, obj.surviving_person, obj.merged_person
+        )
+
+    if key == ("attachments", "attachment"):
+        from attachments.permissions import can_edit_attachment
+
+        return can_edit_attachment(user, obj)
+
+    return True
+
+
+def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
+    """Django Admin 用のモデル別削除可否判定を一元化する（§4.15 / §4.17）。"""
+    if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return False
+    if obj is None:
+        return True
+
+    key = (model._meta.app_label, model._meta.model_name)
+    if key == ("attachments", "attachment"):
+        from attachments.permissions import can_delete_attachment
+
+        return can_delete_attachment(user, obj)
+
+    if getattr(user, "is_superuser", False):
+        return True
+
+    from permissions.services import AccessListService
+
+    if key == ("deals", "deal"):
+        from deals.permissions import can_delete_deal
+
+        return can_delete_deal(user, obj)
+    if key in {("deals", "dealperson"), ("deals", "dealuser")}:
+        return obj.deal_id is not None and AccessListService.can_edit_deal(user, obj.deal)
+    if key in {("deals", "deallist"), ("persons", "personlist")}:
+        return True
+
+    if key == ("persons", "person"):
+        from persons.permissions import can_delete_person
+
+        return can_delete_person(user, obj)
+
+    if key == ("contacts", "contact"):
+        from contacts.services.permissions import can_delete_contact
+
+        return can_delete_contact(user, obj)
+    if key == ("contacts", "contactfieldconfidence"):
+        return (
+            obj.contact_id is not None
+            and obj.contact.person_id is not None
+            and AccessListService.can_delete_person_or_contact(user, obj.contact.person)
+        )
+
+    if key == ("cards", "originalimage"):
+        from cards.permissions import can_delete_original_image
+
+        return can_delete_original_image(user, obj)
+    if key == ("cards", "businesscard"):
+        from cards.permissions import can_delete_business_card
+
+        return can_delete_business_card(user, obj)
+
+    if key == ("duplicates", "duplicatecandidate"):
+        return AccessListService.can_merge_person_acl(user, obj.person_a, obj.person_b)
+    if key == ("duplicates", "personmergelog"):
+        return AccessListService.can_merge_person_acl(
+            user, obj.surviving_person, obj.merged_person
+        )
+
+    if key == ("attachments", "attachment"):
+        from attachments.permissions import can_delete_attachment
+
+        return can_delete_attachment(user, obj)
+
+    return True
 
 
 class AccessScopedRelatedListFilter(admin.RelatedFieldListFilter):
@@ -245,3 +390,55 @@ class AccessScopedAdminMixin:
                 target_model, user, base_qs
             )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def has_change_permission(self, request, obj=None):
+        if not super().has_change_permission(request, obj):
+            return False
+        if obj is None:
+            return True
+        return _can_change_scoped_admin_obj(
+            self.model, getattr(request, "user", None), obj
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        user = getattr(request, "user", None)
+        if (self.model._meta.app_label, self.model._meta.model_name) == (
+            "attachments",
+            "attachment",
+        ):
+            if (
+                user is None
+                or not getattr(user, "is_authenticated", False)
+                or not getattr(user, "is_active", False)
+            ):
+                return False
+            if obj is None:
+                return bool(
+                    getattr(user, "is_superuser", False) or getattr(user, "is_staff", False)
+                )
+            return _can_delete_scoped_admin_obj(self.model, user, obj)
+
+        if not super().has_delete_permission(request, obj):
+            return False
+        if obj is None:
+            return True
+        return _can_delete_scoped_admin_obj(self.model, user, obj)
+
+    def delete_model(self, request, obj):
+        if isinstance(self, BaseAccessScopedListAdmin):
+            super().delete_model(request, obj)
+            return
+        if not self.has_delete_permission(request, obj):
+            raise PermissionDenied("このレコードを削除する権限がありません。")
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        if isinstance(self, BaseAccessScopedListAdmin):
+            super().delete_queryset(request, queryset)
+            return
+        for obj in list(queryset):
+            if not self.has_delete_permission(request, obj):
+                raise PermissionDenied(
+                    "削除権限のないレコードが選択に含まれています。"
+                )
+        super().delete_queryset(request, queryset)

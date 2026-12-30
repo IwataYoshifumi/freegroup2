@@ -343,13 +343,21 @@ class DealCloseForm(forms.Form):
 
 
 class DealReassignOwnerForm(forms.Form):
-    """案件担当者（owner）付け替えフォーム（仕様書 v1.5 §2.6）。"""
+    """案件担当者（owner）付け替えフォーム（仕様書 v1.5 §2.6, ACL §4.14.1）。"""
 
     new_owner = forms.ModelChoiceField(
         queryset=User.objects.filter(is_active=True),
         widget=forms.HiddenInput(),
         label="新担当者（社内）",
     )
+
+    def __init__(self, *args, deal=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if deal is not None and getattr(deal, "deal_list_id", None) is not None:
+            allowed_ids = AccessListService.deal_list_editor_user_ids(deal.deal_list)
+            self.fields["new_owner"].queryset = User.objects.filter(
+                is_active=True, pk__in=allowed_ids
+            )
 
 
 class DealReassignPrimaryPersonForm(forms.Form):

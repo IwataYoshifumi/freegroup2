@@ -27,6 +27,7 @@ from back_navigator.back_navigator import BackNavigator
 from config.constants import BULK_TAGGING_MAX_PERSONS
 from permissions.services import AccessListService
 from persons.models import Person
+from persons.permissions import can_assign_tag_to_person
 from persons.services.person_search import SEARCH_PARAMS, search_persons
 
 from .forms import TagCategoryForm, TagForm
@@ -638,10 +639,7 @@ class TagAssignView(PermissionRequiredMixin, View):
         if not person_id or not tag_id:
             return JsonResponse({"ok": False, "error": "missing_params"}, status=400)
         person = get_object_or_404(Person, pk=person_id)
-        if not getattr(request.user, "is_superuser", False) and (
-            person.person_list_id
-            not in set(AccessListService.accessible_person_list_ids(request.user))
-        ):
+        if not can_assign_tag_to_person(request.user, person):
             return JsonResponse({"ok": False, "error": "forbidden"}, status=403)
         tag = get_object_or_404(Tag, pk=tag_id, is_archived=False)
         assignment, _created = TagAssignment.objects.get_or_create(
@@ -677,10 +675,7 @@ class TagUnassignView(PermissionRequiredMixin, View):
         if not person_id or not tag_id:
             return JsonResponse({"ok": False, "error": "missing_params"}, status=400)
         person = get_object_or_404(Person, pk=person_id)
-        if not getattr(request.user, "is_superuser", False) and (
-            person.person_list_id
-            not in set(AccessListService.accessible_person_list_ids(request.user))
-        ):
+        if not can_assign_tag_to_person(request.user, person):
             return JsonResponse({"ok": False, "error": "forbidden"}, status=403)
         TagAssignment.objects.filter(person_id=person_id, tag_id=tag_id).delete()
         return JsonResponse({"ok": True, "tag_id": tag_id})
@@ -720,10 +715,7 @@ class TagBulkAssignView(PermissionRequiredMixin, View):
             return JsonResponse({"ok": False, "error": "missing_params"}, status=400)
 
         person = get_object_or_404(Person, pk=person_id)
-        if not getattr(request.user, "is_superuser", False) and (
-            person.person_list_id
-            not in set(AccessListService.accessible_person_list_ids(request.user))
-        ):
+        if not can_assign_tag_to_person(request.user, person):
             return JsonResponse({"ok": False, "error": "forbidden"}, status=403)
 
         requested_tag_str_set = set(str(tid) for tid in tag_ids)
@@ -852,9 +844,14 @@ class BulkTaggingView(LoginRequiredMixin, TemplateView):
         if self.request.GET.get("searched") == "1":
             search_params = self.request.GET.copy()
             search_params.setlist("status", ["active"])
-            context["result_persons"] = search_persons(
+            matched_persons = search_persons(
                 search_params, user=self.request.user
-            )
+            ).select_related("person_list")
+            context["result_persons"] = [
+                p
+                for p in matched_persons
+                if can_assign_tag_to_person(self.request.user, p)
+            ]
             context["has_results"] = True
         else:
             context["result_persons"] = Person.objects.none()
@@ -883,9 +880,13 @@ class BulkTaggingView(LoginRequiredMixin, TemplateView):
                 f"検索条件で絞り込んでから操作してください。"
             )
             return self.render_to_response(context)
-        persons = list(
-            Person.objects.visible_for(request.user).filter(pk__in=person_ids)
-        )
+        persons = [
+            p
+            for p in Person.objects.visible_for(request.user)
+            .select_related("person_list")
+            .filter(pk__in=person_ids)
+            if can_assign_tag_to_person(request.user, p)
+        ]
         tags = list(Tag.objects.filter(pk__in=tag_ids, is_archived=False))
         created_count = _bulk_assign_tags(persons, tags, request.user)
         # 固定モードは付与後にタグ詳細へ戻す（success メッセージ付き）。

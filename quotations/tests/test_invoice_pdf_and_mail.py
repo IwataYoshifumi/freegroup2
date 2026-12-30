@@ -56,7 +56,7 @@ from quotations.services import (
     unfinalize_invoice,
 )
 from quotations.tests.test_quotation_pdf import extract_pdf_text_per_page
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -467,7 +467,16 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
         )
 
     def test_send_invoice_email_transitions_to_issued_records_activity_and_resends(self):
-        inv = self._create_sample_invoice(with_reduced=False, deal=self.deal)
+        restricted_deal = create_test_deal(
+            name="限定請求テスト案件",
+            company=self.company,
+            owner=self.admin_user,
+            stage=Stage.WON,
+            deal_list=create_restricted_deal_list(
+                self.admin_user, extra_viewers=(self.sales_user,)
+            ),
+        )
+        inv = self._create_sample_invoice(with_reduced=False, deal=restricted_deal)
         inv = finalize_invoice(inv.pk, self.admin_user)
 
         defaults = build_invoice_email_defaults(inv)
@@ -477,7 +486,7 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
 
         self.client.force_login(self.sales_user)
         send_url = reverse("quotations:invoice_send", kwargs={"pk": inv.pk})
-        # 帳票作成者は finalize_invoice 権限がない（sales のデフォルト権限で拒否）
+        # 限定案件リストでは閲覧者のみの sales_user は送付不可（403）
         self.assertEqual(self.client.get(send_url).status_code, 403)
 
         self.client.force_login(self.admin_user)

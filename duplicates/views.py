@@ -39,6 +39,7 @@ from config.constants import (
     DuplicateMergeReason,
 )
 from mailings.services.unsubscribe import get_same_person_unit
+from permissions.services import AccessListService
 from contacts.models import Contact, ContactSns
 from contacts.services.normalization import (
     format_phone_number_display,
@@ -977,6 +978,12 @@ class DuplicateCandidateGroupUpdateView(
                 if v != DuplicateMergeReason.ADDITIONAL_ROLE.value
             ],
             "different_reason_choices": DifferentPersonReason.choices,
+            "can_execute_merge": (
+                request.user.has_perm("persons.merge_person")
+                and AccessListService.can_merge_person_acl(
+                    request.user, surviving_person, merged_person
+                )
+            ),
             "back": back,
             "active_app": "duplicates",
             "active_menu": "duplicates:duplicate_group_list",
@@ -998,6 +1005,8 @@ class DuplicateCandidateGroupUpdateView(
                 .select_related(
                     "person_a__primary_contact",
                     "person_b__primary_contact",
+                    "person_a__person_list",
+                    "person_b__person_list",
                 )
                 .prefetch_related(
                     "person_a__primary_contact__sns_accounts",

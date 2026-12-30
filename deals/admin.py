@@ -160,6 +160,18 @@ class DealUserAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_filter = ("role",)
     autocomplete_fields = ("deal", "user")
 
+    def save_model(self, request, obj, form, change):
+        from deals.permissions import can_edit_deal
+        from permissions.services import AccessListService
+
+        if obj.deal_id is None or not can_edit_deal(request.user, obj.deal):
+            raise PermissionDenied("この案件を編集する権限がありません。")
+        if not AccessListService.can_add_deal_participant(obj.deal, obj.user):
+            raise PermissionDenied(
+                "対象ユーザーはこの案件リストの閲覧権限がないため追加できません。"
+            )
+        super().save_model(request, obj, form, change)
+
 
 @admin.register(DealList)
 class DealListAdmin(AccessScopedAdminMixin, BaseAccessScopedListAdmin):

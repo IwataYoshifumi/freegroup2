@@ -31,61 +31,71 @@ def can_view_deal(user, deal: Deal | None) -> bool:
 
 
 def can_edit_deal(user, deal: Deal) -> bool:
-    """案件の編集権限判定（仕様書 §7.1 / ACL §3-2a 見えない案件の編集は不可）。change_deal 権限を AND 条件に含む。"""
+    """案件の編集権限判定（ACL 3-2b §6.2：deals.view_deal/change_deal と ACL 編集者以上・編集範囲の AND）。"""
     if not can_view_deal(user, deal):
         return False
-    if user.has_perm("deals.edit_all_deals"):
-        return True
     if not user.has_perm("deals.change_deal"):
         return False
-    if deal.owner_id == user.id:
-        return True
-    return deal.deal_users.filter(user=user, can_edit=True).exists()
+    from permissions.services import AccessListService
+
+    return AccessListService.can_edit_deal(user, deal)
 
 
 def can_approve_deal(user, deal: Deal) -> bool:
-    """案件の承認権限判定（DealUser.role == 'approver' または edit_all_deals 保持者）。"""
+    """案件の承認権限判定（スーパーユーザー、ACL 管理者、または DealUser.role == 'approver'）。"""
     if not can_view_deal(user, deal):
         return False
-    if user.has_perm("deals.edit_all_deals"):
+    if getattr(user, "is_superuser", False):
         return True
     if not user.has_perm("deals.change_deal"):
         return False
     from deals.models import UserRole
+    from permissions.models import AccessListUserRole, AclRole
+
+    if (
+        deal.deal_list_id is not None
+        and AccessListUserRole.objects.filter(
+            access_list_id=deal.deal_list.access_list_id,
+            user_id=user.pk,
+            role=AclRole.ADMIN,
+        ).exists()
+    ):
+        return True
     return deal.deal_users.filter(user=user, role=UserRole.APPROVER).exists()
 
 
 def can_archive_deal(user, deal: Deal) -> bool:
-    """案件のアーカイブ権限判定（仕様書 §7.1）。DealUser は不可、owner 本人か edit_all_deals 保持者のみ。"""
-    if not can_view_deal(user, deal):
-        return False
-    if user.has_perm("deals.edit_all_deals"):
-        return True
-    if not user.has_perm("deals.change_deal"):
-        return False
-    return deal.owner_id == user.id
+    """案件のアーカイブ／解除権限判定（ACL 3-2b：案件を直せる人）。"""
+    return can_edit_deal(user, deal)
 
 
 def can_reassign_deal_owner(user, deal: Deal) -> bool:
-    """案件担当者（owner）付け替えの判定（仕様書 §2.6）。"""
+    """案件担当者（owner）付け替えの判定（§4.14.1：今も編集者以上の現 owner・ACL 管理者・スーパーユーザー）。"""
     if not can_view_deal(user, deal):
         return False
-    if user.has_perm("deals.edit_all_deals"):
-        return True
     if not user.has_perm("deals.change_deal"):
         return False
-    return deal.owner_id == user.id
+    from permissions.services import AccessListService
+
+    return AccessListService.can_reassign_deal_owner(user, deal)
 
 
 def can_reassign_deal_primary_person(user, deal: Deal) -> bool:
-    """相手方主担当（DealPerson.is_primary）付け替えの判定（仕様書 §2.6.1）。"""
-    if not can_view_deal(user, deal):
+    """相手方主担当（DealPerson.is_primary）付け替えの判定（ACL 3-2b：案件を直せる人）。"""
+    return can_edit_deal(user, deal)
+
+
+def can_delete_deal(user, deal: Deal | None) -> bool:
+    """案件の削除権限判定（§4.15：deals.delete_deal かつ 現 owner(編集者以上)・ACL 管理者・スーパーユーザー）。"""
+    if (
+        not _is_active_authenticated(user)
+        or deal is None
+        or not user.has_perm("deals.delete_deal")
+    ):
         return False
-    if user.has_perm("deals.edit_all_deals"):
-        return True
-    if not user.has_perm("deals.change_deal"):
-        return False
-    return deal.owner_id == user.id
+    from permissions.services import AccessListService
+
+    return AccessListService.can_delete_deal(user, deal)
 
 
 def visible_deals_for(user):

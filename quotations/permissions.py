@@ -177,7 +177,7 @@ def can_view_deal_cost(user, deal) -> bool:
 
 
 def editable_document_ids_for(user, docs, perm_name: str) -> set:
-    """一覧表示用に、複数帳票（select_related('deal')済み）の編集可否を定数クエリで判定する。"""
+    """一覧表示用に、複数帳票（select_related('deal')済み）の編集可否を返す（§6.2 / §13.1）。"""
     docs_list = list(docs)
     if not docs_list or not user or not user.is_authenticated:
         return set()
@@ -186,55 +186,15 @@ def editable_document_ids_for(user, docs, perm_name: str) -> set:
     if not user.has_perm(perm_name):
         return set()
 
-    visible_deal_ids = (
-        set(
-            visible_deals_for(user)
-            .filter(
-                pk__in={doc.deal_id for doc in docs_list if doc.deal_id is not None}
-            )
-            .values_list("pk", flat=True)
-        )
-        if any(doc.deal_id is not None for doc in docs_list)
-        else set()
-    )
-
-    edit_all_deals = user.has_perm("deals.edit_all_deals")
-    change_deal = user.has_perm("deals.change_deal")
-    candidate_deal_ids = {
-        doc.deal_id
-        for doc in docs_list
-        if (
-            doc.deal_id is not None
-            and doc.deal_id in visible_deal_ids
-            and change_deal
-            and not edit_all_deals
-            and doc.deal.owner_id != user.id
-        )
-    }
-    if candidate_deal_ids:
-        from deals.models import DealUser
-
-        editable_deal_user_ids = set(
-            DealUser.objects.filter(
-                deal_id__in=candidate_deal_ids,
-                user=user,
-                can_edit=True,
-            ).values_list("deal_id", flat=True)
-        )
-    else:
-        editable_deal_user_ids = set()
-
     editable_ids = set()
+    deal_edit_cache: dict = {}
     for doc in docs_list:
         if doc.deal_id is None:
             if doc.created_by_id == user.id:
                 editable_ids.add(doc.pk)
-        elif doc.deal_id in visible_deal_ids and (
-            edit_all_deals
-            or (
-                change_deal
-                and (doc.deal.owner_id == user.id or doc.deal_id in editable_deal_user_ids)
-            )
-        ):
-            editable_ids.add(doc.pk)
+        else:
+            if doc.deal_id not in deal_edit_cache:
+                deal_edit_cache[doc.deal_id] = can_edit_deal(user, doc.deal)
+            if deal_edit_cache[doc.deal_id]:
+                editable_ids.add(doc.pk)
     return editable_ids

@@ -636,7 +636,16 @@ class PersonDetailViewTests(TestCase):
 
     def test_active_person_address_shows_inline_confirm_and_edit_link(self):
         """人物詳細（active・contact_detail.html 流用）でも住所の確認OK＋要修正リンクが出る。"""
+        from django.contrib.auth.models import Permission
         from contacts.models import ContactFieldConfidence
+
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                codename="change_contact", content_type__app_label="contacts"
+            )
+        )
+        self.user = User.objects.get(pk=self.user.pk)
+        self.client.force_login(self.user)
 
         person, contact = self._make_active_with_primary()
         contact.address = "愛知県豊田市西町1-2-3"
@@ -2278,8 +2287,18 @@ class SalesActionButtonsGuardedTests(TestCase):
         self.client = Client()
         self.client.login(username="sales_tester", password="password")
 
-        # 他人のパーソン
-        self.other_person = create_test_person(status=Person.Status.ACTIVE)
+        from permissions.test_helpers import create_restricted_person_list
+
+        # creator_only のパーソンリスト上の他人パーソン（sales_user は閲覧者）
+        creator_only_pl = create_restricted_person_list(
+            self.other_user,
+            edit_scope="creator_only",
+            extra_viewers=(self.sales_user,),
+        )
+        self.other_person = create_test_person(
+            status=Person.Status.ACTIVE,
+            person_list=creator_only_pl,
+        )
         self.other_contact = Contact.objects.create(
             person=self.other_person,
             last_name="他社",

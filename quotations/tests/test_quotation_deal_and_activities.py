@@ -34,7 +34,7 @@ from quotations.services import (
     mark_quotation_submitted,
     reassign_quotation_deal,
 )
-from permissions.test_helpers import create_test_deal
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal
 
 User = get_user_model()
 
@@ -71,6 +71,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             company=cls.company,
             owner=cls.user_b,
             stage=Stage.INITIAL_MEETING,
+            deal_list=create_restricted_deal_list(cls.user_b),
         )
         cls.tax_10 = TaxCategory.objects.get(is_default=True)
 

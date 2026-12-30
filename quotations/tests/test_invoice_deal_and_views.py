@@ -44,7 +44,7 @@ from quotations.services import (
     reassign_invoice_deal,
     register_internal_quotation_order,
 )
-from permissions.test_helpers import create_test_deal, create_test_person
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -95,6 +95,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             company=cls.company,
             owner=cls.sales_b,
             stage=Stage.WON,
+            deal_list=create_restricted_deal_list(cls.sales_b),
         )
         cls.deal_archived = create_test_deal(
             name="アーカイブ案件",

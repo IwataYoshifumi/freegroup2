@@ -79,22 +79,28 @@ def can_view_contact(user, contact) -> bool:
     )
 
 
-def can_edit_contact(user, contact):
-    """単一 Contact の編集可否判定（Phase 7 段2-B ＋ 3-2a 見えないデータ編集防止）。"""
-    if not _is_active_authenticated(user) or contact is None:
+def can_edit_contact(user, contact) -> bool:
+    """単一 Contact の編集可否判定（ACL 3-2b：contacts.change_contact AND (created_by 特例 or PersonList ACL/編集範囲)）。"""
+    if (
+        not _is_active_authenticated(user)
+        or contact is None
+        or not user.has_perm("contacts.change_contact")
+    ):
         return False
-    if getattr(user, "is_superuser", False):
-        return True
-    # 見えない PersonList に属する他人作成 Contact は edit_all_contacts 保持者でも編集不可
-    if contact.created_by_id != user.id:
-        if contact.person_id is None:
-            return False
-        from permissions.services import AccessListService
+    from permissions.services import AccessListService
 
-        if contact.person.person_list_id not in set(
-            AccessListService.accessible_person_list_ids(user)
-        ):
-            return False
-    if user.has_perm("contacts.edit_all_contacts"):
-        return True
-    return contact.created_by_id == user.id or contact.managed_by_id == user.id
+    return AccessListService.can_edit_contact(user, contact)
+
+
+def can_delete_contact(user, contact) -> bool:
+    """単一 Contact の削除可否判定（§4.15：contacts.delete_contact AND PersonList ACL 管理者またはスーパーユーザー、created_by 特例なし）。"""
+    if (
+        not _is_active_authenticated(user)
+        or contact is None
+        or contact.person_id is None
+        or not user.has_perm("contacts.delete_contact")
+    ):
+        return False
+    from permissions.services import AccessListService
+
+    return AccessListService.can_delete_person_or_contact(user, contact.person)

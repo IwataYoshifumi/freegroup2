@@ -65,11 +65,7 @@
               <td>{{ att.uploaded_by|default:"-" }}</td>
               <td>{{ att.created_at|date:"Y-m-d H:i" }}</td>
               <td>
-                {% if perms.attachments.delete_attachment %}
-                  {% include "attachments/_attachment_actions.html" with attachment=att can_delete=True back=back next_url=request.get_full_path %}
-                {% else %}
-                  {% include "attachments/_attachment_actions.html" with attachment=att can_delete=False %}
-                {% endif %}
+                {% include "attachments/_attachment_actions.html" with attachment=att can_delete=att.can_delete back=back next_url=request.get_full_path %}
               </td>
             </tr>
           {% empty %}

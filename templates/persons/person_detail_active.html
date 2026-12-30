@@ -79,7 +79,7 @@
                 {% if not is_editable %}
                   <span class="app-muted">表示のみモード（編集不可）</span>
                 {% endif %}
-                {% if contact.person and contact.person.status == "active" and perms.persons.change_person %}
+                {% if contact.person and contact.person.status == "active" and can_archive_person %}
                   <form method="post" action="{% url 'persons:person_archive' pk=contact.person.id %}" style="margin:0; display:inline-flex;" onsubmit="return confirm('「{{ contact.person }}」をアーカイブ化します。よろしいですか？');">
                     {% csrf_token %}
                     {% hidden_back_field back %}
@@ -287,7 +287,7 @@
     <div class="app-section__header" style="display:flex; align-items:center; gap:var(--app-space-sm); flex-wrap:wrap;">
       <h2 style="margin:0;">別肩書</h2>
       <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
-        {% if perms.contacts.add_contact %}
+        {% if can_add_additional_role %}
           {% url 'persons:person_add_additional_role' contact.person_id as add_role_url %}
           <a href="{% append_back_url add_role_url back %}" class="app-btn app-btn--primary app-btn--sm">別肩書を追加</a>
         {% endif %}
@@ -458,8 +458,8 @@
     </div>
   </section>
 
-  {# ---- タグ付与・解除 UI（v1.6 Phase 1b-β、§5.2.3、active画面は編集可能）---- #}
-  {% include "persons/_tag_assignment_ui.html" %}
+  {# ---- タグ付与・解除 UI（v1.6 Phase 1b-β、§5.2.3）---- #}
+  {% include "persons/_tag_assignment_ui.html" with readonly=tag_readonly %}
 
   {# ---- 所属配信リスト UI ---- #}
   {% include "persons/_mailing_list_membership_ui.html" %}
