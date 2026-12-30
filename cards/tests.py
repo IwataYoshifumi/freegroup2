@@ -14,6 +14,7 @@ from django.utils import timezone
 from cards.models import BusinessCard, OriginalImage
 from contacts.models import Contact, ContactFieldConfidence
 from persons.models import Person
+from permissions.test_helpers import create_test_person, get_or_create_test_person_list
 
 
 User = get_user_model()
@@ -38,7 +39,7 @@ class CardListViewConfidenceAnnotateTests(TestCase):
         self.bc = BusinessCard.objects.create(
             original_image=self.original, card_index=0
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -168,7 +169,7 @@ class CardDetailViewFieldConfidencesTests(TestCase):
         self.bc = BusinessCard.objects.create(
             original_image=self.original, card_index=0
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -259,7 +260,7 @@ class CardDetailViewEditableModeTests(TestCase):
         self.bc = BusinessCard.objects.create(
             original_image=self.original, card_index=0
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -511,6 +512,7 @@ class PhaseGExifUploadTests(TestCase):
         self.user = User.objects.create_superuser(
             username="phase_g_exif_user", password="dummy"
         )
+        self.person_list = get_or_create_test_person_list(created_by=self.user)
         self.client = Client()
         self.client.force_login(self.user)
         self.url = reverse("cards:card_upload")
@@ -522,7 +524,11 @@ class PhaseGExifUploadTests(TestCase):
         upload = SimpleUploadedFile(
             fixture_name, payload, content_type="image/jpeg"
         )
-        response = self.client.post(self.url, {"image": upload}, follow=False)
+        response = self.client.post(
+            self.url,
+            {"image": upload, "person_list": str(self.person_list.pk)},
+            follow=False,
+        )
         self.assertEqual(
             response.status_code,
             302,

@@ -40,6 +40,7 @@ from quotations.services import (
     register_internal_quotation_order,
     revise_quotation,
 )
+from permissions.test_helpers import create_test_deal
 
 User = get_user_model()
 
@@ -76,7 +77,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         self.viewer_user.groups.add(*viewer_role.default_groups.all())
 
         self.company = Company.objects.create(organization="Step7テスト株式会社")
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="Step7集計テスト案件",
             company=self.company,
             owner=self.sales_user,

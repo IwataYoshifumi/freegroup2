@@ -33,6 +33,12 @@
         <input type="hidden" name="person" value="{{ selected_person.pk }}">
       {% endif %}
 
+      {% if form.deal_list and not form.has_editable_deal_lists %}
+        <div class="app-alert app-alert--danger" role="alert" style="margin-bottom:16px;">
+          選択可能な案件リストがありません。管理者に案件リストへの編集権限の付与を依頼してください。
+        </div>
+      {% endif %}
+
       {% if form.non_field_errors %}
         <div class="app-alert app-alert--danger" style="margin-bottom:16px;">
           {{ form.non_field_errors }}
@@ -48,6 +54,17 @@
           {{ form.name }}
           {% if form.name.errors %}<div class="app-form__error">{{ form.name.errors }}</div>{% endif %}
         </div>
+
+        {% if form.deal_list %}
+          {# 1b. 案件リスト（新規作成のみ・編集者以上の有効リスト限定） #}
+          <div class="app-form__group app-form__group--full">
+            <label class="app-form__label" for="{{ form.deal_list.id_for_label }}">
+              {{ form.deal_list.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span>
+            </label>
+            {{ form.deal_list }}
+            {% if form.deal_list.errors %}<div class="app-form__error">{{ form.deal_list.errors }}</div>{% endif %}
+          </div>
+        {% endif %}
 
         {# 2. 会社名: ダイアログ選択UI・全幅 #}
         <div class="app-form__group app-form__group--full">
@@ -175,7 +192,9 @@
       <div class="app-action-area" style="margin-top:24px;">
         {% back_all_link back %}
         {% back_link back %}
-        <button type="submit" class="app-btn {% if is_create or is_wizard or request.GET.wizard == "1" or not form.instance.pk %}app-btn--primary{% else %}app-btn--success{% endif %}">
+        <button type="submit"
+                class="app-btn {% if is_create or is_wizard or request.GET.wizard == "1" or not form.instance.pk %}app-btn--primary{% else %}app-btn--success{% endif %}"
+                {% if form.deal_list and not form.has_editable_deal_lists %}disabled aria-disabled="true"{% endif %}>
           {% if is_create or is_wizard or request.GET.wizard == "1" or not form.instance.pk %}次へ{% else %}保存する{% endif %}
         </button>
       </div>

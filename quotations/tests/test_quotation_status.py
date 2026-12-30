@@ -37,12 +37,13 @@ from quotations.services import (
     unfinalize_quotation,
     update_quotation_header,
 )
+from permissions.test_helpers import create_test_person, get_or_create_test_deal_list
 
 User = get_user_model()
 
 
 def _make_person_with_contact(full_name: str, postal: str = "460-0001", addr: str = "名古屋市中区1-1", company=None):
-    person = Person.objects.create()
+    person = create_test_person()
     contact = Contact.objects.create(
         person=person,
         status=Contact.Status.PRIMARY,
@@ -561,7 +562,14 @@ class QuotationReviseAndCopyTests(TestCase):
         comp2 = Company.objects.create(organization="株式会社コピー先")
         p2 = _make_person_with_contact("コピー先 主担当", company=comp2)
         deal2 = create_deal_with_primary_person(
-            Deal(name="案件2", company=comp2, owner=self.user), p2, self.user
+            Deal(
+                name="案件2",
+                company=comp2,
+                owner=self.user,
+                deal_list=get_or_create_test_deal_list(),
+            ),
+            p2,
+            self.user,
         )
 
         copied = copy_quotation(src, self.user, target_deal=deal2)

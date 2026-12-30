@@ -33,6 +33,7 @@ from contacts.services.normalization import (
     normalize_rest_of_address_intl,
 )
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 
 def _entry(value, confidence="high"):
@@ -623,7 +624,7 @@ class NormalizeOriginalScriptForFullNameTests(SimpleTestCase):
 
 class ContactSaveSalutationTests(TestCase):
     def _make_person(self):
-        return Person.objects.create()
+        return create_test_person()
 
     def test_is_manual_true_does_nothing(self):
         c = Contact.objects.create(
@@ -732,7 +733,7 @@ class ContactSaveFullNameTests(TestCase):
     """Contact.save() の full_name 自動組み立て（salutation_name_is_manual と同型）。"""
 
     def _make_person(self):
-        return Person.objects.create()
+        return create_test_person()
 
     def test_is_manual_true_does_nothing(self):
         # full_name_is_manual=True なら原本変更でも再計算しない（手入力尊重）
@@ -806,7 +807,7 @@ class ContactSaveDisplayNameTests(TestCase):
     """Contact.save() の display_name 自動追従（display_name_is_manual と同型）。"""
 
     def _make_person(self):
-        return Person.objects.create()
+        return create_test_person()
 
     def test_auto_follows_full_name(self):
         # display_name_is_manual=False → full_name に追従
@@ -866,7 +867,7 @@ class ContactSaveSalutationCfcTests(TestCase):
     """Contact.save() オーバーライドの ContactFieldConfidence 作成挙動（Phase C §1.8）。"""
 
     def _make_person(self):
-        return Person.objects.create()
+        return create_test_person()
 
     def _salutation_cfc_count(self, contact):
         return ContactFieldConfidence.objects.filter(

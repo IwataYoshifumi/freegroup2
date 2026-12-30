@@ -56,6 +56,7 @@ from quotations.services import (
     unfinalize_invoice,
 )
 from quotations.tests.test_quotation_pdf import extract_pdf_text_per_page
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -120,7 +121,7 @@ class _InvoiceStep6bMixin:
             organization="テスト請求先株式会社",
             address="大阪府大阪市北区1-2-3",
         )
-        self.person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.person = create_test_person(status=Person.Status.ACTIVE)
         self.contact = Contact.objects.create(
             person=self.person,
             company=self.company,
@@ -132,7 +133,7 @@ class _InvoiceStep6bMixin:
         self.person.primary_contact = self.contact
         self.person.save(update_fields=["primary_contact"])
 
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="請求テスト案件",
             company=self.company,
             owner=self.admin_user,

@@ -19,6 +19,7 @@ from persons.models import Person
 from accounts.models import Role
 from accounts.services import apply_role
 from back_navigator.back_navigator import BackNavigator
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -29,9 +30,9 @@ class ActivityModelValidationTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="act_user", password="password")
         self.user2 = User.objects.create_user(username="act_user2", password="password")
-        self.person = Person.objects.create()
-        self.person2 = Person.objects.create()
-        self.deal = Deal.objects.create(
+        self.person = create_test_person()
+        self.person2 = create_test_person()
+        self.deal = create_test_deal(
             name="Activity Test Deal",
             owner=self.user,
         )
@@ -128,8 +129,8 @@ class ActivityModelValidationTests(TestCase):
             occurred_at=timezone.now(),
             user=self.user,
         )
-        old_person1 = Person.objects.create()
-        old_person2 = Person.objects.create()
+        old_person1 = create_test_person()
+        old_person2 = create_test_person()
 
         ActivityPerson.objects.create(
             activity=activity,
@@ -165,8 +166,8 @@ class ActivityAdminTests(TestCase):
         self.activity_person_admin = ActivityPersonAdmin(ActivityPerson, self.site)
         self.activity_user_admin = ActivityUserAdmin(ActivityUser, self.site)
         self.user = User.objects.create_user(username="admin_user", is_staff=True)
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(
+        self.person = create_test_person()
+        self.deal = create_test_deal(
             name="Admin Test Deal",
             owner=self.user,
         )
@@ -214,17 +215,17 @@ class ActivityServiceTests(TestCase):
         campaign = Campaign.objects.create(name="新商品ウェビナー案内", template=template, created_by=self.user)
 
         # 1. クリック済み・有効・活動なし -> 未フォロー
-        p1 = Person.objects.create()
+        p1 = create_test_person()
         tl1 = TrackingLink.objects.create(campaign=campaign, person=p1, original_url="https://example.com/1", token="tok1")
         ClickLog.objects.create(tracking_link=tl1, http_method="GET", is_valid_click=True)
 
         # 2. クリックしたが無効（ボット等、is_valid_click=False） -> 対象外
-        p2 = Person.objects.create()
+        p2 = create_test_person()
         tl2 = TrackingLink.objects.create(campaign=campaign, person=p2, original_url="https://example.com/2", token="tok2")
         ClickLog.objects.create(tracking_link=tl2, http_method="GET", is_valid_click=False)
 
         # 3. クリック済み・有効・活動あり（ActivityPersonに登録） -> フォロー済み（対象外）
-        p3 = Person.objects.create()
+        p3 = create_test_person()
         tl3 = TrackingLink.objects.create(campaign=campaign, person=p3, original_url="https://example.com/3", token="tok3")
         ClickLog.objects.create(tracking_link=tl3, http_method="GET", is_valid_click=True)
         act3 = Activity.objects.create(
@@ -236,13 +237,13 @@ class ActivityServiceTests(TestCase):
         ActivityPerson.objects.create(activity=act3, person=p3, role=PersonRole.ATTENDEE)
 
         # 4. Personマージ：旧Person p4_old がクリックし、p4_surviving にマージされた場合 -> 生存側 p4_surviving が返る
-        p4_surviving = Person.objects.create()
-        p4_old = Person.objects.create(merged_into=p4_surviving, status=Person.Status.MERGED)
+        p4_surviving = create_test_person()
+        p4_old = create_test_person(merged_into=p4_surviving, status=Person.Status.MERGED)
         tl4 = TrackingLink.objects.create(campaign=campaign, person=p4_old, original_url="https://example.com/4", token="tok4")
         ClickLog.objects.create(tracking_link=tl4, http_method="GET", is_valid_click=True)
 
         # 5. 退職・アーカイブ済み Person（status='retired'）も後任フォローが必要なため対象に含まれる
-        p5_retired = Person.objects.create(status="retired")
+        p5_retired = create_test_person(status="retired")
         tl5 = TrackingLink.objects.create(campaign=campaign, person=p5_retired, original_url="https://example.com/5", token="tok5")
         ClickLog.objects.create(tracking_link=tl5, http_method="GET", is_valid_click=True)
 
@@ -260,7 +261,7 @@ class ActivityServiceTests(TestCase):
         from actionlogs.models import ActionLog
         from activities.services import archive_activity
 
-        person = Person.objects.create()
+        person = create_test_person()
         activity = Activity.objects.create(
             activity_type=Activity.ActivityType.WEB_MEETING,
             occurred_at=timezone.now(),
@@ -291,8 +292,8 @@ class ActivityPermissionTests(TestCase):
         self.attendee.user_permissions.add(change_act_perm)
         self.privileged_user.user_permissions.add(change_act_perm, view_all_perm, edit_all_perm)
 
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="紐付き案件", owner=self.user)
+        self.person = create_test_person()
+        self.deal = create_test_deal(name="紐付き案件", owner=self.user)
         DealPerson.objects.create(
             deal=self.deal,
             person=self.person,
@@ -381,8 +382,8 @@ class ActivityViewTests(TestCase):
         self.user.user_permissions.add(add_perm, change_perm, add_att_perm)
         self.attendee.user_permissions.add(add_perm, change_perm)
 
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="提案中案件", owner=self.user)
+        self.person = create_test_person()
+        self.deal = create_test_deal(name="提案中案件", owner=self.user)
         DealPerson.objects.create(
             deal=self.deal,
             person=self.person,
@@ -572,7 +573,7 @@ class ActivityViewTests(TestCase):
 
         # 1. 案件の取引先会社名
         deal_company = Company.objects.create(organization="株式会社テスト商事")
-        deal_with_company = Deal.objects.create(
+        deal_with_company = create_test_deal(
             name="商事案件",
             company=deal_company,
             owner=self.user,
@@ -593,7 +594,7 @@ class ActivityViewTests(TestCase):
 
         # 2. 相手方パーソンの所属会社名
         person_company = Company.objects.create(organization="未来テクノロジー合同会社")
-        person_with_company = Person.objects.create()
+        person_with_company = create_test_person()
         contact_person = Contact.objects.create(
             person=person_with_company,
             company=person_company,
@@ -949,7 +950,7 @@ class ActivityViewTests(TestCase):
 
     def test_activity_persons_manage_crud_and_permissions(self):
         """activity_persons_manage でパーソンの検索、追加（デフォルト attendee）、更新、解除、および権限チェック。"""
-        p_new = Person.objects.create()
+        p_new = create_test_person()
         contact = Contact.objects.create(person=p_new, last_name="鈴木", first_name="一郎", full_name="鈴木 一郎")
         p_new.primary_contact = contact
         p_new.save(update_fields=["primary_contact"])
@@ -1336,7 +1337,7 @@ class ActivityCreateInitialParamTests(TestCase):
         self.company1 = Company.objects.create(organization="株式会社テスト商事")
         self.company2 = Company.objects.create(organization="別会社")
 
-        self.person1 = Person.objects.create()
+        self.person1 = create_test_person()
         self.contact1 = Contact.objects.create(
             person=self.person1,
             company=self.company1,
@@ -1346,7 +1347,7 @@ class ActivityCreateInitialParamTests(TestCase):
         self.person1.primary_contact = self.contact1
         self.person1.save(update_fields=["primary_contact"])
 
-        self.deal1 = Deal.objects.create(
+        self.deal1 = create_test_deal(
             name="商事向け案件",
             company=self.company1,
             owner=self.user,
@@ -1357,7 +1358,7 @@ class ActivityCreateInitialParamTests(TestCase):
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
-        self.deal2 = Deal.objects.create(
+        self.deal2 = create_test_deal(
             name="別会社向け案件",
             company=self.company2,
             owner=self.user,
@@ -1422,7 +1423,7 @@ class ActivityWizardTests(TestCase):
         att_perm = Permission.objects.get(codename="add_attachment")
         self.user.user_permissions.add(add_perm, change_perm, view_perm, att_perm)
         self.company = Company.objects.create(organization="活動ウィザード社")
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         Contact.objects.create(
             person=self.person,
             company=self.company,
@@ -1519,7 +1520,7 @@ class ActivityWizardTests(TestCase):
         deal_member = User.objects.create_user(username="deal_member_user", password="password")
 
         person1 = self.person
-        person2 = Person.objects.create()
+        person2 = create_test_person()
         Contact.objects.create(
             person=person2,
             company=self.company,
@@ -1527,7 +1528,7 @@ class ActivityWizardTests(TestCase):
             last_name="山田",
         )
 
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="メンバー引き継ぎ元案件",
             company=self.company,
             owner=deal_owner,
@@ -1629,7 +1630,7 @@ class ActivityWizardTests(TestCase):
 
     def test_activity_wizard_from_deal_detail_back_navigator(self):
         """案件詳細起点の活動ウィザード完了時、活動詳細の戻り先（back.back_url）が当該案件詳細画面を正しく指していること。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="活動起点の案件",
             company=self.company,
             owner=self.user,
@@ -1729,7 +1730,7 @@ class ActivityPersonMergeTests(TestCase):
         self.company = Company.objects.create(organization="活動テスト商事")
 
         # マージ元（source）
-        self.source_person = Person.objects.create()
+        self.source_person = create_test_person()
         self.source_contact = Contact.objects.create(
             person=self.source_person,
             company=self.company,
@@ -1742,7 +1743,7 @@ class ActivityPersonMergeTests(TestCase):
         self.source_person.save(update_fields=["primary_contact"])
 
         # マージ先（target / surviving）
-        self.target_person = Person.objects.create()
+        self.target_person = create_test_person()
         self.target_contact = Contact.objects.create(
             person=self.target_person,
             company=self.company,
@@ -1856,7 +1857,7 @@ class ActivityPersonMergeTests(TestCase):
             person=self.target_person,
             role=PersonRole.CONTACT_WINDOW,
         )
-        merged_person = Person.objects.create(status=Person.Status.MERGED, merged_into=self.target_person)
+        merged_person = create_test_person(status=Person.Status.MERGED, merged_into=self.target_person)
         ActivityPerson.objects.create(
             activity=act,
             person=merged_person,
@@ -2181,7 +2182,7 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
             Permission.objects.get(codename="view_activity"),
         )
         self.company = Company.objects.create(organization="フェーズ2活動会社")
-        self.p_active1 = Person.objects.create()
+        self.p_active1 = create_test_person()
         Contact.objects.create(
             person=self.p_active1,
             company=self.company,
@@ -2192,8 +2193,8 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
         self.p_active1.primary_contact = Contact.objects.get(person=self.p_active1)
         self.p_active1.save(update_fields=["primary_contact"])
 
-        self.p_old = Person.objects.create()
-        self.p_archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        self.p_old = create_test_person()
+        self.p_archived = create_test_person(status=Person.Status.ARCHIVED)
         Contact.objects.create(
             person=self.p_archived,
             company=self.company,
@@ -2236,7 +2237,7 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
 
     def test_activity_create_does_not_crash_when_deal_has_two_rows_for_same_person(self):
         """マージで同じ人が 2 行並んでいる案件から活動を作成しても MultipleObjectsReturned 等で落ちないこと。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="2行並存元案件",
             company=self.company,
             owner=self.user,
@@ -2346,7 +2347,7 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
         )
         self.company = Company.objects.create(organization="活動4b株式会社")
 
-        self.p1 = Person.objects.create(status=Person.Status.ACTIVE)
+        self.p1 = create_test_person(status=Person.Status.ACTIVE)
         c1 = Contact.objects.create(
             person=self.p1,
             company=self.company,
@@ -2357,7 +2358,7 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
         self.p1.primary_contact = c1
         self.p1.save(update_fields=["primary_contact"])
 
-        self.p2 = Person.objects.create(status=Person.Status.ACTIVE)
+        self.p2 = create_test_person(status=Person.Status.ACTIVE)
         c2 = Contact.objects.create(
             person=self.p2,
             company=self.company,
@@ -2368,7 +2369,7 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
         self.p2.primary_contact = c2
         self.p2.save(update_fields=["primary_contact"])
 
-        self.p_merged = Person.objects.create(status=Person.Status.MERGED, merged_into=self.p1)
+        self.p_merged = create_test_person(status=Person.Status.MERGED, merged_into=self.p1)
 
         self.activity = Activity.objects.create(
             title="フェーズ4b活動",

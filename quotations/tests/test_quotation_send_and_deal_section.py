@@ -44,6 +44,7 @@ from quotations.services import (
     unfinalize_quotation,
 )
 from quotations.views.quotation_views import QuotationSendMailView
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -91,7 +92,7 @@ class QuotationSendAndDealSectionTests(TestCase):
             organization="株式会社メールテスト顧客",
             address="東京都港区テスト1-1",
         )
-        cls.person = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person = create_test_person(status=Person.Status.ACTIVE)
         cls.contact = Contact.objects.create(
             person=cls.person,
             company=cls.company,
@@ -102,7 +103,7 @@ class QuotationSendAndDealSectionTests(TestCase):
         cls.person.primary_contact = cls.contact
         cls.person.save(update_fields=["primary_contact"])
 
-        cls.deal_early = Deal.objects.create(
+        cls.deal_early = create_test_deal(
             name="初期商談テスト案件",
             company=cls.company,
             owner=cls.sales_a,
@@ -447,7 +448,7 @@ class QuotationSendAndDealSectionTests(TestCase):
 
     def test_mark_submitted_without_email_and_deal_stage_suggestion_permissions(self):
         """メールなし「提出済にする」・案件ステージ変更提案の表示条件と権限制御（§6.5 / §11.1）。"""
-        deal_stage = Deal.objects.create(
+        deal_stage = create_test_deal(
             name="ステージ提案案件",
             company=self.company,
             owner=self.sales_a,
@@ -519,7 +520,7 @@ class QuotationSendAndDealSectionTests(TestCase):
     @override_settings(DEBUG=True, ENABLED_CURRENCIES="JPY,USD")
     def test_deal_detail_quotation_section_multi_currency_gross_profit_and_permissions(self):
         """案件詳細「見積・請求」区画：一覧（失効・下書き—）、通貨別受注合計、Python粗利、権限、案件なし除外。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="集計確認案件",
             company=self.company,
             owner=self.sales_a,

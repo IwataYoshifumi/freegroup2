@@ -8,6 +8,9 @@
 
 from django import forms
 
+from permissions.services import AccessListService
+from persons.models import PersonList
+
 from .models import BusinessCard
 from .services.image_processor import validate_image
 
@@ -19,6 +22,27 @@ class UploadForm(forms.Form):
         uploaded_file = self.cleaned_data["image"]
         validate_image(uploaded_file)
         return uploaded_file
+
+
+class OriginalImageUploadForm(forms.Form):
+    """名刺画像アップロード時のパーソンリスト選択フォーム（設計方針 §8.3.5）。"""
+
+    person_list = forms.ModelChoiceField(
+        label="登録先パーソンリスト",
+        queryset=PersonList.objects.none(),
+        required=True,
+        empty_label="--- 選択してください ---",
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        editable_ids = AccessListService.editable_person_list_ids(user)
+        qs = PersonList.objects.filter(
+            pk__in=editable_ids, is_disabled=False
+        ).order_by("name")
+        self.fields["person_list"].queryset = qs
+        self.has_editable_person_lists = qs.exists()
 
 
 class BusinessCardEditForm(forms.ModelForm):

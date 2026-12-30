@@ -21,6 +21,7 @@ from mailings.services.csv_export import (
     make_export_disposition_header,
 )
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -62,7 +63,7 @@ class BaseCSVExportTestCase(TestCase):
         )
 
     def _create_person_with_contact(self, **contact_kwargs):
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         defaults = {
             "person": person,
             "status": Contact.Status.PRIMARY,
@@ -307,7 +308,7 @@ class MailingListCSVExportMergeResolutionTests(BaseCSVExportTestCase):
 
     def test_missing_primary_contact_skipped_safely(self):
         # primary_contact を持たない Person
-        orphan_person = Person.objects.create(status=Person.Status.ACTIVE)
+        orphan_person = create_test_person(status=Person.Status.ACTIVE)
         self._create_member(orphan_person)
 
         # 正常な Person

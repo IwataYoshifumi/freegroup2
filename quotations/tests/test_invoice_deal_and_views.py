@@ -44,6 +44,7 @@ from quotations.services import (
     reassign_invoice_deal,
     register_internal_quotation_order,
 )
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -77,25 +78,25 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         cls.doc_admin.groups.add(Group.objects.get(name="document_admin"))
 
         cls.company = Company.objects.create(organization="請求画面テスト株式会社")
-        cls.deal_a = Deal.objects.create(
+        cls.deal_a = create_test_deal(
             name="請求画面案件A",
             company=cls.company,
             owner=cls.sales_a,
             stage=Stage.WON,
         )
-        cls.deal_b = Deal.objects.create(
+        cls.deal_b = create_test_deal(
             name="請求画面案件B",
             company=cls.company,
             owner=cls.sales_a,
             stage=Stage.QUOTATION,
         )
-        cls.deal_other = Deal.objects.create(
+        cls.deal_other = create_test_deal(
             name="他者案件",
             company=cls.company,
             owner=cls.sales_b,
             stage=Stage.WON,
         )
-        cls.deal_archived = Deal.objects.create(
+        cls.deal_archived = create_test_deal(
             name="アーカイブ案件",
             company=cls.company,
             owner=cls.sales_a,
@@ -626,7 +627,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         """請求書詳細の基本情報が3列×2行＋詳細折りたたみで表示され、振込先口座未設定が赤字表示になること。"""
         self.client.force_login(self.sales_a)
 
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         Contact.objects.create(
             person=person,
             company=self.company,

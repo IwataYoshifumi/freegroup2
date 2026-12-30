@@ -21,6 +21,8 @@ from django.core.exceptions import ValidationError
 from django.forms.utils import ErrorList
 
 from config.constants import PersonChangeReason
+from permissions.services import AccessListService
+from persons.models import PersonList
 
 from .models import Contact, ContactSns
 from .services.normalization import (
@@ -543,17 +545,32 @@ class ContactCreateForm(ContactBaseForm):
 
     ContactAddAdditionalRoleForm との違い：
       - person を取らない（新規 Person を View 側で作るため）
+      - person_list 選択を必須とし、editable_person_list_ids(user) で絞る（設計方針 §4.6）
       - 重複検出（find_duplicate_contacts）は View 側で実施
 
     [性質] presentation 層クラス（DB 操作なし・副作用なし、§11.6.3 設計原則）
     """
 
-    def __init__(self, *args, **kwargs):
+    person_list = forms.ModelChoiceField(
+        label="パーソンリスト",
+        queryset=PersonList.objects.none(),
+        required=True,
+        empty_label="--- 選択してください ---",
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
         # 新規 Contact 生成用なので instance は持たせない（View 側で
         # get_update_contact() の戻り値を加工して save する責務分離、§11.4.4）。
         kwargs.pop("instance", None)
         super().__init__(*args, **kwargs)
         self._apply_widget_classes()
+        editable_ids = AccessListService.editable_person_list_ids(user)
+        qs = PersonList.objects.filter(
+            pk__in=editable_ids, is_disabled=False
+        ).order_by("name")
+        self.fields["person_list"].queryset = qs
+        self.has_editable_person_lists = qs.exists()
         # 新規作成は国デフォルト（未バインド表示用 initial）。
         self.fields["country"].initial = getattr(settings, "DEFAULT_CONTACT_COUNTRY", "JP")
 
@@ -564,6 +581,27 @@ class ContactCreateForm(ContactBaseForm):
         # full_name 必須化（v1.7、手動作成経路の空保存防止。Create のみ。Update/AddRole/OCR は対象外）。
         self._require_full_name(cleaned)
         return cleaned
+
+
+class ContactImportConfirmForm(forms.Form):
+    """CSV インポート確定前のパーソンリスト選択フォーム（設計方針 §8.3.6）。"""
+
+    person_list = forms.ModelChoiceField(
+        label="登録先パーソンリスト",
+        queryset=PersonList.objects.none(),
+        required=True,
+        empty_label="--- 選択してください ---",
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        editable_ids = AccessListService.editable_person_list_ids(user)
+        qs = PersonList.objects.filter(
+            pk__in=editable_ids, is_disabled=False
+        ).order_by("name")
+        self.fields["person_list"].queryset = qs
+        self.has_editable_person_lists = qs.exists()
 
 
 class ContactAddAdditionalRoleForm(ContactBaseForm):

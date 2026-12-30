@@ -58,6 +58,11 @@
   {% endif %}
 
   <section class="app-card" style="max-width:760px;">
+    {% if upload_form and not upload_form.has_editable_person_lists %}
+      <div class="app-alert app-alert--danger" role="alert" style="margin-bottom:16px;">
+        選択可能なパーソンリストがありません。管理者にパーソンリストへの編集権限の付与を依頼してください。
+      </div>
+    {% endif %}
     <p class="app-muted">対応形式: JPEG / PNG（5MB まで）。複数ファイルをまとめて取り込めます。</p>
 
     <form method="post" enctype="multipart/form-data" class="js-upload-form">
@@ -65,7 +70,18 @@
       {% hidden_back_field back %}
 
       {% if form_error %}
-        <div class="app-form__error">{{ form_error }}</div>
+        <div class="app-form__error" style="margin-bottom:12px;">{{ form_error }}</div>
+      {% endif %}
+
+      {% if upload_form %}
+        <div class="app-form__group" style="margin-bottom:16px;">
+          <label class="app-form__label" for="{{ upload_form.person_list.id_for_label }}">
+            {{ upload_form.person_list.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span>
+          </label>
+          {{ upload_form.person_list }}
+          {% if upload_form.person_list.errors %}<div class="app-form__error">{{ upload_form.person_list.errors }}</div>{% endif %}
+          <p class="app-muted" style="margin:6px 0 0; font-size:14px;">OCR で新しく作成されるパーソンに登録されます。</p>
+        </div>
       {% endif %}
 
       {# ドロップゾーン：クリック / D&D で複数選択。dragover 強調は JS で style 直接トグル（CLAUDE.md §7） #}
@@ -84,7 +100,9 @@
           style="list-style:none; padding:0; margin:12px 0 0; font-size:13px;"></ul>
 
       <div class="app-action-area">
-        <button type="submit" class="app-btn app-btn--primary">取り込む</button>
+        <button type="submit"
+                class="app-btn app-btn--primary"
+                {% if upload_form and not upload_form.has_editable_person_lists %}disabled aria-disabled="true"{% endif %}>取り込む</button>
         {% if back.back_exist %}
           <a href="{% back_url back %}" class="app-btn app-btn--secondary">戻る</a>
         {% endif %}

@@ -13,13 +13,14 @@ from django.urls import reverse
 from accounts.models import Role
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
 
 class ProfileLayoutRenderTests(TestCase):
     def _person_with_contact(self, email, full_name="紐づく人物"):
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,

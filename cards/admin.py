@@ -8,13 +8,33 @@ from .models import (
 
 @admin.register(OriginalImage)
 class OriginalImageAdmin(admin.ModelAdmin):
-    list_display = ("id", "user", "status", "detected_count", "created_at", "updated_at")
-    list_filter = ("status", "created_at")
+    list_display = (
+        "id",
+        "user",
+        "uploaded_person_list",
+        "status",
+        "detected_count",
+        "created_at",
+        "updated_at",
+    )
+    list_filter = ("status", "uploaded_person_list", "created_at")
     search_fields = ("id", "user__username", "error_message")
     # v1.5.0: OriginalImage.raw_json は読み出し廃止（BC.raw_json_1/2 を参照）。
     # フィールド自体は物理残置されているが admin の表示からは外す。
     readonly_fields = ("id", "created_at", "updated_at")
     ordering = ("-created_at",)
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "uploaded_person_list":
+            from permissions.services import AccessListService
+            from persons.models import PersonList
+
+            user = getattr(request, "user", None)
+            editable_ids = AccessListService.editable_person_list_ids(user)
+            kwargs["queryset"] = PersonList.objects.filter(
+                pk__in=editable_ids, is_disabled=False
+            ).order_by("name")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
 @admin.register(BusinessCard)

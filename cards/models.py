@@ -35,6 +35,14 @@ class OriginalImage(models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
     )
+    uploaded_person_list = models.ForeignKey(
+        "persons.PersonList",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="アップロード時指定パーソンリスト",
+    )
     image_file = models.ImageField(upload_to="originals/%Y/%m/%d/")
     status = models.CharField(
         max_length=20,

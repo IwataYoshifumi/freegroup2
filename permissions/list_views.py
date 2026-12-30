@@ -27,6 +27,7 @@ from .list_services import (
     delete_entity_list,
     disable_entity_list,
     enable_entity_list,
+    get_entity_list_delete_block_reason,
     record_default_list_rejection,
     update_entity_list,
 )
@@ -436,8 +437,8 @@ class EntityListDeleteView(_BaseEntityListView):
         error_message: str = "",
     ) -> dict:
         blocked = error_message
-        if not blocked and obj.is_default:
-            blocked = "デフォルトのリストは削除できません。"
+        if not blocked:
+            blocked = get_entity_list_delete_block_reason(spec, obj)
         return {
             "active_app": "permissions",
             "active_menu": spec.list_url_name,

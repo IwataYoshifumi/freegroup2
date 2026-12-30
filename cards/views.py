@@ -16,7 +16,7 @@ import numpy as np
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Count, Exists, Max, OuterRef, Q, Value
@@ -31,7 +31,7 @@ from PIL import Image
 
 from back_navigator.back_navigator import BackNavigator
 
-from .forms import BusinessCardEditForm
+from .forms import BusinessCardEditForm, OriginalImageUploadForm
 from .models import BusinessCard, DebugMask, OriginalImage
 from .services.image_processor import (
     convert_to_jpeg,
@@ -121,16 +121,44 @@ class UploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
     template_name = "cards/upload.html"
 
     def get(self, request):
-        return render(request, self.template_name, self._context(request))
+        upload_form = OriginalImageUploadForm(user=request.user)
+        return render(
+            request,
+            self.template_name,
+            self._context(request, upload_form=upload_form),
+        )
 
     def post(self, request):
+        from permissions.services import AccessListService
+
+        upload_form = OriginalImageUploadForm(request.POST, user=request.user)
+        if not upload_form.is_valid():
+            return render(
+                request,
+                self.template_name,
+                self._context(
+                    request,
+                    upload_form=upload_form,
+                    form_error="登録先パーソンリストを選択してください。"
+                    if upload_form.has_editable_person_lists
+                    else "選択可能なパーソンリストがないため、アップロードできません。",
+                ),
+            )
+        person_list = upload_form.cleaned_data["person_list"]
+        if person_list.pk not in set(AccessListService.editable_person_list_ids(request.user)):
+            raise PermissionDenied("選択したパーソンリストへの編集権限がありません。")
+
         # 複数選択 / D&D は name="images"、後方互換の単一は name="image"。両方拾う。
         files = request.FILES.getlist("images") + request.FILES.getlist("image")
         if not files:
             return render(
                 request,
                 self.template_name,
-                self._context(request, form_error="ファイルが選択されていません。"),
+                self._context(
+                    request,
+                    upload_form=upload_form,
+                    form_error="ファイルが選択されていません。",
+                ),
             )
 
         user = request.user
@@ -161,6 +189,7 @@ class UploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             # ③ 1 ファイル = 1 OriginalImage（status=pending）。OCR/OpenCV は走らせない。
             original = OriginalImage(
                 user=user,
+                uploaded_person_list=person_list,
                 status=OriginalImage.STATUS_PENDING,
                 exif_json=exif_json,
             )
@@ -182,14 +211,24 @@ class UploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return render(
             request,
             self.template_name,
-            self._context(request, created=created, skipped=skipped),
+            self._context(
+                request,
+                upload_form=OriginalImageUploadForm(user=request.user),
+                created=created,
+                skipped=skipped,
+            ),
         )
 
-    def _context(self, request, *, created=None, skipped=None, form_error=None):
+    def _context(
+        self, request, *, upload_form=None, created=None, skipped=None, form_error=None
+    ):
+        if upload_form is None:
+            upload_form = OriginalImageUploadForm(user=request.user)
         return {
             "active_app": "cards",
             "active_menu": "cards:card_upload",
             "back": BackNavigator(request),
+            "upload_form": upload_form,
             "created": created or [],
             "skipped": skipped or [],
             "form_error": form_error,

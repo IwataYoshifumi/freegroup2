@@ -5,7 +5,8 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from deals.models import Deal, DealPerson, DealUser, LeadSource, PersonRole, Stage, UserRole
+from deals.models import Deal, DealList, DealPerson, DealUser, LeadSource, PersonRole, Stage, UserRole
+from permissions.services import AccessListService
 from persons.models import Person
 
 User = get_user_model()
@@ -41,7 +42,17 @@ class SafeDealModelFormMixin:
     """
 
     def __init__(self, *args, **kwargs):
+        user = kwargs.pop("user", None)
         super().__init__(*args, **kwargs)
+        if "deal_list" in self.fields:
+            editable_ids = AccessListService.editable_deal_list_ids(user)
+            qs = DealList.objects.filter(
+                pk__in=editable_ids, is_disabled=False
+            ).order_by("name")
+            self.fields["deal_list"].queryset = qs
+            self.fields["deal_list"].empty_label = "--- 選択してください ---"
+            self.fields["deal_list"].required = True
+            self.has_editable_deal_lists = qs.exists()
         if "stage" in self.fields:
             active_choices = Stage.active_choices()
             instance = getattr(self, "instance", None)
@@ -110,6 +121,7 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
         model = Deal
         fields = [
             "name",
+            "deal_list",
             "company",
             "owner",
             "stage",
@@ -123,6 +135,7 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
         ]
         labels = {
             "name": "案件名",
+            "deal_list": "案件リスト",
             "company": "会社名",
             "owner": "社内担当者",
             "stage": "ステージ",
@@ -136,6 +149,7 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
         }
         widgets = {
             "name": forms.TextInput(attrs={"class": "app-input", "placeholder": "案件名を入力"}),
+            "deal_list": forms.Select(attrs={"class": "app-select app-input"}),
             "company": forms.Select(attrs={"class": "app-select app-input"}),
             "owner": forms.Select(attrs={"class": "app-select app-input"}),
             "stage": forms.Select(attrs={"class": "app-select app-input"}),
@@ -176,6 +190,7 @@ class DealCreateForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelFo
         model = Deal
         fields = [
             "name",
+            "deal_list",
             "company",
             "owner",
             "stage",
@@ -189,6 +204,7 @@ class DealCreateForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelFo
         ]
         labels = {
             "name": "案件名",
+            "deal_list": "案件リスト",
             "company": "会社名",
             "owner": "社内担当者",
             "stage": "ステージ",
@@ -202,6 +218,7 @@ class DealCreateForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelFo
         }
         widgets = {
             "name": forms.TextInput(attrs={"class": "app-input", "placeholder": "案件名を入力"}),
+            "deal_list": forms.Select(attrs={"class": "app-select app-input"}),
             "company": forms.HiddenInput(),
             "owner": forms.Select(attrs={"class": "app-select app-input"}),
             "stage": forms.Select(attrs={"class": "app-select app-input"}),

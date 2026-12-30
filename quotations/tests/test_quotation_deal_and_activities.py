@@ -34,6 +34,7 @@ from quotations.services import (
     mark_quotation_submitted,
     reassign_quotation_deal,
 )
+from permissions.test_helpers import create_test_deal
 
 User = get_user_model()
 
@@ -53,19 +54,19 @@ class QuotationDealAndActivitiesTests(TestCase):
         cls.user_b.groups.add(cls.sales_role, cls.deal_editor_grp, cls.act_editor_grp)
 
         cls.company = Company.objects.create(organization="株式会社案件連動テスト")
-        cls.deal_1 = Deal.objects.create(
+        cls.deal_1 = create_test_deal(
             name="案件1",
             company=cls.company,
             owner=cls.user_a,
             stage=Stage.INITIAL_MEETING,
         )
-        cls.deal_2 = Deal.objects.create(
+        cls.deal_2 = create_test_deal(
             name="案件2",
             company=cls.company,
             owner=cls.user_a,
             stage=Stage.NEEDS_ANALYSIS,
         )
-        cls.deal_b = Deal.objects.create(
+        cls.deal_b = create_test_deal(
             name="他人の案件",
             company=cls.company,
             owner=cls.user_b,
@@ -130,7 +131,7 @@ class QuotationDealAndActivitiesTests(TestCase):
         )
 
         # アーカイブ済み案件には紐づけ不可
-        archived_deal = Deal.objects.create(
+        archived_deal = create_test_deal(
             name="アーカイブ案件",
             company=self.company,
             owner=self.user_a,

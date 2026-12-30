@@ -25,6 +25,7 @@ from mailings.services.tag_extraction import (
 )
 from persons.models import Person
 from tags.models import Tag, TagAssignment, TagCategory
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -57,7 +58,7 @@ class _MemberEditTestBase(TestCase):
         organization="",
         email=None,
     ):
-        person = Person.objects.create(status=status, is_unsubscribed=is_unsubscribed)
+        person = create_test_person(status=status, is_unsubscribed=is_unsubscribed)
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -1029,7 +1030,7 @@ class _TagExtractionTestBase(TestCase):
         )
 
     def _make_person(self, full_name, *, status="active", is_unsubscribed=False):
-        p = Person.objects.create(status=status, is_unsubscribed=is_unsubscribed)
+        p = create_test_person(status=status, is_unsubscribed=is_unsubscribed)
         c = Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -3180,7 +3181,7 @@ class _Phase2ModelTestBase(TestCase):
         self.person2 = self._make_person("Bob")
 
     def _make_person(self, full_name):
-        p = Person.objects.create(status="active")
+        p = create_test_person(status="active")
         c = Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -3822,7 +3823,7 @@ class _Phase3TestBase(TestCase):
         )
 
     def _make_person(self, full_name="Alice Tanaka", *, organization="Acme", email=None):
-        p = Person.objects.create(status="active")
+        p = create_test_person(status="active")
         c = Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -4355,7 +4356,7 @@ class RecipientExtractionTests(_Phase3TestBase):
         宛先に出ない（送信時に primary_contact を参照するため null は構造的に送れない）。
         """
         p1 = self._make_person("Alice")  # primary_contact あり
-        p_nullpc = Person.objects.create(status="active")  # primary_contact = NULL
+        p_nullpc = create_test_person(status="active")  # primary_contact = NULL
         self.assertIsNone(p_nullpc.primary_contact_id)
         self._add_member(self.mailing_list, p1)
         self._add_member(self.mailing_list, p_nullpc)
@@ -4911,7 +4912,7 @@ class _Phase4TestBase(TestCase):
         )
 
     def _make_person(self, full_name):
-        p = Person.objects.create(status="active")
+        p = create_test_person(status="active")
         c = Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -5270,7 +5271,7 @@ class TrackingRedirectViewConcurrencySafetyTests(TransactionTestCase):
         self.mailing_list = MailingList.objects.create(
             name="ML1", created_by=self.user
         )
-        person = Person.objects.create(status="active")
+        person = create_test_person(status="active")
         Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -5427,7 +5428,7 @@ class _Phase5UnitTestBase(TestCase):
         self.user = User.objects.create_user(username="phase5_user", password="x")
 
     def _make_person(self, full_name, email=None):
-        p = Person.objects.create(status="active")
+        p = create_test_person(status="active")
         c = Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -5689,7 +5690,7 @@ class PersonSetUnsubscribedByAdminTests(_Phase5UnitTestBase):
 
     def test_raises_value_error_when_no_primary_contact_email(self):
         # primary_contact が無い Person
-        broken = Person.objects.create(status="active")
+        broken = create_test_person(status="active")
         with self.assertRaises(ValueError):
             broken.set_unsubscribed_by_admin(user=self.user)
 
@@ -5739,7 +5740,7 @@ class _Phase5BounceTestBase(TestCase):
         self.mailing_list = MailingList.objects.create(
             name="ML1", created_by=self.user
         )
-        self.person = Person.objects.create(status="active")
+        self.person = create_test_person(status="active")
         contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -6065,7 +6066,7 @@ class _Phase5UIBase(TestCase):
         )
 
     def _make_person(self, full_name, email):
-        p = Person.objects.create(status="active")
+        p = create_test_person(status="active")
         c = Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -6611,7 +6612,7 @@ class _Phase6TestBase(TestCase):
         self.client.force_login(self.user)
 
     def _make_person(self, full_name, email, organization=""):
-        p = Person.objects.create(status="active")
+        p = create_test_person(status="active")
         c = Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -8494,7 +8495,7 @@ class Phase7ViewAuthorizationTests(TestCase):
 
         # 所有者判定は CampaignOwnerRequiredMixin.dispatch が person 解決前に弾くため、
         # person は URL 引数を満たす最小レコードで足りる。
-        person = Person.objects.create(status="active")
+        person = create_test_person(status="active")
         r = self._client(self.other).get(
             reverse("mailings:campaign_preview", args=[self.campaign.pk, person.pk])
         )

@@ -20,6 +20,7 @@ from contacts.services.csv_import import (
     save_temp_import_file,
 )
 from persons.models import Person
+from permissions.test_helpers import create_test_person, get_or_create_test_person_list
 
 User = get_user_model()
 
@@ -266,8 +267,12 @@ class ContactCSVImportExecutionTests(BaseImportTestCase):
         storage_path = self.client.session.get("contact_import_storage_path")
 
         # 確定実行 POST
+        person_list = get_or_create_test_person_list()
         url = reverse("contacts:contact_import_preview")
-        resp = self.client.post(url, {"action": "confirm", "token": token})
+        resp = self.client.post(
+            url,
+            {"action": "confirm", "token": token, "person_list": str(person_list.pk)},
+        )
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.url, reverse("contacts:contact_import_done"))
 
@@ -326,10 +331,17 @@ class ContactCSVImportExecutionTests(BaseImportTestCase):
         token = self.client.session.get("contact_import_token")
 
         # 1回目の確定
-        self.client.post(reverse("contacts:contact_import_preview"), {"action": "confirm", "token": token})
+        person_list = get_or_create_test_person_list()
+        self.client.post(
+            reverse("contacts:contact_import_preview"),
+            {"action": "confirm", "token": token, "person_list": str(person_list.pk)},
+        )
 
         # 2回目の確定（ブラウザ戻る再送信など）
-        resp = self.client.post(reverse("contacts:contact_import_preview"), {"action": "confirm", "token": token})
+        resp = self.client.post(
+            reverse("contacts:contact_import_preview"),
+            {"action": "confirm", "token": token, "person_list": str(person_list.pk)},
+        )
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.url, reverse("contacts:contact_list"))
 
@@ -392,7 +404,7 @@ class ContactCSVExportImportRoundTripTests(BaseImportTestCase):
         )
 
         # メンバー1: full_name あり、退会なし
-        p1 = Person.objects.create(status=Person.Status.ACTIVE)
+        p1 = create_test_person(status=Person.Status.ACTIVE)
         c1 = Contact.objects.create(
             person=p1,
             status=Contact.Status.PRIMARY,
@@ -419,7 +431,7 @@ class ContactCSVExportImportRoundTripTests(BaseImportTestCase):
         )
 
         # メンバー2: full_name 未入力、退会済み (is_unsubscribed=True)
-        p2 = Person.objects.create(status=Person.Status.ACTIVE, is_unsubscribed=True)
+        p2 = create_test_person(status=Person.Status.ACTIVE, is_unsubscribed=True)
         c2 = Contact.objects.create(
             person=p2,
             status=Contact.Status.PRIMARY,
@@ -472,9 +484,10 @@ class ContactCSVExportImportRoundTripTests(BaseImportTestCase):
 
         # 5. インポート確定実行
         token = self.client.session.get("contact_import_token")
+        person_list = get_or_create_test_person_list()
         resp_confirm = self.client.post(
             reverse("contacts:contact_import_preview"),
-            {"action": "confirm", "token": token},
+            {"action": "confirm", "token": token, "person_list": str(person_list.pk)},
         )
         self.assertEqual(resp_confirm.status_code, 302)
         self.assertEqual(resp_confirm.url, reverse("contacts:contact_import_done"))

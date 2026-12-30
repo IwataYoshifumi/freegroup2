@@ -32,6 +32,7 @@ from quotations.models import (
     Quotation,
     QuotationItem,
 )
+from permissions.test_helpers import create_test_deal
 
 User = get_user_model()
 
@@ -65,7 +66,7 @@ class QuotationAttachmentsPermissionsTests(TestCase):
         self.doc_admin.groups.add(self.doc_admin_grp)
 
         self.company = Company.objects.create(organization="株式会社添付テスト")
-        self.deal = Deal.objects.create(name="添付案件", company=self.company, owner=self.owner)
+        self.deal = create_test_deal(name="添付案件", company=self.company, owner=self.owner)
         DealUser.objects.create(deal=self.deal, user=self.editor2, can_edit=True)
         DealUser.objects.create(deal=self.deal, user=self.viewer, can_edit=False)
 
@@ -196,10 +197,16 @@ class AttachmentMigration0002Tests(TransactionTestCase):
             executor.migrate(migrate_from)
             old_apps = executor.loader.project_state(migrate_from).apps
             OldDeal = old_apps.get_model("deals", "Deal")
+            OldDealList = old_apps.get_model("deals", "DealList")
+            OldAccessList = old_apps.get_model("permissions", "AccessList")
+            OldCustomUser = old_apps.get_model("accounts", "CustomUser")
             OldActivity = old_apps.get_model("activities", "Activity")
             OldAttachment = old_apps.get_model("attachments", "Attachment")
 
-            d = OldDeal.objects.create(name="既存案件")
+            old_u = OldCustomUser.objects.create(username="att_mig_u")
+            old_acl = OldAccessList.objects.create(name="att_mig_acl", created_by=old_u)
+            old_dl = OldDealList.objects.create(name="att_mig_dl", access_list=old_acl, created_by=old_u)
+            d = OldDeal.objects.create(name="既存案件", deal_list=old_dl)
             act = OldActivity.objects.create(activity_type="phone", occurred_at=timezone.now())
             att_d = OldAttachment.objects.create(deal_id=d.id, file="dummy_d.txt", original_filename="d.txt")
             att_a = OldAttachment.objects.create(activity_id=act.id, file="dummy_a.txt", original_filename="a.txt")

@@ -14,6 +14,7 @@ from accounts.models import Role
 from accounts.services import is_self_link_email_match, link_user_to_person
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -21,7 +22,7 @@ User = get_user_model()
 def _make_person(email):
     """primary_contact（email 付き）を持つ Person を作る。email="" なら primary_contact 自体は
     作るが email は空。"""
-    person = Person.objects.create()
+    person = create_test_person()
     contact = Contact.objects.create(
         person=person,
         status=Contact.Status.PRIMARY,
@@ -54,7 +55,7 @@ class SelfLinkEmailGuardServiceTests(TestCase):
     def test_self_flow_person_email_empty_raises_no_primary(self):
         """primary_contact 無し（メール空）→ 不一致扱いで紐付け不可。"""
         user = User.objects.create_user("self_np", password="x", email="a@example.com")
-        person = Person.objects.create()
+        person = create_test_person()
         with self.assertRaises(ValidationError):
             link_user_to_person(operator=user, user=user, person=person)
         user.refresh_from_db()
@@ -104,7 +105,7 @@ class IsSelfLinkEmailMatchTests(TestCase):
 
     def test_no_primary_contact_is_mismatch(self):
         user = User.objects.create_user("m3", password="x", email="a@example.com")
-        self.assertFalse(is_self_link_email_match(user, Person.objects.create()))
+        self.assertFalse(is_self_link_email_match(user, create_test_person()))
 
 
 class LinkConfirmViewEmailGuardTests(TestCase):

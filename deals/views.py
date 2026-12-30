@@ -416,6 +416,11 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
     template_name = "deals/deal_form.html"
     permission_required = "deals.add_deal"
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
     def get_initial(self):
         initial = super().get_initial()
         initial["owner"] = self.request.user
@@ -451,7 +456,12 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
 
     @transaction.atomic
     def form_valid(self, form):
+        from permissions.services import AccessListService
+
         deal = form.save(commit=False)
+        editable_ids = set(AccessListService.editable_deal_list_ids(self.request.user))
+        if deal.deal_list_id not in editable_ids:
+            raise PermissionDenied("選択した案件リストへの編集権限がありません。")
         deal.created_by = self.request.user
         deal.updated_by = self.request.user
         if not deal.owner_id:
@@ -484,7 +494,11 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
             user=self.request.user,
             action="deal_created",
             content_object=deal,
-            data={"name": deal.name, "deal_id": str(deal.id)},
+            data={
+                "name": deal.name,
+                "deal_id": str(deal.id),
+                "deal_list_id": str(deal.deal_list_id),
+            },
         )
         # ウィザード進行中は都度メッセージを抑制（最終ステップ完了時に詳細画面で発行）
         return redirect(self.get_success_url())
@@ -492,6 +506,9 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["is_create"] = True
+        context["has_editable_deal_lists"] = getattr(
+            context["form"], "has_editable_deal_lists", True
+        )
         context["back"] = BackNavigator(self.request)
         context["active_menu"] = "deals:deal_list"
         company_val = self.request.POST.get("company") or self.request.GET.get("company") or self.request.GET.get("company_id")

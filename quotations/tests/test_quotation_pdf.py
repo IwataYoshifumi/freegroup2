@@ -45,6 +45,7 @@ from quotations.services import (
     unfinalize_quotation,
 )
 from quotations.services.quotation_items import add_quotation_item
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -263,7 +264,7 @@ class QuotationPdfTests(TestCase):
             organization="株式会社クライアント商事",
             address="東京都千代田区架空町1-2-3",
         )
-        cls.person_corp = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person_corp = create_test_person(status=Person.Status.ACTIVE)
         cls.contact_corp = Contact.objects.create(
             person=cls.person_corp,
             company=cls.company,
@@ -274,7 +275,7 @@ class QuotationPdfTests(TestCase):
         cls.person_corp.primary_contact = cls.contact_corp
         cls.person_corp.save(update_fields=["primary_contact"])
 
-        cls.person_solo = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person_solo = create_test_person(status=Person.Status.ACTIVE)
         cls.contact_solo = Contact.objects.create(
             person=cls.person_solo,
             company=None,
@@ -286,7 +287,7 @@ class QuotationPdfTests(TestCase):
         cls.person_solo.primary_contact = cls.contact_solo
         cls.person_solo.save(update_fields=["primary_contact"])
 
-        cls.deal_a = Deal.objects.create(
+        cls.deal_a = create_test_deal(
             name="PDFテスト案件A", company=cls.company, owner=cls.sales_a, stage=Stage.QUOTATION
         )
         DealUser.objects.create(deal=cls.deal_a, user=cls.viewer_u, can_edit=False)

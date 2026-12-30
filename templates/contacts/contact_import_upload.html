@@ -27,6 +27,11 @@
   {% endif %}
 
   <section class="app-card">
+    {% if has_editable_person_lists == False %}
+      <div class="app-alert app-alert--danger" role="alert" style="margin-bottom:16px;">
+        選択可能なパーソンリストがありません。管理者にパーソンリストへの編集権限の付与を依頼してください。
+      </div>
+    {% endif %}
     <h2 style="margin-top:0; font-size:1.15em;">1. CSV ファイルの選択</h2>
     <p class="app-muted">
       インポート対象の CSV ファイルを選択してください。次の画面で内容のプレビューと件数確認を行い、確定後に登録されます。

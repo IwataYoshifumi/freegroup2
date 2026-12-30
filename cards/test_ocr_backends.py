@@ -24,6 +24,7 @@ from cards.tasks.ocr_pipeline import process_cardimage_with_ocr
 from cards.tasks.ocr_service import OcrService
 from contacts.models import Contact
 from contacts.test_phone_validation import _build_card
+from permissions.test_helpers import get_or_create_test_person_list
 
 User = get_user_model()
 
@@ -58,8 +59,11 @@ class _FileBackendBase(TestCase):
         self.addCleanup(lambda: shutil.rmtree(self.tmp_media, ignore_errors=True))
 
         self.user = User.objects.create_superuser(username="fb_user", password="d")
+        self.person_list = get_or_create_test_person_list(created_by=self.user)
         self.original = OriginalImage.objects.create(
-            user=self.user, status=OriginalImage.STATUS_CARDS_EXTRACTED
+            user=self.user,
+            uploaded_person_list=self.person_list,
+            status=OriginalImage.STATUS_CARDS_EXTRACTED,
         )
         self.bc = BusinessCard.objects.create(
             original_image=self.original,

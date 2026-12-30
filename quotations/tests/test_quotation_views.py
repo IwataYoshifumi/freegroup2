@@ -31,12 +31,13 @@ from quotations.services import (
     finalize_quotation,
     mark_quotation_submitted,
 )
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
 
 def _make_active_person(full_name: str, *, company=None) -> Person:
-    person = Person.objects.create()
+    person = create_test_person()
     contact = Contact.objects.create(
         person=person,
         status=Contact.Status.PRIMARY,
@@ -101,7 +102,7 @@ class QuotationScreenTests(TestCase):
         cls.archived_person = _make_active_person("アーカイブ人物", company=cls.company)
         cls.archived_person.mark_as_archived()
 
-        cls.deal_a = Deal.objects.create(
+        cls.deal_a = create_test_deal(
             name="案件A", company=cls.company, owner=cls.sales_a, stage=Stage.QUOTATION
         )
         create_deal_with_primary_person(
@@ -110,16 +111,16 @@ class QuotationScreenTests(TestCase):
         # viewer_u に案件Aの閲覧のみ付与
         DealUser.objects.create(deal=cls.deal_a, user=cls.viewer_u, can_edit=False)
 
-        cls.deal_b = Deal.objects.create(
+        cls.deal_b = create_test_deal(
             name="案件B", company=cls.company, owner=cls.sales_b, stage=Stage.QUOTATION
         )
-        cls.deal_archived = Deal.objects.create(
+        cls.deal_archived = create_test_deal(
             name="アーカイブ案件",
             company=cls.company,
             owner=cls.sales_a,
             is_archived=True,
         )
-        cls.deal_won = Deal.objects.create(
+        cls.deal_won = create_test_deal(
             name="受注済み案件",
             company=cls.company,
             owner=cls.sales_a,

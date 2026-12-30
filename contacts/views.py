@@ -40,10 +40,12 @@ from cards.tasks.ocr_pipeline import _update_original_image_status
 from config.constants import DUPLICATE_CHECK_FIELDS, PersonChangeReason
 from duplicates.models import DuplicateCandidate
 from duplicates.services.duplicate_detection import find_duplicate_contacts
-from persons.models import Person
+from permissions.services import AccessListService
+from persons.models import Person, PersonList
 
 from .forms import (
     ContactCreateForm,
+    ContactImportConfirmForm,
     ContactUpdateActiveForm,
     ContactUpdateForm,
     build_contact_sns_formset,
@@ -874,7 +876,14 @@ def _create_person_and_contact(form, user, business_card=None):
     business_card は v1.7 で追加した任意引数（後方互換：未指定なら従来どおり None）。
     BC の done 化・OriginalImage 集計遷移は呼び出し側（View）が同一トランザクション内で行う。
     """
-    person = Person.objects.create(status=Person.Status.ACTIVE)
+    person_list = form.cleaned_data["person_list"]
+    editable_ids = set(AccessListService.editable_person_list_ids(user))
+    if person_list.pk not in editable_ids:
+        raise PermissionDenied("選択したパーソンリストへの編集権限がありません。")
+    person = Person.objects.create(
+        status=Person.Status.ACTIVE,
+        person_list=person_list,
+    )
     contact = form.get_update_contact()
     contact.person = person
     contact.status = Contact.Status.PRIMARY
@@ -971,7 +980,7 @@ class ContactCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         business_card, err = self._resolve_business_card(request)
         if err is not None:
             return err
-        form = ContactCreateForm()
+        form = ContactCreateForm(user=request.user)
         sns_formset = build_contact_sns_formset(instance=None, prefix="sns")
         return render(
             request,
@@ -984,7 +993,7 @@ class ContactCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         if err is not None:
             return err
 
-        form = ContactCreateForm(request.POST)
+        form = ContactCreateForm(request.POST, user=request.user)
         sns_formset = build_contact_sns_formset(
             data=request.POST, instance=None, prefix="sns"
         )
@@ -1141,12 +1150,14 @@ class ContactImportUploadView(LoginRequiredMixin, PermissionRequiredMixin, View)
     template_name = "contacts/contact_import_upload.html"
 
     def get(self, request):
+        import_form = ContactImportConfirmForm(user=request.user)
         return render(
             request,
             self.template_name,
             {
                 "back": BackNavigator(request),
                 "active_app": "contacts",
+                "has_editable_person_lists": import_form.has_editable_person_lists,
             },
         )
 
@@ -1239,6 +1250,7 @@ class ContactImportPreviewView(LoginRequiredMixin, PermissionRequiredMixin, View
             messages.error(request, preview_data["error"])
             return redirect(reverse("contacts:contact_import_upload"))
 
+        import_form = ContactImportConfirmForm(user=request.user)
         return render(
             request,
             self.template_name,
@@ -1248,6 +1260,7 @@ class ContactImportPreviewView(LoginRequiredMixin, PermissionRequiredMixin, View
                 "rows_json": json.dumps(preview_data.get("rows", [])),
                 "filename": filename,
                 "token": token,
+                "import_form": import_form,
                 "back": BackNavigator(request),
                 "active_app": "contacts",
             },
@@ -1257,6 +1270,7 @@ class ContactImportPreviewView(LoginRequiredMixin, PermissionRequiredMixin, View
         from .services.csv_import import (
             delete_temp_import_file,
             execute_csv_import,
+            parse_csv_for_preview,
             read_temp_import_file,
         )
 
@@ -1289,6 +1303,30 @@ class ContactImportPreviewView(LoginRequiredMixin, PermissionRequiredMixin, View
             messages.error(request, f"ファイル読み込みエラー: {exc}")
             return redirect(reverse("contacts:contact_import_upload"))
 
+        import_form = ContactImportConfirmForm(request.POST, user=request.user)
+        if not import_form.is_valid():
+            preview_data = parse_csv_for_preview(csv_text)
+            filename = request.session.get("contact_import_filename", "import.csv")
+            return render(
+                request,
+                self.template_name,
+                {
+                    "preview": preview_data,
+                    "preview_rows": preview_data.get("rows", []),
+                    "rows_json": json.dumps(preview_data.get("rows", [])),
+                    "filename": filename,
+                    "token": session_token,
+                    "import_form": import_form,
+                    "back": BackNavigator(request),
+                    "active_app": "contacts",
+                },
+            )
+
+        person_list = import_form.cleaned_data["person_list"]
+        editable_ids = set(AccessListService.editable_person_list_ids(request.user))
+        if person_list.pk not in editable_ids:
+            raise PermissionDenied("選択したパーソンリストへの編集権限がありません。")
+
         # 一時ファイルの即時掃除とトークン無効化（仕様書 §4.1）
         delete_temp_import_file(storage_path)
         request.session.pop("contact_import_token", None)
@@ -1296,8 +1334,11 @@ class ContactImportPreviewView(LoginRequiredMixin, PermissionRequiredMixin, View
         filename = request.session.pop("contact_import_filename", "import.csv")
 
         # インポート確定実行
-        result = execute_csv_import(csv_text, request.user)
+        result = execute_csv_import(
+            csv_text, request.user, person_list=person_list
+        )
         result["filename"] = filename
+        result["person_list_name"] = person_list.name
 
         # ActionLog 記録（完走後に全体で1件記録）
         from actionlogs.models import ActionLog
@@ -1309,6 +1350,8 @@ class ContactImportPreviewView(LoginRequiredMixin, PermissionRequiredMixin, View
             note=f"CSVインポート完了: 成功 {result['success_count']}件, スキップ {result['skipped_count']}件 (ファイル: {filename})",
             data={
                 "filename": filename,
+                "person_list_id": str(person_list.pk),
+                "person_list_name": person_list.name,
                 "total_count": result.get("total_count", 0),
                 "success_count": result.get("success_count", 0),
                 "skipped_count": result.get("skipped_count", 0),

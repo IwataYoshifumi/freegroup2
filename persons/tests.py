@@ -11,6 +11,7 @@ from config.constants import DuplicateMergeReason
 from contacts.models import Contact, ContactSns
 from duplicates.models import PersonMergeLog
 from persons.models import Person
+from permissions.test_helpers import create_test_deal, create_test_person
 
 
 User = get_user_model()
@@ -75,7 +76,7 @@ class PersonListViewTests(TestCase):
             username="person_list_test_user", password="dummy", role=viewer_role
         )
         _grant_view_person(self.user)
-        self.person_a = Person.objects.create()
+        self.person_a = create_test_person()
         self.contact_a = Contact.objects.create(
             person=self.person_a,
             status=Contact.Status.PRIMARY,
@@ -96,7 +97,7 @@ class PersonListViewTests(TestCase):
 
     def _make_active_with_primary(self, **contact_kwargs):
         """active な Person + primary Contact のセットを作るヘルパー。"""
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, **contact_kwargs
         )
@@ -134,8 +135,8 @@ class PersonListViewTests(TestCase):
 
     def test_default_shows_active_only(self):
         """初回（searched なし）→ active のみ、merged / archived は非表示。"""
-        merged = Person.objects.create(status=Person.Status.MERGED)
-        archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        merged = create_test_person(status=Person.Status.MERGED)
+        archived = create_test_person(status=Person.Status.ARCHIVED)
 
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
@@ -148,8 +149,8 @@ class PersonListViewTests(TestCase):
 
     def test_status_filter_merged(self):
         """?status=merged&searched=1 → merged のみ表示。"""
-        merged = Person.objects.create(status=Person.Status.MERGED)
-        archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        merged = create_test_person(status=Person.Status.MERGED)
+        archived = create_test_person(status=Person.Status.ARCHIVED)
 
         resp = self.client.get(self.url, {"searched": "1", "status": "merged"})
         ids = [p.id for p in resp.context["persons"]]
@@ -159,7 +160,7 @@ class PersonListViewTests(TestCase):
 
     def test_status_filter_all_unchecked(self):
         """?searched=1 + status なし → 0 件。"""
-        Person.objects.create(status=Person.Status.MERGED)
+        create_test_person(status=Person.Status.MERGED)
         resp = self.client.get(self.url, {"searched": "1"})
         self.assertEqual(list(resp.context["persons"]), [])
         self.assertEqual(resp.context["selected_statuses"], [])
@@ -513,7 +514,7 @@ class PersonListViewTests(TestCase):
 
     def test_orphan_person_in_list(self):
         """primary_contact NULL の active Person もリストに表示される。"""
-        orphan = Person.objects.create()  # primary_contact=None, status=active
+        orphan = create_test_person()  # primary_contact=None, status=active
         resp = self.client.get(self.url)
         ids = [p.id for p in resp.context["persons"]]
         self.assertIn(orphan.id, ids)
@@ -622,7 +623,7 @@ class PersonDetailViewTests(TestCase):
         return reverse("persons:person_detail", kwargs={"pk": person.pk})
 
     def _make_active_with_primary(self):
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -819,7 +820,7 @@ class PersonDetailViewTests(TestCase):
         黄（warning）の「このパーソンをログインアカウントに紐付ける」を出す。"""
         self.user.email = "selflink-person@example.com"
         self.user.save(update_fields=["email"])
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -846,7 +847,7 @@ class PersonDetailViewTests(TestCase):
         self.assertNotIn(self.SELF_LINK_LABEL, resp.content.decode())
 
         # (2) email 一致でも既に紐付け済み（linked_user あり）なら出さない。
-        person2 = Person.objects.create()
+        person2 = create_test_person()
         c2 = Contact.objects.create(
             person=person2,
             status=Contact.Status.PRIMARY,
@@ -863,7 +864,7 @@ class PersonDetailViewTests(TestCase):
 
     def test_active_person_with_null_primary_renders_orphan_page(self):
         """active + primary_contact NULL → orphan テンプレート + Admin リンク + 内部語なし。"""
-        person = Person.objects.create()
+        person = create_test_person()
         Contact.objects.create(
             person=person,
             status=Contact.Status.ACTIVE,
@@ -884,7 +885,7 @@ class PersonDetailViewTests(TestCase):
 
     def test_merged_person_renders_merged_page(self):
         """merged → merged テンプレート + 統合先パーソン氏名リンク表示（内部語・生UUIDなし）。"""
-        surviving = Person.objects.create()
+        surviving = create_test_person()
         surviving_c = Contact.objects.create(
             person=surviving,
             status=Contact.Status.PRIMARY,
@@ -892,7 +893,7 @@ class PersonDetailViewTests(TestCase):
         )
         surviving.primary_contact = surviving_c
         surviving.save(update_fields=["primary_contact", "updated_at"])
-        merged = Person.objects.create(
+        merged = create_test_person(
             status=Person.Status.MERGED, merged_into=surviving
         )
         resp = self.client.get(self._url(merged))
@@ -915,7 +916,7 @@ class PersonDetailViewTests(TestCase):
 
     def test_archived_person_renders_archived_page(self):
         """archived → archived テンプレート使用（内部語なし）。"""
-        archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        archived = create_test_person(status=Person.Status.ARCHIVED)
         Contact.objects.create(
             person=archived,
             status=Contact.Status.ACTIVE,
@@ -938,8 +939,8 @@ class PersonDetailViewTests(TestCase):
 
     def test_merged_person_shows_merge_logs(self):
         """merged Person はマージ履歴セクションを表示。"""
-        surviving = Person.objects.create()
-        merged = Person.objects.create(
+        surviving = create_test_person()
+        merged = create_test_person(
             status=Person.Status.MERGED, merged_into=surviving
         )
         PersonMergeLog.objects.create(
@@ -957,7 +958,7 @@ class PersonDetailViewTests(TestCase):
     def test_active_person_merge_logs_section_links_to_merge_log_detail(self):
         """active Person 詳細のマージログ欄が「詳細（準備中）」ではなくマージログ詳細へリンクすること。"""
         active_p, _ = self._make_active_with_primary()
-        merged_p = Person.objects.create(
+        merged_p = create_test_person(
             status=Person.Status.MERGED, merged_into=active_p
         )
         log = PersonMergeLog.objects.create(
@@ -984,8 +985,8 @@ class PersonDetailViewTests(TestCase):
         from duplicates.models import DuplicateCandidate
 
         active_p, _ = self._make_active_with_primary()
-        other_grouped = Person.objects.create(status=Person.Status.ACTIVE)
-        other_ungrouped = Person.objects.create(status=Person.Status.ACTIVE)
+        other_grouped = create_test_person(status=Person.Status.ACTIVE)
+        other_ungrouped = create_test_person(status=Person.Status.ACTIVE)
         gid = uuid.uuid4()
         for other, grp in ((other_grouped, gid), (other_ungrouped, None)):
             pa, pb = (active_p, other) if active_p.id < other.id else (other, active_p)
@@ -1022,14 +1023,14 @@ class PersonDetailViewTests(TestCase):
         primary_c.full_name = "主役太郎"
         primary_c.save(update_fields=["full_name", "updated_at"])
 
-        other_named = Person.objects.create(status=Person.Status.ACTIVE)
+        other_named = create_test_person(status=Person.Status.ACTIVE)
         other_c = Contact.objects.create(
             person=other_named, status=Contact.Status.PRIMARY, full_name="候補花子"
         )
         other_named.primary_contact = other_c
         other_named.save(update_fields=["primary_contact", "updated_at"])
 
-        other_nameless = Person.objects.create(status=Person.Status.ACTIVE)
+        other_nameless = create_test_person(status=Person.Status.ACTIVE)
         gid = uuid.uuid4()
         for other in (other_named, other_nameless):
             pa, pb = (active_p, other) if active_p.id < other.id else (other, active_p)
@@ -1042,7 +1043,7 @@ class PersonDetailViewTests(TestCase):
                 review_status=DuplicateCandidate.ReviewStatus.PENDING,
             )
 
-        merged_src = Person.objects.create(status=Person.Status.ACTIVE)
+        merged_src = create_test_person(status=Person.Status.ACTIVE)
         merged_c = Contact.objects.create(
             person=merged_src, status=Contact.Status.PRIMARY, full_name="統合元次郎"
         )
@@ -1092,8 +1093,8 @@ class PersonDetailViewTests(TestCase):
 
     def test_merged_person_shows_inactive_contacts(self):
         """merged Person は過去の連絡先の履歴セクションを表示。"""
-        surviving = Person.objects.create()
-        merged = Person.objects.create(
+        surviving = create_test_person()
+        merged = create_test_person(
             status=Person.Status.MERGED, merged_into=surviving
         )
         Contact.objects.create(
@@ -1128,7 +1129,7 @@ class PersonDetailOrphanSelfLinkButtonTests(TestCase):
     def _orphan_with_primary_email(self, email):
         # orphan（primary_contact NULL → orphan テンプレート）だが status=primary の
         # Contact を持たせ、is_self_link_email_match の判定対象を作る。
-        person = Person.objects.create()  # active, primary_contact NULL
+        person = create_test_person()  # active, primary_contact NULL
         Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY,
             full_name="孤児", email=email,
@@ -1153,7 +1154,7 @@ class PersonDetailOrphanSelfLinkButtonTests(TestCase):
 
     def test_orphan_button_hidden_when_no_primary_contact(self):
         # 真の孤児（primary Contact なし）→ メール一致しようがなく非表示。
-        person = Person.objects.create()
+        person = create_test_person()
         resp = self.client.get(self._url(person))
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.context["email_match"])
@@ -1184,7 +1185,7 @@ class PersonAddAdditionalRoleViewTests(TestCase):
             username="add_role_test_user", password="dummy", role=viewer_role
         )
         _grant_add_contact(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -1229,7 +1230,7 @@ class PersonAddAdditionalRoleViewTests(TestCase):
 
     def test_get_active_orphan_returns_200(self):
         """active かつ primary_contact NULL（orphan）→ 200。"""
-        orphan = Person.objects.create()  # status=ACTIVE (default), primary_contact=None
+        orphan = create_test_person()  # status=ACTIVE (default), primary_contact=None
         self.assertIsNone(orphan.primary_contact_id)
         resp = self.client.get(self._url(orphan))
         self.assertEqual(resp.status_code, 200)
@@ -1356,13 +1357,13 @@ class PersonTransferContactsToTests(TestCase):
     """
 
     def setUp(self):
-        self.surviving = Person.objects.create()
+        self.surviving = create_test_person()
         Contact.objects.create(
             person=self.surviving,
             status=Contact.Status.PRIMARY,
             full_name="surviving",
         )
-        self.merged = Person.objects.create()
+        self.merged = create_test_person()
         self.merged_primary = Contact.objects.create(
             person=self.merged,
             status=Contact.Status.PRIMARY,
@@ -1424,15 +1425,15 @@ class PersonDetailDebugUidTests(TestCase):
         return reverse("persons:person_detail", kwargs={"pk": person.pk})
 
     def test_orphan_template_shows_person_uid(self):
-        person = Person.objects.create()  # primary_contact=NULL → orphan テンプレ
+        person = create_test_person()  # primary_contact=NULL → orphan テンプレ
         resp = self.client.get(self._url(person))
         self.assertContains(resp, 'class="app-debug-uid"')
         self.assertContains(resp, "Person UID:")
         self.assertContains(resp, str(person.id))
 
     def test_merged_template_shows_person_uid(self):
-        surviving = Person.objects.create()
-        merged = Person.objects.create()
+        surviving = create_test_person()
+        merged = create_test_person()
         merged.status = Person.Status.MERGED
         merged.merged_into = surviving
         merged.save(update_fields=["status", "merged_into", "updated_at"])
@@ -1441,7 +1442,7 @@ class PersonDetailDebugUidTests(TestCase):
         self.assertContains(resp, str(merged.id))
 
     def test_archived_template_shows_person_uid(self):
-        archived = Person.objects.create()
+        archived = create_test_person()
         archived.status = Person.Status.ARCHIVED
         archived.save(update_fields=["status", "updated_at"])
         resp = self.client.get(self._url(archived))
@@ -1461,7 +1462,7 @@ class PersonDetailDebugUidOffTests(TestCase):
 
     @override_settings(DEBUG=False)
     def test_orphan_template_hides_person_uid(self):
-        person = Person.objects.create()
+        person = create_test_person()
         resp = self.client.get(
             reverse("persons:person_detail", kwargs={"pk": person.pk})
         )
@@ -1481,7 +1482,7 @@ class PersonAddAdditionalRoleSnsTests(TestCase):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="add_sns_user", password="x", role=viewer_role)
         _grant_add_contact(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -1537,7 +1538,7 @@ class PersonAddAdditionalRoleRenderTests(TestCase):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="add_render_user", password="x", role=viewer_role)
         _grant_add_contact(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person, status=Contact.Status.PRIMARY, full_name="P"
         )
@@ -1580,7 +1581,7 @@ class Phase7PersonViewAuthTests(TestCase):
         _grant_view_person(self.viewer)
         self.noperm = User.objects.create_user(username="pv_noperm", password="x", role=viewer_role)
         # 詳細が 200 を返す orphan Person（active + primary_contact NULL）
-        self.person = Person.objects.create()
+        self.person = create_test_person()
 
     def _client(self, user):
         c = Client()
@@ -1638,14 +1639,14 @@ class PersonTagUIReadonlyTests(TestCase):
         )
 
         # orphan Person (active + primary_contact NULL)
-        self.orphan_person = Person.objects.create()
+        self.orphan_person = create_test_person()
         TagAssignment.objects.create(
             tag=self.tag, person=self.orphan_person, assigned_by=self.user
         )
 
         # merged Person
-        self.surviving_person = Person.objects.create()
-        self.merged_person = Person.objects.create(
+        self.surviving_person = create_test_person()
+        self.merged_person = create_test_person(
             status=Person.Status.MERGED, merged_into=self.surviving_person
         )
         TagAssignment.objects.create(
@@ -1653,7 +1654,7 @@ class PersonTagUIReadonlyTests(TestCase):
         )
 
         # archived Person
-        self.archived_person = Person.objects.create(status=Person.Status.ARCHIVED)
+        self.archived_person = create_test_person(status=Person.Status.ARCHIVED)
         TagAssignment.objects.create(
             tag=self.tag, person=self.archived_person, assigned_by=self.user
         )
@@ -1703,7 +1704,7 @@ class PersonTagUIReadonlyTests(TestCase):
         """active かつ primary_contact ありの Person 詳細画面（person_detail_active.html）でも、編集ボタン・編集フォームが表示される。"""
         from contacts.models import Contact
         from tags.models import TagAssignment
-        active_person = Person.objects.create()
+        active_person = create_test_person()
         contact = Contact.objects.create(
             person=active_person, full_name="アクティブ太郎", status=Contact.Status.PRIMARY
         )
@@ -1746,12 +1747,12 @@ class PersonMailingListMembershipUITests(TestCase):
         self.client.login(username="ml_viewer", password="password")
 
         # Person 状態各種
-        self.orphan_person = Person.objects.create(status=Person.Status.ACTIVE)
-        self.merged_person = Person.objects.create(status=Person.Status.MERGED)
-        self.archived_person = Person.objects.create(status=Person.Status.ARCHIVED)
+        self.orphan_person = create_test_person(status=Person.Status.ACTIVE)
+        self.merged_person = create_test_person(status=Person.Status.MERGED)
+        self.archived_person = create_test_person(status=Person.Status.ARCHIVED)
 
         from contacts.models import Contact
-        self.active_person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.active_person = create_test_person(status=Person.Status.ACTIVE)
         self.contact = Contact.objects.create(
             person=self.active_person, full_name="アクティブ花子", status=Contact.Status.PRIMARY
         )
@@ -1799,7 +1800,7 @@ class PersonMailingListMembershipUITests(TestCase):
 
     def test_empty_mailing_list_memberships(self):
         """所属している配信リストが 0 件の場合、空メッセージが表示されること。"""
-        empty_person = Person.objects.create(status=Person.Status.ACTIVE)
+        empty_person = create_test_person(status=Person.Status.ACTIVE)
         url = reverse("persons:person_detail", kwargs={"pk": empty_person.pk})
         resp = self.client.get(url)
         body = resp.content.decode("utf-8")
@@ -1833,7 +1834,7 @@ class PersonMailingListMembershipUITests(TestCase):
             Permission.objects.get(codename="merge_person", content_type__app_label="persons")
         )
 
-        person_b = Person.objects.create(status=Person.Status.ACTIVE)
+        person_b = create_test_person(status=Person.Status.ACTIVE)
         group_id = uuid.uuid4()
         DuplicateCandidate.objects.create(
             person_a=self.active_person,
@@ -1972,7 +1973,7 @@ class PersonDetailActionButtonsTests(TestCase):
         )
         self.client.login(username="person_btn_tester", password="password")
 
-        self.person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.person = create_test_person(status=Person.Status.ACTIVE)
         self.contact = Contact.objects.create(
             person=self.person,
             last_name="佐藤",
@@ -1984,7 +1985,7 @@ class PersonDetailActionButtonsTests(TestCase):
         self.person.save(update_fields=["primary_contact"])
 
         # 関連案件
-        self.deal1 = Deal.objects.create(
+        self.deal1 = create_test_deal(
             name="花子主担当案件",
             owner=self.user,
         )
@@ -1994,7 +1995,7 @@ class PersonDetailActionButtonsTests(TestCase):
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
-        self.deal2 = Deal.objects.create(
+        self.deal2 = create_test_deal(
             name="花子関係者案件",
             owner=self.user,
         )
@@ -2072,7 +2073,7 @@ class PersonDetailActionButtonsTests(TestCase):
         from duplicates.models import DuplicateCandidate
 
         # マージ候補を作成
-        other_person = Person.objects.create(status=Person.Status.ACTIVE)
+        other_person = create_test_person(status=Person.Status.ACTIVE)
         DuplicateCandidate.objects.create(
             person_a=self.person,
             person_b=other_person,
@@ -2123,7 +2124,7 @@ class PersonDetailActionButtonsTests(TestCase):
 
     def test_person_detail_sections_empty(self):
         """紐づく案件・活動がない場合、0件表示と空メッセージが表示されること。"""
-        empty_person = Person.objects.create(status=Person.Status.ACTIVE)
+        empty_person = create_test_person(status=Person.Status.ACTIVE)
         contact = Contact.objects.create(
             person=empty_person,
             last_name="山田",
@@ -2147,8 +2148,8 @@ class PersonDetailActionButtonsTests(TestCase):
         """同一人物にマージ由来を含む2行の DealPerson があっても関連案件が重複せず、主担当列は is_primary=True の人を表示すること。"""
         from deals.models import Deal, DealPerson, PersonRole
 
-        merged_old = Person.objects.create(status=Person.Status.MERGED, merged_into=self.person)
-        other_primary = Person.objects.create(status=Person.Status.ACTIVE)
+        merged_old = create_test_person(status=Person.Status.MERGED, merged_into=self.person)
+        other_primary = create_test_person(status=Person.Status.ACTIVE)
         other_contact = Contact.objects.create(
             person=other_primary,
             last_name="別社",
@@ -2158,7 +2159,7 @@ class PersonDetailActionButtonsTests(TestCase):
         other_primary.primary_contact = other_contact
         other_primary.save(update_fields=["primary_contact"])
 
-        dup_deal = Deal.objects.create(name="2行並存重複防止案件", owner=self.user)
+        dup_deal = create_test_deal(name="2行並存重複防止案件", owner=self.user)
         DealPerson.objects.create(
             deal=dup_deal,
             person=self.person,
@@ -2199,7 +2200,7 @@ class ViewerActionButtonsGuardedTests(TestCase):
         self.client = Client()
         self.client.force_login(self.viewer)
 
-        self.person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.person = create_test_person(status=Person.Status.ACTIVE)
         self.contact = Contact.objects.create(
             person=self.person,
             last_name="閲覧",
@@ -2221,7 +2222,7 @@ class ViewerActionButtonsGuardedTests(TestCase):
         """パーソン詳細で主コンタクト修正鉛筆・アーカイブ・別肩書追加・新規案件・活動記録・マージ候補ボタンが非表示であること。"""
         from duplicates.models import DuplicateCandidate
 
-        other_person = Person.objects.create(status=Person.Status.ACTIVE)
+        other_person = create_test_person(status=Person.Status.ACTIVE)
         DuplicateCandidate.objects.create(
             person_a=self.person,
             person_b=other_person,
@@ -2275,7 +2276,7 @@ class SalesActionButtonsGuardedTests(TestCase):
         self.client.login(username="sales_tester", password="password")
 
         # 他人のパーソン
-        self.other_person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.other_person = create_test_person(status=Person.Status.ACTIVE)
         self.other_contact = Contact.objects.create(
             person=self.other_person,
             last_name="他社",
@@ -2287,7 +2288,7 @@ class SalesActionButtonsGuardedTests(TestCase):
         self.other_person.save(update_fields=["primary_contact"])
 
         # 自身のパーソン
-        self.own_person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.own_person = create_test_person(status=Person.Status.ACTIVE)
         self.own_contact = Contact.objects.create(
             person=self.own_person,
             last_name="自社",

@@ -6,12 +6,12 @@ import uuid
 from typing import Any
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models.deletion import ProtectedError
 
 from accounts.models import CustomUser
 
-from .list_registry import LIST_SPECS, AccessScopedListSpec
+from .list_registry import LIST_SPEC_BY_KEY, LIST_SPECS, AccessScopedListSpec
 from .models import AccessList
 
 
@@ -319,6 +319,26 @@ def enable_entity_list(
         return locked
 
 
+def get_entity_list_delete_block_reason(spec: AccessScopedListSpec, obj) -> str:
+    """削除を拒否する理由（デフォルト保護・他モデル PROTECT 参照）を返す。削除可なら空文字。"""
+    if obj.is_default:
+        return "デフォルトのリストは削除できません。"
+    model_cls = spec.get_model()
+    for rel in model_cls._meta.related_objects:
+        if not rel.one_to_many:
+            continue
+        if rel.on_delete is models.PROTECT:
+            rel_model = rel.related_model
+            field_name = rel.field.name
+            count = rel_model._default_manager.filter(**{f"{field_name}_id": obj.pk}).count()
+            if count > 0:
+                verbose = getattr(rel_model._meta, "verbose_name", rel_model.__name__)
+                return (
+                    f"この{spec.kind_label}は {count} 件の{verbose}から使用されているため、削除できません。"
+                )
+    return ""
+
+
 def delete_entity_list(
     spec: AccessScopedListSpec,
     obj_or_id,
@@ -326,7 +346,7 @@ def delete_entity_list(
     operator: CustomUser,
     enforce_permissions: bool = True,
 ) -> None:
-    """5リストの共通削除処理（デフォルト保護・ActionLog記録）。"""
+    """5リストの共通削除処理（デフォルト保護・参照保護・ActionLog記録）。"""
     from actionlogs.models import ActionLog
 
     model_cls = spec.get_model()
@@ -340,6 +360,9 @@ def delete_entity_list(
         if locked.is_default:
             rejected_default_obj = locked
         else:
+            block_reason = get_entity_list_delete_block_reason(spec, locked)
+            if block_reason:
+                raise ValidationError(block_reason)
             obj_id_str = str(locked.pk)
             obj_name = locked.name
             acl_id_str = str(locked.access_list_id)
@@ -450,3 +473,53 @@ def setup_default_lists_for_initial_acls(
             "created": created,
         }
     return results
+
+
+def backfill_default_entity_list(
+    apps,
+    *,
+    app_label: str,
+    model_name: str,
+    fk_field: str,
+    list_key: str,
+) -> None:
+    """データマイグレーション共通処理：未設定レコードがあればデフォルトリストを作成・設定する（§9.1 / §9.2）。"""
+    from permissions.services import AccessListService
+
+    spec = LIST_SPEC_BY_KEY[list_key]
+    target_model = apps.get_model(app_label, model_name)
+    null_qs = target_model.objects.filter(**{f"{fk_field}__isnull": True})
+    if not null_qs.exists():
+        # データのない（または移行済み）DB では何もせず正常終了
+        return
+
+    list_model = apps.get_model(spec.app_label, spec.model_name)
+    default_list = list_model.objects.filter(is_default=True).first()
+    if default_list is None:
+        custom_user_model = apps.get_model("accounts", "CustomUser")
+        has_su = custom_user_model.objects.filter(
+            is_superuser=True, is_active=True
+        ).exists()
+        if not has_su:
+            raise ValidationError(
+                f"既存の {model_name} レコードをデフォルトの{spec.kind_label}へ登録するために"
+                "有効なスーパーユーザーが必要です。"
+                "先に `python manage.py createsuperuser` でスーパーユーザーを作成してから "
+                "`python manage.py migrate` を再実行してください。"
+            )
+        result = AccessListService.setup_initial_acls()
+        default_list = result.default_lists[list_key]["object"]
+
+    null_qs.update(**{f"{fk_field}_id": default_list.pk})
+
+
+def resolve_default_person_list(*, operator=None):
+    """デフォルト PersonList を取得する。未作成時は初期設定を実行して返す（管理コマンド等用）。"""
+    from permissions.services import AccessListService
+
+    person_list_model = LIST_SPEC_BY_KEY["person_list"].get_model()
+    default_pl = person_list_model.objects.filter(is_default=True).first()
+    if default_pl is not None:
+        return default_pl
+    result = AccessListService.setup_initial_acls(superuser=operator)
+    return result.default_lists["person_list"]["object"]

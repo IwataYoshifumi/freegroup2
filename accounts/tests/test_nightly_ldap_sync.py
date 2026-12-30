@@ -20,6 +20,7 @@ from accounts.models import CustomUser, Department, Role
 from actionlogs.models import ActionLog
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 
 class NightlyLdapSyncTests(TestCase):
@@ -224,8 +225,8 @@ class NightlyLdapSyncTests(TestCase):
             department=sales_dept,
             is_active=True,
         )
-        Person.objects.create(managed_by=u_missing)
-        p_for_contact = Person.objects.create()
+        create_test_person(managed_by=u_missing)
+        p_for_contact = create_test_person()
         Contact.objects.create(person=p_for_contact, managed_by=u_missing, full_name="担当先1")
         Contact.objects.create(person=p_for_contact, managed_by=u_missing, full_name="担当先2")
 

@@ -25,6 +25,12 @@ class Person(models.Model):
         ARCHIVED = "archived", _("アーカイブ")
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    person_list = models.ForeignKey(
+        "PersonList",
+        on_delete=models.PROTECT,
+        related_name="persons",
+        verbose_name="パーソンリスト",
+    )
     primary_contact = models.ForeignKey(
         "contacts.Contact",
         on_delete=models.SET_NULL,

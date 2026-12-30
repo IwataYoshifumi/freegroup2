@@ -15,6 +15,7 @@ from accounts.models import Role
 from contacts.models import Contact
 from persons.models import Person
 from tags.models import Tag, TagAssignment, TagCategory
+from permissions.test_helpers import create_test_person
 
 
 User = get_user_model()
@@ -50,7 +51,7 @@ class BulkTaggingViewTests(TestCase):
         )
 
     def _make_active_person(self, full_name):
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, full_name=full_name
         )
@@ -655,7 +656,7 @@ class TagBulkAssignViewTests(TestCase):
         self.user.user_permissions.add(assign_perm)
         self.client.login(username="tag_user", password="password")
 
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.cat = TagCategory.objects.create(name="カテゴリ1", sort_order=1)
         self.tag1 = Tag.objects.create(name="タグ1", category=self.cat, created_by=self.user)
         self.tag2 = Tag.objects.create(name="タグ2", category=self.cat, created_by=self.user)

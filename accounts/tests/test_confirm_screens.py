@@ -12,6 +12,7 @@ from django.urls import reverse
 
 from accounts.models import Role
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -31,7 +32,7 @@ class LinkUserPersonConfirmTermsTests(TestCase):
         # primary_contact 未設定・linked_user なしの素の Person。
         # 宿題F メール一致ガードにより、primary_contact 無し（＝メール空）は本人フローで
         # 「不一致」扱いとなり、未紐付けでも link ボタンではなく不一致メッセージが出る分岐を踏む。
-        self.person = Person.objects.create()
+        self.person = create_test_person()
 
     def _url(self):
         return reverse(

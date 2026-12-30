@@ -14,6 +14,7 @@ from accounts.models import Role
 from accounts.services import apply_role
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -78,7 +79,7 @@ class UserListSearchTests(TestCase):
         self.assertNotIn(self.alice.id, ids)
 
     def test_search_by_person_name(self):
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, full_name="Carol Nakamura"
         )
@@ -196,7 +197,7 @@ class UserListPersonNameDisplayTests(TestCase):
         self.client.force_login(self.operator)
         self.url = reverse("accounts:user_list")
 
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,

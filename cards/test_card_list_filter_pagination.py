@@ -13,6 +13,7 @@ from cards.models import BusinessCard, OriginalImage
 from cards.views import CardListView
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -121,7 +122,7 @@ class CardListSortTests(TestCase):
                 ocr_status=BusinessCard.OcrStatus.DONE,
                 ocr_result=BusinessCard.OcrResult.BUSINESS_CARD,
             )
-            person = Person.objects.create()
+            person = create_test_person()
             contact = Contact.objects.create(
                 person=person, status=Contact.Status.PRIMARY, business_card=bc,
                 full_name=name, phonetic_name=name, organization=org, title=name,

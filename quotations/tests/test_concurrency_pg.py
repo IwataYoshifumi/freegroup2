@@ -53,6 +53,7 @@ from quotations.services import (
     revise_quotation,
     send_invoice_email,
 )
+from permissions.test_helpers import create_test_deal
 
 User = get_user_model()
 
@@ -861,7 +862,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         self.user.user_permissions.add(change_deal_perm)
         self.user = User.objects.get(pk=self.user.pk)
 
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="並行アーカイブ案件",
             company=self.company,
             owner=self.user,

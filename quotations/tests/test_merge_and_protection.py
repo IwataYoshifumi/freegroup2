@@ -38,12 +38,13 @@ from quotations.services import (
     revise_quotation,
     update_quotation_header,
 )
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
 
 def _make_person_with_primary(full_name: str, *, company=None, created_by=None):
-    person = Person.objects.create()
+    person = create_test_person()
     contact = Contact.objects.create(
         person=person,
         status=Contact.Status.PRIMARY,
@@ -446,7 +447,7 @@ class ProtectedDeletionTests(TestCase):
         cls.person, _ = _make_person_with_primary(
             "削除禁止テスト人", company=cls.company, created_by=cls.superuser
         )
-        cls.deal = Deal.objects.create(
+        cls.deal = create_test_deal(
             name="削除禁止テスト案件",
             company=cls.company,
             owner=cls.superuser,

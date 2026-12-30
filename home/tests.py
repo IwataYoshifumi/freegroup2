@@ -12,6 +12,7 @@ from django.urls import reverse
 from accounts.models import Role
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -23,7 +24,7 @@ class HomeSingleCandidateLinkTests(TestCase):
             username="iwata_home", password="d", email="iwata@example.com", role=viewer_role
         )
         # email 一致・active・未紐づけの Person を 1 件（単一候補）。
-        self.person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.person = create_test_person(status=Person.Status.ACTIVE)
         contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -91,7 +92,7 @@ class HomeNoCandidatePromptTests(TestCase):
             username="home_multi", password="d", email="multi@example.com", role=viewer_role
         )
         for name in ("候補A", "候補B"):
-            person = Person.objects.create(status=Person.Status.ACTIVE)
+            person = create_test_person(status=Person.Status.ACTIVE)
             contact = Contact.objects.create(
                 person=person,
                 status=Contact.Status.PRIMARY,

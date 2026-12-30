@@ -14,6 +14,7 @@ from django.test import TestCase
 from cards.models import BusinessCard, OriginalImage
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -29,7 +30,7 @@ class ContactDeleteRecursionTests(TestCase):
         self.bc = BusinessCard.objects.create(
             original_image=self.original, card_index=0
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             business_card=self.bc,
             person=self.person,

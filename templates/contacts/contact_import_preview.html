@@ -355,11 +355,33 @@
       <input type="hidden" name="action" id="import-action-input" value="confirm">
       {{ back.hidden_fields }}
 
+      {% if import_form %}
+        {% if not import_form.has_editable_person_lists %}
+          <div class="app-alert app-alert--danger" role="alert" style="margin-bottom:16px;">
+            選択可能なパーソンリストがありません。管理者にパーソンリストへの編集権限の付与を依頼してください。
+          </div>
+        {% endif %}
+        <div class="app-form__group" style="margin-bottom:18px; max-width:520px;">
+          <label class="app-form__label" for="{{ import_form.person_list.id_for_label }}">
+            {{ import_form.person_list.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span>
+          </label>
+          {{ import_form.person_list }}
+          {% if import_form.person_list.errors %}<div class="app-form__error">{{ import_form.person_list.errors }}</div>{% endif %}
+          <p class="app-muted" style="margin:6px 0 0; font-size:14px;">このインポートで新規登録されるすべてのパーソンに適用されます。</p>
+        </div>
+      {% endif %}
+
       <div class="app-action-area" style="justify-content:flex-start; gap:12px;">
         {% if preview.success_count > 0 %}
-          <button type="submit" id="btn-confirm-import" class="app-btn app-btn--primary">
-            <i class="bi bi-check-circle" style="margin-right:6px;"></i>インポートを確定して実行
-          </button>
+          {% if not import_form or import_form.has_editable_person_lists %}
+            <button type="submit" id="btn-confirm-import" class="app-btn app-btn--primary">
+              <i class="bi bi-check-circle" style="margin-right:6px;"></i>インポートを確定して実行
+            </button>
+          {% else %}
+            <button type="button" class="app-btn app-btn--primary" style="opacity:0.5; pointer-events:none;" disabled aria-disabled="true">
+              <i class="bi bi-check-circle" style="margin-right:6px;"></i>インポートを確定して実行
+            </button>
+          {% endif %}
         {% else %}
           <button type="button" class="app-btn app-btn--primary" style="opacity:0.5; pointer-events:none;" aria-disabled="true">
             登録見込みデータがありません

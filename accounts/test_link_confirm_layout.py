@@ -14,6 +14,7 @@ from back_navigator.back_navigator import BackNavigator
 
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -61,7 +62,7 @@ class BackLinkLabelTagTests(TestCase):
 
 class LinkConfirmLayoutRenderTests(TestCase):
     def _person_with_email(self, email):
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, email=email, full_name="対象人物"
         )

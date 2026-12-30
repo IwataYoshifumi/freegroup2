@@ -40,6 +40,7 @@ from quotations.services import (
     send_quotation_email,
     unfinalize_invoice,
 )
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -81,7 +82,7 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
 
         cls.tax10 = TaxCategory.objects.get(is_default=True)
         cls.company = Company.objects.create(organization="履歴テスト株式会社")
-        cls.person = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person = create_test_person(status=Person.Status.ACTIVE)
         cls.contact = Contact.objects.create(
             person=cls.person,
             company=cls.company,
@@ -93,7 +94,7 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
         cls.person.primary_contact = cls.contact
         cls.person.save(update_fields=["primary_contact"])
 
-        cls.deal = Deal.objects.create(
+        cls.deal = create_test_deal(
             name="履歴テスト案件",
             company=cls.company,
             owner=cls.sales_user,

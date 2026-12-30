@@ -43,6 +43,7 @@ from quotations.services import (
     register_internal_quotation_order,
     register_web_quotation_order,
 )
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -110,7 +111,7 @@ class QuotationOrderStep4aTests(TestCase):
             organization="株式会社発注顧客",
             address="東京都渋谷区発注1-2-3",
         )
-        cls.person = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person = create_test_person(status=Person.Status.ACTIVE)
         cls.contact = Contact.objects.create(
             person=cls.person,
             company=cls.company,
@@ -121,7 +122,7 @@ class QuotationOrderStep4aTests(TestCase):
         cls.person.primary_contact = cls.contact
         cls.person.save(update_fields=["primary_contact"])
 
-        cls.deal = Deal.objects.create(
+        cls.deal = create_test_deal(
             name="受注連動テスト案件",
             company=cls.company,
             owner=cls.sales_a,
@@ -219,7 +220,7 @@ class QuotationOrderStep4aTests(TestCase):
             )
 
         # 失効＋クローズ済み案件でも、編集権限があれば警告付きで開いて登録できる（§8.3）
-        expired_deal = Deal.objects.create(
+        expired_deal = create_test_deal(
             name="失注済みテスト案件",
             company=self.company,
             owner=self.sales_a,
@@ -358,7 +359,7 @@ class QuotationOrderStep4aTests(TestCase):
                 order_ip="203.0.113.10",
             )
 
-        archived_deal = Deal.objects.create(
+        archived_deal = create_test_deal(
             name="アーカイブ案件",
             company=self.company,
             owner=self.sales_a,
@@ -460,7 +461,7 @@ class QuotationOrderStep4aTests(TestCase):
         owner_no_email = User.objects.create_user(
             username="owner_no_email", password="pw", email=""
         )
-        deal_no_owner_email = Deal.objects.create(
+        deal_no_owner_email = create_test_deal(
             name="オーナーメール空案件", company=self.company, owner=owner_no_email
         )
         q_fallback_profile = self._create_finalized_quote(
@@ -837,7 +838,7 @@ class QuotationOrderStep4aTests(TestCase):
         self.assertEqual(amt_log.data["new_amount"], "100000")
 
         # 3. オープン案件に紐づく見積を失注・取消にしても、案件ステージは自動変更されず提案バナーも出ない
-        open_deal = Deal.objects.create(
+        open_deal = create_test_deal(
             name="失注非連動オープン案件",
             company=self.company,
             owner=self.sales_a,

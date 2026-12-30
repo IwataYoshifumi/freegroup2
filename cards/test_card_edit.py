@@ -14,6 +14,7 @@ from django.urls import reverse
 from cards.models import BusinessCard, OriginalImage
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -222,7 +223,7 @@ class CardEditViewTests(TestCase):
     def test_mark_others_rejected_when_bc_has_contact(self):
         original = self._original()
         bc = self._bc(original)
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -247,7 +248,7 @@ class CardEditViewTests(TestCase):
     def test_edit_rejected_when_bc_has_contact(self):
         original = self._original()
         bc = self._bc(original)
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -280,7 +281,7 @@ class CardEditViewTests(TestCase):
     def test_detail_hides_edit_button_when_linked(self):
         original = self._original()
         bc = self._bc(original)
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -325,7 +326,7 @@ class CardEditViewTests(TestCase):
     def test_detail_hides_create_contact_button_when_contact_linked(self):
         original = self._original()
         bc = self._bc(original)
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,

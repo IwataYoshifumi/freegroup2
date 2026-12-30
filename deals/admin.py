@@ -20,11 +20,12 @@ class DealPersonInline(admin.TabularInline):
 
 @admin.register(Deal)
 class DealAdmin(admin.ModelAdmin):
-    list_display = ("name", "company", "owner", "stage", "amount", "is_archived")
-    list_filter = ("stage", "is_archived", "deal_type", "lead_source")
+    list_display = ("name", "deal_list", "company", "owner", "stage", "amount", "is_archived")
+    list_filter = ("stage", "is_archived", "deal_type", "lead_source", "deal_list")
     search_fields = ("name",)
     fields = (
         "name",
+        "deal_list",
         "company",
         "owner",
         "created_by",
@@ -49,10 +50,71 @@ class DealAdmin(admin.ModelAdmin):
     )
     inlines = [DealPersonInline]
 
+    def _can_reassign_deal_list(self, request, obj) -> bool:
+        from permissions.services import AccessListService
+
+        user = getattr(request, "user", None)
+        if getattr(user, "is_superuser", False):
+            return True
+        if obj is None:
+            return True
+        if user is None or not user.has_perm("deals.change_deallist"):
+            return False
+        if obj.deal_list_id is None:
+            return False
+        admin_acl_ids = AccessListService.administrable_access_list_ids(user)
+        return obj.deal_list.access_list_id in admin_acl_ids
+
     def get_readonly_fields(self, request, obj=None):
         if obj is None:
             return []
-        return ["owner", "is_archived"]
+        readonly = ["owner", "is_archived"]
+        if not self._can_reassign_deal_list(request, obj):
+            readonly.append("deal_list")
+        return readonly
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "deal_list":
+            from permissions.services import AccessListService
+
+            user = getattr(request, "user", None)
+            editable_ids = AccessListService.editable_deal_list_ids(user)
+            kwargs["queryset"] = DealList.objects.filter(
+                pk__in=editable_ids, is_disabled=False
+            ).order_by("name")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def save_model(self, request, obj, form, change):
+        from permissions.services import AccessListService
+
+        editable_ids = set(AccessListService.editable_deal_list_ids(request.user))
+        if change:
+            old_dl_id = (
+                Deal.objects.filter(pk=obj.pk)
+                .values_list("deal_list_id", flat=True)
+                .first()
+            )
+            if old_dl_id is not None and old_dl_id != obj.deal_list_id:
+                old_dl = DealList.objects.filter(pk=old_dl_id).first()
+                if not getattr(request.user, "is_superuser", False):
+                    admin_acl_ids = AccessListService.administrable_access_list_ids(
+                        request.user
+                    )
+                    if (
+                        not request.user.has_perm("deals.change_deallist")
+                        or old_dl is None
+                        or old_dl.access_list_id not in admin_acl_ids
+                    ):
+                        raise PermissionDenied("元の案件リストを変更する権限がありません。")
+                    if obj.deal_list_id not in editable_ids:
+                        raise PermissionDenied(
+                            "選択した案件リストへの編集権限がありません。"
+                        )
+        elif not getattr(request.user, "is_superuser", False):
+            if obj.deal_list_id not in editable_ids:
+                raise PermissionDenied("選択した案件リストへの編集権限がありません。")
+
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(DealPerson)

@@ -243,6 +243,94 @@ class AccessListService:
         )
 
     @classmethod
+    def accessible_deal_list_ids(cls, user):
+        """閲覧可能な DealList の ID 集合（values_list QuerySet、無効含む、スーパーユーザー全件・§6.2）。"""
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+
+        DealList = LIST_SPEC_BY_KEY["deal_list"].get_model()
+        if (
+            user is None
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+        ):
+            return DealList.objects.none().values_list("id", flat=True)
+        if getattr(user, "is_superuser", False):
+            return DealList.objects.values_list("id", flat=True)
+        return (
+            DealList.objects.filter(access_list__user_roles__user_id=user.pk)
+            .distinct()
+            .values_list("id", flat=True)
+        )
+
+    @classmethod
+    def accessible_person_list_ids(cls, user):
+        """閲覧可能な PersonList の ID 集合（values_list QuerySet、無効含む、スーパーユーザー全件・§6.2）。"""
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+
+        PersonList = LIST_SPEC_BY_KEY["person_list"].get_model()
+        if (
+            user is None
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+        ):
+            return PersonList.objects.none().values_list("id", flat=True)
+        if getattr(user, "is_superuser", False):
+            return PersonList.objects.values_list("id", flat=True)
+        return (
+            PersonList.objects.filter(access_list__user_roles__user_id=user.pk)
+            .distinct()
+            .values_list("id", flat=True)
+        )
+
+    @classmethod
+    def editable_deal_list_ids(cls, user):
+        """新規 Deal 作成等で選択可能な編集者以上の有効な DealList ID 集合（§4.5 / §6.2）。"""
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+
+        DealList = LIST_SPEC_BY_KEY["deal_list"].get_model()
+        active = DealList.objects.filter(is_disabled=False)
+        if (
+            user is None
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+        ):
+            return DealList.objects.none().values_list("id", flat=True)
+        if getattr(user, "is_superuser", False):
+            return active.values_list("id", flat=True)
+        return (
+            active.filter(
+                access_list__user_roles__user_id=user.pk,
+                access_list__user_roles__role__in=[AclRole.EDITOR, AclRole.ADMIN],
+            )
+            .distinct()
+            .values_list("id", flat=True)
+        )
+
+    @classmethod
+    def editable_person_list_ids(cls, user):
+        """新規 Person 作成・画像アップロード・CSV インポートで選択可能な編集者以上の有効な PersonList ID 集合（§4.6 / §6.2）。"""
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+
+        PersonList = LIST_SPEC_BY_KEY["person_list"].get_model()
+        active = PersonList.objects.filter(is_disabled=False)
+        if (
+            user is None
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+        ):
+            return PersonList.objects.none().values_list("id", flat=True)
+        if getattr(user, "is_superuser", False):
+            return active.values_list("id", flat=True)
+        return (
+            active.filter(
+                access_list__user_roles__user_id=user.pk,
+                access_list__user_roles__role__in=[AclRole.EDITOR, AclRole.ADMIN],
+            )
+            .distinct()
+            .values_list("id", flat=True)
+        )
+
+    @classmethod
     def can_use_access_list_menu(cls, user) -> bool:
         """ACL 管理メニュー・一覧画面に入場可能か判定する。"""
         if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):

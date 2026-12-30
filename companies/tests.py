@@ -15,6 +15,7 @@ from companies.models import Company, CompanyDuplicateCandidate
 from companies.services import link_contact_to_company
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -192,7 +193,7 @@ class CompanyServiceTests(TestCase):
             domain="test-shoji.example.com",
             phone="03-1234-5678",
         )
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             full_name="山田太郎",
@@ -210,7 +211,7 @@ class CompanyServiceTests(TestCase):
         from contacts.models import Contact
         from persons.models import Person
 
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             full_name="佐藤花子",
@@ -251,7 +252,7 @@ class CompanyServiceTests(TestCase):
         candidate = register_company_candidate(comp_a, comp_b)
         mark_as_different_company(candidate.id, self.user)
 
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             full_name="鈴木一郎",
@@ -294,9 +295,9 @@ class CompanyServiceTests(TestCase):
             company_a=target1, company_b=other, score=100, rank=CompanyDuplicateCandidate.Rank.POSSIBLE_MID
         )
 
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(person=person, full_name="担当者", company=target1)
-        deal = Deal.objects.create(name="案件1", company=target2, owner=self.user)
+        deal = create_test_deal(name="案件1", company=target2, owner=self.user)
         from deals.models import DealPerson, PersonRole
         DealPerson.objects.create(
             deal=deal,
@@ -341,7 +342,7 @@ class CompanyServiceTests(TestCase):
         from persons.models import Person
 
         comp = Company.objects.create(organization="孤児候補商事")
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(person=person, full_name="連絡先", company=comp)
 
         # Contact があるときはアーカイブされない
@@ -414,7 +415,7 @@ class CompanyViewTests(TestCase):
         """会社詳細画面の関連案件テーブルで is_primary=True の相手方主担当が表示されること。"""
         from deals.models import Deal, DealPerson, PersonRole
 
-        p_primary = Person.objects.create()
+        p_primary = create_test_person()
         c_primary = Contact.objects.create(
             person=p_primary,
             company=self.company,
@@ -425,7 +426,7 @@ class CompanyViewTests(TestCase):
         p_primary.primary_contact = c_primary
         p_primary.save(update_fields=["primary_contact"])
 
-        p_other = Person.objects.create()
+        p_other = create_test_person()
         c_other = Contact.objects.create(
             person=p_other,
             company=self.company,
@@ -436,7 +437,7 @@ class CompanyViewTests(TestCase):
         p_other.primary_contact = c_other
         p_other.save(update_fields=["primary_contact"])
 
-        deal = Deal.objects.create(name="会社詳細主担当表示案件", company=self.company, owner=self.user)
+        deal = create_test_deal(name="会社詳細主担当表示案件", company=self.company, owner=self.user)
         DealPerson.objects.create(
             deal=deal,
             person=p_other,
@@ -886,7 +887,7 @@ class LinkCompaniesCommandTests(TestCase):
     """link_companies 管理コマンドの検証（仕様書 §6.5.4）。"""
 
     def setUp(self):
-        self.person = Person.objects.create()
+        self.person = create_test_person()
 
     def test_link_companies_unlinked_contact_creates_and_links_company(self):
         contact = Contact.objects.create(
@@ -1083,14 +1084,14 @@ class CompanyDetailActionButtonsTests(TestCase):
         from contacts.models import Contact
         from persons.models import Person
 
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             company=self.company,
             last_name="佐藤",
             first_name="花子",
         )
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="テスト関連案件",
             company=self.company,
             owner=self.user,
@@ -1143,7 +1144,7 @@ class CompanyDetailActivityTitleTests(TestCase):
         """会社詳細の活動履歴テーブルにタイトルが表示され、リンクが含まれていること。"""
         from deals.models import Deal
         # deal に紐づけ、または company の活動として表示
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="会社紐づけ案件",
             company=self.company,
             owner=self.user,
@@ -1166,9 +1167,9 @@ class CompanyDetailContactPhoneTests(TestCase):
         self.user = User.objects.create_user(username="comp_phone_user", password="password", role=viewer_role)
         self.client.login(username="comp_phone_user", password="password")
         self.company = Company.objects.create(organization="電話番号テスト会社")
-        self.person1 = Person.objects.create()
-        self.person2 = Person.objects.create()
-        self.person3 = Person.objects.create()
+        self.person1 = create_test_person()
+        self.person2 = create_test_person()
+        self.person3 = create_test_person()
 
     def test_company_detail_displays_contact_org_phone_formatted(self):
         """所属コンタクトの org_phone が国内形式ハイフン付きで表示されること。"""

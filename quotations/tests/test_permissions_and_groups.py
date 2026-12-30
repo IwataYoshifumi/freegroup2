@@ -38,6 +38,7 @@ from quotations.services import (
     create_quotation,
     finalize_quotation,
 )
+from permissions.test_helpers import create_test_deal
 
 User = get_user_model()
 
@@ -70,7 +71,7 @@ class QuotationGroupsAndPermissionsTests(TestCase):
         cls.superuser = User.objects.create_superuser(username="su_perm", password="pw")
 
         cls.company = Company.objects.create(organization="株式会社権限テスト")
-        cls.deal_a = Deal.objects.create(
+        cls.deal_a = create_test_deal(
             name="Aの案件",
             company=cls.company,
             owner=cls.sales_a,

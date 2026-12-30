@@ -17,6 +17,7 @@ from attachments.admin import AttachmentAdmin
 from attachments.models import Attachment
 from deals.models import Deal, DealPerson, DealUser, PersonRole, UserRole
 from persons.models import Person
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -30,8 +31,8 @@ class AttachmentModelConstraintTests(TestCase):
         self.settings_override.enable()
 
         self.user = User.objects.create_user(username="testuser", password="password")
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(
+        self.person = create_test_person()
+        self.deal = create_test_deal(
             name="Test Deal",
             owner=self.user,
         )
@@ -117,8 +118,8 @@ class AttachmentDeletionSignalTests(TransactionTestCase):
         self.settings_override.enable()
 
         self.user = User.objects.create_user(username="testuser_sig", password="password")
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(
+        self.person = create_test_person()
+        self.deal = create_test_deal(
             name="Test Deal Signal",
             owner=self.user,
         )
@@ -244,8 +245,8 @@ class AttachmentServiceTests(TransactionTestCase):
         edit_all_deals_perm = Permission.objects.get(codename="edit_all_deals")
         self.privileged_user.user_permissions.add(edit_all_deals_perm)
 
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="添付ファイルテスト案件", owner=self.owner)
+        self.person = create_test_person()
+        self.deal = create_test_deal(name="添付ファイルテスト案件", owner=self.owner)
         DealPerson.objects.create(
             deal=self.deal,
             person=self.person,
@@ -331,8 +332,8 @@ class AttachmentViewTests(TestCase):
                 Permission.objects.get(codename="add_deal"),
             )
 
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="ViewTest案件", owner=self.owner)
+        self.person = create_test_person()
+        self.deal = create_test_deal(name="ViewTest案件", owner=self.owner)
         DealPerson.objects.create(
             deal=self.deal,
             person=self.person,

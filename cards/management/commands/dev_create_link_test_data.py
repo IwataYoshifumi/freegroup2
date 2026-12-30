@@ -103,10 +103,16 @@ def _create_link_persons(
     additional_roles > 0 のときは primary に加えて別肩書（status=active）を付与する。
     ContactFieldConfidence は作成しない。
     """
+    from permissions.list_services import resolve_default_person_list
+
+    default_pl = resolve_default_person_list()
     created: list[Person] = []
     for i in range(1, count + 1):
         label = f"{prefix}{i:02d}"
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = Person.objects.create(
+            status=Person.Status.ACTIVE,
+            person_list=default_pl,
+        )
         contact = Contact.objects.create(
             business_card=None,
             person=person,

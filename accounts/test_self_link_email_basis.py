@@ -22,6 +22,7 @@ from accounts.services import (
 )
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -29,7 +30,7 @@ User = get_user_model()
 class SelfLinkEmailBasisTests(TestCase):
     def _make_person(self, contacts, primary_idx=None, status=Person.Status.ACTIVE):
         """contacts: [(Contact.Status, email), ...] の Person を作る。primary_idx で primary_contact を設定。"""
-        person = Person.objects.create(status=status)
+        person = create_test_person(status=status)
         objs = []
         for cstatus, email in contacts:
             objs.append(
