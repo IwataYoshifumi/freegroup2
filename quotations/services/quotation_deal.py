@@ -16,6 +16,7 @@ from quotations.permissions import (
     can_edit_quotation,
     can_finalize_quotation,
     is_document_admin,
+    resolve_quotation_list_on_detach_deal,
 )
 from quotations.services.calculation import calc_cost_amount
 
@@ -69,9 +70,13 @@ class QuotationDealLinkResult:
 
 
 def reassign_quotation_deal(
-    quotation_or_id, user, *, new_deal: Deal | None = None
+    quotation_or_id,
+    user,
+    *,
+    new_deal: Deal | None = None,
+    quotation_list=None,
 ) -> Quotation:
-    """下書きの見積書の案件を付け替える、または案件なし（new_deal=None）にする（§6.7 / §14-32）。
+    """下書きの見積書の案件を付け替える、または案件なし（new_deal=None）にする（§6.7 / §14-32 / §4.12.4）。
 
     見積書．会社および相手先担当者は変更しない。
     """
@@ -98,12 +103,19 @@ def reassign_quotation_deal(
                 raise PermissionDenied("付け替え先の案件を編集する権限がありません。")
             if new_deal.is_archived:
                 raise ValidationError("アーカイブ済みの案件には付け替えられません。")
+            update_fields = ["deal", "updated_by", "updated_at"]
+        else:
+            eff_ql = resolve_quotation_list_on_detach_deal(
+                user, quotation, quotation_list
+            )
+            quotation.quotation_list = eff_ql
+            update_fields = ["deal", "quotation_list", "updated_by", "updated_at"]
 
         old_deal_id = quotation.deal_id
 
         quotation.deal = new_deal
         quotation.updated_by = user
-        quotation.save(update_fields=["deal", "updated_by", "updated_at"])
+        quotation.save(update_fields=update_fields)
 
         action_name = (
             "quotation_deal_unlinked" if new_deal is None else "quotation_deal_reassigned"
@@ -116,6 +128,11 @@ def reassign_quotation_deal(
             data={
                 "from_deal_id": str(old_deal_id),
                 "to_deal_id": str(new_deal.id) if new_deal is not None else None,
+                "quotation_list_id": (
+                    str(quotation.quotation_list_id)
+                    if quotation.quotation_list_id is not None
+                    else None
+                ),
             },
         )
         return quotation

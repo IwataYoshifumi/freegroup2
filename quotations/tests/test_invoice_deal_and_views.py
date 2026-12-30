@@ -44,7 +44,12 @@ from quotations.services import (
     reassign_invoice_deal,
     register_internal_quotation_order,
 )
-from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_test_deal,
+    create_test_person,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
@@ -146,6 +151,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             self.sales_a,
             title="案件なし請求書",
             company=self.company,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             due_on=date(2027, 1, 31),
         )
         self.assertTrue(can_view_invoice(self.sales_a, inv_no_deal))
@@ -195,7 +201,12 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             reassign_invoice_deal(inv, self.sales_a, new_deal=self.deal_archived)
 
         # 案件なしにする
-        inv = reassign_invoice_deal(inv, self.sales_a, new_deal=None)
+        inv = reassign_invoice_deal(
+            inv,
+            self.sales_a,
+            new_deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
+        )
         self.assertIsNone(inv.deal)
 
         # 確定後でも紐づけ可（受注・失注済み案件なら警告フラグ）
@@ -416,6 +427,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             self.sales_a,
             title="権限制御テスト",
             company=self.company,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             due_on=date(2027, 1, 31),
         )
         # 閲覧者に案件を見られるようにする代わりに請求の編集権限なし確認（sales_bに閲覧権限だけ、またはviewerを追加）
@@ -664,6 +676,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         inv_with_bank = create_invoice(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=self.company,
             bank_accounts=[self.bank],
             title="口座あり請求",

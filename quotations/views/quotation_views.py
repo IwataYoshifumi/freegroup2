@@ -113,6 +113,7 @@ def _new_wizard_state() -> dict:
         "deal_id": "",
         "locked_from_deal": False,
         "content_saved": False,
+        "quotation_list": "",
         "title": "",
         "issued_on": "",
         "valid_until": "",
@@ -171,6 +172,7 @@ class _QuotationObjectMixin(LoginRequiredMixin):
             Quotation.objects.select_related(
                 "deal",
                 "deal__owner",
+                "quotation_list",
                 "revised_from",
                 "company",
                 "person__primary_contact",
@@ -747,6 +749,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
         if not state.get("content_saved"):
             return {}
         return {
+            "quotation_list": state.get("quotation_list") or None,
             "title": state.get("title", ""),
             "issued_on": parse_date(state.get("issued_on", "")) or state.get("issued_on", ""),
             "valid_until": parse_date(state.get("valid_until", "")) or None,
@@ -760,6 +763,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
     def _save_post_to_state(self, state: dict, post_data) -> dict:
         state["content_saved"] = True
         for key in (
+            "quotation_list",
             "title",
             "issued_on",
             "valid_until",
@@ -798,7 +802,11 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
             messages.warning(request, "先にステップ 1 で宛先（会社または担当者）を選択してください。")
             return redirect(reverse("quotations:quotation_create"))
 
-        form = QuotationWizardContentForm(initial=self._build_initial_from_state(state))
+        form = QuotationWizardContentForm(
+            initial=self._build_initial_from_state(state),
+            user=request.user,
+            deal=deal,
+        )
         skip_deal_step = bool(state.get("locked_from_deal") and deal is not None)
         return render(
             request,
@@ -833,7 +841,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
                 back_target = reverse("quotations:quotation_create_step2")
             return redirect(back.append_url(back_target) if back.back_exist else back_target)
 
-        form = QuotationWizardContentForm(request.POST)
+        form = QuotationWizardContentForm(request.POST, user=request.user, deal=deal)
         if form.is_valid():
             cd = form.cleaned_data
             try:
@@ -843,6 +851,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
                     company=company,
                     person=person,
                     deal=deal,
+                    quotation_list=cd.get("quotation_list"),
                     issued_on=cd["issued_on"],
                     valid_until=cd["valid_until"],
                     delivery_term=cd["delivery_term"],
@@ -1663,18 +1672,22 @@ class QuotationCopyView(_QuotationObjectMixin, View):
         )
 
     def _render_copy(self, request, quotation: Quotation, form: QuotationCopyForm):
+        back = BackNavigator(request)
         deal_id = form["target_deal"].value()
         selected_deal = (
             Deal.objects.select_related("company").filter(pk=deal_id).first()
             if deal_id
             else None
         )
+        base_copy_url = reverse("quotations:quotation_copy", kwargs={"pk": quotation.pk})
+        next_copy_url = back.append_url(base_copy_url)
+        clear_deal_url = back.append_url(base_copy_url + "?clear=1")
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
             + urlencode(
                 {
-                    "next": reverse("quotations:quotation_copy", kwargs={"pk": quotation.pk}),
+                    "next": next_copy_url,
                     "param": "deal_id",
                 }
             )
@@ -1686,8 +1699,9 @@ class QuotationCopyView(_QuotationObjectMixin, View):
                 "quotation": quotation,
                 "form": form,
                 "selected_deal": selected_deal,
+                "clear_deal_url": clear_deal_url,
                 "search_deal_url": search_deal_url,
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:quotation_list",
             },
         )
@@ -1721,6 +1735,7 @@ class QuotationCopyView(_QuotationObjectMixin, View):
                     quotation,
                     request.user,
                     target_deal=form.cleaned_data["target_deal"],
+                    quotation_list=form.cleaned_data.get("quotation_list"),
                 )
                 messages.success(
                     request, f"同じ内容で見積書「{copied.display_number}」を作成しました。"
@@ -1743,20 +1758,23 @@ class QuotationReassignDealView(_QuotationObjectMixin, View):
     def _render_reassign(
         self, request, quotation: Quotation, form: QuotationReassignDealForm
     ):
+        back = BackNavigator(request)
         deal_id = form["new_deal"].value()
         selected_deal = (
             Deal.objects.select_related("company").filter(pk=deal_id).first()
             if deal_id
             else None
         )
+        base_reassign_url = reverse(
+            "quotations:quotation_reassign_deal", kwargs={"pk": quotation.pk}
+        )
+        clear_deal_url = back.append_url(base_reassign_url)
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
             + urlencode(
                 {
-                    "next": reverse(
-                        "quotations:quotation_reassign_deal", kwargs={"pk": quotation.pk}
-                    ),
+                    "next": clear_deal_url,
                     "param": "deal_id",
                     "require_edit": "1",
                     "exclude": str(quotation.deal_id or ""),
@@ -1770,8 +1788,9 @@ class QuotationReassignDealView(_QuotationObjectMixin, View):
                 "quotation": quotation,
                 "form": form,
                 "selected_deal": selected_deal,
+                "clear_deal_url": clear_deal_url,
                 "search_deal_url": search_deal_url,
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:quotation_list",
             },
         )
@@ -1801,7 +1820,10 @@ class QuotationReassignDealView(_QuotationObjectMixin, View):
             new_deal = form.cleaned_data["new_deal"]
             try:
                 updated = reassign_quotation_deal(
-                    quotation, request.user, new_deal=new_deal
+                    quotation,
+                    request.user,
+                    new_deal=new_deal,
+                    quotation_list=form.cleaned_data.get("quotation_list"),
                 )
                 if new_deal is None:
                     messages.success(

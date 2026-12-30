@@ -34,7 +34,11 @@ from quotations.services import (
     mark_quotation_submitted,
     reassign_quotation_deal,
 )
-from permissions.test_helpers import create_restricted_deal_list, create_test_deal
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_test_deal,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
@@ -102,7 +106,12 @@ class QuotationDealAndActivitiesTests(TestCase):
         self.assertTrue(ActionLog.objects.filter(action="quotation_deal_reassigned").exists())
 
         # 案件なしにする → 活動報告の案件は変更されない
-        q = reassign_quotation_deal(q, self.user_a, new_deal=None)
+        q = reassign_quotation_deal(
+            q,
+            self.user_a,
+            new_deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user_a),
+        )
         act.refresh_from_db()
         self.assertIsNone(q.deal_id)
         self.assertEqual(act.deal_id, self.deal_1.id)
@@ -117,7 +126,12 @@ class QuotationDealAndActivitiesTests(TestCase):
             reassign_quotation_deal(q, self.user_a, new_deal=None)
 
     def test_link_quotation_to_deal_does_not_touch_activities(self):
-        q = create_quotation(self.user_a, title="案件なし見積", company=self.company)
+        q = create_quotation(
+            self.user_a,
+            title="案件なし見積",
+            company=self.company,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user_a),
+        )
         add_quotation_item(
             q, self.user_a, item_type=DocumentItemType.DETAIL, name="x", quantity=Decimal("1"), unit_price=Decimal("1000"), tax_category=self.tax_10
         )
@@ -188,6 +202,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             tax_amount=Decimal("10000"),
             total=Decimal("110000"),
             closed_at=timezone.now(),
+            owner=self.user_a,
             created_by=self.user_a,
         )
         Quotation.objects.create(
@@ -203,6 +218,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             total=Decimal("55000"),
             closed_at=timezone.now(),
             is_archived=True,
+            owner=self.user_a,
             created_by=self.user_a,
         )
         Quotation.objects.create(
@@ -214,6 +230,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             currency="JPY",
             status=QuotationStatus.SUBMITTED,
             subtotal=Decimal("30000"),
+            owner=self.user_a,
             created_by=self.user_a,
         )
         Quotation.objects.create(
@@ -225,6 +242,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             currency="JPY",
             status=QuotationStatus.DRAFT,
             subtotal=Decimal("20000"),
+            owner=self.user_a,
             created_by=self.user_a,
         )
         Quotation.objects.create(
@@ -236,6 +254,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             currency="JPY",
             status=QuotationStatus.REVISED,
             subtotal=Decimal("40000"),
+            owner=self.user_a,
             created_by=self.user_a,
         )
         Quotation.objects.create(
@@ -247,6 +266,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             currency="JPY",
             status=QuotationStatus.LOST,
             subtotal=Decimal("77777"),
+            owner=self.user_a,
             created_by=self.user_a,
         )
         Quotation.objects.create(
@@ -258,6 +278,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             currency="JPY",
             status=QuotationStatus.CANCELLED,
             subtotal=Decimal("66666"),
+            owner=self.user_a,
             created_by=self.user_a,
         )
         Quotation.objects.create(
@@ -270,11 +291,13 @@ class QuotationDealAndActivitiesTests(TestCase):
             status=QuotationStatus.WON,
             subtotal=Decimal("500.00"),
             closed_at=timezone.now(),
+            owner=self.user_a,
             created_by=self.user_a,
         )
         # 案件なし見積（除外）
         Quotation.objects.create(
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user_a),
             number="Q-2026-7105",
             company=self.company,
             title="案件なし受注（除外）",
@@ -283,6 +306,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             status=QuotationStatus.WON,
             subtotal=Decimal("88888"),
             closed_at=timezone.now(),
+            owner=self.user_a,
             created_by=self.user_a,
         )
 
@@ -307,6 +331,7 @@ class QuotationDealAndActivitiesTests(TestCase):
             status=QuotationStatus.WON,
             subtotal=Decimal("-500000"),
             closed_at=timezone.now(),
+            owner=self.user_a,
             created_by=self.user_a,
         )
         with self.assertRaises(ValidationError):

@@ -204,6 +204,10 @@
         </dd>
       </div>
       <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
+        <dt class="app-detail-label" style="margin: 0;">アクセス権</dt>
+        <dd class="app-detail-value" style="margin: 0;">{{ invoice.access_right_display }}</dd>
+      </div>
+      <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
         <dt class="app-detail-label" style="margin: 0;">請求日</dt>
         <dd class="app-detail-value" style="margin: 0;">{{ invoice.issued_on|date:"Y-m-d" }}</dd>
       </div>

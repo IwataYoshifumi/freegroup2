@@ -32,7 +32,7 @@ from quotations.models import (
     Quotation,
     QuotationItem,
 )
-from permissions.test_helpers import create_test_deal
+from permissions.test_helpers import create_test_deal, create_test_invoice, create_test_quotation
 
 User = get_user_model()
 
@@ -73,7 +73,7 @@ class QuotationAttachmentsPermissionsTests(TestCase):
         DealUser.objects.create(deal=self.deal, user=self.editor2, can_edit=True)
         DealUser.objects.create(deal=self.deal, user=self.viewer, can_edit=False)
 
-        self.quotation = Quotation.objects.create(
+        self.quotation = create_test_quotation(
             deal=self.deal,
             number="Q-2026-6001",
             company=self.company,
@@ -87,7 +87,7 @@ class QuotationAttachmentsPermissionsTests(TestCase):
             item_type=DocumentItemType.HEADING,
             name="下請け見出し",
         )
-        self.invoice = Invoice.objects.create(
+        self.invoice = create_test_invoice(
             deal=self.deal,
             number="INV-2026-6001",
             company=self.company,

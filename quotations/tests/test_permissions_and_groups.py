@@ -38,7 +38,11 @@ from quotations.services import (
     create_quotation,
     finalize_quotation,
 )
-from permissions.test_helpers import create_restricted_deal_list, create_test_deal
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_test_deal,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
@@ -83,6 +87,7 @@ class QuotationGroupsAndPermissionsTests(TestCase):
 
         cls.tax_10 = TaxCategory.objects.get(is_default=True)
 
+        cls.quotation_list = get_or_create_test_quotation_list(created_by=cls.sales_a)
         cls.q_deal_a = Quotation.objects.create(
             deal=cls.deal_a,
             number="Q-2026-8001",
@@ -90,15 +95,18 @@ class QuotationGroupsAndPermissionsTests(TestCase):
             company=cls.company,
             title="A案件の見積",
             issued_on=date(2026, 12, 13),
+            owner=cls.sales_a,
             created_by=cls.sales_a,
         )
         cls.q_no_deal_a = Quotation.objects.create(
             deal=None,
+            quotation_list=cls.quotation_list,
             number="Q-2026-8002",
             branch_no=1,
             company=cls.company,
             title="A案件なし見積",
             issued_on=date(2026, 12, 13),
+            owner=cls.sales_a,
             created_by=cls.sales_a,
         )
         cls.inv_deal_a = Invoice.objects.create(
@@ -109,16 +117,19 @@ class QuotationGroupsAndPermissionsTests(TestCase):
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
+            owner=cls.sales_a,
             created_by=cls.sales_a,
         )
         cls.inv_no_deal_a = Invoice.objects.create(
             deal=None,
+            quotation_list=cls.quotation_list,
             number="INV-2026-8002",
             company=cls.company,
             title="A案件なし請求",
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
+            owner=cls.sales_a,
             created_by=cls.sales_a,
         )
 

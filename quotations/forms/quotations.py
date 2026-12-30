@@ -14,8 +14,38 @@ from deals.models import Deal, Stage
 from deals.permissions import can_edit_deal, visible_deals_for
 from persons.models import Person
 from quotations.currencies import get_enabled_currency_choices
-from quotations.models import CompanyProfile, OrderChannel, Quotation
-from quotations.permissions import is_document_admin
+from quotations.models import CompanyProfile, OrderChannel, Quotation, QuotationList
+from quotations.permissions import editable_quotation_list_ids, is_document_admin
+
+
+def configure_quotation_list_field(
+    form: forms.Form,
+    *,
+    user,
+    show_field: bool,
+    required: bool,
+    initial_list: QuotationList | None = None,
+) -> None:
+    """フォーム上の quotation_list 欄を有効・編集可能な見積リストに絞り込み、表示/必須設定を行う（§4.12.4）。"""
+    form.show_quotation_list_field = show_field
+    form.has_editable_quotation_lists = True
+    if not show_field:
+        form.fields.pop("quotation_list", None)
+        return
+
+    qs = QuotationList.objects.filter(
+        pk__in=editable_quotation_list_ids(user),
+        is_disabled=False,
+    ).order_by("name")
+    field = form.fields["quotation_list"]
+    field.queryset = qs
+    field.empty_label = "--- 選択してください ---"
+    field.required = required
+    field.error_messages["required"] = "見積リストを選択してください。"
+    form.has_editable_quotation_lists = qs.exists()
+    if not form.is_bound and initial_list is not None:
+        if qs.filter(pk=initial_list.pk).exists():
+            form.initial.setdefault("quotation_list", initial_list.pk)
 
 
 def get_selectable_deals_queryset(
@@ -49,8 +79,14 @@ class _DealWithStageLabelField(forms.ModelChoiceField):
 
 
 class QuotationWizardContentForm(forms.Form):
-    """見積作成ウィザード ステップ 3「内容と確認」フォーム（§6.3 / Step 3a-2）。"""
+    """見積作成ウィザード ステップ 3「内容と確認」フォーム（§6.3 / §4.12.4 / Step 3a-2）。"""
 
+    quotation_list = forms.ModelChoiceField(
+        label="見積リスト",
+        queryset=QuotationList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
     title = forms.CharField(
         label="件名",
         max_length=255,
@@ -93,8 +129,15 @@ class QuotationWizardContentForm(forms.Form):
         widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, deal=None, **kwargs):
         super().__init__(*args, **kwargs)
+        configure_quotation_list_field(
+            self,
+            user=user,
+            show_field=(deal is None),
+            required=(deal is None),
+            initial_list=None,
+        )
         self.fields["currency"].choices = get_enabled_currency_choices()
         if not self.is_bound:
             profile = CompanyProfile.load()
@@ -254,7 +297,7 @@ class QuotationLoseForm(forms.Form):
 
 
 class QuotationCopyForm(forms.Form):
-    """別の案件（または案件なし）へ同じ内容で見積書を作成するフォーム（§6.7 / 検索画面選択対応）。"""
+    """別の案件（または案件なし）へ同じ内容で見積書を作成するフォーム（§6.7 / §4.12.4 / 検索画面選択対応）。"""
 
     target_deal = forms.ModelChoiceField(
         label="作成先の案件",
@@ -262,17 +305,49 @@ class QuotationCopyForm(forms.Form):
         required=False,
         widget=forms.HiddenInput,
     )
+    quotation_list = forms.ModelChoiceField(
+        label="見積リスト",
+        queryset=QuotationList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
 
     def __init__(self, *args, user, quotation: Quotation, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
+        self.quotation = quotation
         qs = get_selectable_deals_queryset(user)
         self.fields["target_deal"].queryset = qs
-        if not self.is_bound and quotation.deal_id and qs.filter(pk=quotation.deal_id).exists():
+        if (
+            not self.is_bound
+            and "target_deal" not in self.initial
+            and quotation.deal_id
+            and qs.filter(pk=quotation.deal_id).exists()
+        ):
             self.initial.setdefault("target_deal", quotation.deal_id)
+
+        if self.is_bound:
+            has_target_deal = bool((self.data.get("target_deal") or "").strip())
+        else:
+            has_target_deal = bool(self.initial.get("target_deal"))
+        configure_quotation_list_field(
+            self,
+            user=user,
+            show_field=not has_target_deal,
+            required=not has_target_deal,
+            initial_list=(quotation.quotation_list if not has_target_deal else None),
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("target_deal") is None and "quotation_list" in self.fields:
+            if cleaned.get("quotation_list") is None:
+                self.add_error("quotation_list", "見積リストを選択してください。")
+        return cleaned
 
 
 class QuotationReassignDealForm(forms.Form):
-    """下書き見積書の案件を付け替え・案件なしにするフォーム（§6.7 / 検索画面選択対応）。"""
+    """下書き見積書の案件を付け替え・案件なしにするフォーム（§6.7 / §4.12.4 / 検索画面選択対応）。"""
 
     new_deal = forms.ModelChoiceField(
         label="新しい案件（未選択で「案件なしにする」）",
@@ -280,14 +355,45 @@ class QuotationReassignDealForm(forms.Form):
         required=False,
         widget=forms.HiddenInput,
     )
+    quotation_list = forms.ModelChoiceField(
+        label="見積リスト",
+        queryset=QuotationList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
 
     def __init__(self, *args, user, quotation: Quotation, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
+        self.quotation = quotation
         self.fields["new_deal"].queryset = get_selectable_deals_queryset(
             user,
             require_edit=True,
             exclude_deal_id=quotation.deal_id,
         )
+        if self.is_bound:
+            has_new_deal = bool((self.data.get("new_deal") or "").strip())
+        else:
+            has_new_deal = bool(self.initial.get("new_deal"))
+        needs_ql = (not has_new_deal) and (quotation.quotation_list_id is None)
+        configure_quotation_list_field(
+            self,
+            user=user,
+            show_field=needs_ql,
+            required=needs_ql,
+            initial_list=None,
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        if (
+            cleaned.get("new_deal") is None
+            and self.quotation.quotation_list_id is None
+            and "quotation_list" in self.fields
+            and cleaned.get("quotation_list") is None
+        ):
+            self.add_error("quotation_list", "見積リストを選択してください。")
+        return cleaned
 
 
 class QuotationLinkDealForm(forms.Form):

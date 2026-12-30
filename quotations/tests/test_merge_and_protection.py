@@ -20,6 +20,12 @@ from duplicates.forms import MergeForm, MergeUndoForm
 from duplicates.models import DuplicateCandidate, PersonMergeLog
 from duplicates.services.merge_executor import Execute_Merge_Only, Execute_Merge_Undo
 from persons.models import Person
+from permissions.test_helpers import (
+    create_test_deal,
+    create_test_invoice,
+    create_test_person,
+    get_or_create_test_quotation_list,
+)
 from quotations.models import (
     DocumentItemType,
     Invoice,
@@ -103,6 +109,9 @@ class QuotationInvoiceMergeTransferTests(TestCase):
         q = create_quotation(
             actor,
             deal=deal,
+            quotation_list=(
+                None if deal is not None else get_or_create_test_quotation_list(created_by=actor)
+            ),
             company=company,
             person=person,
             title=title,
@@ -146,7 +155,7 @@ class QuotationInvoiceMergeTransferTests(TestCase):
         recipient_address: str = "",
         recipient_title: str = "",
     ) -> Invoice:
-        return Invoice.objects.create(
+        return create_test_invoice(
             deal=deal,
             number=number,
             company=company,
@@ -415,7 +424,11 @@ class QuotationInvoiceMergeTransferTests(TestCase):
         self.assertEqual(revised.person, surviving)
         self.assertIsNone(revised.previous_person)
 
-        copied = copy_quotation(q_final, self.user)
+        copied = copy_quotation(
+            q_final,
+            self.user,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user),
+        )
         self.assertEqual(copied.person, surviving)
         self.assertIsNone(copied.previous_person)
 
@@ -461,7 +474,7 @@ class ProtectedDeletionTests(TestCase):
             title="保護対象見積",
             issued_on=date(2026, 12, 13),
         )
-        cls.invoice = Invoice.objects.create(
+        cls.invoice = create_test_invoice(
             deal=cls.deal,
             number="INV-2026-9991",
             company=cls.company,
@@ -470,6 +483,7 @@ class ProtectedDeletionTests(TestCase):
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
+            created_by=cls.superuser,
         )
 
     def test_orm_delete_raises_protected_error_for_company_person_deal(self):

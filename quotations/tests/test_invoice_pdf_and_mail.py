@@ -22,6 +22,7 @@ from companies.models import Company
 from contacts.models import Contact
 from deals.models import Deal, Stage
 from persons.models import Person
+from permissions.test_helpers import get_or_create_test_quotation_list
 from quotations.models import (
     BankAccount,
     BankAccountType,
@@ -185,6 +186,11 @@ class _InvoiceStep6bMixin:
             company=self.company,
             person=self.person,
             deal=deal,
+            quotation_list=(
+                None
+                if deal is not None
+                else get_or_create_test_quotation_list(created_by=self.admin_user)
+            ),
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 10),
             due_on=date(2027, 1, 31),
@@ -793,6 +799,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             company=self.company,
             person=self.person,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.admin_user),
             issued_on=date(2026, 12, 15),
             transaction_on=date(2026, 12, 15),
             due_on=date(2027, 1, 31),

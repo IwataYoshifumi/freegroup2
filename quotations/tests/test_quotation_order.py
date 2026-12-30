@@ -173,11 +173,18 @@ class QuotationOrderStep4aTests(TestCase):
         creator=None,
         submitted=False,
     ):
+        from permissions.test_helpers import get_or_create_test_quotation_list
+
         actor = creator or self.sales_a
         issued_on = min(date(2026, 12, 13), valid_until) if valid_until else date(2026, 12, 13)
         q = create_quotation(
             actor,
             deal=deal,
+            quotation_list=(
+                None
+                if deal is not None
+                else get_or_create_test_quotation_list(created_by=actor)
+            ),
             company=self.company,
             person=self.person,
             title=title,

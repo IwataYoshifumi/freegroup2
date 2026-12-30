@@ -16,6 +16,7 @@ from quotations.permissions import (
     can_edit_invoice,
     can_finalize_invoice,
     is_document_admin,
+    resolve_quotation_list_on_detach_deal,
 )
 from quotations.services.quotation_deal import (
     DealCurrencyTotal,
@@ -100,9 +101,13 @@ def build_deal_invoice_comparison(deal: Deal | None) -> list[DealInvoiceComparis
 
 
 def reassign_invoice_deal(
-    invoice_or_id, user, *, new_deal: Deal | None = None
+    invoice_or_id,
+    user,
+    *,
+    new_deal: Deal | None = None,
+    quotation_list=None,
 ) -> Invoice:
-    """下書きの請求書の案件を付け替える、または案件なし（new_deal=None）にする（§10.5 / §14-32）。
+    """下書きの請求書の案件を付け替える、または案件なし（new_deal=None）にする（§10.5 / §14-32 / §4.12.4）。
 
     請求書．会社および請求先担当者は変更しない。
     """
@@ -127,11 +132,18 @@ def reassign_invoice_deal(
                 raise PermissionDenied("付け替え先の案件を編集する権限がありません。")
             if new_deal.is_archived:
                 raise ValidationError("アーカイブ済みの案件には付け替えられません。")
+            update_fields = ["deal", "updated_by", "updated_at"]
+        else:
+            eff_ql = resolve_quotation_list_on_detach_deal(
+                user, invoice, quotation_list
+            )
+            invoice.quotation_list = eff_ql
+            update_fields = ["deal", "quotation_list", "updated_by", "updated_at"]
 
         old_deal_id = invoice.deal_id
         invoice.deal = new_deal
         invoice.updated_by = user
-        invoice.save(update_fields=["deal", "updated_by", "updated_at"])
+        invoice.save(update_fields=update_fields)
 
         action_name = (
             "invoice_deal_unlinked" if new_deal is None else "invoice_deal_reassigned"
@@ -144,6 +156,11 @@ def reassign_invoice_deal(
             data={
                 "from_deal_id": str(old_deal_id),
                 "to_deal_id": str(new_deal.id) if new_deal is not None else None,
+                "quotation_list_id": (
+                    str(invoice.quotation_list_id)
+                    if invoice.quotation_list_id is not None
+                    else None
+                ),
             },
         )
         return invoice

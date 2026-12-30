@@ -273,6 +273,7 @@ class AclStage32aVisibilityTests(TestCase):
             company=self.company,
             title="B案件見積",
             issued_on=date(2026, 12, 1),
+            owner=self.legacy_all_user,
             created_by=self.legacy_all_user,
         )
         self.assertFalse(can_edit_quotation(self.legacy_all_user, q_b))
@@ -430,6 +431,7 @@ class AclStage32aVisibilityTests(TestCase):
             person=self.person_b,
             title="保持テスト見積",
             issued_on=date(2026, 12, 1),
+            owner=self.owner_a,
             created_by=self.owner_a,
         )
         q_form = QuotationHeaderForm(quotation=q_secret_p, user=self.owner_a)
@@ -444,6 +446,7 @@ class AclStage32aVisibilityTests(TestCase):
             title="保持テスト請求",
             issued_on=date(2026, 12, 1),
             transaction_on=date(2026, 12, 1),
+            owner=self.owner_a,
             created_by=self.owner_a,
         )
         inv_form = InvoiceHeaderForm(invoice=inv_secret_p, user=self.owner_a)

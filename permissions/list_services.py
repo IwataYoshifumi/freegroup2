@@ -324,6 +324,7 @@ def get_entity_list_delete_block_reason(spec: AccessScopedListSpec, obj) -> str:
     if obj.is_default:
         return "デフォルトのリストは削除できません。"
     model_cls = spec.get_model()
+    ref_parts: list[str] = []
     for rel in model_cls._meta.related_objects:
         if not rel.one_to_many:
             continue
@@ -333,9 +334,10 @@ def get_entity_list_delete_block_reason(spec: AccessScopedListSpec, obj) -> str:
             count = rel_model._default_manager.filter(**{f"{field_name}_id": obj.pk}).count()
             if count > 0:
                 verbose = getattr(rel_model._meta, "verbose_name", rel_model.__name__)
-                return (
-                    f"この{spec.kind_label}は {count} 件の{verbose}から使用されているため、削除できません。"
-                )
+                ref_parts.append(f"{count} 件の{verbose}")
+    if ref_parts:
+        joined = "、".join(ref_parts)
+        return f"この{spec.kind_label}は {joined}から使用されているため、削除できません。"
     return ""
 
 

@@ -16,7 +16,12 @@ from deals.models import Deal, DealPerson, DealUser, PersonRole, Stage
 from persons.models import Person
 from quotations.models import Quotation
 from quotations.services import create_quotation
-from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_test_deal,
+    create_test_person,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
@@ -459,6 +464,7 @@ class QuotationWizardAndSearchTests(TestCase):
         q_no_deal = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=self.comp_a,
             title="詳細連携テスト見積（案件なし）",
         )

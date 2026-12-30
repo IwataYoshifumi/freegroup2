@@ -4,12 +4,87 @@
 帳票の状態（下書き・確定など）は見ない（§13.1 / v0.6.10）。
 """
 
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q
 
 from deals.permissions import can_edit_deal, can_view_deal, visible_deals_for
-from quotations.models import Invoice, Quotation
+from permissions.models import AclRole
+from quotations.models import Invoice, Quotation, QuotationList
 
 DOCUMENT_ADMIN_GROUP_NAME = "document_admin"
+
+
+def accessible_quotation_list_ids(user):
+    """閲覧可能な QuotationList の ID 集合（values_list QuerySet、無効含む、スーパーユーザー全件・§4.12.5 / §6.2）。"""
+    if (
+        user is None
+        or not getattr(user, "is_authenticated", False)
+        or not getattr(user, "is_active", False)
+    ):
+        return QuotationList.objects.none().values_list("id", flat=True)
+    if getattr(user, "is_superuser", False):
+        return QuotationList.objects.values_list("id", flat=True)
+    return (
+        QuotationList.objects.filter(access_list__user_roles__user_id=user.pk)
+        .distinct()
+        .values_list("id", flat=True)
+    )
+
+
+def editable_quotation_list_ids(user):
+    """編集者以上の有効な QuotationList の ID 集合（無効除外、スーパーユーザーは有効全件・§4.10 / §4.12.5 / §6.2）。"""
+    active = QuotationList.objects.filter(is_disabled=False)
+    if (
+        user is None
+        or not getattr(user, "is_authenticated", False)
+        or not getattr(user, "is_active", False)
+    ):
+        return QuotationList.objects.none().values_list("id", flat=True)
+    if getattr(user, "is_superuser", False):
+        return active.values_list("id", flat=True)
+    return (
+        active.filter(
+            access_list__user_roles__user_id=user.pk,
+            access_list__user_roles__role__in=[AclRole.EDITOR, AclRole.ADMIN],
+        )
+        .distinct()
+        .values_list("id", flat=True)
+    )
+
+
+def validate_editable_quotation_list(
+    user,
+    quotation_list: QuotationList | None,
+    *,
+    required: bool = False,
+) -> QuotationList | None:
+    """見積リストが有効かつ user に編集権限があることを検証する（§4.12.4 / §4.12.5）。"""
+    if quotation_list is None:
+        if required:
+            raise ValidationError({"quotation_list": "見積リストを選択してください。"})
+        return None
+    if quotation_list.is_disabled:
+        raise ValidationError({"quotation_list": "無効化された見積リストは選択できません。"})
+    if not editable_quotation_list_ids(user).filter(pk=quotation_list.pk).exists():
+        raise PermissionDenied("選択した見積リストに編集権限がありません。")
+    return quotation_list
+
+
+def resolve_quotation_list_on_detach_deal(
+    user,
+    document,
+    quotation_list: QuotationList | None = None,
+) -> QuotationList:
+    """「案件なしにする」時の見積リストを解決・検証する（§4.12.4）。
+
+    すでに個別の見積リストが設定されている帳票は、未指定ならそのまま保ち、
+    案件に連動していた帳票（quotation_list=None）は有効かつ編集可能な見積リストの指定を必須とする。
+    """
+    if quotation_list is not None:
+        return validate_editable_quotation_list(user, quotation_list, required=True)
+    if getattr(document, "quotation_list_id", None) is not None:
+        return document.quotation_list
+    return validate_editable_quotation_list(user, None, required=True)
 
 
 def is_document_admin(user) -> bool:

@@ -183,9 +183,16 @@ class PublicQuotationOrderPageTests(TestCase):
     ) -> Quotation:
         target_company = company if (company is not None or person is not None) else self.company
         target_person = person if (company is not None or person is not None) else self.person
+        from permissions.test_helpers import get_or_create_test_quotation_list
+
         q = create_quotation(
             self.sales_a,
             deal=deal,
+            quotation_list=(
+                None
+                if deal is not None
+                else get_or_create_test_quotation_list(created_by=self.sales_a)
+            ),
             company=target_company,
             person=target_person,
             title=title,

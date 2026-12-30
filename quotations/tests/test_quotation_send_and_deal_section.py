@@ -149,10 +149,17 @@ class QuotationSendAndDealSectionTests(TestCase):
         title="送付テスト見積",
         creator=None,
     ):
+        from permissions.test_helpers import get_or_create_test_quotation_list
+
         actor = creator or self.sales_a
         q = create_quotation(
             actor,
             deal=deal,
+            quotation_list=(
+                None
+                if deal is not None
+                else get_or_create_test_quotation_list(created_by=actor)
+            ),
             company=self.company,
             person=self.person,
             title=title,

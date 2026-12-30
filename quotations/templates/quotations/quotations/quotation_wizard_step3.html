@@ -4,8 +4,8 @@
 {% block title %}{% if skip_deal_step %}見積作成 (2/2) 内容と確認{% else %}見積作成 (3/3) 内容と確認{% endif %} — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="max-width: 840px; margin-left: 0; margin-right: auto; width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 16px;">
+<div style="width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 12px;">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">{% if skip_deal_step %}見積書作成 (2/2) 内容と確認{% else %}見積書作成 (3/3) 内容と確認{% endif %}</h1>
     </div>
@@ -15,24 +15,24 @@
     </div>
   </div>
 
-  <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
-    <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">1. 宛先</span>
-    <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
+  <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:10px 14px; margin-bottom:14px; flex-wrap:wrap;">
+    <span style="color:var(--app-muted, #64748b); font-weight:500;">1. 宛先</span>
+    <i class="bi bi-chevron-right" style="color:#cbd5e1;"></i>
     {% if skip_deal_step %}
-      <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">2. 内容と確認</span>
+      <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px;">2. 内容と確認</span>
     {% else %}
-      <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">2. 案件</span>
-      <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
-      <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">3. 内容と確認</span>
+      <span style="color:var(--app-muted, #64748b); font-weight:500;">2. 案件</span>
+      <i class="bi bi-chevron-right" style="color:#cbd5e1;"></i>
+      <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px;">3. 内容と確認</span>
     {% endif %}
   </div>
 
-  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
-    <h2 style="font-size: 15px; margin: 0 0 10px;">選択内容の確認</h2>
-    <dl style="display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; margin: 0; font-size: 13px;">
-      <dt>宛先会社</dt><dd>{% if company %}{{ company.organization }}{% else %}（未設定）{% endif %}</dd>
-      <dt>相手先担当者</dt><dd>{% if person %}{{ person.display_name }}{% else %}（未設定）{% endif %}</dd>
-      <dt>案件</dt><dd>{% if deal %}{{ deal.name }}（会社: {{ deal.company.organization|default:"未設定" }}）{% else %}案件なし{% endif %}</dd>
+  <section class="app-card" style="padding: 14px 18px; margin-bottom: 12px;">
+    <h2 style="font-size: 16px; margin: 0 0 10px;">選択内容の確認</h2>
+    <dl style="display: grid; grid-template-columns: 185px minmax(0, 1fr); gap: 6px 12px; margin: 0;">
+      <dt class="app-detail-label" style="margin: 0;">宛先会社</dt><dd class="app-detail-value" style="margin: 0;">{% if company %}{{ company.organization }}{% else %}（未設定）{% endif %}</dd>
+      <dt class="app-detail-label" style="margin: 0;">相手先担当者</dt><dd class="app-detail-value" style="margin: 0;">{% if person %}{{ person.display_name }}{% else %}（未設定）{% endif %}</dd>
+      <dt class="app-detail-label" style="margin: 0;">案件</dt><dd class="app-detail-value" style="margin: 0;">{% if deal %}{{ deal.name }}（会社: {{ deal.company.organization|default:"未設定" }}）{% else %}案件なし{% endif %}</dd>
     </dl>
   </section>
 
@@ -42,7 +42,13 @@
     </div>
   {% endif %}
 
-  <section class="app-card" style="padding: 20px;">
+  {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}
+    <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+      選択可能な見積リストがありません。管理者に編集できる見積リストの権限付与を依頼してください。
+    </div>
+  {% endif %}
+
+  <section class="app-card" style="padding: 14px 18px;">
     <form method="post">
       {% csrf_token %}{% hidden_back_field back %}
 
@@ -52,21 +58,25 @@
         </div>
       {% endif %}
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
-        {% for field in form %}
-          <div class="app-field" {% if field.name == 'title' or field.name == 'note' or field.name == 'memo' %}style="grid-column: 1 / -1;"{% endif %}>
-            <label class="app-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {% for field in form %}
+        <div class="app-hform__row{% if field.name == 'note' or field.name == 'memo' %} app-hform__row--top{% endif %}">
+          <label class="app-hform__label" for="{{ field.id_for_label }}">
+            {{ field.label }}{% if field.field.required %} <span style="color: var(--app-color-danger, #ef4444);">*</span>{% endif %}
+          </label>
+          <div class="app-hform__control">
             {{ field }}
             {% if field.errors %}
-              <div class="app-field__error" style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ field.errors }}</div>
+              <div class="app-field__error" style="color: #dc2626; margin-top: 4px;">{{ field.errors }}</div>
             {% endif %}
           </div>
-        {% endfor %}
-      </div>
+        </div>
+      {% endfor %}
 
-      <div style="display: flex; gap: 10px; margin-top: 24px;">
-        <button type="submit" name="wizard_action" value="back" formnovalidate class="app-btn">{% if skip_deal_step %}戻る（1. 宛先へ）{% else %}戻る（2. 案件へ）{% endif %}</button>
-        <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary">この内容で見積書を作成する</button>
+      <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top: 20px;">
+        <div class="app-detail-page__actions-right">
+          <button type="submit" name="wizard_action" value="back" formnovalidate class="app-btn app-btn--secondary">{% if skip_deal_step %}戻る（1. 宛先へ）{% else %}戻る（2. 案件へ）{% endif %}</button>
+          <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary" {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}disabled{% endif %}>この内容で見積書を作成する</button>
+        </div>
       </div>
     </form>
   </section>

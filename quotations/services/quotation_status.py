@@ -32,6 +32,7 @@ from quotations.permissions import (
     can_finalize_quotation,
     can_view_quotation,
     is_document_admin,
+    validate_editable_quotation_list,
 )
 from quotations.services.calculation import calculate_document_totals
 from quotations.services.numbering import issue_document_number
@@ -376,6 +377,8 @@ def create_quotation(
     company: Company | None = None,
     person: Person | None = None,
     deal=None,
+    quotation_list=None,
+    owner=None,
     issued_on: date | None = None,
     valid_until: date | None | object = _UNSET,
     delivery_term: str = "",
@@ -384,13 +387,16 @@ def create_quotation(
     note: str | object = _UNSET,
     memo: str = "",
 ) -> Quotation:
-    """見積書を下書きで新規作成し、番号採番と自社設定初期値反映を行う（§6.3）。"""
+    """見積書を下書きで新規作成し、番号採番と自社設定初期値反映を行う（§6.3 / §4.12.4）。"""
     if not user or not user.is_authenticated or not user.has_perm("quotations.add_quotation"):
         raise PermissionDenied("見積書を作成する権限がありません。")
     if deal is not None and not (is_document_admin(user) or can_view_deal(user, deal)):
         raise PermissionDenied("指定された案件を閲覧する権限がありません。")
     if deal is not None and deal.is_archived:
         raise ValidationError(ARCHIVED_OPERATION_ERROR)
+    eff_quotation_list = validate_editable_quotation_list(
+        user, quotation_list, required=(deal is None)
+    )
     _validate_selected_company_and_person(company=company, person=person)
 
     profile = CompanyProfile.load()
@@ -410,6 +416,7 @@ def create_quotation(
         number = issue_document_number(DocumentType.QUOTATION, target_date=eff_issued_on)
         quotation = Quotation(
             deal=deal,
+            quotation_list=eff_quotation_list,
             number=number,
             branch_no=1,
             company=company,
@@ -429,6 +436,7 @@ def create_quotation(
             tax_rounding=profile.tax_rounding,
             note=profile.quotation_default_note if note is _UNSET else note,
             memo=memo,
+            owner=owner or user,
             created_by=user,
             updated_by=user,
         )
@@ -1031,6 +1039,7 @@ def revise_quotation(source_or_id, user) -> Quotation:
                 with transaction.atomic():
                     candidate = Quotation(
                         deal=source.deal,
+                        quotation_list=source.quotation_list,
                         number=source.number,
                         branch_no=next_branch,
                         revised_from=source,
@@ -1048,6 +1057,7 @@ def revise_quotation(source_or_id, user) -> Quotation:
                         tax_rounding=source.tax_rounding,
                         note=source.note,
                         memo=source.memo,
+                        owner=user,
                         created_by=user,
                         updated_by=user,
                     )
@@ -1091,8 +1101,14 @@ def revise_quotation(source_or_id, user) -> Quotation:
         return new_quotation
 
 
-def copy_quotation(source_or_id, user, *, target_deal=None) -> Quotation:
-    """見積書を別の案件または案件なしへ新しい見積番号でコピーする（§6.7 / §12.4）。"""
+def copy_quotation(
+    source_or_id,
+    user,
+    *,
+    target_deal=None,
+    quotation_list=_UNSET,
+) -> Quotation:
+    """見積書を別の案件または案件なしへ新しい見積番号でコピーする（§6.7 / §12.4 / §4.12.4）。"""
     if not user or not user.is_authenticated or not user.has_perm("quotations.add_quotation"):
         raise PermissionDenied("見積書を作成する権限がありません。")
     if target_deal is not None and not (
@@ -1101,6 +1117,17 @@ def copy_quotation(source_or_id, user, *, target_deal=None) -> Quotation:
         raise PermissionDenied("コピー先の案件を閲覧する権限がありません。")
     if target_deal is not None and target_deal.is_archived:
         raise ValidationError(ARCHIVED_OPERATION_ERROR)
+
+    if target_deal is None:
+        raw_ql = None if quotation_list is _UNSET else quotation_list
+        eff_quotation_list = validate_editable_quotation_list(
+            user, raw_ql, required=True
+        )
+    else:
+        raw_ql = None if quotation_list is _UNSET else quotation_list
+        eff_quotation_list = validate_editable_quotation_list(
+            user, raw_ql, required=False
+        )
 
     src_id = source_or_id.id if isinstance(source_or_id, Quotation) else source_or_id
     profile = CompanyProfile.load()
@@ -1143,6 +1170,7 @@ def copy_quotation(source_or_id, user, *, target_deal=None) -> Quotation:
         number = issue_document_number(DocumentType.QUOTATION, target_date=issued_on)
         copied = Quotation(
             deal=target_deal,
+            quotation_list=eff_quotation_list,
             number=number,
             branch_no=1,
             revised_from=None,
@@ -1160,6 +1188,7 @@ def copy_quotation(source_or_id, user, *, target_deal=None) -> Quotation:
             tax_rounding=profile.tax_rounding,
             note=source.note,
             memo=source.memo,
+            owner=user,
             created_by=user,
             updated_by=user,
         )

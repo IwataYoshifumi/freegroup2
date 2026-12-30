@@ -41,3 +41,24 @@ class QuotationList(BaseAccessScopedList):
                 name="quotations_quotationlist_default_not_disabled",
             ),
         ]
+
+
+def get_document_effective_access_list(document):
+    """帳票の実効 AccessList を返す（見積リスト優先、空なら案件の案件リスト、§4.12.3）。"""
+    if getattr(document, "quotation_list_id", None) is not None:
+        return document.quotation_list.access_list
+    if getattr(document, "deal_id", None) is not None:
+        deal = document.deal
+        if getattr(deal, "deal_list_id", None) is not None:
+            return deal.deal_list.access_list
+    return None
+
+
+def get_document_access_right_display(document) -> str:
+    """帳票詳細の基本情報に出す「アクセス権」表示文字列を返す。"""
+    if getattr(document, "quotation_list_id", None) is not None:
+        return document.quotation_list.name
+    if getattr(document, "deal_id", None) is not None:
+        return "案件に連動"
+    return "-"
+

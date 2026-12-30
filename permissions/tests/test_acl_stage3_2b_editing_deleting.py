@@ -508,6 +508,7 @@ class AclStage32bEditingAndDeletingTests(TestCase):
             company=self.company,
             title="連動見積",
             issued_on=date(2026, 12, 1),
+            owner=self.editor_owner,
             created_by=self.editor_owner,
         )
         inv_all = Invoice.objects.create(
@@ -517,6 +518,7 @@ class AclStage32bEditingAndDeletingTests(TestCase):
             title="連動請求",
             issued_on=date(2026, 12, 1),
             transaction_on=date(2026, 12, 1),
+            owner=self.editor_owner,
             created_by=self.editor_owner,
         )
         q_co = Quotation.objects.create(
@@ -525,6 +527,7 @@ class AclStage32bEditingAndDeletingTests(TestCase):
             company=self.company,
             title="CO見積",
             issued_on=date(2026, 12, 1),
+            owner=self.editor_owner,
             created_by=self.editor_owner,
         )
 
@@ -568,6 +571,7 @@ class AclStage32bEditingAndDeletingTests(TestCase):
                 company=self.company,
                 title="添付見積",
                 issued_on=date(2026, 12, 1),
+                owner=self.editor_owner,
                 created_by=self.editor_owner,
             )
             q_item = QuotationItem.objects.create(
@@ -584,6 +588,7 @@ class AclStage32bEditingAndDeletingTests(TestCase):
                 title="添付請求",
                 issued_on=date(2026, 12, 1),
                 transaction_on=date(2026, 12, 1),
+                owner=self.editor_owner,
                 created_by=self.editor_owner,
             )
 

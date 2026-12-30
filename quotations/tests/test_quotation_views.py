@@ -31,7 +31,12 @@ from quotations.services import (
     finalize_quotation,
     mark_quotation_submitted,
 )
-from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_test_deal,
+    create_test_person,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
@@ -163,6 +168,7 @@ class QuotationScreenTests(TestCase):
         q_draft = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=self.company,
             person=self.person_a,
             title="デバッグ確認下書き",
@@ -254,6 +260,7 @@ class QuotationScreenTests(TestCase):
         q_a_no_deal = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=None,
             person=self.person_a,
             title="個人向け案件なし",
@@ -412,6 +419,7 @@ class QuotationScreenTests(TestCase):
         q = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=self.company,
             person=self.person_a,
             title="ライフサイクルテスト",
@@ -1040,7 +1048,11 @@ class QuotationScreenTests(TestCase):
         self.client.force_login(self.sales_a)
 
         # アーカイブ済み見積からも複製できること
-        copied_arch = copy_quotation(q_won_arch, self.sales_a)
+        copied_arch = copy_quotation(
+            q_won_arch,
+            self.sales_a,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
+        )
         self.assertFalse(copied_arch.is_archived)
 
         # 2. 見積一覧の初期表示：アーカイブ済み以外のすべてが出ること
@@ -1494,6 +1506,7 @@ class QuotationScreenTests(TestCase):
         q_other = create_quotation(
             edit_only,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=edit_only),
             company=self.company,
             person=self.person_a,
             title="受注のみ権限テスト",
@@ -1909,6 +1922,7 @@ class QuotationScreenTests(TestCase):
             title=src.title,
             issued_on=src.issued_on,
             status=QuotationStatus.FINALIZED,
+            owner=self.sales_a,
             created_by=self.sales_a,
             updated_by=self.sales_a,
         )
@@ -1949,15 +1963,19 @@ class QuotationScreenTests(TestCase):
         self.assertIn("アーカイブ済みのため、この操作はできません。", str(cm_copy.exception))
 
         # 案件なしの作成・複製は通る
+        ql = get_or_create_test_quotation_list(created_by=self.sales_a)
         q_no_deal = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=ql,
             company=self.company,
             person=self.person_a,
             title="案件なし作成",
         )
         self.assertIsNone(q_no_deal.deal)
-        q_copy_no_deal = copy_quotation(q_src, self.sales_a, target_deal=None)
+        q_copy_no_deal = copy_quotation(
+            q_src, self.sales_a, target_deal=None, quotation_list=ql
+        )
         self.assertIsNone(q_copy_no_deal.deal)
 
         # アーカイブされていない案件への作成・複製は通る
@@ -2364,6 +2382,7 @@ class QuotationScreenTests(TestCase):
             title=q1.title,
             issued_on=q1.issued_on,
             status=QuotationStatus.FINALIZED,
+            owner=self.sales_a,
             created_by=self.sales_a,
             updated_by=self.sales_a,
         )

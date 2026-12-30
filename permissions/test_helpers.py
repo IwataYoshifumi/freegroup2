@@ -7,6 +7,7 @@ from deals.models import Deal, DealList
 from permissions.models import AccessList, AclPermissionLevel
 from permissions.services import AccessListService
 from persons.models import Person, PersonList
+from quotations.models import Invoice, Quotation, QuotationList
 
 
 def _get_or_create_helper_admin() -> CustomUser:
@@ -194,3 +195,74 @@ def create_restricted_person_list(
         is_default=False,
         created_by=owner,
     )
+
+
+def get_or_create_test_quotation_list(
+    *,
+    name: str = "テスト見積リスト",
+    created_by: CustomUser | None = None,
+    access_list: AccessList | None = None,
+    edit_scope: str = QuotationList.EditScope.ALL_EDITORS,
+    is_disabled: bool = False,
+) -> QuotationList:
+    """テスト用の QuotationList を取得または作成する（既存のテストリストがあれば再利用・既定は全員編集可）。"""
+    existing = QuotationList.objects.filter(name=name).first()
+    if existing is not None:
+        return existing
+    owner = created_by or _get_or_create_helper_admin()
+    acl = access_list or get_or_create_test_acl(created_by=owner)
+    return QuotationList.objects.create(
+        name=name,
+        access_list=acl,
+        edit_scope=edit_scope,
+        is_disabled=is_disabled,
+        is_default=False,
+        created_by=owner,
+    )
+
+
+def create_restricted_quotation_list(
+    owner: CustomUser,
+    *,
+    name: str | None = None,
+    edit_scope: str = QuotationList.EditScope.ALL_EDITORS,
+    extra_viewers: tuple[CustomUser, ...] | list[CustomUser] = (),
+) -> QuotationList:
+    """指定ユーザーのみが ACL 上アクセス可能な限定 QuotationList を作成する。"""
+    acl = create_restricted_acl(owner, extra_viewers=extra_viewers)
+    return QuotationList.objects.create(
+        name=name or f"限定見積リスト_{owner.username}_{QuotationList.objects.count() + 1}",
+        access_list=acl,
+        edit_scope=edit_scope,
+        is_disabled=False,
+        is_default=False,
+        created_by=owner,
+    )
+
+
+def create_test_quotation(**kwargs) -> Quotation:
+    """owner・quotation_list 未指定時にテスト用値を補完して Quotation を作成する。"""
+    if "owner" not in kwargs and "owner_id" not in kwargs:
+        kwargs["owner"] = kwargs.get("created_by") or _get_or_create_helper_admin()
+    if (
+        kwargs.get("deal") is None
+        and kwargs.get("deal_id") is None
+        and "quotation_list" not in kwargs
+        and "quotation_list_id" not in kwargs
+    ):
+        kwargs["quotation_list"] = get_or_create_test_quotation_list()
+    return Quotation.objects.create(**kwargs)
+
+
+def create_test_invoice(**kwargs) -> Invoice:
+    """owner・quotation_list 未指定時にテスト用値を補完して Invoice を作成する。"""
+    if "owner" not in kwargs and "owner_id" not in kwargs:
+        kwargs["owner"] = kwargs.get("created_by") or _get_or_create_helper_admin()
+    if (
+        kwargs.get("deal") is None
+        and kwargs.get("deal_id") is None
+        and "quotation_list" not in kwargs
+        and "quotation_list_id" not in kwargs
+    ):
+        kwargs["quotation_list"] = get_or_create_test_quotation_list()
+    return Invoice.objects.create(**kwargs)

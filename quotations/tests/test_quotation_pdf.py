@@ -27,6 +27,7 @@ from companies.models import Company
 from contacts.models import Contact
 from deals.models import Deal, DealUser, Stage
 from persons.models import Person
+from permissions.test_helpers import get_or_create_test_quotation_list
 from quotations.models import (
     CompanyProfile,
     DocumentItemType,
@@ -433,6 +434,7 @@ class QuotationPdfTests(TestCase):
         q_solo = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=None,
             person=self.person_solo,
             title="個人向け見積",
