@@ -94,20 +94,23 @@
   </section>
 
   <section class="app-card" style="padding: 16px;">
+    <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
+      {% include "quotations/_column_toggle.html" with doc_kind="invoice" %}
+    </div>
     <div class="app-table-wrapper">
-      <table class="app-table app-doc-list-table">
+      <table class="app-table app-doc-list-table js-doc-list-table">
         <thead>
           <tr>
             <th style="width: 48px; text-align: left;">操作</th>
             <th>請求番号</th>
             <th>状態</th>
-            <th>件名</th>
-            <th>宛先</th>
-            <th>案件</th>
-            <th>リスト</th>
-            <th>請求日</th>
-            <th>支払期限</th>
-            <th style="text-align: right;">税込合計</th>
+            <th data-col-key="title">件名</th>
+            <th data-col-key="recipient">宛先</th>
+            <th data-col-key="deal">案件</th>
+            <th data-col-key="access_list">リスト</th>
+            <th data-col-key="issued_on">請求日</th>
+            <th data-col-key="due_date">支払期限</th>
+            <th data-col-key="total" style="text-align: right;">税込合計</th>
           </tr>
         </thead>
         <tbody>
@@ -119,6 +122,14 @@
               <td class="app-doc-list-table__nowrap">
                 {% url 'quotations:invoice_detail' pk=inv.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ inv.number }}</a>
+                {% if inv.quotation_list_id and inv.deal_id %}
+                  <div class="app-doc-list-table__hidden-list-mark">
+                    <span class="app-status-badge app-status-badge--warning app-doc-list-table__nowrap" title="案件と別のアクセス権（見積リスト）">
+                      <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                      <span>案件と別</span>
+                    </span>
+                  </div>
+                {% endif %}
               </td>
               <td class="app-doc-list-table__nowrap">
                 <span class="app-badge" style="{{ inv.status_badge_style }}">{{ inv.display_status }}</span>
@@ -126,12 +137,12 @@
                   <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
                 {% endif %}
               </td>
-              <td class="app-doc-list-table__wrap">
+              <td class="app-doc-list-table__wrap" data-col-key="title">
                 {% url 'quotations:invoice_detail' pk=inv.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}">{{ inv.title }}</a>
               </td>
-              <td class="app-doc-list-table__wrap">{{ inv.display_recipient|default:"-" }}</td>
-              <td class="app-doc-list-table__wrap">
+              <td class="app-doc-list-table__wrap" data-col-key="recipient">{{ inv.display_recipient|default:"-" }}</td>
+              <td class="app-doc-list-table__wrap" data-col-key="deal">
                 {% if inv.deal_id %}
                   {% if inv.deal_id in visible_deal_ids %}
                     {% url 'deals:deal_detail' pk=inv.deal_id as deal_url %}
@@ -143,7 +154,7 @@
                   <span class="app-doc-list-table__nowrap" style="color: var(--app-muted, #64748b);">案件なし</span>
                 {% endif %}
               </td>
-              <td class="app-doc-list-table__wrap">
+              <td class="app-doc-list-table__wrap" data-col-key="access_list">
                 {% if inv.quotation_list_id %}
                   <div class="app-doc-list-table__list-stack">
                     {% list_badge inv.quotation_list ql_pref_map %}
@@ -160,9 +171,9 @@
                   -
                 {% endif %}
               </td>
-              <td class="app-doc-list-table__nowrap">{{ inv.issued_on|date:"Y-m-d" }}</td>
-              <td class="app-doc-list-table__nowrap">{{ inv.due_on|date:"Y-m-d"|default:"-" }}</td>
-              <td class="app-doc-list-table__nowrap" style="text-align: right;">
+              <td class="app-doc-list-table__nowrap" data-col-key="issued_on">{{ inv.issued_on|date:"Y-m-d" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="due_date">{{ inv.due_on|date:"Y-m-d"|default:"-" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="total" style="text-align: right;">
                 {% if inv.list_total_info.is_reference %}
                   <span style="color: var(--app-muted, #64748b);">{{ inv.list_total_info.text }}</span>
                 {% else %}

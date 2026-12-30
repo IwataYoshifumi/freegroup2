@@ -21,14 +21,11 @@
     font-size: 11px;
     line-height: 1;
   }
-  .qt-list-table.is-deal-hidden .qt-col-deal {
-    display: none;
-  }
   .qt-list-toolbar {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     align-items: center;
-    gap: 10px 14px;
+    gap: 10px 18px;
     flex-wrap: wrap;
     margin-bottom: 10px;
   }
@@ -136,6 +133,7 @@
 
   <section class="app-card" style="padding: 16px;">
     <div class="qt-list-toolbar">
+      {% include "quotations/_column_toggle.html" with doc_kind="quotation" %}
       <div class="qt-sort-controls">
         <form method="get" class="qt-sort-form">
           {% for pname, pval in filter_hidden_params %}
@@ -172,14 +170,9 @@
                   title="降順">▼ 降順</button>
         </form>
       </div>
-      <label for="quotationDealColumnToggle"
-             style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--app-text, #1e293b); cursor: pointer; user-select: none; white-space: nowrap;">
-        <input type="checkbox" id="quotationDealColumnToggle" checked>
-        <span>案件を表示</span>
-      </label>
     </div>
     <div class="app-table-wrapper">
-      <table class="app-table app-doc-list-table qt-list-table">
+      <table class="app-table app-doc-list-table qt-list-table js-doc-list-table">
         <thead>
           <tr>
             <th style="width: 48px; text-align: left;">操作</th>
@@ -188,12 +181,12 @@
                 <span>見積番号</span>{% if sort_headers.number.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.number.indicator }}</span>{% endif %}
               </a>
             </th>
-            <th aria-sort="{{ sort_headers.recipient.aria_sort }}">
+            <th data-col-key="recipient" aria-sort="{{ sort_headers.recipient.aria_sort }}">
               <a href="{% querystring sort=sort_headers.recipient.next_sort dir=None page=None %}" class="qt-sort-link">
                 <span>宛先</span>{% if sort_headers.recipient.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.recipient.indicator }}</span>{% endif %}
               </a>
             </th>
-            <th aria-sort="{{ sort_headers.title.aria_sort }}">
+            <th data-col-key="title" aria-sort="{{ sort_headers.title.aria_sort }}">
               <a href="{% querystring sort=sort_headers.title.next_sort dir=None page=None %}" class="qt-sort-link">
                 <span>件名</span>{% if sort_headers.title.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.title.indicator }}</span>{% endif %}
               </a>
@@ -203,23 +196,23 @@
                 <span>状態</span>{% if sort_headers.status.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.status.indicator }}</span>{% endif %}
               </a>
             </th>
-            <th style="text-align: right;" aria-sort="{{ sort_headers.total.aria_sort }}">
+            <th data-col-key="total" style="text-align: right;" aria-sort="{{ sort_headers.total.aria_sort }}">
               <a href="{% querystring sort=sort_headers.total.next_sort dir=None page=None %}" class="qt-sort-link" style="justify-content: flex-end;">
                 <span>金額</span>{% if sort_headers.total.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.total.indicator }}</span>{% endif %}
               </a>
             </th>
-            <th class="qt-col-deal" aria-sort="{{ sort_headers.deal.aria_sort }}">
+            <th class="qt-col-deal" data-col-key="deal" aria-sort="{{ sort_headers.deal.aria_sort }}">
               <a href="{% querystring sort=sort_headers.deal.next_sort dir=None page=None %}" class="qt-sort-link">
                 <span>案件</span>{% if sort_headers.deal.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.deal.indicator }}</span>{% endif %}
               </a>
             </th>
-            <th>リスト</th>
-            <th aria-sort="{{ sort_headers.issued_on.aria_sort }}">
+            <th data-col-key="access_list">リスト</th>
+            <th data-col-key="issued_on" aria-sort="{{ sort_headers.issued_on.aria_sort }}">
               <a href="{% querystring sort=sort_headers.issued_on.next_sort dir=None page=None %}" class="qt-sort-link">
                 <span>見積日</span>{% if sort_headers.issued_on.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.issued_on.indicator }}</span>{% endif %}
               </a>
             </th>
-            <th aria-sort="{{ sort_headers.valid_until.aria_sort }}">
+            <th data-col-key="due_date" aria-sort="{{ sort_headers.valid_until.aria_sort }}">
               <a href="{% querystring sort=sort_headers.valid_until.next_sort dir=None page=None %}" class="qt-sort-link">
                 <span>有効期限</span>{% if sort_headers.valid_until.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.valid_until.indicator }}</span>{% endif %}
               </a>
@@ -235,9 +228,17 @@
               <td class="app-doc-list-table__nowrap">
                 {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ q.display_number }}</a>
+                {% if q.quotation_list_id and q.deal_id %}
+                  <div class="app-doc-list-table__hidden-list-mark">
+                    <span class="app-status-badge app-status-badge--warning app-doc-list-table__nowrap" title="案件と別のアクセス権（見積リスト）">
+                      <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                      <span>案件と別</span>
+                    </span>
+                  </div>
+                {% endif %}
               </td>
-              <td class="app-doc-list-table__wrap">{{ q.display_recipient|default:"-" }}</td>
-              <td class="app-doc-list-table__wrap">
+              <td class="app-doc-list-table__wrap" data-col-key="recipient">{{ q.display_recipient|default:"-" }}</td>
+              <td class="app-doc-list-table__wrap" data-col-key="title">
                 {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}">{{ q.title }}</a>
               </td>
@@ -247,14 +248,14 @@
                   <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
                 {% endif %}
               </td>
-              <td class="app-doc-list-table__nowrap" style="text-align: right;">
+              <td class="app-doc-list-table__nowrap" data-col-key="total" style="text-align: right;">
                 {% if q.list_total_info.is_reference %}
                   <span style="color: var(--app-muted, #64748b);">{{ q.list_total_info.text }}</span>
                 {% else %}
                   {{ q.list_total_info.text }}
                 {% endif %}
               </td>
-              <td class="qt-col-deal app-doc-list-table__wrap">
+              <td class="qt-col-deal app-doc-list-table__wrap" data-col-key="deal">
                 {% if q.deal_id %}
                   {% if q.deal_id in visible_deal_ids %}
                     {% url 'deals:deal_detail' pk=q.deal_id as deal_url %}
@@ -266,7 +267,7 @@
                   <span class="app-doc-list-table__nowrap" style="color: var(--app-muted, #64748b);">案件なし</span>
                 {% endif %}
               </td>
-              <td class="app-doc-list-table__wrap">
+              <td class="app-doc-list-table__wrap" data-col-key="access_list">
                 {% if q.quotation_list_id %}
                   <div class="app-doc-list-table__list-stack">
                     {% list_badge q.quotation_list ql_pref_map %}
@@ -283,8 +284,8 @@
                   -
                 {% endif %}
               </td>
-              <td class="app-doc-list-table__nowrap">{{ q.issued_on|date:"Y-m-d" }}</td>
-              <td class="app-doc-list-table__nowrap">{{ q.valid_until|date:"Y-m-d"|default:"-" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="issued_on">{{ q.issued_on|date:"Y-m-d" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="due_date">{{ q.valid_until|date:"Y-m-d"|default:"-" }}</td>
             </tr>
           {% empty %}
             <tr>
@@ -332,32 +333,6 @@
         }
       });
     });
-
-    var dealTable = document.querySelector('.qt-list-table');
-    var dealToggle = document.getElementById('quotationDealColumnToggle');
-    var DEAL_COL_STORAGE_KEY = 'quotation_list_show_deal';
-    if (dealTable && dealToggle) {
-      function applyDealColVisibility(show) {
-        dealTable.classList.toggle('is-deal-hidden', !show);
-        dealToggle.checked = Boolean(show);
-      }
-      var showDeal = true;
-      try {
-        showDeal = localStorage.getItem(DEAL_COL_STORAGE_KEY) !== '0';
-      } catch (e) {
-        showDeal = true;
-      }
-      applyDealColVisibility(showDeal);
-      dealToggle.addEventListener('change', function () {
-        var nextShow = Boolean(dealToggle.checked);
-        applyDealColVisibility(nextShow);
-        try {
-          localStorage.setItem(DEAL_COL_STORAGE_KEY, nextShow ? '1' : '0');
-        } catch (e) {
-          /* ignore storage errors */
-        }
-      });
-    }
   })();
 </script>
 {% endblock %}
