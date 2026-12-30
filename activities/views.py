@@ -212,8 +212,8 @@ class ActivityListView(LoginRequiredMixin, ListView):
                 qs = qs.filter(occurred_at__date=date_str)
             except Exception:
                 pass
-        elif mode == "daily" or (not self.request.GET and not mode):
-            # デフォルトで日報（本日分）を表示
+        elif mode == "daily":
+            # 明示的に ?mode=daily が指定された場合のみ本日分へ絞り込む
             today = timezone.localdate()
             qs = qs.filter(occurred_at__date=today)
 
@@ -272,21 +272,74 @@ class ActivityListView(LoginRequiredMixin, ListView):
 
         qs = _apply_activity_list_sort(qs, self.request.GET)
 
-        return qs.select_related("deal", "campaign", "user").prefetch_related(
+        if self.request.GET.get("include_hidden") != "1":
+            from permissions.services import AccessListService
+
+            hidden_act_ids = AccessListService.hidden_activity_list_ids(self.request.user)
+            hidden_deal_ids = AccessListService.hidden_deal_list_ids(self.request.user)
+            hidden_camp_ids = AccessListService.hidden_campaign_list_ids(self.request.user)
+            exclude_q = Q()
+            if hidden_act_ids:
+                exclude_q |= Q(activity_list_id__in=hidden_act_ids)
+            if hidden_deal_ids:
+                exclude_q |= Q(
+                    activity_list__isnull=True,
+                    deal__deal_list_id__in=hidden_deal_ids,
+                )
+            if hidden_camp_ids:
+                exclude_q |= Q(
+                    activity_list__isnull=True,
+                    deal__isnull=True,
+                    campaign__campaign_list_id__in=hidden_camp_ids,
+                )
+            if exclude_q:
+                qs = qs.exclude(exclude_q)
+
+        return qs.select_related(
+            "deal",
+            "deal__deal_list",
+            "campaign",
+            "campaign__campaign_list",
+            "activity_list",
+            "user",
+        ).prefetch_related(
             "activity_persons__person__primary_contact"
         )
 
     def get_context_data(self, **kwargs):
+        from activities.permissions import accessible_activity_list_ids
         from deals.permissions import visible_deals_for
+        from mailings.services.permissions import visible_campaigns_for
+        from permissions.services import AccessListService
 
         context = super().get_context_data(**kwargs)
         visible_deal_ids = set(
             visible_deals_for(self.request.user).values_list("pk", flat=True)
         )
+        visible_campaign_ids = set(
+            visible_campaigns_for(self.request.user).values_list("pk", flat=True)
+        )
+        is_su = getattr(self.request.user, "is_superuser", False)
+        visible_act_list_ids = (
+            set(accessible_activity_list_ids(self.request.user))
+            if not is_su
+            else set()
+        )
         for act in context.get("activities", ()):
             act.can_view_related_deal = bool(
                 act.deal_id and act.deal_id in visible_deal_ids
             )
+            if is_su:
+                act.is_acl_visible = True
+            elif act.activity_list_id is not None:
+                act.is_acl_visible = act.activity_list_id in visible_act_list_ids
+            elif act.deal_id is not None:
+                act.is_acl_visible = act.deal_id in visible_deal_ids
+            elif act.campaign_id is not None:
+                act.is_acl_visible = act.campaign_id in visible_campaign_ids
+            else:
+                act.is_acl_visible = False
+
         back = BackNavigator(self.request)
         back.push_current(
             title="活動報告一覧",
@@ -303,12 +356,33 @@ class ActivityListView(LoginRequiredMixin, ListView):
                 "user_id",
                 "user_ids",
                 "attendee_user_ids",
+                "include_hidden",
                 "sort",
                 "per_page",
                 "page",
             ],
         )
         context["back"] = back
+        context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
+        context["activity_list_pref_map"] = AccessListService.get_activity_list_pref_map(
+            self.request.user
+        )
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
+        )
+        context["campaign_list_pref_map"] = AccessListService.get_campaign_list_pref_map(
+            self.request.user
+        )
+        context["column_storage_key"] = "activity_list_visible_columns"
+        context["column_defs"] = [
+            {"key": "direction", "label": "方向"},
+            {"key": "user", "label": "実施者"},
+            {"key": "persons", "label": "相手方参加者"},
+            {"key": "deal", "label": "関連案件"},
+            {"key": "access_list", "label": "リスト"},
+            {"key": "place", "label": "場所・URL"},
+            {"key": "memo", "label": "内容メモ"},
+        ]
         context["activity_types"] = ActivityType.choices
         context["directions"] = Direction.choices
         context["current_activity_type"] = self.request.GET.get("activity_type", "")
@@ -317,7 +391,7 @@ class ActivityListView(LoginRequiredMixin, ListView):
         context["current_date"] = self.request.GET.get("date", "")
         context["occurred_after"] = self.request.GET.get("occurred_after", "")
         context["occurred_before"] = self.request.GET.get("occurred_before", "")
-        context["current_mode"] = self.request.GET.get("mode", "daily" if not self.request.GET else "")
+        context["current_mode"] = self.request.GET.get("mode", "")
         context["current_q"] = self.request.GET.get("q", "")
 
         # ユーザー一覧および複数選択状態
@@ -367,7 +441,14 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
 
     def get_queryset(self):
         return Activity.objects.select_related(
-            "deal", "campaign", "activity_list", "owner", "user", "created_by"
+            "deal",
+            "deal__deal_list",
+            "campaign",
+            "campaign__campaign_list",
+            "activity_list",
+            "owner",
+            "user",
+            "created_by",
         )
 
     def get_object(self, queryset=None):
@@ -432,6 +513,27 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
         context["attachments"] = attachments
         context["can_edit"] = (
             can_edit_activity(self.request.user, activity) and not activity.is_archived
+        )
+        from activities.services_access_right import (
+            can_change_activity_list,
+            can_relink_activity_to_related,
+        )
+        from permissions.services import AccessListService
+
+        context["can_change_access_right"] = can_change_activity_list(
+            self.request.user, activity
+        )
+        context["can_relink_activity"] = can_relink_activity_to_related(
+            self.request.user, activity
+        )
+        context["activity_list_pref_map"] = AccessListService.get_activity_list_pref_map(
+            self.request.user
+        )
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
+        )
+        context["campaign_list_pref_map"] = AccessListService.get_campaign_list_pref_map(
+            self.request.user
         )
         context["can_archive"] = can_archive_activity(self.request.user, activity)
         context["activity_person_form"] = ActivityPersonForm(user=self.request.user)

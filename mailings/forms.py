@@ -331,3 +331,51 @@ class CampaignDuplicateForm(_AppInputMixin, forms.Form):
         except PermissionDenied as exc:
             self.add_error("campaign_list", str(exc))
         return cleaned
+
+
+class CampaignAccessRightForm(_AppInputMixin, forms.Form):
+    """既存キャンペーンのキャンペーンリストを選び直すフォーム（ACL設計方針 v1.29 §4.13.1）。"""
+
+    campaign_list = forms.ModelChoiceField(
+        label="新しいキャンペーンリスト",
+        queryset=CampaignList.objects.none(),
+        required=True,
+        empty_label="--- 選択してください ---",
+        error_messages={"required": "キャンペーンリストを選択してください。"},
+    )
+
+    def __init__(self, *args, user, campaign: Campaign, **kwargs):
+        self.user = user
+        self.campaign = campaign
+        super().__init__(*args, **kwargs)
+        qs = CampaignList.objects.filter(
+            pk__in=editable_campaign_list_ids(user),
+            is_disabled=False,
+        )
+        if campaign.campaign_list_id:
+            qs = qs.exclude(pk=campaign.campaign_list_id)
+        qs = qs.order_by("name")
+        self.fields["campaign_list"].queryset = qs
+        self.has_target_choices = qs.exists()
+        self._apply_widget_classes()
+
+    def clean(self):
+        from mailings.services.access_right import validate_campaign_list_reassignment
+
+        cleaned = super().clean()
+        target_cl = cleaned.get("campaign_list")
+        if target_cl is None:
+            return cleaned
+        try:
+            validate_campaign_list_reassignment(self.user, self.campaign, target_cl)
+        except ValidationError as exc:
+            if hasattr(exc, "message_dict"):
+                for field, msgs in exc.message_dict.items():
+                    target_field = field if field in self.fields else None
+                    for msg in msgs:
+                        self.add_error(target_field, msg)
+            else:
+                self.add_error("campaign_list", "; ".join(exc.messages))
+        except PermissionDenied as exc:
+            self.add_error("campaign_list", str(exc))
+        return cleaned

@@ -1,5 +1,6 @@
 {% extends "mailings/app_base.html" %}
 {% load back_tags %}
+{% load list_pref_tags %}
 
 {% block title %}配信キャンペーン一覧 — FreeGroup2  {% include "_unarchive_confirm_modal.html" with modal_id="campaignListArchiveModal" modal_title="アーカイブしますか？" modal_body="" form_action="" confirm_label="アーカイブする" back=back %}
   <script>
@@ -125,14 +126,18 @@
         </div>
       </div>
 
-      <div class="app-action-area app-action-area--search">
+      <div class="app-action-area app-action-area--search" style="align-items:center;">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-weight:600; cursor:pointer; white-space:nowrap; margin-right:auto;">
+          <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+          <span>非表示のリストも含める</span>
+        </label>
         <button type="submit" class="app-btn app-btn--primary">検索</button>
         <a href="{% url 'mailings:campaign_list' %}" class="app-btn app-btn--secondary">リセット</a>
       </div>
     </form>
   </section>
 
-  <section class="app-card">
+  <section class="app-card" style="padding: 16px 12px;">
     {# 表示列選択は表の左上に置く（HIG 6.2）。 #}
     <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
       {% include "mailings/_column_toggle_list.html" with columns=column_defs storage_key=column_storage_key %}
@@ -140,20 +145,21 @@
 
     <div class="app-table-wrapper">
       {# js-mailings-page-sort：列見出しクリックの現在ページ内DOMソート（app.js・補助系統、URL不変）。 #}
-      <table class="app-table js-mailings-page-sort">
+      <table class="app-table app-doc-list-table app-campaign-list-table js-doc-list-table js-mailings-page-sort">
         <thead>
           <tr>
-            <th class="app-table__col--action"></th>
+            <th class="app-table__col--action" style="width: 44px;"></th>
             <th data-col-key="name" data-sort-col>名称</th>
             <th data-col-key="status" data-sort-col>状態</th>
-            <th data-col-key="total" data-sort-col>配信件数</th>
-            <th data-col-key="sent" data-sort-col>送信成功</th>
+            <th data-col-key="access_list">リスト</th>
+            <th class="app-campaign-list-table__wrap-th" data-col-key="total" data-sort-col>配信<br>件数</th>
+            <th class="app-campaign-list-table__wrap-th" data-col-key="sent" data-sort-col>送信<br>成功</th>
             <th data-col-key="bounced" data-sort-col>バウンス</th>
-            <th data-col-key="clicks" data-sort-col>有効クリック<br>(総アクセス)</th>
-            <th data-col-key="unsub" data-sort-col>配信停止</th>
+            <th class="app-campaign-list-table__wrap-th" data-col-key="clicks" data-sort-col>有効クリック<br>(総アクセス)</th>
+            <th class="app-campaign-list-table__wrap-th" data-col-key="unsub" data-sort-col>配信<br>停止</th>
             <th data-col-key="created_by" data-sort-col>作成者</th>
             <th data-col-key="created_at" data-sort-col>作成日時</th>
-            <th class="app-table__col--action" style="width:48px;"><span class="visually-hidden">アーカイブ</span></th>
+            <th class="app-table__col--action" style="width:36px;"><span class="visually-hidden">アーカイブ</span></th>
           </tr>
         </thead>
         <tbody>
@@ -161,7 +167,7 @@
             <tr>
               {% url 'mailings:campaign_detail' pk=item.campaign.pk as detail_url %}
               {% url 'mailings:campaign_report' pk=item.campaign.pk as report_url %}
-              <td class="app-table__col--action">
+              <td class="app-table__col--action app-doc-list-table__nowrap" style="width: 44px;">
                 <div class="app-table__actions">
                   <a href="{% append_back_url detail_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="詳細" aria-label="詳細"><i class="bi bi-search"></i></a>
                   {# レポートは配信完了以降のみ（下書き・予約配信待機中では出さない、指示書 §2）。 #}
@@ -170,21 +176,28 @@
                   {% endif %}
                 </div>
               </td>
-              <td data-col-key="name"><a href="{% append_back_url detail_url back %}">{{ item.campaign.name }}</a></td>
-              <td data-col-key="status">
-                {{ item.campaign.get_status_display }}
+              <td class="app-doc-list-table__wrap" data-col-key="name"><a href="{% append_back_url detail_url back %}">{{ item.campaign.name }}</a></td>
+              <td class="app-doc-list-table__nowrap" data-col-key="status">
+                <div>{{ item.campaign.get_status_display }}</div>
                 {% if item.campaign.is_archived %}
-                  <span class="app-status-badge app-status-badge--muted" style="margin-left:4px;">アーカイブ済み</span>
+                  <div style="margin-top:2px;"><span class="app-status-badge app-status-badge--muted">アーカイブ済み</span></div>
                 {% endif %}
               </td>
-              <td data-col-key="total">{{ item.summary.total }}</td>
-              <td data-col-key="sent">{{ item.summary.sent }}</td>
-              <td data-col-key="bounced">{{ item.summary.bounced }}</td>
-              <td data-col-key="clicks">{{ item.summary.valid_clicks }} ({{ item.summary.total_access }})</td>
-              <td data-col-key="unsub">{{ item.summary.unsubscribed }}</td>
-              <td data-col-key="created_by">{{ item.campaign.created_by.username|default:"-" }}</td>
-              <td data-col-key="created_at">{{ item.campaign.created_at|date:"Y-m-d H:i" }}</td>
-              <td class="app-table__col--action" style="width:48px; text-align:center;">
+              <td class="app-doc-list-table__wrap" data-col-key="access_list">
+                {% if item.campaign.campaign_list_id %}
+                  {% list_badge item.campaign.campaign_list campaign_list_pref_map %}
+                {% else %}
+                  -
+                {% endif %}
+              </td>
+              <td class="app-doc-list-table__nowrap" data-col-key="total">{{ item.summary.total }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="sent">{{ item.summary.sent }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="bounced">{{ item.summary.bounced }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="clicks">{{ item.summary.valid_clicks }} ({{ item.summary.total_access }})</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="unsub">{{ item.summary.unsubscribed }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="created_by">{{ item.campaign.created_by.username|default:"-" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="created_at">{{ item.campaign.created_at|date:"Y-m-d H:i" }}</td>
+              <td class="app-table__col--action app-doc-list-table__nowrap" style="width:48px; text-align:center;">
                 {% if item.can_archive and not item.campaign.is_archived and item.campaign.status != 'sending' %}
                   <button type="button"
                           class="app-icon-btn js-campaign-archive-modal-btn"
@@ -213,7 +226,7 @@
               </td>
             </tr>
           {% empty %}
-            <tr><td colspan="11">
+            <tr><td colspan="12">
               {% if search_name or search_creator %}
                 条件に一致するキャンペーンはありません。
                 <a href="{% url 'mailings:campaign_list' %}">検索条件をリセット →</a>

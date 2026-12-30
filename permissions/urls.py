@@ -98,6 +98,26 @@ urlpatterns = [
         list_pref_views.QuotationListPreferenceToggleVisibilityView.as_view(),
         name="quotation_list_pref_toggle_visibility",
     ),
+    path(
+        "list-prefs/campaign-lists/<uuid:list_pk>/colors/",
+        list_pref_views.CampaignListPreferenceColorUpdateView.as_view(),
+        name="campaign_list_pref_colors",
+    ),
+    path(
+        "list-prefs/campaign-lists/<uuid:list_pk>/toggle-visibility/",
+        list_pref_views.CampaignListPreferenceToggleVisibilityView.as_view(),
+        name="campaign_list_pref_toggle_visibility",
+    ),
+    path(
+        "list-prefs/activity-lists/<uuid:list_pk>/colors/",
+        list_pref_views.ActivityListPreferenceColorUpdateView.as_view(),
+        name="activity_list_pref_colors",
+    ),
+    path(
+        "list-prefs/activity-lists/<uuid:list_pk>/toggle-visibility/",
+        list_pref_views.ActivityListPreferenceToggleVisibilityView.as_view(),
+        name="activity_list_pref_toggle_visibility",
+    ),
 ]
 
 for _spec in LIST_SPECS:

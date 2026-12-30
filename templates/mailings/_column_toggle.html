@@ -111,7 +111,7 @@
             el.style.display = visible ? '' : 'none';
           });
         } else {
-          document.querySelectorAll('[data-col-key="' + key + '"]').forEach(function (el) {
+          document.querySelectorAll('table th[data-col-key="' + key + '"], table td[data-col-key="' + key + '"]').forEach(function (el) {
             el.style.display = visible ? '' : 'none';
           });
         }

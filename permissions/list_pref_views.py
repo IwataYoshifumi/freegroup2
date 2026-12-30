@@ -231,3 +231,27 @@ class QuotationListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityV
     """見積リストの表示・非表示切替。"""
 
     pref_kind = "quotation_list"
+
+
+class CampaignListPreferenceColorUpdateView(_BaseListPrefColorUpdateView):
+    """キャンペーンリスト表示色の保存（§2.3.6 No.51）。"""
+
+    pref_kind = "campaign_list"
+
+
+class CampaignListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView):
+    """キャンペーンリストの表示・非表示切替。"""
+
+    pref_kind = "campaign_list"
+
+
+class ActivityListPreferenceColorUpdateView(_BaseListPrefColorUpdateView):
+    """活動リスト表示色の保存（§2.3.6 No.52）。"""
+
+    pref_kind = "activity_list"
+
+
+class ActivityListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView):
+    """活動リストの表示・非表示切替。"""
+
+    pref_kind = "activity_list"

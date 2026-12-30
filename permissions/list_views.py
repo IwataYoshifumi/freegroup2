@@ -67,7 +67,9 @@ class EntityListIndexView(_BaseEntityListView):
         accessible_acl_ids = AccessListService.accessible_access_list_ids(request.user)
         include_disabled = request.GET.get("include_disabled") == "1"
         include_hidden = request.GET.get("include_hidden") == "1"
-        supports_preferences = spec.key in ("deal_list", "person_list", "quotation_list")
+        from .list_pref_services import LIST_PREF_SPEC_BY_KIND
+
+        supports_preferences = spec.key in LIST_PREF_SPEC_BY_KIND
         q = request.GET.get("q", "").strip()
 
         qs = model_cls.objects.select_related("access_list", "created_by").order_by(

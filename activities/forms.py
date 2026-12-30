@@ -242,3 +242,96 @@ class ActivityUserForm(forms.ModelForm):
             "role": forms.Select(attrs={"class": "app-select app-input"}),
             "memo": forms.TextInput(attrs={"class": "app-input", "placeholder": "担当役割メモ"}),
         }
+
+
+class ActivityAccessRightForm(forms.Form):
+    """活動のアクセス権選び直し・連動戻しフォーム（ACL設計方針 v1.29 §4.13.3）。"""
+
+    activity_list = forms.ModelChoiceField(
+        label="新しいアクセス権",
+        queryset=ActivityList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+
+    def __init__(self, *args, user, activity, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.activity = activity
+        has_deal = getattr(activity, "deal_id", None) is not None
+        has_campaign = getattr(activity, "campaign_id", None) is not None
+        related_archived = bool(
+            (has_deal and activity.deal.is_archived)
+            or (has_campaign and activity.campaign.is_archived)
+        )
+        current_al_id = getattr(activity, "activity_list_id", None)
+        can_relink = (
+            (has_deal or has_campaign)
+            and current_al_id is not None
+            and not related_archived
+        )
+        self.can_relink = can_relink
+        self.related_archived = related_archived
+
+        qs = ActivityList.objects.filter(
+            pk__in=editable_activity_list_ids(user),
+            is_disabled=False,
+        )
+        if current_al_id is not None:
+            qs = qs.exclude(pk=current_al_id)
+        qs = qs.order_by("name")
+
+        field = self.fields["activity_list"]
+        field.queryset = qs
+        field.required = not can_relink
+        if can_relink:
+            if has_deal:
+                field.empty_label = (
+                    f"案件と同じアクセス権（案件に連動：{activity.deal.name}）"
+                )
+            else:
+                field.empty_label = (
+                    f"キャンペーンと同じアクセス権（キャンペーンに連動：{activity.campaign.name}）"
+                )
+        else:
+            field.empty_label = "--- 選択してください ---"
+
+        self.has_editable_activity_lists = qs.exists()
+        self.has_target_choices = bool(can_relink or self.has_editable_activity_lists)
+
+    def clean(self):
+        from activities.services_access_right import validate_activity_list_reassignment
+
+        cleaned = super().clean()
+        target_al = cleaned.get("activity_list")
+        has_related = (
+            getattr(self.activity, "deal_id", None) is not None
+            or getattr(self.activity, "campaign_id", None) is not None
+        )
+        current_al_id = getattr(self.activity, "activity_list_id", None)
+        if target_al is None:
+            if not has_related:
+                self.add_error("activity_list", "活動リストを選択してください。")
+                return cleaned
+            if current_al_id is None:
+                self.add_error(
+                    "activity_list", "別のアクセス権（活動リスト）を選択してください。"
+                )
+                return cleaned
+
+        try:
+            validate_activity_list_reassignment(self.user, self.activity, target_al)
+        except ValidationError as exc:
+            if hasattr(exc, "message_dict"):
+                for fld, msgs in exc.message_dict.items():
+                    target_field = fld if fld in self.fields else None
+                    for msg in msgs:
+                        self.add_error(target_field, msg)
+            else:
+                for msg in exc.messages:
+                    self.add_error("activity_list", msg)
+        except PermissionDenied as exc:
+            self.add_error(
+                "activity_list", str(exc) or "このアクセス権には変更できません。"
+            )
+        return cleaned

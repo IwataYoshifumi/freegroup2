@@ -104,12 +104,18 @@ class CompanyDetailView(LoginRequiredMixin, DetailView):
 
         context["contacts"] = contacts
         context["deals"] = deals
-        context["activities"] = (
-            visible_activities_for(user)
-            .filter(deal__in=deals, is_archived=False)
-            .select_related("deal", "user")
-            .order_by("-occurred_at")
+        activities_qs = visible_activities_for(user).filter(
+            deal__in=deals, is_archived=False
         )
+        if not include_hidden:
+            hidden_activity_ids = AccessListService.hidden_activity_list_ids(user)
+            if hidden_activity_ids:
+                activities_qs = activities_qs.exclude(
+                    activity_list_id__in=hidden_activity_ids
+                )
+        context["activities"] = activities_qs.select_related(
+            "deal", "user"
+        ).order_by("-occurred_at")
         context["include_hidden"] = include_hidden
         context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(user)
         context["person_list_pref_map"] = AccessListService.get_person_list_pref_map(user)

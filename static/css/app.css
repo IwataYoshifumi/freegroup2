@@ -1048,6 +1048,54 @@ a { color: inherit; text-decoration: none; }
   overflow-wrap: anywhere;
 }
 
+.app-campaign-list-table th,
+.app-campaign-list-table td,
+.app-activity-list-table th,
+.app-activity-list-table td {
+  padding: 8px 4px;
+}
+
+.app-campaign-list-table .app-list-badge,
+.app-activity-list-table .app-list-badge {
+  max-width: 118px;
+}
+
+.app-campaign-list-table th.app-campaign-list-table__wrap-th {
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.app-campaign-list-table th[data-col-key="name"],
+.app-campaign-list-table td[data-col-key="name"] {
+  min-width: 280px;
+  width: 34%;
+}
+
+.app-activity-list-table .app-activity-list-table__title {
+  min-width: 280px;
+  width: 34%;
+}
+
+.app-activity-list-table th[data-col-key="persons"],
+.app-activity-list-table td[data-col-key="persons"] {
+  max-width: 88px;
+}
+
+.app-activity-list-table th[data-col-key="deal"],
+.app-activity-list-table td[data-col-key="deal"] {
+  max-width: 120px;
+}
+
+.app-activity-list-table th[data-col-key="place"],
+.app-activity-list-table td[data-col-key="place"] {
+  max-width: 105px;
+}
+
+.app-activity-list-table th[data-col-key="memo"],
+.app-activity-list-table td[data-col-key="memo"] {
+  max-width: 125px;
+}
+
 .app-table--nowrap th,
 .app-table--nowrap td {
   white-space: nowrap;

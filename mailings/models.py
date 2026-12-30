@@ -12,7 +12,7 @@ from django.db import models
 from django.db.models import CheckConstraint, Q, UniqueConstraint
 
 from contacts.models import Contact
-from permissions.models import BaseAccessScopedList
+from permissions.models import BaseAccessScopedList, BaseAccessScopedListPreference
 from persons.models import Person
 
 
@@ -1051,3 +1051,33 @@ class CampaignList(BaseAccessScopedList):
                 name="mailings_campaignlist_default_not_disabled",
             ),
         ]
+
+
+class CampaignListPreference(BaseAccessScopedListPreference):
+    """ユーザー別のキャンペーンリスト表示設定（ACL設計方針 v1.29 §4.11.2 / §4.13.4 / 別表H）。"""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="campaign_list_prefs",
+        verbose_name="ユーザー",
+    )
+    campaign_list = models.ForeignKey(
+        CampaignList,
+        on_delete=models.CASCADE,
+        related_name="user_prefs",
+        verbose_name="キャンペーンリスト",
+    )
+
+    class Meta:
+        verbose_name = "キャンペーンリスト表示設定"
+        verbose_name_plural = "キャンペーンリスト表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "campaign_list"],
+                name="mailings_campaignlistpref_unique_user_list",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.campaign_list}"

@@ -17,6 +17,7 @@ from activities.views import (
     ActivityAttachmentManageView,
     CampaignUnfollowedListView,
 )
+from activities.views_access_right import ActivityAccessRightView
 
 app_name = "activities"
 
@@ -25,6 +26,11 @@ urlpatterns = [
     path("create/", ActivityCreateView.as_view(), name="activity_create"),
     path("<uuid:pk>/", ActivityDetailView.as_view(), name="activity_detail"),
     path("<uuid:pk>/edit/", ActivityUpdateView.as_view(), name="activity_update"),
+    path(
+        "<uuid:pk>/access-right/",
+        ActivityAccessRightView.as_view(),
+        name="activity_access_right",
+    ),
     path("<uuid:pk>/members/", ActivityMembersView.as_view(), name="activity_members"),
     path("<uuid:pk>/archive/", ActivityArchiveView.as_view(), name="activity_archive"),
     path("<uuid:pk>/unarchive/", ActivityUnarchiveView.as_view(), name="activity_unarchive"),

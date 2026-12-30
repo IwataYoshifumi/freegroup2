@@ -3380,11 +3380,16 @@ class CampaignListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
     def get_queryset(self):
         from .models import Campaign
         from .services.permissions import visible_campaigns_for
+        from permissions.services import AccessListService
 
         qs = Campaign.objects.select_related(
-            "template", "mailing_list", "created_by"
+            "template", "mailing_list", "campaign_list", "created_by"
         ).order_by("-created_at")
         qs = visible_campaigns_for(self.request.user, qs)
+        if self.request.GET.get("include_hidden") != "1":
+            hidden_ids = AccessListService.hidden_campaign_list_ids(self.request.user)
+            if hidden_ids:
+                qs = qs.exclude(campaign_list_id__in=hidden_ids)
         # 検索フォーム（HIG 第6章）：名称・作成者の部分一致＋状態（複数選択トグル）の絞り込み。
         name = self.request.GET.get("name", "").strip()
         if name:
@@ -3469,10 +3474,16 @@ class CampaignListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
             "",
             [
                 "page", "name", "creator", "status", "archive_status", "searched", "sort",
-                "date_from", "date_to",
+                "date_from", "date_to", "include_hidden",
             ],
         )
         ctx["back"] = back
+        ctx["include_hidden"] = self.request.GET.get("include_hidden") == "1"
+        from permissions.services import AccessListService
+
+        ctx["campaign_list_pref_map"] = AccessListService.get_campaign_list_pref_map(
+            self.request.user
+        )
         ctx["active_app"] = "mailings"
         ctx["active_menu"] = "mailings:campaign_list"
         # 検索フォームの現在値・選択肢（テンプレートで再表示）。
@@ -3487,6 +3498,7 @@ class CampaignListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         ctx["column_storage_key"] = "campaign_list_visible_columns"
         ctx["column_defs"] = [
             {"key": "status", "label": "状態"},
+            {"key": "access_list", "label": "リスト"},
             {"key": "total", "label": "配信件数"},
             {"key": "sent", "label": "送信成功"},
             {"key": "bounced", "label": "バウンス"},
@@ -4022,6 +4034,8 @@ class CampaignDetailView(
             can_edit_campaign_template,
             can_send_campaign,
         )
+        from .services.access_right import can_change_campaign_list
+        from permissions.services import AccessListService
 
         back = BackNavigator(self.request)
         back.push_current("", ["page"])
@@ -4040,6 +4054,12 @@ class CampaignDetailView(
                 "can_edit_template": can_edit_campaign_template(self.request.user, campaign),
                 "can_send": can_send_campaign(self.request.user, campaign),
                 "can_archive": can_archive_campaign(self.request.user, campaign),
+                "can_change_access_right": can_change_campaign_list(
+                    self.request.user, campaign
+                ),
+                "campaign_list_pref_map": AccessListService.get_campaign_list_pref_map(
+                    self.request.user
+                ),
                 "back": back,
                 "active_app": "mailings",
                 "active_menu": "mailings:campaign_list",

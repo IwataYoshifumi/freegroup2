@@ -1,5 +1,6 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
+{% load list_pref_tags %}
 
 {% block title %}活動報告一覧 — FreeGroup2{% endblock %}
 
@@ -184,62 +185,107 @@
         </div>
       </div>
 
-      {# ブロック6：アクション（最下部・右寄せ） #}
-      <div style="display:flex; gap:8px; justify-content:flex-end; padding-top:4px;">
-        <button type="submit" class="app-btn app-btn--primary">検索</button>
-        <a href="{% url 'activities:activity_list' %}" class="app-btn app-btn--ghost">リセット</a>
+      {# ブロック6：アクション（非表示のリストも含める・最下部右寄せ） #}
+      <div style="display:flex; gap:8px; justify-content:space-between; align-items:center; flex-wrap:wrap; padding-top:4px;">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-weight:600; cursor:pointer; white-space:nowrap;">
+          <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+          <span>非表示のリストも含める</span>
+        </label>
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="app-btn app-btn--primary">検索</button>
+          <a href="{% url 'activities:activity_list' %}" class="app-btn app-btn--ghost">リセット</a>
+        </div>
       </div>
     </form>
   </section>
 
-  <section class="app-card">
+  <section class="app-card" style="padding: 16px 12px;">
+    <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
+      {% include "mailings/_column_toggle_list.html" with columns=column_defs storage_key=column_storage_key %}
+    </div>
     <div class="app-table-wrapper">
-      <table class="app-table app-table--nowrap" style="font-size: 13px;">
+      <table class="app-table app-doc-list-table app-activity-list-table js-doc-list-table" style="font-size: 13px;">
         <thead>
           <tr>
-            <th style="width:72px; min-width:72px; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);">操作</th>
+            <th style="width:52px; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);">操作</th>
             <th style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">実施日時</th>
-            <th style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">タイトル</th>
+            <th class="app-activity-list-table__title" style="font-size: 12px; color: var(--app-muted, #64748b);">タイトル</th>
             <th style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">種別</th>
-            <th style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">方向</th>
-            <th style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">実施者</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">相手方参加者</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">関連案件</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">場所・URL</th>
-            <th style="width:240px; max-width:240px; font-size: 12px; color: var(--app-muted, #64748b);">内容メモ</th>
+            <th data-col-key="direction" style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">方向</th>
+            <th data-col-key="user" style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">実施者</th>
+            <th data-col-key="persons" style="font-size: 12px; color: var(--app-muted, #64748b);">相手方参加者</th>
+            <th data-col-key="deal" style="font-size: 12px; color: var(--app-muted, #64748b);">関連案件</th>
+            <th data-col-key="access_list" style="font-size: 12px; color: var(--app-muted, #64748b);">リスト</th>
+            <th data-col-key="place" style="font-size: 12px; color: var(--app-muted, #64748b);">場所・URL</th>
+            <th data-col-key="memo" style="font-size: 12px; color: var(--app-muted, #64748b);">内容メモ</th>
           </tr>
         </thead>
         <tbody>
           {% for activity in activities %}
             {% url 'activities:activity_detail' pk=activity.id as detail_url %}
             <tr>
-              <td style="white-space:nowrap; text-align:center;">
+              <td class="app-doc-list-table__nowrap" style="text-align:center;">
                 <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--ghost app-btn--sm" style="display:inline-block; white-space:nowrap; font-size: 12px;" title="詳細">詳細</a>
               </td>
-              <td style="white-space:nowrap;">{{ activity.occurred_at|date:"Y-m-d H:i" }}</td>
-              <td>
+              <td class="app-doc-list-table__nowrap">{{ activity.occurred_at|date:"Y-m-d H:i" }}</td>
+              <td class="app-doc-list-table__wrap app-activity-list-table__title">
                 <a href="{% append_back_url detail_url back %}" style="font-size: 13px; font-weight:600; color:var(--app-text, #0f172a); text-decoration:none;">{{ activity.title|default:"（タイトルなし）" }}</a>
+                {% if activity.is_acl_visible and activity.activity_list_id %}
+                  {% if activity.deal_id or activity.campaign_id %}
+                    <div class="app-doc-list-table__hidden-list-mark">
+                      <span class="app-status-badge app-status-badge--warning app-doc-list-table__nowrap"
+                            title="{% if activity.deal_id %}案件と別{% else %}キャンペーンと別{% endif %}のアクセス権（活動リスト）">
+                        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                        <span>{% if activity.deal_id %}案件と別{% else %}CPと別{% endif %}</span>
+                      </span>
+                    </div>
+                  {% endif %}
+                {% endif %}
               </td>
-              <td><span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ activity.get_activity_type_display }}</span></td>
-              <td>{% if activity.direction %}<span class="app-badge app-badge--info" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ activity.get_direction_display }}</span>{% else %}-{% endif %}</td>
-              <td>{{ activity.user|default:"-" }}</td>
-              <td>
+              <td class="app-doc-list-table__nowrap"><span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ activity.get_activity_type_display }}</span></td>
+              <td class="app-doc-list-table__nowrap" data-col-key="direction">{% if activity.direction %}<span class="app-badge app-badge--info" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ activity.get_direction_display }}</span>{% else %}-{% endif %}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="user">{{ activity.user|default:"-" }}</td>
+              <td class="app-doc-list-table__wrap" data-col-key="persons">
                 {% for ap in activity.grouped_activity_persons %}
                   {{ ap.person }}{% if not forloop.last %}, {% endif %}
                 {% empty %}-{% endfor %}
               </td>
-              <td>
+              <td class="app-doc-list-table__wrap" data-col-key="deal">
                 {% if activity.deal and activity.can_view_related_deal %}
                   {% url 'deals:deal_detail' pk=activity.deal.id as deal_url %}
                   <a href="{% append_back_url deal_url back %}" style="font-size: 13px; font-weight:600; color:var(--app-text, #0f172a); text-decoration:none;">{{ activity.deal.name }}</a>
                 {% else %}-{% endif %}
               </td>
-              <td>{{ activity.place|default:"-" }}</td>
-              <td style="max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="{{ activity.memo|default:'' }}">{{ activity.memo|default:"-" }}</td>
+              <td class="app-doc-list-table__wrap" data-col-key="access_list">
+                {% if activity.is_acl_visible %}
+                  {% if activity.activity_list_id %}
+                    <div class="app-doc-list-table__list-stack">
+                      {% list_badge activity.activity_list activity_list_pref_map %}
+                      {% if activity.deal_id or activity.campaign_id %}
+                        <span class="app-status-badge app-status-badge--warning app-doc-list-table__nowrap"
+                              title="{% if activity.deal_id %}案件と別{% else %}キャンペーンと別{% endif %}のアクセス権（活動リスト）">
+                          <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                          <span>{% if activity.deal_id %}案件と別{% else %}CPと別{% endif %}</span>
+                        </span>
+                      {% endif %}
+                    </div>
+                  {% elif activity.deal_id and activity.deal.deal_list_id %}
+                    {% list_badge activity.deal.deal_list deal_list_pref_map %}
+                  {% elif activity.campaign_id and activity.campaign.campaign_list_id %}
+                    {% list_badge activity.campaign.campaign_list campaign_list_pref_map %}
+                  {% else %}
+                    -
+                  {% endif %}
+                {% else %}
+                  -
+                {% endif %}
+              </td>
+              <td class="app-doc-list-table__wrap" data-col-key="place">{{ activity.place|default:"-" }}</td>
+              <td class="app-doc-list-table__wrap" data-col-key="memo" title="{{ activity.memo|default:'' }}">{{ activity.memo|default:"-" }}</td>
             </tr>
           {% empty %}
             <tr>
-              <td colspan="10" class="app-muted" style="text-align:center; padding:24px;">該当する活動報告がありません。</td>
+              <td colspan="11" class="app-muted" style="text-align:center; padding:24px;">該当する活動報告がありません。</td>
             </tr>
           {% endfor %}
         </tbody>

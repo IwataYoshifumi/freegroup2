@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from deals.models import PersonRole, UserRole
-from permissions.models import BaseAccessScopedList
+from permissions.models import BaseAccessScopedList, BaseAccessScopedListPreference
 
 
 class ActivityType(models.TextChoices):
@@ -309,3 +309,33 @@ class ActivityList(BaseAccessScopedList):
                 name="activities_activitylist_default_not_disabled",
             ),
         ]
+
+
+class ActivityListPreference(BaseAccessScopedListPreference):
+    """ユーザー別の活動リスト表示設定（ACL設計方針 v1.29 §4.11.2 / §4.13.4 / 別表H）。"""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="activity_list_prefs",
+        verbose_name="ユーザー",
+    )
+    activity_list = models.ForeignKey(
+        ActivityList,
+        on_delete=models.CASCADE,
+        related_name="user_prefs",
+        verbose_name="活動リスト",
+    )
+
+    class Meta:
+        verbose_name = "活動リスト表示設定"
+        verbose_name_plural = "活動リスト表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "activity_list"],
+                name="activities_activitylistpref_unique_user_list",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.activity_list}"

@@ -1,5 +1,6 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
+{% load list_pref_tags %}
 
 {% block title %}活動報告詳細 — FreeGroup2{% endblock %}
 
@@ -20,6 +21,28 @@
 
   {% if activity.is_archived %}
     {% include "_archive_banner.html" with banner_message="この活動報告はアーカイブ済みです。一覧の初期表示には出ません。" modal_id="activityUnarchiveModal" can_unarchive=can_archive %}
+  {% endif %}
+  {% if is_acl_visible and activity.activity_list_id %}
+    {% if activity.deal_id or activity.campaign_id %}
+      <div class="app-alert app-alert--warning" role="status" style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+          <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+          {% if activity.deal_id %}
+            <span>案件と別のアクセス権です（活動リスト：{{ activity.activity_list.name }}）。</span>
+          {% else %}
+            <span>キャンペーンと別のアクセス権です（活動リスト：{{ activity.activity_list.name }}）。</span>
+          {% endif %}
+        </span>
+        {% if can_relink_activity %}
+          {% url 'activities:activity_access_right' pk=activity.id as relink_base_url %}
+          {% with relink_url=relink_base_url|add:"?confirm=1&target=relink" %}
+            <a href="{% append_back_url relink_url back %}" class="app-btn app-btn--secondary app-btn--sm">
+              {% if activity.deal_id %}案件に連動へ戻す{% else %}キャンペーンに連動へ戻す{% endif %}
+            </a>
+          {% endwith %}
+        {% endif %}
+      </div>
+    {% endif %}
   {% endif %}
 
   {# 基本情報カード（幅 100% = 1040px、統合1枚カード） #}
@@ -110,8 +133,32 @@
       {# アクセス権行 #}
       <div style="display:flex; align-items:baseline; gap:8px; padding-bottom:8px; border-bottom:1px dashed var(--app-border, #f1f5f9);">
         <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">アクセス権:</span>
-        <span style="flex:1; word-break:break-word; font-size:13px; font-weight:600; color:var(--app-text, #0f172a);">
-          {% if is_acl_visible %}{{ activity.access_right_display }}{% else %}-{% endif %}
+        <span style="flex:1; word-break:break-word; font-size:13px; font-weight:600; color:var(--app-text, #0f172a); display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          {% if is_acl_visible %}
+            {% if activity.activity_list_id %}
+              {% list_badge activity.activity_list activity_list_pref_map %}
+            {% elif activity.deal_id and activity.deal.deal_list_id %}
+              {% list_badge activity.deal.deal_list deal_list_pref_map %}
+              <span class="app-muted" style="font-weight:400;">（案件に連動）</span>
+            {% elif activity.campaign_id and activity.campaign.campaign_list_id %}
+              {% list_badge activity.campaign.campaign_list campaign_list_pref_map %}
+              <span class="app-muted" style="font-weight:400;">（キャンペーンに連動）</span>
+            {% else %}
+              {{ activity.access_right_display }}
+            {% endif %}
+            {% if can_change_access_right %}
+              {% url 'activities:activity_access_right' pk=activity.id as access_right_url %}
+              <a href="{% append_back_url access_right_url back %}"
+                 class="app-icon-btn"
+                 title="アクセス権を変更"
+                 aria-label="アクセス権を変更"
+                 style="color: var(--app-text, #0f172a); text-decoration: none;">
+                <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+              </a>
+            {% endif %}
+          {% else %}
+            -
+          {% endif %}
         </span>
       </div>
 

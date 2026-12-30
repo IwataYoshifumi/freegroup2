@@ -618,6 +618,42 @@ class ActivityViewTests(TestCase):
         self.assertEqual(len(res_p50.context["activities"]), 26)
         self.assertFalse(res_p50.context["is_paginated"])
 
+    def test_activity_list_initial_open_matches_default_search_submit(self):
+        """メニューURL（条件なし）での初回表示と、そのまま「検索」を押した結果が一致すること。"""
+        self.client.login(username="act_owner", password="password")
+        url = reverse("activities:activity_list")
+        yesterday_act = create_test_activity(
+            title="昨日の活動表示一致テスト",
+            deal=self.deal,
+            activity_type=ActivityType.VISIT,
+            direction=Direction.OUTGOING,
+            occurred_at=timezone.now() - timezone.timedelta(days=1),
+            user=self.user,
+        )
+        res_initial = self.client.get(url)
+        res_search_submit = self.client.get(
+            url,
+            {
+                "occurred_after": "",
+                "occurred_before": "",
+                "q": "",
+                "user_ids": str(self.user.id),
+                "user_id": str(self.user.id),
+                "attendee_user_ids": "",
+                "activity_type": "",
+                "direction": "",
+                "status": "active",
+                "per_page": "20",
+            },
+        )
+        self.assertEqual(res_initial.status_code, 200)
+        self.assertEqual(res_search_submit.status_code, 200)
+        self.assertContains(res_initial, yesterday_act.title)
+        self.assertEqual(
+            [a.pk for a in res_initial.context["activities"]],
+            [a.pk for a in res_search_submit.context["activities"]],
+        )
+
     def test_activity_list_keyword_search(self):
         """会社名（案件・パーソン）、実施者名、同席者名によるキーワード検索（?q=...&user_id=）の検証。"""
         self.client.login(username="act_owner", password="password")

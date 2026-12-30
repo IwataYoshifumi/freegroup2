@@ -77,6 +77,32 @@ LIST_PREF_SPECS: tuple[ListPrefSpec, ...] = (
         colors_url_name="permissions:quotation_list_pref_colors",
         toggle_visibility_url_name="permissions:quotation_list_pref_toggle_visibility",
     ),
+    ListPrefSpec(
+        kind="campaign_list",
+        url_slug="campaign-lists",
+        kind_label="キャンペーンリスト",
+        item_label="キャンペーン",
+        list_app_label="mailings",
+        list_model_name="CampaignList",
+        pref_app_label="mailings",
+        pref_model_name="CampaignListPreference",
+        fk_field_name="campaign_list",
+        colors_url_name="permissions:campaign_list_pref_colors",
+        toggle_visibility_url_name="permissions:campaign_list_pref_toggle_visibility",
+    ),
+    ListPrefSpec(
+        kind="activity_list",
+        url_slug="activity-lists",
+        kind_label="活動リスト",
+        item_label="活動",
+        list_app_label="activities",
+        list_model_name="ActivityList",
+        pref_app_label="activities",
+        pref_model_name="ActivityListPreference",
+        fk_field_name="activity_list",
+        colors_url_name="permissions:activity_list_pref_colors",
+        toggle_visibility_url_name="permissions:activity_list_pref_toggle_visibility",
+    ),
 )
 
 LIST_PREF_SPEC_BY_KIND: dict[str, ListPrefSpec] = {
@@ -114,6 +140,30 @@ def _load_editable_quotation_list_ids(user):
     return editable_quotation_list_ids(user)
 
 
+def _load_accessible_campaign_list_ids(user):
+    from mailings.services.permissions import accessible_campaign_list_ids
+
+    return accessible_campaign_list_ids(user)
+
+
+def _load_editable_campaign_list_ids(user):
+    from mailings.services.permissions import editable_campaign_list_ids
+
+    return editable_campaign_list_ids(user)
+
+
+def _load_accessible_activity_list_ids(user):
+    from activities.permissions import accessible_activity_list_ids
+
+    return accessible_activity_list_ids(user)
+
+
+def _load_editable_activity_list_ids(user):
+    from activities.permissions import editable_activity_list_ids
+
+    return editable_activity_list_ids(user)
+
+
 def accessible_list_ids_for_kind(user, kind: str):
     """対象種別の閲覧可能リスト ID 群を返す。"""
     from permissions.services import AccessListService
@@ -122,6 +172,8 @@ def accessible_list_ids_for_kind(user, kind: str):
         "deal_list": AccessListService.accessible_deal_list_ids,
         "person_list": AccessListService.accessible_person_list_ids,
         "quotation_list": _load_accessible_quotation_list_ids,
+        "campaign_list": _load_accessible_campaign_list_ids,
+        "activity_list": _load_accessible_activity_list_ids,
     }
     return loaders[kind](user)
 
@@ -134,6 +186,8 @@ def editable_list_ids_for_kind(user, kind: str):
         "deal_list": AccessListService.editable_deal_list_ids,
         "person_list": AccessListService.editable_person_list_ids,
         "quotation_list": _load_editable_quotation_list_ids,
+        "campaign_list": _load_editable_campaign_list_ids,
+        "activity_list": _load_editable_activity_list_ids,
     }
     return loaders[kind](user)
 

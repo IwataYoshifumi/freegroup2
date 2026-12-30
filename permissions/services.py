@@ -530,6 +530,61 @@ class AccessListService:
         )
 
     @classmethod
+    def is_user_access_list_editor_or_admin(cls, access_list_id, target_user) -> bool:
+        """対象ユーザーが指定 AccessList で編集者以上か判定する（無効ユーザーでもACLロールを検査）。"""
+        if target_user is None or access_list_id is None:
+            return False
+        if getattr(target_user, "is_superuser", False):
+            return True
+        role = cls._get_user_acl_role(target_user, access_list_id)
+        return role in (AclRole.EDITOR, AclRole.ADMIN)
+
+    @classmethod
+    def would_user_edit_campaign_with_list(cls, user, campaign, target_cl) -> bool:
+        """指定キャンペーンリストへ変更した後も操作者が編集できるか判定する（§4.13.1 / §4.12.4）。"""
+        if not cls._is_active_authenticated(user) or campaign is None or target_cl is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        return cls._can_edit_via_scoped_list(
+            user,
+            access_list_id=target_cl.access_list_id,
+            edit_scope=target_cl.edit_scope,
+            owner_id=campaign.owner_id,
+        )
+
+    @classmethod
+    def would_user_edit_activity_with_target(cls, user, activity, target_al) -> bool:
+        """指定活動リスト（None は案件/CP連動）へ変更した後も操作者が編集できるか判定する（§4.13.3）。"""
+        if not cls._is_active_authenticated(user) or activity is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        participant_fn = lambda: activity.activity_users.filter(user_id=user.pk).exists()
+        if target_al is not None:
+            return cls._can_edit_via_scoped_list(
+                user,
+                access_list_id=target_al.access_list_id,
+                edit_scope=target_al.edit_scope,
+                owner_id=activity.owner_id,
+                participant_exists_fn=participant_fn,
+            )
+        acl = None
+        if getattr(activity, "deal_id", None) is not None and activity.deal.deal_list_id is not None:
+            acl = activity.deal.deal_list.access_list
+        elif getattr(activity, "campaign_id", None) is not None and activity.campaign.campaign_list_id is not None:
+            acl = activity.campaign.campaign_list.access_list
+        if acl is None:
+            return False
+        return cls._can_edit_via_scoped_list(
+            user,
+            access_list_id=acl.pk,
+            edit_scope="creator_and_participants",
+            owner_id=activity.owner_id,
+            participant_exists_fn=participant_fn,
+        )
+
+    @classmethod
     def can_archive_or_delete_activity(cls, user, activity) -> bool:
         """データレベル権限として活動のアーカイブ/解除・削除を行えるか判定する（§4.13.3 / §4.15）。"""
         if not cls._is_active_authenticated(user) or activity is None:
@@ -4230,3 +4285,31 @@ class AccessListService:
         from permissions.list_pref_services import get_list_pref_map
 
         return get_list_pref_map(user, "person_list")
+
+    @classmethod
+    def hidden_campaign_list_ids(cls, user) -> set[uuid.UUID]:
+        """本人が非表示設定にしている CampaignList ID 集合を返す（§4.11.4 / §4.13.4）。"""
+        from permissions.list_pref_services import hidden_list_ids
+
+        return hidden_list_ids(user, "campaign_list")
+
+    @classmethod
+    def hidden_activity_list_ids(cls, user) -> set[uuid.UUID]:
+        """本人が非表示設定にしている ActivityList ID 集合を返す（§4.11.4 / §4.13.4）。"""
+        from permissions.list_pref_services import hidden_list_ids
+
+        return hidden_list_ids(user, "activity_list")
+
+    @classmethod
+    def get_campaign_list_pref_map(cls, user) -> dict[uuid.UUID, dict]:
+        """本人の CampaignList 表示設定辞書（色・非表示）を 1 クエリで返す（§4.11.3 / §4.13.4）。"""
+        from permissions.list_pref_services import get_list_pref_map
+
+        return get_list_pref_map(user, "campaign_list")
+
+    @classmethod
+    def get_activity_list_pref_map(cls, user) -> dict[uuid.UUID, dict]:
+        """本人の ActivityList 表示設定辞書（色・非表示）を 1 クエリで返す（§4.11.3 / §4.13.4）。"""
+        from permissions.list_pref_services import get_list_pref_map
+
+        return get_list_pref_map(user, "activity_list")
