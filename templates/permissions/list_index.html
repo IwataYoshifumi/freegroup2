@@ -4,7 +4,7 @@
 {% block title %}{{ spec.kind_label }}一覧 — FreeGroup2{% endblock %}
 
 {% block content %}
-  <div class="app-detail-page">
+  <div class="app-detail-page app-detail-page--wide">
     <div class="app-detail-page__header">
       <div class="app-page-header">
         <div class="app-detail-page__title-group">
@@ -49,11 +49,12 @@
 
     <section class="app-card">
       <div class="app-table-wrapper">
-        <table class="app-table app-table--nowrap">
+        <table class="app-table app-list-mgmt-table">
           <thead>
             <tr>
               <th class="app-table__col--action">操作</th>
               <th>名前</th>
+              <th>説明</th>
               <th>アクセスリスト</th>
               <th>編集範囲</th>
               <th>状態</th>
@@ -93,8 +94,12 @@
                   {% if row.obj.is_disabled %}
                     <span class="app-status-badge app-status-badge--muted" style="margin-left:4px;">無効</span>
                   {% endif %}
+                </td>
+                <td class="app-list-mgmt-table__desc-col">
                   {% if row.obj.description %}
-                    <div class="app-muted" style="font-size:12px; font-weight:400; white-space:normal;">{{ row.obj.description|truncatechars:60 }}</div>
+                    {{ row.obj.description }}
+                  {% else %}
+                    <span class="app-muted">-</span>
                   {% endif %}
                 </td>
                 <td>
@@ -125,7 +130,7 @@
               </tr>
             {% empty %}
               <tr>
-                <td colspan="7">
+                <td colspan="8">
                   {% if q or include_disabled %}
                     条件に一致する{{ spec.kind_label }}がありません。
                   {% else %}

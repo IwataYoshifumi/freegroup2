@@ -3601,4 +3601,104 @@ ul.app-radio-list li label {
   font-weight: 700;
 }
 
+/* ========== 5リスト一覧・作成・変更（横幅・省略禁止・横並びフォーム・横一列ラジオ） ========== */
+.app-detail-page--wide {
+  max-width: 1440px;
+}
+
+.app-list-mgmt-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.app-list-mgmt-table th,
+.app-list-mgmt-table td {
+  white-space: nowrap;
+}
+
+.app-list-mgmt-table__desc-col {
+  white-space: normal;
+  min-width: 160px;
+  max-width: 340px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.app-hform__row {
+  display: grid;
+  grid-template-columns: 185px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 5px 0;
+}
+
+.app-hform__row--top {
+  align-items: start;
+}
+
+.app-hform__label {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--app-text);
+  white-space: nowrap;
+}
+
+.app-hform__row--top .app-hform__label {
+  padding-top: 8px;
+}
+
+.app-hform__control {
+  min-width: 0;
+}
+
+.app-hform__control .app-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.app-hform__radios .app-radio-toggle {
+  display: inline-flex;
+  flex-wrap: nowrap;
+}
+
+.app-hform__radios .app-radio-toggle > div,
+.app-hform__radios .app-radio-toggle > ul {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-hform__radios .app-radio-toggle label {
+  white-space: nowrap;
+  padding: 7px 14px;
+  min-height: 36px;
+}
+
+.app-detail-page__footer--end {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+@media (max-width: 640px) {
+  .app-hform__row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .app-hform__row--top .app-hform__label {
+    padding-top: 0;
+  }
+
+  .app-hform__radios .app-radio-toggle,
+  .app-hform__radios .app-radio-toggle > div,
+  .app-hform__radios .app-radio-toggle > ul {
+    flex-wrap: wrap;
+  }
+}
+
 
