@@ -168,7 +168,7 @@ class FactoryTests(TestCase):
                 get_orientation_backend()
 
 
-@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="orient_pipe_"))
+@override_settings(PROTECTED_MEDIA_ROOT=tempfile.mkdtemp(prefix="orient_pipe_"))
 class CreateCardPipelineTests(TestCase):
     """_create_card 結線：既定 PP-LCNet で補正状態が入り osd_json=None / none で null。"""
 
@@ -205,7 +205,7 @@ class CreateCardPipelineTests(TestCase):
         self.assertIsNone(bc.osd_json)
 
 
-@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="orient_manual_"))
+@override_settings(PROTECTED_MEDIA_ROOT=tempfile.mkdtemp(prefix="orient_manual_"))
 class ManualRotateClearTests(TestCase):
     """手動回転で新2フィールドがクリアされる（自動診断値が嘘にならない）。"""
 
@@ -217,7 +217,7 @@ class ManualRotateClearTests(TestCase):
             user=self.user, status=OriginalImage.STATUS_CARDS_EXTRACTED,
         )
         rel = "cards/manual/test-0.jpg"
-        abs_path = os.path.join(dj.MEDIA_ROOT, rel)
+        abs_path = os.path.join(dj.PROTECTED_MEDIA_ROOT, rel)
         os.makedirs(os.path.dirname(abs_path), exist_ok=True)
         Image.new("RGB", (200, 120), "white").save(abs_path, "JPEG")
         self.bc = BusinessCard.objects.create(

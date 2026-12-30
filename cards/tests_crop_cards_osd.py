@@ -25,7 +25,7 @@ _SAVE = "cards.tasks.crop_cards.save_card_image"
 
 @override_settings(
     ORIENTATION_BACKEND="OSD",
-    MEDIA_ROOT=tempfile.mkdtemp(prefix="osd_crop_test_"),
+    PROTECTED_MEDIA_ROOT=tempfile.mkdtemp(prefix="osd_crop_test_"),
 )
 class CreateCardOsdWiringTests(TestCase):
     def setUp(self):

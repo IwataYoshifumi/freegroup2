@@ -144,7 +144,7 @@ def _delete_original_image_files(sender, instance, **kwargs):
             logger.warning("OriginalImage image_file cleanup failed: %s", exc)
 
     try:
-        debug_root = os.path.join(settings.MEDIA_ROOT, "debug")
+        debug_root = os.path.join(settings.PROTECTED_MEDIA_ROOT, "debug")
         if os.path.isdir(debug_root):
             pattern = os.path.join(debug_root, "**", f"{instance.id}-*-dev.jpg")
             for p in glob(pattern, recursive=True):
@@ -153,10 +153,10 @@ def _delete_original_image_files(sender, instance, **kwargs):
         logger.warning("OriginalImage dev image cleanup failed: %s", exc)
 
     # DebugMask post_delete でファイル群が削除された後の空ディレクトリ
-    # （MEDIA_ROOT/debug_masks/<id>/）を削除する。
+    # （PROTECTED_MEDIA_ROOT/debug_masks/<id>/）を削除する。
     try:
         debug_masks_dir = os.path.join(
-            settings.MEDIA_ROOT, "debug_masks", str(instance.id)
+            settings.PROTECTED_MEDIA_ROOT, "debug_masks", str(instance.id)
         )
         if os.path.isdir(debug_masks_dir):
             _safe_rmdir(debug_masks_dir, "OriginalImage.debug_masks_dir")

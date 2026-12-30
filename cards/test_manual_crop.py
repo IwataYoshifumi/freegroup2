@@ -37,7 +37,7 @@ _POINTS = [
 ]
 
 
-@override_settings(MEDIA_ROOT=_MEDIA_ROOT)
+@override_settings(PROTECTED_MEDIA_ROOT=_MEDIA_ROOT)
 class ManualCropViewTests(TestCase):
     @classmethod
     def tearDownClass(cls):

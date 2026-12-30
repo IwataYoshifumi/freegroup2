@@ -207,12 +207,12 @@
     {% if business_card and business_card.card_image %}
       <section class="app-card" style="margin:0;">
         <div class="app-section__header"><h2>名刺画像</h2></div>
-        <img src="{{ business_card.card_image.url }}"
+        <img src="{{ business_card.get_card_image_url_busted }}"
              alt="名刺画像"
              style="max-width:100%; width:100%; cursor:pointer; border-radius:8px;"
              data-action="open-modal"
              data-target="commonImageModal"
-             data-image-url="{{ business_card.card_image.url }}">
+             data-image-url="{{ business_card.get_card_image_url_busted }}">
       </section>
     {% endif %}
   </div>

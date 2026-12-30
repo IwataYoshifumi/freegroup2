@@ -207,11 +207,22 @@ class ProfileView(LoginRequiredMixin, View):
             for attempt in recent_attempts
         ]
 
+        can_view_profile_card_image = False
+        if request.user.person is not None:
+            primary_c = request.user.person.primary_contact
+            if primary_c is not None and getattr(primary_c, "business_card", None) is not None:
+                from cards.permissions import can_view_card_image
+
+                can_view_profile_card_image = can_view_card_image(
+                    request.user, primary_c.business_card
+                )
+
         ctx = {
             "back": back,
             "two_factor_enrolled": has_confirmed_totp(request.user),
             "two_factor_required": is_two_factor_required(request.user),
             "recent_logins": recent_logins,
+            "can_view_profile_card_image": can_view_profile_card_image,
         }
         if request.user.person is None:
             ctx.update(self_link_alert_context(request.user))
@@ -588,7 +599,7 @@ class RetireUserView(LoginRequiredMixin, PermissionRequiredMixin, View):
         successor_id = request.POST.get("successor")
         successor = get_object_or_404(CustomUser, pk=successor_id)
         try:
-            retire_user(user=target_user, successor=successor)
+            retire_user(user=target_user, successor=successor, operator=request.user)
             messages.success(request, f"{target_user.username} の退職処理を完了しました")
         except Exception as e:
             messages.error(request, f"退職処理に失敗しました: {e}")

@@ -520,16 +520,19 @@ def can_merge_person(operator, person):
     return False
 
 
-def retire_user(user, successor):
-    """退職処理。managed_by を後継者に一括引き継ぎ（仕様書 §12.6）。
+def retire_user(user, successor, *, operator=None):
+    """退職処理。managed_by および各モデル判定用 owner を後継者に一括引き継ぎ（仕様書 §12.6 / ACL §4.14）。
 
-    [性質] 副作用あり（DB 書込：persons_managed / contacts_managed 更新 + user.is_active=False + ActionLog 記録、transaction.atomic 内）
+    [性質] 副作用あり（DB 書込：persons_managed / contacts_managed / 各モデルの owner 更新
+           + user.is_active=False + ActionLog 記録、transaction.atomic 内）
     [入力] user: 退職させる CustomUser
            successor: 後継者となる現職の CustomUser
+           operator: 操作実行ユーザー（未指定時は successor を記録）
     [出力] None
-    [例外] ValidationError（退職者と後継者が同じ / 後継者が非アクティブ）
+    [例外] ValidationError（退職者と後継者が同じ / 後継者が非アクティブ / 最後の ACL 管理者）
 
-    user.is_active = False にする。User.person 紐付けは維持（履歴として）。
+    user.is_active = False にする。事実の記録（User.person 紐付け / created_by /
+    Activity.user / OriginalImage.user）は維持し、判定用 owner のみ付け替える。
     apply_role() は呼ばない（Role / Group は触らない）。
     """
     if user.pk == successor.pk:
@@ -540,20 +543,32 @@ def retire_user(user, successor):
     with transaction.atomic():
         from permissions.services import AccessListService
 
-        AccessListService.validate_user_deactivation(user)
-        user.persons_managed.update(managed_by=successor)
-        user.contacts_managed.update(managed_by=successor)
+        AccessListService.validate_user_deactivation(user, operator=operator)
+        handover_counts = {
+            "persons_managed": user.persons_managed.update(managed_by=successor),
+            "contacts_managed": user.contacts_managed.update(managed_by=successor),
+            "deals_owned": user.deals_owned.update(owner=successor),
+            "activities_owned": user.owned_activities.update(owner=successor),
+            "quotations_owned": user.owned_quotations.update(owner=successor),
+            "invoices_owned": user.owned_invoices.update(owner=successor),
+            "campaigns_owned": user.owned_campaigns.update(owner=successor),
+            "original_images_owned": user.owned_original_images.update(owner=successor),
+        }
         user.is_active = False
         user.save(update_fields=["is_active"])
 
         from actionlogs.models import ActionLog
 
         ActionLog.record(
-            user=successor,
+            user=operator or successor,
             action=ActionLogAction.RETIRE_USER,
             content_object=user,
             object_repr=f"{user.username} → {successor.username}",
-            data={"retired_user_id": str(user.pk), "successor_id": str(successor.pk)},
+            data={
+                "retired_user_id": str(user.pk),
+                "successor_id": str(successor.pk),
+                "handover_counts": handover_counts,
+            },
         )
 
 

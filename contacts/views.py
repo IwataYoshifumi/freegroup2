@@ -1111,11 +1111,14 @@ class ContactCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def _context(self, request, form, sns_formset=None, business_card=None):
         back = BackNavigator(request)
+        from cards.permissions import can_view_card_image
+
         return {
             "form": form,
             "sns_formset": sns_formset,
             "back": back,
             "business_card": business_card,
+            "can_view_card_image": can_view_card_image(request.user, business_card),
             "active_app": "contacts",
             "active_menu": "contacts:contact_create",
         }

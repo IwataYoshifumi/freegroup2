@@ -16,15 +16,27 @@ OCR runs via the Claude API by default; for the external worker route (`OCR_BACK
 ## Docker 運用とデータ永続化（`protected_media`）
 
 ### 永続化対象と構成
-- **`protected_media`（`./protected_media:/app/protected_media`）**: 見積書・請求書・案件・活動報告などの**添付ファイル、自社設定の会社ロゴ・角印画像**などの保護されたファイルが保存されます。
-- URL から直接参照されないファイルのため、[`docker-compose.yml`](docker-compose.yml) では `web` と `cron` のみに割り当て、`nginx` には割り当てません（ブラウザから直接アクセスできない構成を維持します）。
-- **別 compose ファイル利用時の注意**: サーバーごとに別の compose ファイル（`docker-compose.override.yml` や `-f` 指定の別ファイルなど）を使っている場合は、そのファイルにも `web` と `cron` 両方への `./protected_media:/app/protected_media` 割り当てを同じように反映してください。
+- **`protected_media`（`./protected_media:/app/protected_media`）**: 見積書・請求書・案件・活動報告などの**添付ファイル、自社設定の会社ロゴ・角印画像、名刺元画像・切り抜き画像・OCR JSON・OpenCV デバッグ画像**などの保護されたファイルが保存されます。
+- ブラウザからの直接アクセス（`/media/` 静的配信）は廃止しています。[`docker-compose.yml`](docker-compose.yml) では `web` と `cron` に読み書きで割り当て、`nginx` には内部転送（`X-Accel-Redirect`、`location /_protected_media/ { internal; }`）専用として読み取り専用（`:ro`）で割り当てています（ブラウザから直接 URL だけではアクセスできず、Django の認証・権限判定を通した応答のみ配信されます）。
+- **別 compose ファイル利用時の注意**: サーバーごとに別の compose ファイル（`docker-compose.override.yml` や `-f` 指定の別ファイルなど）を使っている場合は、そのファイルにも `web`・`cron` への `./protected_media:/app/protected_media` および `nginx` への `./protected_media:/app/protected_media:ro` 割り当てを同じように反映してください。
 
 ### バックアップ
-バックアップは必ず以下の **3 つをそろえて** 取得してください。どれか 1 つでも欠けるとレコードとファイル・画像の整合が失われます。
+バックアップは必ず以下をそろえて取得してください。どれか 1 つでも欠けるとレコードとファイル・画像の整合が失われます。
 1. **データベース**（`db` コンテナ内の PostgreSQL データ）
-2. **`./media`**（名刺画像・OCR 切り出し画像など公開メディア）
-3. **`./protected_media`**（添付ファイル・会社ロゴ・角印など保護メディア）
+2. **`./protected_media`**（添付ファイル・会社ロゴ・角印・名刺画像・OCR JSON など保護メディア）
+3. **`./media`**（一時 CSV インポートファイル等。既存名刺画像の移行が終わるまで必ず保持）
+
+### 本番反映と既存名刺画像の移行手順（6-1 適用時）
+1. 事前に DB・`./media`・`./protected_media` のバックアップを取得します。
+2. コンテナを更新・起動します（`web` では `USE_X_ACCEL_REDIRECT=True`、既定有効、が適用され、`migrate` が実行されます）。
+   ```bash
+   docker compose up -d --build
+   ```
+3. 既存の名刺画像・OCR JSON・デバッグ画像を `protected_media` へ移します（先に `--dry-run` で件数を確認してから本実行してください）。
+   ```bash
+   docker compose exec web python manage.py migrate_cards_to_protected_media --dry-run
+   docker compose exec web python manage.py migrate_cards_to_protected_media
+   ```
 
 ### すでに稼働中のサーバーへ反映する手順（重要）
 

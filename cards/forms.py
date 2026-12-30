@@ -7,6 +7,7 @@
 """
 
 from django import forms
+from django.contrib.auth import get_user_model
 
 from permissions.services import AccessListService
 from persons.models import PersonList
@@ -66,3 +67,34 @@ class BusinessCardEditForm(forms.ModelForm):
             "orientation": "向き（OSD/OCR 判定）",
             "error_message": "エラーメッセージ（メモ）",
         }
+
+
+class OriginalReassignOwnerForm(forms.Form):
+    """元画像の担当者（owner）変更フォーム（ACL 設計方針 §4.14.1 / §8.3.3）。"""
+
+    new_owner = forms.ModelChoiceField(
+        label="新しい担当者",
+        queryset=get_user_model().objects.none(),
+        required=True,
+        empty_label="--- 選択してください ---",
+        error_messages={"required": "新しい担当者を選択してください。"},
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+
+    def __init__(self, *args, original, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.original = original
+        qs = (
+            get_user_model()
+            .objects.filter(is_active=True)
+            .exclude(pk=original.owner_id)
+            .order_by("username")
+        )
+        self.fields["new_owner"].queryset = qs
+        self.has_target_choices = qs.exists()
+
+    def clean_new_owner(self):
+        new_owner = self.cleaned_data.get("new_owner")
+        if new_owner is not None and new_owner.pk == self.original.owner_id:
+            raise forms.ValidationError("現在と同じ担当者は選択できません。")
+        return new_owner

@@ -86,4 +86,4 @@ class FileOcrBackend:
         BC のフィールドから確定的に導出する（card_image=None の BC でも導出可）。
         """
         filename = f"{business_card.original_image_id}-{business_card.card_index}.json"
-        return Path(settings.MEDIA_ROOT) / "ocr_json" / filename
+        return Path(settings.PROTECTED_MEDIA_ROOT) / "ocr_json" / filename

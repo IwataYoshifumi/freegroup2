@@ -164,16 +164,16 @@
               </div>
 
               {# 右側：名刺画像サムネイル（200px） #}
-              {% if c.business_card and c.business_card.card_image %}
+              {% if c.business_card and c.business_card.card_image and can_view_profile_card_image %}
                 <div style="width:200px; flex-shrink:0;">
                   <div class="app-detail-label" style="margin-bottom:4px;">名刺画像</div>
-                  <img src="{{ c.business_card.card_image.url }}"
+                  <img src="{{ c.business_card.get_card_image_url_busted }}"
                        alt="名刺画像"
                        class="js-image-modal-trigger"
                        style="width:200px; height:auto; cursor:pointer; border-radius:8px; border:1px solid #e2e8f0; object-fit:contain;"
                        data-action="open-modal"
                        data-target="commonImageModal"
-                       data-image-url="{{ c.business_card.card_image.url }}"
+                       data-image-url="{{ c.business_card.get_card_image_url_busted }}"
                        title="クリックで拡大">
                 </div>
               {% endif %}

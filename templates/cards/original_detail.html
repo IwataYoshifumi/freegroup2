@@ -52,7 +52,7 @@
     </div>
     {% if original.image_file %}
       <div class="app-original-overlay">
-        <img class="app-original-overlay__img" src="{{ original.image_file.url }}" alt="元画像">
+        <img class="app-original-overlay__img" src="{{ original.get_image_url }}" alt="元画像">
         {% if debug_json and debug_json.image_size and overlay_polygons %}
           <svg class="app-original-overlay__svg"
                viewBox="0 0 {{ debug_json.image_size.width }} {{ debug_json.image_size.height }}"
@@ -115,6 +115,26 @@
       <div class="app-detail-item">
         <div class="app-detail-label">検出した名刺の枚数</div>
         <div class="app-detail-value">{% if original.detected_count %}{{ original.detected_count }}{% else %}-{% endif %}</div>
+      </div>
+      <div class="app-detail-item">
+        <div class="app-detail-label">アップロード者</div>
+        <div class="app-detail-value">{% if original.user.person %}{{ original.user.person }}{% else %}{{ original.user.display_name }}（@{{ original.user.username }}）{% endif %}</div>
+      </div>
+      <div class="app-detail-item">
+        <div class="app-detail-label">担当者</div>
+        <div class="app-detail-value" style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span>{% if original.owner.person %}{{ original.owner.person }}{% else %}{{ original.owner.display_name }}（@{{ original.owner.username }}）{% endif %}</span>
+          {% if can_reassign_owner %}
+            {% url 'originals:original_reassign_owner' pk=original.id as reassign_url %}
+            <a href="{% append_back_url reassign_url back %}"
+               class="app-icon-btn"
+               style="color: var(--app-text, #0f172a); text-decoration: none;"
+               title="担当者を変更"
+               aria-label="担当者を変更">
+              <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+            </a>
+          {% endif %}
+        </div>
       </div>
       <div class="app-detail-item">
         <div class="app-detail-label">アップロード日時</div>

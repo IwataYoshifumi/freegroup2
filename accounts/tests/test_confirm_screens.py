@@ -86,7 +86,11 @@ class RetireUserTermsTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.content.decode("utf-8")
         # 業務語が出る（「取り消せません」は維持）
-        self.assertIn("パーソン・連絡先は後継者に引き継がれます", body)
+        self.assertIn(
+            "退職者が担当していたパーソン・連絡先・案件・活動・見積書・請求書・キャンペーン・元画像は後継者に引き継がれます。",
+            body,
+        )
         self.assertIn("この操作は取り消せません。", body)
-        # 内部語（英字モデル名）は出ない
+        # 内部語（英字モデル名・フィールド名）は出ない
         self.assertNotIn("Person・Contact", body)
+        self.assertNotIn("owner", body)

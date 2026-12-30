@@ -52,7 +52,7 @@ class Command(BaseCommand):
         except Exception as e:
             raise CommandError(f"画像を開けません（{type(e).__name__}: {e}）: {src_path}")
 
-        out_dir = os.path.join(settings.MEDIA_ROOT, "corrected", "osd_verify")
+        out_dir = os.path.join(settings.PROTECTED_MEDIA_ROOT, "corrected", "osd_verify")
         os.makedirs(out_dir, exist_ok=True)
         stem = os.path.splitext(os.path.basename(src_path))[0]
 

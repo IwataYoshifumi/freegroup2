@@ -1,4 +1,4 @@
-"""名刺・元画像の閲覧権限判定（ACL 設計方針 §8.3.1 / §8.3.2 / §8.3.3 / §8.3.4）。"""
+"""名刺・元画像の閲覧・編集・担当者変更・画像配信の権限判定（ACL 設計方針 §8.3.1〜§8.3.4 / §8.3.7）。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def _is_active_authenticated(user) -> bool:
 
 
 def can_view_original_image(user, original: OriginalImage | None) -> bool:
-    """元画像の閲覧可否を判定する（cards.view_originalimage AND アップロード者 or スーパーユーザー）。"""
+    """元画像・OCR JSON・DebugMask の閲覧可否（cards.view_originalimage AND アップロード者 or owner or スーパーユーザー）。"""
     if (
         not _is_active_authenticated(user)
         or original is None
@@ -24,11 +24,11 @@ def can_view_original_image(user, original: OriginalImage | None) -> bool:
         return False
     if getattr(user, "is_superuser", False):
         return True
-    return original.user_id == user.id
+    return original.user_id == user.id or original.owner_id == user.id
 
 
 def can_edit_original_image(user, original: OriginalImage | None) -> bool:
-    """元画像の変更可否を判定する（cards.change_originalimage AND アップロード者 or スーパーユーザー）。"""
+    """元画像の変更可否（cards.change_originalimage AND アップロード者 or owner or スーパーユーザー）。"""
     if (
         not _is_active_authenticated(user)
         or original is None
@@ -37,11 +37,20 @@ def can_edit_original_image(user, original: OriginalImage | None) -> bool:
         return False
     if getattr(user, "is_superuser", False):
         return True
-    return original.user_id == user.id
+    return original.user_id == user.id or original.owner_id == user.id
+
+
+def can_reassign_original_owner(user, original: OriginalImage | None) -> bool:
+    """元画像の担当者（owner）変更可否（§4.14.1 / §8.3.3：現 owner 本人またはスーパーユーザー）。"""
+    if not _is_active_authenticated(user) or original is None:
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+    return user.has_perm("cards.view_originalimage") and original.owner_id == user.id
 
 
 def can_delete_original_image(user, original: OriginalImage | None) -> bool:
-    """元画像の削除可否を判定する（cards.delete_originalimage AND アップロード者 or スーパーユーザー）。"""
+    """元画像の削除可否（§4.15：cards.delete_originalimage AND 現 owner or スーパーユーザー）。"""
     if (
         not _is_active_authenticated(user)
         or original is None
@@ -50,16 +59,13 @@ def can_delete_original_image(user, original: OriginalImage | None) -> bool:
         return False
     if getattr(user, "is_superuser", False):
         return True
-    return original.user_id == user.id
+    return original.owner_id == user.id
 
 
 def can_view_business_card(user, card: BusinessCard | None) -> bool:
-    """名刺単体の閲覧可否を判定する（cards.view_businesscard AND Contact 継承 or 元画像アップロード者）。
+    """名刺単体の閲覧可否を判定する（cards.view_businesscard AND Contact 継承 or 元画像アップロード者・owner）。
 
-    Contact ありの名刺は Contact の可視判定（PersonList ACL または Contact.created_by 特例）に委譲し、
-    cards.view_businesscard と contacts.view_contact が別々の場合でも cards.view_businesscard を
-    入口の機能権限として要求しつつデータ範囲を一致させる（§8.3.1 / §8.3.4）。
-    Contact なしの名刺は元画像のアップロード者（またはスーパーユーザー）のみ（§8.3.2）。
+    Contact なしの名刺は元画像のアップロード者・owner（またはスーパーユーザー）のみ（§8.3.2）。
     """
     if (
         not _is_active_authenticated(user)
@@ -80,11 +86,30 @@ def can_view_business_card(user, card: BusinessCard | None) -> bool:
         return contact.person.person_list_id in set(
             AccessListService.accessible_person_list_ids(user)
         )
-    return card.original_image.user_id == user.id
+    return (
+        card.original_image.user_id == user.id
+        or card.original_image.owner_id == user.id
+    )
+
+
+def can_view_card_image(user, card: BusinessCard | None) -> bool:
+    """名刺切り抜き画像の配信可否を判定する（§8.3.1 / §8.3.2 / §8.3.4 / §8.3.7）。
+
+    - Contact あり：その Contact を閲覧できる人（cards.view_businesscard は追加必須にしない）。
+    - Contact なし：元画像のアップロード者・owner・スーパーユーザー＋cards.view_businesscard。
+    """
+    if not _is_active_authenticated(user) or card is None:
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+    contact = getattr(card, "contact", None)
+    if contact is not None:
+        return can_view_contact(user, contact)
+    return can_view_business_card(user, card)
 
 
 def can_edit_business_card(user, card: BusinessCard | None) -> bool:
-    """名刺の変更可否を判定する（cards.change_businesscard AND 未リンクなら元画像アップロード者、Contact ありは Contact 編集権限）。"""
+    """名刺の変更可否を判定する（cards.change_businesscard AND 未リンクなら元画像アップロード者・owner、Contact ありは Contact 編集権限）。"""
     if (
         not _is_active_authenticated(user)
         or card is None
@@ -100,11 +125,14 @@ def can_edit_business_card(user, card: BusinessCard | None) -> bool:
         return user.has_perm("contacts.change_contact") and AccessListService.can_edit_contact(
             user, contact
         )
-    return card.original_image.user_id == user.id
+    return (
+        card.original_image.user_id == user.id
+        or card.original_image.owner_id == user.id
+    )
 
 
 def can_delete_business_card(user, card: BusinessCard | None) -> bool:
-    """名刺の削除可否を判定する（Contact あり：パーソンリスト ACL 管理者 or スーパーユーザー、未リンク：元画像アップロード者 or スーパーユーザー）。"""
+    """名刺の削除可否を判定する（Contact あり：パーソンリスト ACL 管理者 or スーパーユーザー、未リンク：元画像アップロード者・owner or スーパーユーザー）。"""
     if (
         not _is_active_authenticated(user)
         or card is None
@@ -120,4 +148,7 @@ def can_delete_business_card(user, card: BusinessCard | None) -> bool:
         from permissions.services import AccessListService
 
         return AccessListService.can_delete_person_or_contact(user, contact.person)
-    return card.original_image.user_id == user.id
+    return (
+        card.original_image.owner_id == user.id
+        or card.original_image.user_id == user.id
+    )

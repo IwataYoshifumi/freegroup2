@@ -227,12 +227,18 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 PROTECTED_MEDIA_ROOT = BASE_DIR / "protected_media"
+USE_X_ACCEL_REDIRECT = os.getenv("USE_X_ACCEL_REDIRECT", "False").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 
 # Card detector backend ("opencv" | "ai")
 CARD_DETECTOR_BACKEND = os.getenv("CARD_DETECTOR_BACKEND", "opencv")
 
 # OCR backend ("claude_sonnet_4_6" | "worker_cowork")
-# claude_sonnet_4_6: Claude API（OcrService）。worker_cowork: media/ocr_json の JSON を読む。
+# claude_sonnet_4_6: Claude API（OcrService）。worker_cowork: protected_media/ocr_json の JSON を読む。
 OCR_BACKEND = os.getenv("OCR_BACKEND", "claude_sonnet_4_6")
 
 # OCR pipeline: processing 状態が stuck と判断するまでの分数（stuck sweeper 用）

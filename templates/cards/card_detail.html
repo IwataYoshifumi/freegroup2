@@ -232,6 +232,7 @@
           <a href="{% append_back_url original_url back %}">元画像の詳細画面へ</a>
         {% endif %}
 
+        {% if can_view_original %}
         {# OSD 向き判定（Tesseract 由来・OCR前）。上の Claude orientation バッジとは別物。 #}
         <div class="app-section__header" style="margin-top:var(--app-space-md);">
           <h2>OSD 向き判定（Tesseract・Claude orientation とは別）</h2>
@@ -296,6 +297,12 @@
                               expanded="0"></andypf-json-viewer>
         {% else %}
           <p class="app-muted">2 回目 OCR 未実行（orientation=normal で完結 / または 1 回目失敗のためスキップ）</p>
+        {% endif %}
+        {% else %}
+          <div class="app-section__header" style="margin-top:var(--app-space-md);">
+            <h2>OCR / 検出詳細</h2>
+          </div>
+          <p class="app-muted">元画像・OCR JSON はアップロード者・担当者のみ閲覧できます（マスク）。</p>
         {% endif %}
 
         {% if sibling_cards %}

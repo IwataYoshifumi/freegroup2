@@ -28,7 +28,7 @@ User = get_user_model()
 _MEDIA_ROOT = tempfile.mkdtemp(prefix="fg2_rotate_test_")
 
 
-@override_settings(MEDIA_ROOT=_MEDIA_ROOT)
+@override_settings(PROTECTED_MEDIA_ROOT=_MEDIA_ROOT)
 class CardRotateViewTests(TestCase):
     @classmethod
     def tearDownClass(cls):
@@ -148,4 +148,4 @@ class CardRotateViewTests(TestCase):
         bc = self._bc_with_image()
         url = bc.get_card_image_url_busted()
         self.assertIn("?v=", url)
-        self.assertTrue(url.startswith(bc.card_image.url))
+        self.assertTrue(url.startswith(bc.get_card_image_url()))

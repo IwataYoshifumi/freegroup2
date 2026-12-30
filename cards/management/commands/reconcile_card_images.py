@@ -52,11 +52,11 @@ class Command(BaseCommand):
 
         # ── 検出結果の出力 ─────────────────────────────────────────────────
         for rel in sorted(orphan_rel_paths):
-            abs_path = os.path.join(settings.MEDIA_ROOT, rel)
+            abs_path = os.path.join(settings.PROTECTED_MEDIA_ROOT, rel)
             self.stdout.write(f"[孤児ファイル] {abs_path}")
 
         for rel in sorted(missing_rel_paths):
-            abs_path = os.path.join(settings.MEDIA_ROOT, rel)
+            abs_path = os.path.join(settings.PROTECTED_MEDIA_ROOT, rel)
             for bc in db_records.get(rel, []):
                 self.stdout.write(f"[欠損ファイル] BusinessCard ID={bc.id} → {abs_path}")
 
@@ -71,12 +71,12 @@ class Command(BaseCommand):
             return
 
         # ── --apply モード ────────────────────────────────────────────────
-        orphan_dir = os.path.join(settings.MEDIA_ROOT, _CARDS_SUBDIR, _ORPHAN_SUBDIR)
+        orphan_dir = os.path.join(settings.PROTECTED_MEDIA_ROOT, _CARDS_SUBDIR, _ORPHAN_SUBDIR)
         os.makedirs(orphan_dir, exist_ok=True)
 
         moved = 0
         for rel in sorted(orphan_rel_paths):
-            src_abs = os.path.join(settings.MEDIA_ROOT, rel)
+            src_abs = os.path.join(settings.PROTECTED_MEDIA_ROOT, rel)
             fname = os.path.basename(rel)
             dest_abs = _resolve_orphan_dest(orphan_dir, fname)
             try:
@@ -89,7 +89,7 @@ class Command(BaseCommand):
                 logger.warning("orphan move failed: %s: %s", src_abs, e)
 
         for rel in sorted(missing_rel_paths):
-            abs_path = os.path.join(settings.MEDIA_ROOT, rel)
+            abs_path = os.path.join(settings.PROTECTED_MEDIA_ROOT, rel)
             for bc in db_records.get(rel, []):
                 self.stdout.write(
                     f"[欠損ファイル] BusinessCard ID={bc.id} → {abs_path}（手動対応が必要）"
@@ -133,7 +133,7 @@ def _scan_filesystem():
     [性質] 副作用あり（ファイルシステム走査）
     [出力] set[str]（MEDIA_ROOT 相対パス。.tmp ファイルと _orphan/ は除外）
     """
-    cards_dir = os.path.join(settings.MEDIA_ROOT, _CARDS_SUBDIR)
+    cards_dir = os.path.join(settings.PROTECTED_MEDIA_ROOT, _CARDS_SUBDIR)
     fs_paths: set[str] = set()
     if not os.path.isdir(cards_dir):
         return fs_paths
@@ -144,7 +144,7 @@ def _scan_filesystem():
             if fname.endswith(".tmp"):
                 continue
             abs_path = os.path.join(root, fname)
-            rel = os.path.relpath(abs_path, settings.MEDIA_ROOT).replace("\\", "/")
+            rel = os.path.relpath(abs_path, settings.PROTECTED_MEDIA_ROOT).replace("\\", "/")
             fs_paths.add(rel)
     return fs_paths
 

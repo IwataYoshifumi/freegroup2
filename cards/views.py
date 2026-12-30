@@ -36,6 +36,7 @@ from .models import BusinessCard, DebugMask, OriginalImage
 from .permissions import (
     can_delete_business_card,
     can_edit_business_card,
+    can_reassign_original_owner,
     can_view_business_card,
     can_view_original_image,
 )
@@ -196,6 +197,7 @@ class UploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             # ③ 1 ファイル = 1 OriginalImage（status=pending）。OCR/OpenCV は走らせない。
             original = OriginalImage(
                 user=user,
+                owner=user,
                 uploaded_person_list=person_list,
                 status=OriginalImage.STATUS_PENDING,
                 exif_json=exif_json,
@@ -323,8 +325,8 @@ class OriginalListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         user = self.request.user
         qs = (
             OriginalImage.objects.visible_for(user)
-            # user__person はアップロード者列の Person 氏名表示（N+1 回避）。
-            .select_related("user", "user__person")
+            # user__person / owner__person はアップロード者・担当者列の Person 氏名表示（N+1 回避）。
+            .select_related("user", "user__person", "owner", "owner__person")
             .annotate(
                 bc_business_card_count=Count(
                     "businesscard",
@@ -387,12 +389,17 @@ class OriginalDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        return OriginalImage.objects.visible_for(self.request.user)
+        return OriginalImage.objects.visible_for(self.request.user).select_related(
+            "user", "user__person", "owner", "owner__person"
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["active_app"] = "cards"
         context["active_menu"] = "originals:original_list"
+        context["can_reassign_owner"] = can_reassign_original_owner(
+            self.request.user, self.object
+        )
         # 再検出ボタンの表示可否。本番では非表示（実行ガードは RecalcDebugView 側が本体）。
         # Django 標準の {% if debug %} は INTERNAL_IPS 依存で罠があるため View から明示的に渡す。
         context["recalc_debug_enabled"] = settings.DEBUG
@@ -606,7 +613,7 @@ def _build_mask_attempt_blocks(debug_masks, overlay_data):
 
     def _url(mt, attempt_no):
         rec = by_key.get((mt, attempt_no))
-        return rec.mask_image.url if (rec and rec.mask_image) else None
+        return rec.get_mask_image_url() if (rec and rec.mask_image) else None
 
     blocks = []
     for an in attempt_nos:
@@ -908,7 +915,12 @@ class RecalcDebugView(LoginRequiredMixin, View):
         if not settings.DEBUG:
             raise Http404("recalc_debug is available only when DEBUG is enabled")
         user = request.user
-        original = get_object_or_404(OriginalImage, pk=pk, user=user)
+        qs = (
+            OriginalImage.objects.all()
+            if getattr(user, "is_superuser", False)
+            else OriginalImage.objects.filter(Q(user=user) | Q(owner=user))
+        )
+        original = get_object_or_404(qs, pk=pk)
         recalc_opencv_debug(original)
         return redirect("originals:original_detail", pk=original.id)
 
@@ -1018,7 +1030,12 @@ class ManualCropView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         user = request.user
-        original = get_object_or_404(OriginalImage, pk=pk, user=user)
+        qs = (
+            OriginalImage.objects.all()
+            if getattr(user, "is_superuser", False)
+            else OriginalImage.objects.filter(Q(user=user) | Q(owner=user))
+        )
+        original = get_object_or_404(qs, pk=pk)
 
         # ── 入力パース＋バリデーション（400・500 で落とさない） ──
         try:
@@ -1151,7 +1168,12 @@ class ManualPreviewView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         user = request.user
-        original = get_object_or_404(OriginalImage, pk=pk, user=user)
+        qs = (
+            OriginalImage.objects.all()
+            if getattr(user, "is_superuser", False)
+            else OriginalImage.objects.filter(Q(user=user) | Q(owner=user))
+        )
+        original = get_object_or_404(qs, pk=pk)
 
         try:
             payload = json.loads(request.body or b"{}")
@@ -1621,22 +1643,20 @@ class CardDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             sibling_cards = []
         context["sibling_cards"] = sibling_cards
 
-        # v1.5.0: BC.raw_json_1 / raw_json_2 を dict のまま渡す（テンプレで json_script フィルタ →
-        # andypf-json-viewer で表示）。OI.raw_json 由来の card_json_str は廃止。
-        context["raw_json_1"] = self.object.raw_json_1
-        context["raw_json_2"] = self.object.raw_json_2
-
-        # OSD（Tesseract 由来・OCR前）デバッグ表示用。第2段OSD移植で OSD は
-        # BusinessCard.osd_json（{"schema_version","osd":{...},"tesseract_ocr":{...}}）に格納される
-        # （移植元は OriginalImage.raw_json 起点だったが現行 data model へ読み替え）。
-        # rotate=0 かつ低 conf は「倒れているのに回さない誤判定」の疑いなので目視で拾えるよう渡す。
-        # Claude の card_meta.orientation（BC.orientation バッジ）とは別系統。
-        osd = None
-        osd_json = self.object.osd_json
-        if isinstance(osd_json, dict) and isinstance(osd_json.get("osd"), dict):
-            osd = osd_json["osd"]
-        context["osd"] = osd
-        context["osd_rotate_zero"] = bool(osd) and osd.get("rotate") == 0
+        if can_view_original:
+            context["raw_json_1"] = self.object.raw_json_1
+            context["raw_json_2"] = self.object.raw_json_2
+            osd = None
+            osd_json = self.object.osd_json
+            if isinstance(osd_json, dict) and isinstance(osd_json.get("osd"), dict):
+                osd = osd_json["osd"]
+            context["osd"] = osd
+            context["osd_rotate_zero"] = bool(osd) and osd.get("rotate") == 0
+        else:
+            context["raw_json_1"] = None
+            context["raw_json_2"] = None
+            context["osd"] = None
+            context["osd_rotate_zero"] = False
 
         return context
 

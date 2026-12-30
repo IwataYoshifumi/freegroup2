@@ -53,7 +53,7 @@ class _FileBackendBase(TestCase):
     def setUp(self):
         # media を一時ディレクトリに隔離（実 media/ocr_json を汚さない）。
         self.tmp_media = tempfile.mkdtemp()
-        ov = override_settings(MEDIA_ROOT=self.tmp_media)
+        ov = override_settings(PROTECTED_MEDIA_ROOT=self.tmp_media)
         ov.enable()
         self.addCleanup(ov.disable)
         self.addCleanup(lambda: shutil.rmtree(self.tmp_media, ignore_errors=True))

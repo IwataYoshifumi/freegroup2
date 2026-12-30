@@ -139,6 +139,7 @@
             <th>サムネイル</th>
             <th>ステータス</th>
             <th>アップロード者</th>
+            <th>担当者</th>
             <th>検出枚数</th>
             <th>名刺</th>
             <th>その他</th>
@@ -156,7 +157,7 @@
               <td>
                 {% if image.image_file %}
                   <a href="{% append_back_url detail_url back %}">
-                    <img src="{{ image.image_file.url }}" alt="元画像サムネイル" style="max-height:96px;max-width:200px;border-radius:4px;display:block;">
+                    <img src="{{ image.get_image_url }}" alt="元画像サムネイル" style="max-height:96px;max-width:200px;border-radius:4px;display:block;">
                   </a>
                 {% else %}
                   <span class="app-muted">画像なし</span>
@@ -175,8 +176,9 @@
                   <span class="app-status-badge">{{ image.status }}</span>
                 {% endif %}
               </td>
-              {# アップロード者：User に Person 紐づけありは Person 氏名（{{ user.person }} は profile と同方式）、無ければ username。 #}
+              {# アップロード者・担当者：User に Person 紐づけありは Person 氏名、無ければ username。 #}
               <td>{% if image.user.person %}{{ image.user.person }}{% else %}{{ image.user.username|default:"-" }}{% endif %}</td>
+              <td>{% if image.owner.person %}{{ image.owner.person }}{% else %}{{ image.owner.username|default:"-" }}{% endif %}</td>
               <td>{% if image.detected_count %}{{ image.detected_count }}{% else %}-{% endif %}</td>
               <td>{% if image.bc_business_card_count %}{{ image.bc_business_card_count }}{% else %}-{% endif %}</td>
               <td>{% if image.bc_other_count %}{{ image.bc_other_count }}{% else %}-{% endif %}</td>

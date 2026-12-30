@@ -30,7 +30,7 @@ def _valid_jpeg(name="card.jpg"):
     return SimpleUploadedFile(name, _jpeg_bytes(), content_type="image/jpeg")
 
 
-@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="upload_multi_"))
+@override_settings(PROTECTED_MEDIA_ROOT=tempfile.mkdtemp(prefix="upload_multi_"))
 class MultiUploadTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_superuser(username="up_multi", password="d")

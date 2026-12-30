@@ -498,7 +498,7 @@ class OriginalDetailDebugGatingTests(TestCase):
         self.assertContains(resp, "検出した名刺の枚数")
 
 
-@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="phase_g_exif_"))
+@override_settings(PROTECTED_MEDIA_ROOT=tempfile.mkdtemp(prefix="phase_g_exif_"))
 class PhaseGExifUploadTests(TestCase):
     """Phase G：UploadView 経由で OriginalImage.exif_json が正しく保存される
     （仕様書 v1.6.1 統合版 §7.2）。
