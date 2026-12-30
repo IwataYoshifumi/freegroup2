@@ -28,7 +28,7 @@
           {% url 'deals:deal_close' pk=deal.id as close_url %}
           <a href="{% append_back_url close_url back %}" class="app-btn app-btn--success">クローズ（受注/失注）</a>
         {% endif %}
-        {% if perms.activities.add_activity and not deal.is_archived %}
+        {% if can_edit and perms.activities.add_activity and not deal.is_archived %}
           {% url 'activities:activity_create' as act_create_url %}
           {% with deal_id_str=deal.id|stringformat:"s" %}
           {% with act_url=act_create_url|add:"?deal_id="|add:deal_id_str %}
@@ -233,9 +233,11 @@
         <div style="display:flex; align-items:baseline; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">発生源キャンペーン:</span>
           <span style="flex:1; word-break:break-word; font-size:13px; color:var(--app-text, #0f172a);">
-            {% if deal.source_campaign %}
+            {% if deal.source_campaign and can_view_source_campaign %}
               {% url 'mailings:campaign_detail' pk=deal.source_campaign.id as campaign_url %}
               <a href="{% append_back_url campaign_url back %}">{{ deal.source_campaign.name }}</a>
+            {% elif deal.source_campaign %}
+              {{ deal.source_campaign.name }}
             {% else %}
               -
             {% endif %}
@@ -708,7 +710,7 @@
         <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
         <span>活動報告</span>
       </button>
-      {% if perms.activities.add_activity and not deal.is_archived %}
+      {% if can_edit and perms.activities.add_activity and not deal.is_archived %}
         {% url 'activities:activity_create' as create_act_base_url %}
         {% with deal_id=deal.id|stringformat:"s" %}
         {% with act_url=create_act_base_url|add:"?deal_id="|add:deal_id %}
@@ -762,6 +764,11 @@
         </tbody>
       </table>
     </div>
+    {% if hidden_activity_count %}
+      <p class="app-muted" style="font-size: 14px; margin: 8px 0 0;">
+        ほかに見えない活動が {{ hidden_activity_count }} 件あります
+      </p>
+    {% endif %}
     </div>
   </section>
 

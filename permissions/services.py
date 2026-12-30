@@ -397,16 +397,153 @@ class AccessListService:
         return cls.can_delete_deal(user, deal)
 
     @classmethod
-    def can_add_deal_participant(cls, deal, target_user) -> bool:
-        """対象ユーザーが案件リストで閲覧者以上（参加者として追加可能）か判定する（§4.16）。"""
-        if not cls._is_active_authenticated(target_user) or deal is None:
+    def can_user_access_list_as_viewer(cls, access_list_id, target_user) -> bool:
+        """対象ユーザーが指定 AccessList で閲覧者以上か判定する（§4.16）。"""
+        if not cls._is_active_authenticated(target_user) or access_list_id is None:
             return False
         if getattr(target_user, "is_superuser", False):
             return True
-        if getattr(deal, "deal_list_id", None) is None:
-            return False
-        role = cls._get_user_acl_role(target_user, deal.deal_list.access_list_id)
+        role = cls._get_user_acl_role(target_user, access_list_id)
         return role in (AclRole.VIEWER, AclRole.EDITOR, AclRole.ADMIN)
+
+    @classmethod
+    def can_add_deal_participant(cls, deal, target_user) -> bool:
+        """対象ユーザーが案件リストで閲覧者以上（参加者として追加可能）か判定する（§4.16）。"""
+        if deal is None or getattr(deal, "deal_list_id", None) is None:
+            return False
+        return cls.can_user_access_list_as_viewer(
+            deal.deal_list.access_list_id, target_user
+        )
+
+    @classmethod
+    def can_add_activity_participant(cls, activity, target_user) -> bool:
+        """対象ユーザーが活動の実効リストで閲覧者以上（同席者として追加可能）か判定する（§4.16）。"""
+        if activity is None:
+            return False
+        acl = activity.effective_access_list
+        if acl is None:
+            return False
+        return cls.can_user_access_list_as_viewer(acl.pk, target_user)
+
+    @classmethod
+    def _can_edit_via_scoped_list(
+        cls,
+        user,
+        *,
+        access_list_id,
+        edit_scope: str,
+        owner_id,
+        participant_exists_fn=None,
+    ) -> bool:
+        """リストの ACL（編集者以上）と edit_scope に基づくデータレベル編集可否を判定する（§6.2）。"""
+        if not cls._is_active_authenticated(user):
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if access_list_id is None:
+            return False
+        role = cls._get_user_acl_role(user, access_list_id)
+        if role == AclRole.ADMIN:
+            return True
+        if role != AclRole.EDITOR:
+            return False
+        if edit_scope == "creator_only":
+            return owner_id == user.pk
+        if edit_scope == "creator_and_participants":
+            return owner_id == user.pk or bool(
+                participant_exists_fn is not None and participant_exists_fn()
+            )
+        return True
+
+    @classmethod
+    def _is_owner_editor_or_acl_admin(cls, user, *, access_list_id, owner_id) -> bool:
+        """現 owner（今も編集者以上）または ACL 管理者・スーパーユーザーかを判定する（§4.15）。"""
+        if not cls._is_active_authenticated(user):
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if access_list_id is None:
+            return False
+        role = cls._get_user_acl_role(user, access_list_id)
+        if role == AclRole.ADMIN:
+            return True
+        if role == AclRole.EDITOR:
+            return owner_id == user.pk
+        return False
+
+    @classmethod
+    def can_edit_campaign(cls, user, campaign) -> bool:
+        """データレベル権限としてキャンペーンを編集できるか判定する（§4.13.1 / §6.2.1）。"""
+        if not cls._is_active_authenticated(user) or campaign is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if getattr(campaign, "campaign_list_id", None) is None:
+            return False
+        return cls._can_edit_via_scoped_list(
+            user,
+            access_list_id=campaign.campaign_list.access_list_id,
+            edit_scope=campaign.campaign_list.edit_scope,
+            owner_id=campaign.owner_id,
+        )
+
+    @classmethod
+    def can_delete_campaign(cls, user, campaign) -> bool:
+        """データレベル権限としてキャンペーンを削除できるか判定する（§4.15）。"""
+        if not cls._is_active_authenticated(user) or campaign is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        if getattr(campaign, "campaign_list_id", None) is None:
+            return False
+        return cls._is_owner_editor_or_acl_admin(
+            user,
+            access_list_id=campaign.campaign_list.access_list_id,
+            owner_id=campaign.owner_id,
+        )
+
+    @classmethod
+    def can_edit_activity(cls, user, activity) -> bool:
+        """データレベル権限として活動記録を編集できるか判定する（§4.13.3 / §6.2.1）。"""
+        if not cls._is_active_authenticated(user) or activity is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        participant_fn = lambda: activity.activity_users.filter(user_id=user.pk).exists()
+        if getattr(activity, "activity_list_id", None) is not None:
+            return cls._can_edit_via_scoped_list(
+                user,
+                access_list_id=activity.activity_list.access_list_id,
+                edit_scope=activity.activity_list.edit_scope,
+                owner_id=activity.owner_id,
+                participant_exists_fn=participant_fn,
+            )
+        acl = activity.effective_access_list
+        if acl is None:
+            return False
+        return cls._can_edit_via_scoped_list(
+            user,
+            access_list_id=acl.pk,
+            edit_scope="creator_and_participants",
+            owner_id=activity.owner_id,
+            participant_exists_fn=participant_fn,
+        )
+
+    @classmethod
+    def can_archive_or_delete_activity(cls, user, activity) -> bool:
+        """データレベル権限として活動のアーカイブ/解除・削除を行えるか判定する（§4.13.3 / §4.15）。"""
+        if not cls._is_active_authenticated(user) or activity is None:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        acl = activity.effective_access_list
+        if acl is None:
+            return False
+        return cls._is_owner_editor_or_acl_admin(
+            user,
+            access_list_id=acl.pk,
+            owner_id=activity.owner_id,
+        )
 
     @classmethod
     def is_user_deal_list_editor_or_admin(cls, deal_list, target_user) -> bool:
@@ -419,13 +556,13 @@ class AccessListService:
         return role in (AclRole.EDITOR, AclRole.ADMIN)
 
     @classmethod
-    def deal_list_viewer_user_ids(cls, deal_list) -> set[int]:
-        """指定案件リストで閲覧者以上の有効ユーザー ID 集合（スーパーユーザー含む）を返す。"""
-        if deal_list is None:
+    def access_list_viewer_user_ids(cls, access_list_id) -> set[int]:
+        """指定 AccessList で閲覧者以上の有効ユーザー ID 集合（スーパーユーザー含む）を返す。"""
+        if access_list_id is None:
             return set()
         role_user_ids = set(
             AccessListUserRole.objects.filter(
-                access_list_id=deal_list.access_list_id,
+                access_list_id=access_list_id,
                 role__in=[AclRole.VIEWER, AclRole.EDITOR, AclRole.ADMIN],
                 user__is_active=True,
             ).values_list("user_id", flat=True)
@@ -434,6 +571,53 @@ class AccessListService:
             CustomUser.objects.filter(is_active=True, is_superuser=True).values_list("pk", flat=True)
         )
         return role_user_ids | superuser_ids
+
+    @classmethod
+    def get_acl_admins(cls, access_list_id) -> list[CustomUser]:
+        """指定 AccessList の ACL 管理者（有効ユーザー）の一覧を返す（§4.16 依頼案内用）。"""
+        if access_list_id is None:
+            return []
+        admin_user_ids = list(
+            AccessListUserRole.objects.filter(
+                access_list_id=access_list_id,
+                role=AclRole.ADMIN,
+                user__is_active=True,
+            ).values_list("user_id", flat=True)
+        )
+        if not admin_user_ids:
+            return []
+        return list(
+            CustomUser.objects.filter(pk__in=admin_user_ids, is_active=True).order_by(
+                "last_name", "first_name", "username"
+            )
+        )
+
+    @classmethod
+    def deal_list_viewer_user_ids(cls, deal_list) -> set[int]:
+        """指定案件リストで閲覧者以上の有効ユーザー ID 集合（スーパーユーザー含む）を返す。"""
+        if deal_list is None:
+            return set()
+        return cls.access_list_viewer_user_ids(deal_list.access_list_id)
+
+    @classmethod
+    def activity_effective_viewer_user_ids(cls, activity) -> set[int]:
+        """活動の実効アクセスリストで閲覧者以上の有効ユーザー ID 集合を返す（§4.16）。"""
+        if activity is None:
+            return set()
+        acl = activity.effective_access_list
+        if acl is None:
+            return set()
+        return cls.access_list_viewer_user_ids(acl.pk)
+
+    @classmethod
+    def get_activity_effective_acl_admins(cls, activity) -> list[CustomUser]:
+        """活動の実効アクセスリストの ACL 管理者一覧を返す（§4.16 依頼案内用）。"""
+        if activity is None:
+            return []
+        acl = activity.effective_access_list
+        if acl is None:
+            return []
+        return cls.get_acl_admins(acl.pk)
 
     @classmethod
     def deal_list_editor_user_ids(cls, deal_list) -> set[int]:
@@ -457,20 +641,7 @@ class AccessListService:
         """指定案件リストの ACL 管理者（有効ユーザー）の一覧を返す（§4.16 依頼案内用）。"""
         if deal_list is None:
             return []
-        admin_user_ids = list(
-            AccessListUserRole.objects.filter(
-                access_list_id=deal_list.access_list_id,
-                role=AclRole.ADMIN,
-                user__is_active=True,
-            ).values_list("user_id", flat=True)
-        )
-        if not admin_user_ids:
-            return []
-        return list(
-            CustomUser.objects.filter(pk__in=admin_user_ids, is_active=True).order_by(
-                "last_name", "first_name", "username"
-            )
-        )
+        return cls.get_acl_admins(deal_list.access_list_id)
 
     @classmethod
     def can_edit_person(cls, user, person) -> bool:

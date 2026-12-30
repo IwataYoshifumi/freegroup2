@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Role
-from activities.models import Activity, ActivityType
+from activities.models import Activity, ActivityList, ActivityPerson, ActivityType, ActivityUser
 from attachments.models import Attachment
 from attachments.permissions import can_delete_attachment, can_edit_attachment
 from cards.models import BusinessCard, OriginalImage
@@ -43,8 +43,9 @@ from deals.permissions import (
 )
 from deals.services import reassign_deal_owner
 from duplicates.forms import MergeForm
-from duplicates.models import DuplicateCandidate, PersonMergeLog
+from mailings.models import CampaignList, EmailTemplate
 from duplicates.services.merge_executor import Execute_Merge_Only
+from duplicates.models import DuplicateCandidate, PersonMergeLog
 from permissions.admin import AccessScopedAdminMixin
 from permissions.models import ACLEntry, AclPermissionLevel
 from permissions.services import AccessListService
@@ -818,6 +819,12 @@ class AclStage32bEditingAndDeletingTests(TestCase):
             DuplicateCandidate,
             PersonMergeLog,
             Attachment,
+            Activity,
+            ActivityPerson,
+            ActivityUser,
+            ActivityList,
+            EmailTemplate,
+            CampaignList,
         }
         for model in expected_scoped_models:
             ma = admin.site._registry[model]

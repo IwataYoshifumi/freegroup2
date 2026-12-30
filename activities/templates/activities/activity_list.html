@@ -229,7 +229,7 @@
                 {% empty %}-{% endfor %}
               </td>
               <td>
-                {% if activity.deal %}
+                {% if activity.deal and activity.can_view_related_deal %}
                   {% url 'deals:deal_detail' pk=activity.deal.id as deal_url %}
                   <a href="{% append_back_url deal_url back %}" style="font-size: 13px; font-weight:600; color:var(--app-text, #0f172a); text-decoration:none;">{{ activity.deal.name }}</a>
                 {% else %}-{% endif %}

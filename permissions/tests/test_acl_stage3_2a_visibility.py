@@ -21,7 +21,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Department, Role
-from activities.models import Activity, ActivityType
+from activities.models import Activity, ActivityList, ActivityPerson, ActivityType, ActivityUser
 from activities.permissions import visible_activities_for
 from attachments.models import Attachment
 from attachments.permissions import can_delete_attachment, can_edit_attachment, can_view_attachment
@@ -47,7 +47,7 @@ from deals.permissions import (
     visible_deals_for,
 )
 from duplicates.models import DuplicateCandidate, PersonMergeLog
-from mailings.models import MailingList, MailingListMember
+from mailings.models import CampaignList, EmailTemplate, MailingList, MailingListMember
 from permissions.admin import AccessScopedAdminMixin
 from permissions.models import AccessList, AclPermissionLevel
 from permissions.services import AccessListService
@@ -487,6 +487,12 @@ class AclStage32aVisibilityTests(TestCase):
             Invoice,
             InvoiceItem,
             QuotationList,
+            Activity,
+            ActivityPerson,
+            ActivityUser,
+            ActivityList,
+            EmailTemplate,
+            CampaignList,
         }
         for model in expected_scoped_models:
             self.assertIn(model, admin.site._registry)

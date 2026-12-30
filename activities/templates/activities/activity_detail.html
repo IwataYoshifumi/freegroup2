@@ -86,7 +86,7 @@
         <div style="display:flex; align-items:baseline; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">関連案件:</span>
           <span style="flex:1; word-break:break-word; font-size:13px; font-weight:600;">
-            {% if activity.deal %}
+            {% if activity.deal and can_view_related_deal %}
               {% url 'deals:deal_detail' pk=activity.deal.id as deal_url %}
               <a href="{% append_back_url deal_url back %}">{{ activity.deal.name }}</a>
             {% else %}
@@ -97,7 +97,7 @@
         <div style="display:flex; align-items:baseline; gap:8px;">
           <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">関連キャンペーン:</span>
           <span style="flex:1; word-break:break-word; font-size:13px;">
-            {% if activity.campaign %}
+            {% if activity.campaign and can_view_related_campaign %}
               {% url 'mailings:campaign_detail' pk=activity.campaign.id as campaign_url %}
               <a href="{% append_back_url campaign_url back %}">{{ activity.campaign.name }}</a>
             {% else %}
@@ -111,7 +111,7 @@
       <div style="display:flex; align-items:baseline; gap:8px; padding-bottom:8px; border-bottom:1px dashed var(--app-border, #f1f5f9);">
         <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">アクセス権:</span>
         <span style="flex:1; word-break:break-word; font-size:13px; font-weight:600; color:var(--app-text, #0f172a);">
-          {{ activity.access_right_display }}
+          {% if is_acl_visible %}{{ activity.access_right_display }}{% else %}-{% endif %}
         </span>
       </div>
 
@@ -202,8 +202,12 @@
                   {{ ap.person.effective_department|default:"-" }}
                 </td>
                 <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {% url 'persons:person_detail' pk=ap.person.effective_person.id as ap_person_url %}
-                  <a href="{% append_back_url ap_person_url back %}" style="font-weight:600;">{{ ap.person.display_name }}</a>
+                  {% if ap.can_view_person %}
+                    {% url 'persons:person_detail' pk=ap.person.effective_person.id as ap_person_url %}
+                    <a href="{% append_back_url ap_person_url back %}" style="font-weight:600;">{{ ap.person.display_name }}</a>
+                  {% else %}
+                    <span style="font-weight:600;">{{ ap.person.display_name }}</span>
+                  {% endif %}
                 </td>
                 <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
                   <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ ap.role_display }}</span>

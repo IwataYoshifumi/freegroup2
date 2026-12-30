@@ -108,3 +108,35 @@ def can_delete_deal(user, deal: Deal | None) -> bool:
 def visible_deals_for(user):
     """ユーザーが閲覧可能な案件 QuerySet を返す（ACL 設計方針 §8.1）。"""
     return Deal.objects.visible_for(user)
+
+
+def editable_deals_for(user, queryset=None):
+    """ユーザーが編集可能な案件 QuerySet を返す（can_edit_deal と一致・§4.13.3）。"""
+    from django.db.models import Q
+    from permissions.models import AclRole
+
+    qs = queryset if queryset is not None else Deal.objects.all()
+    if (
+        not _is_active_authenticated(user)
+        or not (user.has_perm("deals.view_deal") and user.has_perm("deals.change_deal"))
+    ):
+        return qs.none()
+    if getattr(user, "is_superuser", False):
+        return qs
+    admin_q = Q(
+        deal_list__access_list__user_roles__user_id=user.pk,
+        deal_list__access_list__user_roles__role=AclRole.ADMIN,
+    )
+    editor_q = Q(
+        deal_list__access_list__user_roles__user_id=user.pk,
+        deal_list__access_list__user_roles__role=AclRole.EDITOR,
+    ) & (
+        Q(deal_list__edit_scope="all_editors")
+        | Q(owner_id=user.pk)
+        | Q(
+            deal_list__edit_scope="creator_and_participants",
+            deal_users__user_id=user.pk,
+            deal_users__can_edit=True,
+        )
+    )
+    return qs.filter(admin_q | editor_q).distinct()

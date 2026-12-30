@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from accounts.models import Role
 from activities.admin import ActivityAdmin
+from activities.forms import ActivityForm
 from activities.models import Activity, ActivityList, ActivityType, Direction
 from activities.permissions import (
     accessible_activity_list_ids,
@@ -341,20 +342,48 @@ class CampaignAndActivityListStage51Tests(TestCase):
         self.assertNotContains(edit_res, 'name="campaign_list"')
 
     def test_campaign_duplicate_screen_and_service(self):
-        orig = create_test_campaign(
-            name="元キャンペーン",
+        orig_restricted = create_test_campaign(
+            name="閲覧不可元キャンペーン",
             campaign_list=self.cl_a1,
             owner=self.user_a,
             created_by=self.user_a,
         )
         # サービス直接呼び出しでも無効/未権限リストは拒否
         with self.assertRaises(ValidationError):
-            duplicate_campaign(orig, self.user_b, campaign_list=None)
+            duplicate_campaign(orig_restricted, self.user_b, campaign_list=None)
         with self.assertRaises(PermissionDenied):
-            duplicate_campaign(orig, self.user_b, campaign_list=self.cl_a1)
+            duplicate_campaign(orig_restricted, self.user_b, campaign_list=self.cl_a1)
 
-        # user_b は orig.campaign_list (cl_a1) を編集できないので、複製画面では未選択
+        # ACL5-2：閲覧権限がない元キャンペーンの複製画面は 403
         self.client.force_login(self.user_b)
+        self.assertEqual(
+            self.client.get(
+                reverse("mailings:campaign_duplicate", kwargs={"pk": orig_restricted.pk})
+            ).status_code,
+            403,
+        )
+
+        # 閲覧可・編集不可のキャンペーンリストで複製画面・コピー先選択肢・owner継承を検証
+        acl_view_src = _create_acl_with_roles(
+            name="ACL51_複製閲覧元",
+            admin_user=self.user_a,
+            viewers=[self.user_b, self.no_list_user],
+        )
+        cl_view_src = CampaignList.objects.create(
+            name="複製閲覧用CPリスト",
+            access_list=acl_view_src,
+            edit_scope=CampaignList.EditScope.ALL_EDITORS,
+            is_disabled=False,
+            created_by=self.user_a,
+        )
+        orig = create_test_campaign(
+            name="元キャンペーン",
+            campaign_list=cl_view_src,
+            owner=self.user_a,
+            created_by=self.user_a,
+        )
+
+        # user_b は orig.campaign_list を編集できないので、複製画面では未選択
         dup_url = reverse("mailings:campaign_duplicate", kwargs={"pk": orig.pk})
         res_get = self.client.get(dup_url)
         self.assertEqual(res_get.status_code, 200)
@@ -560,11 +589,10 @@ class CampaignAndActivityListStage51Tests(TestCase):
                 "campaign": str(camp_a_active.pk),
             },
         )
-        self.assertEqual(res_no_perm_post.status_code, 200)
-        self.assertTrue(res_no_perm_post.context["form"].errors.get("campaign"))
+        self.assertEqual(res_no_perm_post.status_code, 403)
         self.assertFalse(Activity.objects.filter(title="権限なしCP紐付けNG").exists())
 
-        # 2) view_campaign のみ（view_all_campaigns なし）の user_a は自分の非アーカイブ CP のみ表示
+        # 2) user_a は自分が編集可能な非アーカイブ CP のみ表示
         self.client.force_login(self.user_a)
         res_a = self.client.get(url)
         qs_a_ids = set(
@@ -574,8 +602,19 @@ class CampaignAndActivityListStage51Tests(TestCase):
         self.assertNotIn(camp_a_archived.pk, qs_a_ids)
         self.assertNotIn(camp_b_active.pk, qs_a_ids)
 
-        # 見られない CP / アーカイブ CP を直接 POST しても拒否
+        # 見られない CP / アーカイブ CP を直接 POST しても 403 で拒否＆フォーム検証でも拒否
         for bad_camp in (camp_b_active, camp_a_archived):
+            form_bad = ActivityForm(
+                data={
+                    "title": f"拒否_{bad_camp.name}",
+                    "activity_type": ActivityType.EMAIL,
+                    "direction": Direction.OUTGOING,
+                    "occurred_at": now_str,
+                    "campaign": str(bad_camp.pk),
+                },
+                user=self.user_a,
+            )
+            self.assertFalse(form_bad.is_valid())
             res_bad = self.client.post(
                 url,
                 {
@@ -586,14 +625,11 @@ class CampaignAndActivityListStage51Tests(TestCase):
                     "campaign": str(bad_camp.pk),
                 },
             )
-            self.assertEqual(res_bad.status_code, 200)
-            self.assertTrue(res_bad.context["form"].errors.get("campaign"))
+            self.assertEqual(res_bad.status_code, 403)
             self.assertFalse(Activity.objects.filter(title=f"拒否_{bad_camp.name}").exists())
 
-        # 3) view_all_campaigns 持ちは他人の非アーカイブ CP も選択可能（アーカイブは引き続き除外）
-        self.user_a.user_permissions.add(
-            Permission.objects.get(content_type__app_label="mailings", codename="view_all_campaigns")
-        )
+        # 3) スーパーユーザーは他人の非アーカイブ CP も選択可能（アーカイブは引き続き除外）
+        self.client.force_login(self.superuser)
         res_all = self.client.get(url)
         qs_all_ids = set(
             res_all.context["form"].fields["campaign"].queryset.values_list("pk", flat=True)
@@ -602,21 +638,23 @@ class CampaignAndActivityListStage51Tests(TestCase):
         self.assertIn(camp_b_active.pk, qs_all_ids)
         self.assertNotIn(camp_a_archived.pk, qs_all_ids)
 
-        # 4) 編集時の既存紐付け維持（権限のない他人の CP / アーカイブ CP でも外れず保存可）
+        # 4) 編集時の既存紐付け維持（後からアーカイブ化などで新規選択できなくなった CP でも外れず保存可）
         act_linked = create_test_activity(
             title="既存CP連動活動",
             campaign=camp_b_active,
-            owner=no_camp_view_user,
-            user=no_camp_view_user,
-            created_by=no_camp_view_user,
+            owner=self.user_b,
+            user=self.user_b,
+            created_by=self.user_b,
         )
-        self.client.force_login(no_camp_view_user)
+        camp_b_active.is_archived = True
+        camp_b_active.save(update_fields=["is_archived"])
+        self.client.force_login(self.user_b)
         upd_url = reverse("activities:activity_update", kwargs={"pk": act_linked.pk})
         res_upd_get = self.client.get(upd_url)
         upd_qs_ids = set(
             res_upd_get.context["form"].fields["campaign"].queryset.values_list("pk", flat=True)
         )
-        self.assertEqual(upd_qs_ids, {camp_b_active.pk})
+        self.assertIn(camp_b_active.pk, upd_qs_ids)
         res_upd_post = self.client.post(
             upd_url,
             {

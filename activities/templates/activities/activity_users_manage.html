@@ -164,8 +164,19 @@
 
   {# 2. 同席者検索・追加セクション（追加ボタンを左端に配置） #}
   <section class="app-card">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
       <h2 style="font-size:16px; margin:0;">同席者（ユーザー）を検索・追加</h2>
+    </div>
+    <div class="app-alert app-alert--info" style="margin-bottom:16px; font-size:13px;">
+      {% if effective_list_label %}この活動の実効リスト（{{ effective_list_label }}）{% else %}この活動の実効リスト{% endif %}の閲覧権限以上を持つユーザーのみ追加できます。候補に表示されないユーザーを追加したい場合は、リストの管理者にアクセスリスト（ACL）への追加を依頼してください。
+      {% if acl_admins %}
+        <div style="margin-top:6px;">
+          <strong>リストのACL管理者:</strong>
+          {% for admin_user in acl_admins %}
+            {{ admin_user.display_name }}{% if not forloop.last %}、{% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
     </div>
     <form method="get" style="display:flex; gap:8px; margin-bottom:16px;">
       {% if is_wizard %}<input type="hidden" name="wizard" value="1">{% endif %}

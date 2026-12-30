@@ -58,9 +58,13 @@
                   <span class="app-status-badge">{{ person.get_status_display }}</span>
                 </td>
                 <td>
-                  <a href="{% url 'activities:activity_create' %}?person_id={{ person.id }}&campaign_id={{ campaign.id }}" class="app-btn app-btn--primary app-btn--sm">
-                    新規活動報告
-                  </a>
+                  {% if can_record_activity %}
+                    <a href="{% url 'activities:activity_create' %}?person_id={{ person.id }}&campaign_id={{ campaign.id }}" class="app-btn app-btn--primary app-btn--sm">
+                      新規活動報告
+                    </a>
+                  {% else %}
+                    <span class="app-muted">-</span>
+                  {% endif %}
                 </td>
               </tr>
             {% endwith %}

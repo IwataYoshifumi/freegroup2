@@ -455,7 +455,7 @@
               <td>{{ activity.get_direction_display|default:"-" }}</td>
               <td>{{ activity.user|default:"-" }}</td>
               <td>
-                {% if activity.deal %}
+                {% if activity.deal and activity.can_view_related_deal %}
                   {% url 'deals:deal_detail' pk=activity.deal.id as act_deal_url %}
                   <a href="{% append_back_url act_deal_url back %}">{{ activity.deal.name }}</a>
                 {% else %}-{% endif %}

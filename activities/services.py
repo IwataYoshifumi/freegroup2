@@ -4,6 +4,7 @@ from django.db import transaction
 from actionlogs.models import ActionLog
 from activities.models import Activity, ActivityPerson, ActivityUser
 from activities.permissions import (
+    can_add_activity_participant,
     can_archive_activity,
     can_edit_activity,
     can_view_activity,
@@ -115,10 +116,14 @@ def add_activity_user(
     role: str = UserRole.SUPPORT,
     memo: str = "",
 ) -> ActivityUser:
-    """活動の社内同席者を追加する（ロック後にアーカイブ状態を再確認）。"""
+    """活動の社内同席者を追加する（§4.16 閲覧者以上チェック・ロック後にアーカイブ状態再確認）。"""
     with transaction.atomic():
         locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
         ensure_not_archived(locked_activity)
+        if not can_add_activity_participant(locked_activity, user_obj):
+            raise ValidationError(
+                "この活動の実効リストの閲覧権限がないため追加できません。リストの管理者にACLへの追加を依頼してください。"
+            )
         activity_user = ActivityUser(
             activity=locked_activity,
             user=user_obj,

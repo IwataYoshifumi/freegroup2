@@ -233,6 +233,31 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             "updated_by",
         ).prefetch_related(Deal.primary_partner_prefetch())
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        source_campaign_id = (request.POST.get("source_campaign") or "").strip()
+        if (
+            source_campaign_id
+            and str(self.object.source_campaign_id or "") != source_campaign_id
+        ):
+            from mailings.models import Campaign
+            from mailings.services.permissions import can_view_campaign
+
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+        return super().post(request, *args, **kwargs)
+
     def get_object(self, queryset=None):
         obj = super().get_object(queryset=queryset)
         if not can_view_deal(self.request.user, obj):
@@ -251,11 +276,24 @@ class DealDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         deal = self.object
-        context["activities"] = (
-            deal.activities.filter(is_archived=False)
+        from activities.permissions import visible_activities_for
+        from mailings.services.permissions import can_view_campaign
+
+        all_deal_activities = deal.activities.filter(is_archived=False)
+        visible_activities_list = list(
+            visible_activities_for(self.request.user)
+            .filter(deal=deal, is_archived=False)
             .select_related("user")
             .prefetch_related("activity_persons__person__primary_contact")
             .order_by("-occurred_at")
+        )
+        context["activities"] = visible_activities_list
+        context["hidden_activity_count"] = max(
+            0, all_deal_activities.count() - len(visible_activities_list)
+        )
+        context["can_view_source_campaign"] = bool(
+            deal.source_campaign_id
+            and can_view_campaign(self.request.user, deal.source_campaign)
         )
         raw_deal_persons = list(
             deal.deal_persons.filter(person__status=Person.Status.ACTIVE)
@@ -446,6 +484,33 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
     template_name = "deals/deal_form.html"
     permission_required = "deals.add_deal"
 
+    def _validate_source_campaign_access(self):
+        from mailings.models import Campaign
+        from mailings.services.permissions import can_view_campaign
+
+        source_campaign_id = (
+            self.request.POST.get("source_campaign")
+            or self.request.GET.get("source_campaign")
+            or self.request.GET.get("campaign")
+        )
+        if source_campaign_id:
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+
+    def get(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().post(request, *args, **kwargs)
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs["user"] = self.request.user
@@ -577,6 +642,31 @@ class DealUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
     form_class = DealUpdateForm
     template_name = "deals/deal_form.html"
     permission_required = "deals.change_deal"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        source_campaign_id = (request.POST.get("source_campaign") or "").strip()
+        if (
+            source_campaign_id
+            and str(self.object.source_campaign_id or "") != source_campaign_id
+        ):
+            from mailings.models import Campaign
+            from mailings.services.permissions import can_view_campaign
+
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+        return super().post(request, *args, **kwargs)
 
     def get_object(self, queryset=None):
         obj = super().get_object(queryset=queryset)
@@ -717,6 +807,33 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
+    def _validate_source_campaign_access(self):
+        from mailings.models import Campaign
+        from mailings.services.permissions import can_view_campaign
+
+        source_campaign_id = (
+            self.request.POST.get("source_campaign")
+            or self.request.GET.get("source_campaign")
+            or self.request.GET.get("campaign")
+        )
+        if source_campaign_id:
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+
+    def get(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().post(request, *args, **kwargs)
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs["deal"] = self.deal
@@ -801,6 +918,33 @@ class DealReassignListView(LoginRequiredMixin, FormView):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
+    def _validate_source_campaign_access(self):
+        from mailings.models import Campaign
+        from mailings.services.permissions import can_view_campaign
+
+        source_campaign_id = (
+            self.request.POST.get("source_campaign")
+            or self.request.GET.get("source_campaign")
+            or self.request.GET.get("campaign")
+        )
+        if source_campaign_id:
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+
+    def get(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().post(request, *args, **kwargs)
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs["user"] = self.request.user
@@ -862,6 +1006,33 @@ class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
         if not can_reassign_deal_primary_person(request.user, self.deal):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
+
+    def _validate_source_campaign_access(self):
+        from mailings.models import Campaign
+        from mailings.services.permissions import can_view_campaign
+
+        source_campaign_id = (
+            self.request.POST.get("source_campaign")
+            or self.request.GET.get("source_campaign")
+            or self.request.GET.get("campaign")
+        )
+        if source_campaign_id:
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+
+    def get(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().post(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()

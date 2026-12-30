@@ -185,7 +185,7 @@
               <td data-col-key="created_by">{{ item.campaign.created_by.username|default:"-" }}</td>
               <td data-col-key="created_at">{{ item.campaign.created_at|date:"Y-m-d H:i" }}</td>
               <td class="app-table__col--action" style="width:48px; text-align:center;">
-                {% if not item.campaign.is_archived and item.campaign.status != 'sending' %}
+                {% if item.can_archive and not item.campaign.is_archived and item.campaign.status != 'sending' %}
                   <button type="button"
                           class="app-icon-btn js-campaign-archive-modal-btn"
                           style="color:var(--app-text);"
@@ -197,7 +197,7 @@
                           data-confirm="アーカイブする"
                           title="アーカイブ"
                           aria-label="アーカイブ"><i class="bi bi-archive-fill"></i></button>
-                {% elif item.campaign.is_archived %}
+                {% elif item.can_archive and item.campaign.is_archived %}
                   <button type="button"
                           class="app-icon-btn js-campaign-archive-modal-btn"
                           style="color:var(--app-text);"

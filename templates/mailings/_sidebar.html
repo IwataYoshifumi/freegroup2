@@ -9,7 +9,7 @@ active_menu（各 View が context で渡す）と一致する項目に is-activ
 <nav class="app-sidebar" aria-label="メール配信メニュー">
   <div class="app-sidebar__section-title">メール配信</div>
 
-  {% if perms.mailings.view_campaign or perms.mailings.view_all_campaigns %}
+  {% if perms.mailings.view_campaign %}
   <a href="{% url 'mailings:campaign_list' %}"
      class="app-sidebar__subitem{% if active_menu == 'mailings:campaign_list' %} is-active{% endif %}">
     キャンペーン一覧

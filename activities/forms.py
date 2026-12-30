@@ -59,6 +59,10 @@ class ActivityForm(forms.ModelForm):
         self._initial_activity_list_id = (
             self.instance.activity_list_id if self.instance.pk else None
         )
+        self._initial_deal_id = self.instance.deal_id if self.instance.pk else None
+        self._initial_campaign_id = (
+            self.instance.campaign_id if self.instance.pk else None
+        )
         if not self.instance.pk and "occurred_at" not in self.initial:
             self.initial["occurred_at"] = timezone.localtime().strftime("%Y-%m-%dT%H:%M")
 
@@ -78,31 +82,42 @@ class ActivityForm(forms.ModelForm):
         self.fields["activity_list"].required = False
 
         if user is not None:
-            from deals.permissions import visible_deals_for
+            from deals.permissions import editable_deals_for
             from mailings.models import Campaign
-            from mailings.services.permissions import visible_campaigns_for
+            from mailings.services.permissions import editable_campaigns_for
 
-            visible_qs = visible_deals_for(user)
-            deal_q = Q(pk__in=visible_qs.values("pk"))
+            editable_deal_qs = editable_deals_for(
+                user, self.fields["deal"].queryset.filter(is_archived=False)
+            )
             if self.instance.pk and self.instance.deal_id:
-                deal_q |= Q(pk=self.instance.deal_id)
-            self.fields["deal"].queryset = self.fields["deal"].queryset.filter(deal_q)
-
-            if user.has_perm("mailings.view_campaign"):
-                camp_qs = visible_campaigns_for(
-                    user, Campaign.objects.filter(is_archived=False)
+                deal_q = Q(pk__in=editable_deal_qs.values("pk")) | Q(
+                    pk=self.instance.deal_id
+                )
+                self.fields["deal"].queryset = self.fields["deal"].queryset.filter(
+                    deal_q
                 )
             else:
-                camp_qs = Campaign.objects.none()
+                self.fields["deal"].queryset = editable_deal_qs
+
+            editable_camp_qs = editable_campaigns_for(
+                user, Campaign.objects.filter(is_archived=False)
+            )
             if self.instance.pk and self.instance.campaign_id:
-                camp_qs = (
-                    camp_qs | Campaign.objects.filter(pk=self.instance.campaign_id)
-                ).distinct()
+                camp_q = Q(pk__in=editable_camp_qs.values("pk")) | Q(
+                    pk=self.instance.campaign_id
+                )
+                camp_qs = Campaign.objects.filter(camp_q)
+            else:
+                camp_qs = editable_camp_qs
             self.fields["campaign"].queryset = camp_qs.order_by("-created_at")
         if company:
-            qs = self.fields["deal"].queryset.filter(company=company, is_archived=False)
+            base_qs = self.fields["deal"].queryset
             if self.instance.pk and self.instance.deal_id:
-                qs = (qs | self.fields["deal"].queryset.filter(pk=self.instance.deal_id)).distinct()
+                qs = base_qs.filter(
+                    Q(company=company, is_archived=False) | Q(pk=self.instance.deal_id)
+                )
+            else:
+                qs = base_qs.filter(company=company, is_archived=False)
             self.fields["deal"].queryset = qs
 
     def clean_occurred_at(self):
@@ -120,6 +135,26 @@ class ActivityForm(forms.ModelForm):
         if deal is not None and campaign is not None:
             # ModelForm._post_clean() が Activity.clean() で重複登録しないようここでは追加せず任せる
             return cleaned_data
+
+        if self.user is not None and deal is not None:
+            deal_changed = not self.instance.pk or deal.pk != self._initial_deal_id
+            if deal_changed:
+                from deals.permissions import can_edit_deal
+
+                if deal.is_archived or not can_edit_deal(self.user, deal):
+                    self.add_error("deal", "選択した案件を編集する権限がありません。")
+
+        if self.user is not None and campaign is not None:
+            camp_changed = (
+                not self.instance.pk or campaign.pk != self._initial_campaign_id
+            )
+            if camp_changed:
+                from mailings.services.permissions import can_edit_campaign
+
+                if campaign.is_archived or not can_edit_campaign(self.user, campaign):
+                    self.add_error(
+                        "campaign", "選択したキャンペーンを編集する権限がありません。"
+                    )
 
         if deal is not None or campaign is not None:
             # 案件またはキャンペーンがある場合は連動（空）にする

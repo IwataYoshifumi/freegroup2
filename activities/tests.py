@@ -20,6 +20,8 @@ from accounts.models import Role
 from accounts.services import apply_role
 from back_navigator.back_navigator import BackNavigator
 from permissions.test_helpers import (
+    create_restricted_activity_list,
+    create_restricted_deal_list,
     create_test_activity,
     create_test_campaign,
     create_test_deal,
@@ -283,25 +285,51 @@ class ActivityServiceTests(TestCase):
 
 
 class ActivityPermissionTests(TestCase):
-    """activities/permissions.py の認可述語検証（仕様書 §7.3）。"""
+    """activities/permissions.py の認可述語検証（ACL 5-2 §4.13.3 / §6.2.1 / §8.2）。"""
 
     def setUp(self):
         from django.contrib.auth.models import Permission
+        from deals.models import DealList
+        from permissions.models import AclPermissionLevel
+        from permissions.services import AccessListService
+
         self.user = User.objects.create_user(username="act_owner", password="password")
         self.attendee = User.objects.create_user(username="act_attendee", password="password")
         self.outsider = User.objects.create_user(username="outsider", password="password")
-        self.privileged_user = User.objects.create_user(username="privileged", password="password")
+        self.superuser = User.objects.create_superuser(username="act_su", email="", password="password")
+        self.legacy_priv_user = User.objects.create_user(username="privileged", password="password")
 
+        view_act_perm = Permission.objects.get(codename="view_activity")
         change_act_perm = Permission.objects.get(codename="change_activity")
         view_all_perm = Permission.objects.get(codename="view_all_activities")
         edit_all_perm = Permission.objects.get(codename="edit_all_activities")
+        view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
 
-        self.user.user_permissions.add(change_act_perm)
-        self.attendee.user_permissions.add(change_act_perm)
-        self.privileged_user.user_permissions.add(change_act_perm, view_all_perm, edit_all_perm)
+        for u in (self.user, self.attendee, self.outsider, self.legacy_priv_user):
+            u.user_permissions.add(view_act_perm, change_act_perm, view_deal_perm)
+        self.legacy_priv_user.user_permissions.add(view_all_perm, edit_all_perm)
 
         self.person = create_test_person()
-        self.deal = create_test_deal(name="紐付き案件", owner=self.user)
+        acl_res = AccessListService.create_access_list(
+            name="活動権限テストACL",
+            created_by=self.user,
+            entries=[
+                {"order": 1, "permission_level": AclPermissionLevel.ADMIN, "target": self.user},
+                {"order": 2, "permission_level": AclPermissionLevel.EDITOR, "target": self.attendee},
+            ],
+            enforce_permissions=False,
+        )
+        self.restricted_deal_list = DealList.objects.create(
+            name="活動テスト限定案件リスト",
+            access_list=acl_res.access_list,
+            edit_scope=DealList.EditScope.ALL_EDITORS,
+            created_by=self.user,
+        )
+        self.deal = create_test_deal(
+            name="紐付き案件",
+            owner=self.user,
+            deal_list=self.restricted_deal_list,
+        )
         DealPerson.objects.create(
             deal=self.deal,
             person=self.person,
@@ -313,6 +341,8 @@ class ActivityPermissionTests(TestCase):
             activity_type=Activity.ActivityType.VISIT,
             occurred_at=timezone.now(),
             user=self.user,
+            owner=self.user,
+            created_by=self.user,
         )
         ActivityUser.objects.create(activity=self.activity, user=self.attendee, role=UserRole.SUPPORT)
 
@@ -321,7 +351,8 @@ class ActivityPermissionTests(TestCase):
 
         self.assertTrue(can_view_activity(self.user, self.activity))
         self.assertTrue(can_view_activity(self.attendee, self.activity))
-        self.assertTrue(can_view_activity(self.privileged_user, self.activity))
+        self.assertTrue(can_view_activity(self.superuser, self.activity))
+        self.assertFalse(can_view_activity(self.legacy_priv_user, self.activity))
         self.assertFalse(can_view_activity(self.outsider, self.activity))
 
     def test_can_edit_activity(self):
@@ -329,10 +360,11 @@ class ActivityPermissionTests(TestCase):
 
         self.assertTrue(can_edit_activity(self.user, self.activity))
         self.assertTrue(can_edit_activity(self.attendee, self.activity))
-        self.assertTrue(can_edit_activity(self.privileged_user, self.activity))
+        self.assertTrue(can_edit_activity(self.superuser, self.activity))
+        self.assertFalse(can_edit_activity(self.legacy_priv_user, self.activity))
         self.assertFalse(can_edit_activity(self.outsider, self.activity))
 
-        # change_activity 権限を失った場合は実施者でも不可（仕様書 §7.3 の AND 条件厳守）
+        # change_activity 権限を失った場合は実施者でも不可（AND 条件厳守）
         from django.contrib.auth.models import Permission
         self.user.user_permissions.remove(Permission.objects.get(codename="change_activity"))
         self.user = User.objects.get(pk=self.user.pk)
@@ -341,10 +373,11 @@ class ActivityPermissionTests(TestCase):
     def test_can_archive_activity(self):
         from activities.permissions import can_archive_activity
 
-        # 実施者・特権保持者は可、ActivityUser（同席者）は不可
+        # 実施者(owner)・ACL管理者・スーパーユーザーは可、ActivityUser（同席者）や旧特権のみは不可
         self.assertTrue(can_archive_activity(self.user, self.activity))
-        self.assertTrue(can_archive_activity(self.privileged_user, self.activity))
+        self.assertTrue(can_archive_activity(self.superuser, self.activity))
         self.assertFalse(can_archive_activity(self.attendee, self.activity))
+        self.assertFalse(can_archive_activity(self.legacy_priv_user, self.activity))
         self.assertFalse(can_archive_activity(self.outsider, self.activity))
 
     def test_visible_activities_for(self):
@@ -354,17 +387,20 @@ class ActivityPermissionTests(TestCase):
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
             user=self.outsider,
+            owner=self.outsider,
+            created_by=self.outsider,
+            activity_list=create_restricted_activity_list(self.outsider),
         )
 
-        # privileged は全件（2件）
-        self.assertEqual(visible_activities_for(self.privileged_user).count(), 2)
+        # スーパーユーザーのみ全件（2件）
+        self.assertEqual(visible_activities_for(self.superuser).count(), 2)
 
         # user は自身の活動（1件）
         qs_user = visible_activities_for(self.user)
         self.assertEqual(qs_user.count(), 1)
         self.assertEqual(qs_user.first(), self.activity)
 
-        # attendee は参加者となっている活動（1件）
+        # attendee は参加者/ACL対象となっている活動（1件）
         qs_attendee = visible_activities_for(self.attendee)
         self.assertEqual(qs_attendee.count(), 1)
         self.assertEqual(qs_attendee.first(), self.activity)
@@ -389,9 +425,10 @@ class ActivityViewTests(TestCase):
         view_perm = Permission.objects.get(codename="view_activity")
         add_att_perm = Permission.objects.get(codename="add_attachment")
         view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        change_deal_perm = Permission.objects.get(codename="change_deal", content_type__app_label="deals")
         view_person_perm = Permission.objects.get(codename="view_person", content_type__app_label="persons")
         self.user.user_permissions.add(
-            add_perm, change_perm, view_perm, add_att_perm, view_deal_perm, view_person_perm
+            add_perm, change_perm, view_perm, add_att_perm, view_deal_perm, change_deal_perm, view_person_perm
         )
         self.attendee.user_permissions.add(
             add_perm, change_perm, view_perm, view_deal_perm, view_person_perm
@@ -1275,6 +1312,10 @@ class ActivityViewTests(TestCase):
         self.assertFalse(ActivityUser.objects.filter(pk=rel.pk).exists())
 
     def test_campaign_unfollowed_list_view(self):
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings"),
+            Permission.objects.get(codename="change_campaign", content_type__app_label="mailings"),
+        )
         self.client.login(username="act_owner", password="password")
         template = EmailTemplate.objects.create(name="Template", subject="Sub", body="Body", created_by=self.user)
         campaign = create_test_campaign(name="夏期プロモーション", template=template, created_by=self.user)
@@ -1304,7 +1345,10 @@ class ActivityViewTests(TestCase):
         self.user.user_permissions.add(
             Permission.objects.get(
                 codename="view_campaign", content_type__app_label="mailings"
-            )
+            ),
+            Permission.objects.get(
+                codename="change_campaign", content_type__app_label="mailings"
+            ),
         )
         self.client.login(username="act_owner", password="password")
         template = EmailTemplate.objects.create(name="T", subject="S", body="B", created_by=self.user)
@@ -1353,9 +1397,13 @@ class ActivityCreateInitialParamTests(TestCase):
         self.user = User.objects.create_user(username="test_act_user", password="password", role=viewer_role)
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
+        view_act_perm = Permission.objects.get(codename="view_activity")
         view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        change_deal_perm = Permission.objects.get(codename="change_deal", content_type__app_label="deals")
         view_person_perm = Permission.objects.get(codename="view_person", content_type__app_label="persons")
-        self.user.user_permissions.add(add_perm, change_perm, view_deal_perm, view_person_perm)
+        self.user.user_permissions.add(
+            add_perm, change_perm, view_act_perm, view_deal_perm, change_deal_perm, view_person_perm
+        )
         self.client.login(username="test_act_user", password="password")
 
         self.company1 = Company.objects.create(organization="株式会社テスト商事")
@@ -1446,9 +1494,10 @@ class ActivityWizardTests(TestCase):
         view_perm = Permission.objects.get(codename="view_activity")
         att_perm = Permission.objects.get(codename="add_attachment")
         view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        change_deal_perm = Permission.objects.get(codename="change_deal", content_type__app_label="deals")
         view_person_perm = Permission.objects.get(codename="view_person", content_type__app_label="persons")
         self.user.user_permissions.add(
-            add_perm, change_perm, view_perm, att_perm, view_deal_perm, view_person_perm
+            add_perm, change_perm, view_perm, att_perm, view_deal_perm, change_deal_perm, view_person_perm
         )
         self.company = Company.objects.create(organization="活動ウィザード社")
         self.person = create_test_person()
@@ -1906,9 +1955,10 @@ class ActivityDetailAttachmentModalTests(TestCase):
         self.user = User.objects.create_user(
             username="att_act_user", password="password", first_name="添付", last_name="活動", role=viewer_role
         )
+        perm_view_activity = Permission.objects.get(codename="view_activity")
         perm_change_activity = Permission.objects.get(codename="change_activity")
         perm_add_att = Permission.objects.get(codename="add_attachment")
-        self.user.user_permissions.add(perm_change_activity, perm_add_att)
+        self.user.user_permissions.add(perm_view_activity, perm_change_activity, perm_add_att)
         self.activity = create_test_activity(
             activity_type=ActivityType.PHONE,
             direction=Direction.OUTGOING,
@@ -2005,6 +2055,7 @@ class ActivityWizardBackNavigationTests(TestCase):
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
             Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
             Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.client.login(username="wizard_act_user", password="password")
@@ -2109,6 +2160,7 @@ class ActivityTitleFieldTests(TestCase):
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
             Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
             Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.client.login(username="title_test_user", password="password")
@@ -2218,6 +2270,7 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
             Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
             Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.company = Company.objects.create(organization="フェーズ2活動会社")
@@ -2381,6 +2434,7 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
             Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
             Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.superuser = User.objects.create_superuser(

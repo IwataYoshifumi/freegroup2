@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from permissions.admin import BaseAccessScopedListAdmin
+from permissions.admin import AccessScopedAdminMixin, BaseAccessScopedListAdmin
 
 from .models import (
     CampaignList,
@@ -39,7 +39,7 @@ class MailingListMemberAdmin(admin.ModelAdmin):
 
 
 @admin.register(EmailTemplate)
-class EmailTemplateAdmin(admin.ModelAdmin):
+class EmailTemplateAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("name", "subject", "created_by", "is_archived", "updated_at")
     list_filter = ("is_archived",)
     search_fields = ("name", "subject")
@@ -97,5 +97,5 @@ class SuppressedEmailAdmin(admin.ModelAdmin):
 
 
 @admin.register(CampaignList)
-class CampaignListAdmin(BaseAccessScopedListAdmin):
+class CampaignListAdmin(AccessScopedAdminMixin, BaseAccessScopedListAdmin):
     pass

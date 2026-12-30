@@ -228,6 +228,32 @@ def _filter_scoped_admin_queryset(model, user, qs):
 
         return qs.filter(pk__in=accessible_quotation_list_ids(user))
 
+    if key == ("activities", "activity"):
+        from activities.permissions import visible_activities_for
+
+        return qs.filter(pk__in=visible_activities_for(user).values("pk"))
+    if key in {("activities", "activityperson"), ("activities", "activityuser")}:
+        from activities.permissions import visible_activities_for
+
+        return qs.filter(activity_id__in=visible_activities_for(user).values("pk"))
+    if key == ("activities", "activitylist"):
+        from activities.permissions import accessible_activity_list_ids
+
+        return qs.filter(pk__in=accessible_activity_list_ids(user))
+
+    if key == ("mailings", "campaign"):
+        from mailings.services.permissions import visible_campaigns_for
+
+        return visible_campaigns_for(user, qs)
+    if key == ("mailings", "emailtemplate"):
+        from mailings.services.permissions import visible_campaigns_for
+
+        return qs.filter(campaign__in=visible_campaigns_for(user))
+    if key == ("mailings", "campaignlist"):
+        from mailings.services.permissions import accessible_campaign_list_ids
+
+        return qs.filter(pk__in=accessible_campaign_list_ids(user))
+
     return qs
 
 
@@ -307,6 +333,29 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
     if key == ("quotations", "quotationlist"):
         return True
 
+    if key == ("activities", "activity"):
+        from activities.permissions import can_edit_activity
+
+        return can_edit_activity(user, obj)
+    if key in {("activities", "activityperson"), ("activities", "activityuser")}:
+        return obj.activity_id is not None and AccessListService.can_edit_activity(
+            user, obj.activity
+        )
+    if key == ("activities", "activitylist"):
+        return True
+
+    if key == ("mailings", "campaign"):
+        from mailings.services.permissions import can_edit_campaign
+
+        return can_edit_campaign(user, obj)
+    if key == ("mailings", "emailtemplate"):
+        from mailings.services.permissions import can_edit_campaign
+
+        campaign = getattr(obj, "campaign", None)
+        return campaign is not None and can_edit_campaign(user, campaign)
+    if key == ("mailings", "campaignlist"):
+        return True
+
     return True
 
 
@@ -373,6 +422,29 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
         from attachments.permissions import can_delete_attachment
 
         return can_delete_attachment(user, obj)
+
+    if key == ("activities", "activity"):
+        from activities.permissions import can_delete_activity
+
+        return can_delete_activity(user, obj)
+    if key in {("activities", "activityperson"), ("activities", "activityuser")}:
+        return obj.activity_id is not None and AccessListService.can_edit_activity(
+            user, obj.activity
+        )
+    if key == ("activities", "activitylist"):
+        return True
+
+    if key == ("mailings", "campaign"):
+        from mailings.services.permissions import can_delete_campaign
+
+        return can_delete_campaign(user, obj)
+    if key == ("mailings", "emailtemplate"):
+        from mailings.services.permissions import can_delete_campaign
+
+        campaign = getattr(obj, "campaign", None)
+        return campaign is not None and can_delete_campaign(user, campaign)
+    if key == ("mailings", "campaignlist"):
+        return True
 
     return True
 

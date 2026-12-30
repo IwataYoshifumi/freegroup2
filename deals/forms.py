@@ -44,6 +44,26 @@ class SafeDealModelFormMixin:
     def __init__(self, *args, **kwargs):
         user = kwargs.pop("user", None)
         super().__init__(*args, **kwargs)
+        if "source_campaign" in self.fields and user is not None:
+            from django.db.models import Q
+            from mailings.models import Campaign
+            from mailings.services.permissions import visible_campaigns_for
+
+            visible_camp_qs = visible_campaigns_for(
+                user, Campaign.objects.filter(is_archived=False)
+            )
+            instance = getattr(self, "instance", None)
+            if instance and instance.pk and instance.source_campaign_id:
+                camp_q = Q(pk__in=visible_camp_qs.values("pk")) | Q(
+                    pk=instance.source_campaign_id
+                )
+                self.fields["source_campaign"].queryset = Campaign.objects.filter(
+                    camp_q
+                ).order_by("-created_at")
+            else:
+                self.fields["source_campaign"].queryset = visible_camp_qs.order_by(
+                    "-created_at"
+                )
         if "deal_list" in self.fields:
             editable_ids = AccessListService.editable_deal_list_ids(user)
             qs = DealList.objects.filter(

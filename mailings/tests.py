@@ -26,6 +26,7 @@ from mailings.services.tag_extraction import (
 from persons.models import Person
 from tags.models import Tag, TagAssignment, TagCategory
 from permissions.test_helpers import (
+    create_restricted_campaign_list,
     create_test_campaign,
     create_test_person,
     get_or_create_test_campaign_list,
@@ -3297,44 +3298,71 @@ class CampaignGetPendingScheduledTests(_Phase2ModelTestBase):
 
 
 class CampaignHasViewPermissionTests(_Phase2ModelTestBase):
+    def setUp(self):
+        super().setUp()
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type=ContentType.objects.get_for_model(Campaign),
+                codename="view_campaign",
+            )
+        )
+        self.restricted_list = create_restricted_campaign_list(self.user)
+
     def test_creator_can_view(self):
         c = self._make_campaign()
+        c.campaign_list = self.restricted_list
+        c.save(update_fields=["campaign_list"])
         self.assertTrue(c.has_view_permission(self.user))
 
     def test_other_user_without_permission_cannot_view(self):
         c = self._make_campaign()
+        c.campaign_list = self.restricted_list
+        c.save(update_fields=["campaign_list"])
         self.assertFalse(c.has_view_permission(self.other_user))
 
-    def test_user_with_view_all_campaigns_permission_can_view(self):
+    def test_superuser_can_view_and_legacy_view_all_alone_is_denied(self):
         perm = Permission.objects.get(
             content_type=ContentType.objects.get_for_model(Campaign),
             codename="view_all_campaigns",
         )
-        self.other_user.user_permissions.add(perm)
-        # has_perm キャッシュ回避のため再取得
+        view_perm = Permission.objects.get(
+            content_type=ContentType.objects.get_for_model(Campaign),
+            codename="view_campaign",
+        )
+        self.other_user.user_permissions.add(view_perm, perm)
         other = User.objects.get(pk=self.other_user.pk)
         c = self._make_campaign()
-        self.assertTrue(c.has_view_permission(other))
+        c.campaign_list = self.restricted_list
+        c.save(update_fields=["campaign_list"])
+        self.assertFalse(c.has_view_permission(other))
+        su = User.objects.create_superuser(username="c_has_view_su", email="", password="x")
+        self.assertTrue(c.has_view_permission(su))
 
 
 class CampaignPermissionServiceTests(_Phase2ModelTestBase):
-    """services.permissions の所有者判定（can_view_campaign / visible_campaigns_for）。
+    """services.permissions の ACL 判定（can_view_campaign / visible_campaigns_for）。"""
 
-    3 パターン（作成者本人 / view_all_campaigns 持ち / 無権限）で単一判定とリスト
-    フィルタの双方を検証し、has_view_permission が can_view_campaign を呼ぶラッパで
-    あること、リストフィルタが QuerySet レベル（単一クエリ＝N+1 なし）であることを確認。
-    """
-
-    def _grant_view_all(self, user):
-        perm = Permission.objects.get(
+    def setUp(self):
+        super().setUp()
+        view_perm = Permission.objects.get(
             content_type=ContentType.objects.get_for_model(Campaign),
-            codename="view_all_campaigns",
+            codename="view_campaign",
         )
-        user.user_permissions.add(perm)
-        # has_perm キャッシュ回避のため再取得
-        return User.objects.get(pk=user.pk)
+        self.user.user_permissions.add(view_perm)
+        self.other_user.user_permissions.add(view_perm)
+        self.admin_user = User.objects.create_superuser(
+            username="phase2_su", email="", password="x"
+        )
+        self.list_a = create_restricted_campaign_list(self.user, name="限定CP_A")
+        self.list_b = create_restricted_campaign_list(self.other_user, name="限定CP_B")
 
-    def _make_campaign_by(self, creator):
+    def _make_campaign(self, *, status=Campaign.Status.DRAFT, scheduled_at=None, campaign_list=None):
+        c = super()._make_campaign(status=status, scheduled_at=scheduled_at)
+        c.campaign_list = campaign_list or self.list_a
+        c.save(update_fields=["campaign_list"])
+        return c
+
+    def _make_campaign_by(self, creator, *, campaign_list=None):
         template = EmailTemplate.objects.create(
             name=f"T_{uuid.uuid4().hex[:8]}",
             subject="件名",
@@ -3347,27 +3375,32 @@ class CampaignPermissionServiceTests(_Phase2ModelTestBase):
             mailing_list=self.mailing_list,
             status=Campaign.Status.DRAFT,
             created_by=creator,
+            owner=creator,
+            campaign_list=campaign_list or self.list_b,
         )
 
     # ---- 単一判定 can_view_campaign（正本） ----
-    def test_can_view_campaign_creator(self):
+    def test_can_view_campaign_acl_member(self):
         from mailings.services.permissions import can_view_campaign
 
-        c = self._make_campaign()  # created_by=self.user
+        c = self._make_campaign()
         self.assertTrue(can_view_campaign(self.user, c))
 
-    def test_can_view_campaign_other_without_perm(self):
+    def test_can_view_campaign_other_without_acl(self):
         from mailings.services.permissions import can_view_campaign
 
         c = self._make_campaign()
         self.assertFalse(can_view_campaign(self.other_user, c))
 
-    def test_can_view_campaign_view_all_holder(self):
+    def test_can_view_campaign_acl_viewer_and_superuser(self):
         from mailings.services.permissions import can_view_campaign
 
-        other = self._grant_view_all(self.other_user)
-        c = self._make_campaign()  # created_by=self.user（他人の Campaign）
-        self.assertTrue(can_view_campaign(other, c))
+        viewer_list = create_restricted_campaign_list(
+            self.user, name="限定CP_shared", extra_viewers=[self.other_user]
+        )
+        c = self._make_campaign(campaign_list=viewer_list)
+        self.assertTrue(can_view_campaign(self.other_user, c))
+        self.assertTrue(can_view_campaign(self.admin_user, c))
 
     # ---- has_view_permission が can_view_campaign を呼ぶラッパであること ----
     def test_has_view_permission_delegates_to_can_view_campaign(self):
@@ -3390,29 +3423,34 @@ class CampaignPermissionServiceTests(_Phase2ModelTestBase):
         self.assertEqual(called["args"], (self.user, c))
 
     # ---- リストフィルタ visible_campaigns_for ----
-    def test_visible_campaigns_for_creator_sees_only_own(self):
+    def test_visible_campaigns_for_acl_user_sees_only_accessible(self):
         from mailings.services.permissions import visible_campaigns_for
 
-        mine = self._make_campaign()  # created_by=self.user
+        mine = self._make_campaign()
         theirs = self._make_campaign_by(self.other_user)
         qs = visible_campaigns_for(self.user, Campaign.objects.all())
         self.assertIn(mine, qs)
         self.assertNotIn(theirs, qs)
 
-    def test_visible_campaigns_for_other_without_perm_excluded(self):
+    def test_visible_campaigns_for_other_without_view_perm_excluded(self):
         from mailings.services.permissions import visible_campaigns_for
 
-        self._make_campaign()  # created_by=self.user
-        qs = visible_campaigns_for(self.other_user, Campaign.objects.all())
+        no_perm_user = User.objects.create_user(username="phase2_noperm", password="x")
+        c = self._make_campaign(
+            campaign_list=create_restricted_campaign_list(
+                self.user, extra_viewers=[no_perm_user]
+            )
+        )
+        qs = visible_campaigns_for(no_perm_user, Campaign.objects.all())
         self.assertEqual(qs.count(), 0)
+        self.assertFalse(c.has_view_permission(no_perm_user))
 
-    def test_visible_campaigns_for_view_all_holder_sees_all(self):
+    def test_visible_campaigns_for_superuser_sees_all(self):
         from mailings.services.permissions import visible_campaigns_for
 
-        other = self._grant_view_all(self.other_user)
-        mine = self._make_campaign()  # created_by=self.user
-        theirs = self._make_campaign_by(other)
-        qs = visible_campaigns_for(other, Campaign.objects.all())
+        mine = self._make_campaign()
+        theirs = self._make_campaign_by(self.other_user)
+        qs = visible_campaigns_for(self.admin_user, Campaign.objects.all())
         self.assertIn(mine, qs)
         self.assertIn(theirs, qs)
 
@@ -3423,7 +3461,7 @@ class CampaignPermissionServiceTests(_Phase2ModelTestBase):
         for _ in range(3):
             self._make_campaign()
         user = User.objects.get(pk=self.user.pk)
-        user.has_perm("mailings.view_all_campaigns")  # perm キャッシュを先に温める
+        user.has_perm("mailings.view_campaign")  # perm キャッシュを先に温める
         with self.assertNumQueries(1):
             list(visible_campaigns_for(user, Campaign.objects.all()))
 
@@ -6595,17 +6633,22 @@ class _Phase6TestBase(TestCase):
         self.mailing_list = MailingList.objects.create(
             name="ML1", created_by=self.user
         )
-        # Campaign 本体（自分作成、view_all_campaigns なしでも閲覧可）
+        self.my_campaign_list = create_restricted_campaign_list(self.user, name="P6_MyCL")
+        self.other_campaign_list = create_restricted_campaign_list(
+            self.other_user, name="P6_OtherCL"
+        )
+        # Campaign 本体（自リストのACL閲覧可）
         self.campaign = create_test_campaign(
             name="MyCampaign",
             template=self.template,
             mailing_list=self.mailing_list,
             created_by=self.user,
+            campaign_list=self.my_campaign_list,
             total_count=10,
             sent_count=8,
             failed_count=1,
         )
-        # 他人キャンペーン（rev18 §4.2：template は OneToOne、別 template を用意）
+        # 他人キャンペーン（別リストで self.user には閲覧権限なし）
         self.other_template = EmailTemplate.objects.create(
             name="T_other", subject="件名", body="本文", created_by=self.other_user
         )
@@ -6614,6 +6657,7 @@ class _Phase6TestBase(TestCase):
             template=self.other_template,
             mailing_list=self.mailing_list,
             created_by=self.other_user,
+            campaign_list=self.other_campaign_list,
         )
         # Phase 7 ⑤：閲覧/CSV の粗い Permission を付与（所有者性は created_by=self.user で担保。
         # view_all_campaigns は付けない＝「自分のみ vs 全件」の境界テストを壊さないため）。
@@ -6915,11 +6959,9 @@ class CampaignListViewTests(_Phase6TestBase):
         self.assertContains(response, "MyCampaign")
         self.assertNotContains(response, "OthersCampaign")
 
-    def test_list_shows_all_when_view_all_perm(self):
-        perm = Permission.objects.get(codename="view_all_campaigns")
-        self.user.user_permissions.add(perm)
-        # キャッシュをクリアするため再ログイン
-        self.client.force_login(self.user)
+    def test_list_shows_all_when_acl_perm_or_superuser(self):
+        su = User.objects.create_superuser(username="p6_su", email="", password="x")
+        self.client.force_login(su)
         response = self.client.get("/mailings/campaigns/")
         self.assertContains(response, "MyCampaign")
         self.assertContains(response, "OthersCampaign")
@@ -6946,10 +6988,9 @@ class CampaignReportViewTests(_Phase6TestBase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_view_allowed_for_view_all_perm(self):
-        perm = Permission.objects.get(codename="view_all_campaigns")
-        self.user.user_permissions.add(perm)
-        self.client.force_login(self.user)
+    def test_view_allowed_for_acl_viewer_and_superuser(self):
+        su = User.objects.create_superuser(username="p6_rep_su", email="", password="x")
+        self.client.force_login(su)
         response = self.client.get(
             f"/mailings/campaigns/{self.other_campaign.pk}/report/"
         )
@@ -7115,8 +7156,8 @@ class _PhaseCTestBase(_Phase3TestBase):
 
     def setUp(self):
         super().setUp()
-        # Phase 7 ⑤：テンプレ編集 manage_template、プレビュー view_campaign（＋所有者性）。
-        for _cn in ("manage_template", "view_campaign"):
+        # Phase 7 ⑤ / ACL 5-2：テンプレ編集 manage_template に加えて can_edit_campaign が必要。
+        for _cn in ("manage_template", "view_campaign", "change_campaign"):
             self.user.user_permissions.add(Permission.objects.get(codename=_cn))
         self.client.force_login(self.user)
         # _Phase3TestBase.setUp が self.template / self.mailing_list / self.config / self.user を作る。
@@ -8003,6 +8044,9 @@ class CampaignScheduleDatetimeViewTests(_PhaseBTestBase):
         self.assertIn("下書き状態", data["message"])
 
     def test_post_other_owner_returns_403(self):
+        restricted_cl = create_restricted_campaign_list(self.user, name="Sched_Restricted")
+        self.campaign.campaign_list = restricted_cl
+        self.campaign.save(update_fields=["campaign_list"])
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         other_user = User.objects.create_user(
             username="other_owner", password="password", email="other@example.com", role=viewer_role
@@ -8266,7 +8310,9 @@ class Phase7ViewAuthorizationTests(TestCase):
             username="p7_owner", password="x", email="owner@example.com", role=viewer_role
         )
         self.other = User.objects.create_user(username="p7_other", password="x", role=viewer_role)
-        self.viewall = User.objects.create_user(username="p7_viewall", password="x", role=viewer_role)
+        self.owner_list = create_restricted_campaign_list(self.owner, name="P7_OwnerCL")
+        self.other_list = create_restricted_campaign_list(self.other, name="P7_OtherCL")
+        self.viewall = User.objects.create_superuser(username="p7_viewall", password="x", email="")
         self.template = EmailTemplate.objects.create(
             name="T", subject="s", body="b", created_by=self.owner
         )
@@ -8277,6 +8323,8 @@ class Phase7ViewAuthorizationTests(TestCase):
             mailing_list=self.mailing_list,
             status=Campaign.Status.DRAFT,
             created_by=self.owner,
+            owner=self.owner,
+            campaign_list=self.owner_list,
         )
         coarse = [
             "view_campaign",
@@ -8287,7 +8335,6 @@ class Phase7ViewAuthorizationTests(TestCase):
         ]
         self._grant(self.owner, *coarse)
         self._grant(self.other, *coarse)
-        self._grant(self.viewall, "view_campaign", "view_all_campaigns", "export_report")
 
     def _grant(self, user, *codenames):
         from django.contrib.auth.models import Permission
@@ -8425,6 +8472,8 @@ class Phase7ViewAuthorizationTests(TestCase):
             mailing_list=self.mailing_list,
             status=Campaign.Status.DRAFT,
             created_by=self.other,
+            owner=self.other,
+            campaign_list=self.other_list,
         )
         r = self._client(self.owner).get(reverse("mailings:campaign_list"))
         self.assertEqual(r.status_code, 200)
@@ -8441,6 +8490,8 @@ class Phase7ViewAuthorizationTests(TestCase):
             mailing_list=self.mailing_list,
             status=Campaign.Status.DRAFT,
             created_by=self.other,
+            owner=self.other,
+            campaign_list=self.other_list,
         )
         r = self._client(self.viewall).get(reverse("mailings:campaign_list"))
         self.assertEqual(r.status_code, 200)
@@ -9296,7 +9347,10 @@ class CampaignReportBackNavigatorTests(_Phase3TestBase):
 
         self.user.user_permissions.add(
             Permission.objects.get(codename="view_campaign"),
+            Permission.objects.get(codename="change_campaign"),
             Permission.objects.get(codename="view_contact"),
+            Permission.objects.get(codename="add_activity", content_type__app_label="activities"),
+            Permission.objects.get(codename="add_deal", content_type__app_label="deals"),
         )
         self.client.force_login(self.user)
 

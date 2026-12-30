@@ -174,21 +174,8 @@ SUPPRESSED_LIST_SORT_COLUMNS = [
 ]
 
 
-class CampaignOwnerRequiredMixin:
-    """Campaign の所有者詳細判定を View に乗せる共通 Mixin（Phase 7 ⑤、rev20 §14.5）。
-
-    判定ロジックは持たず、URL kwargs の `pk` から Campaign を取り
-    services.permissions.can_view_campaign(user, campaign) を呼ぶだけ（正本は④の関数、
-    ここに二重に書かない）。所有者でなければ PermissionDenied(403)。
-
-    MRO 上は LoginRequiredMixin → PermissionRequiredMixin の後・本体 View の前に置く
-    （認証 → 粗い Permission → 所有者判定 → 本体 の順）。所有者判定が必要な全 View
-    （Detail/Update/Schedule/CancelSchedule/TestSend/Report 系/CSV/Preview/Archive）は
-    URL に `<uuid:pk>`（= Campaign）を持つため一様に適用できる。
-
-    アーカイブ済みの可否や 404 セマンティクスは各 View 自身の get_object /
-    get_object_or_404 に委ねる（本 Mixin は所有者判定のみを担う）。
-    """
+class CampaignViewRequiredMixin:
+    """Campaign の閲覧判定を View に乗せる共通 Mixin（§4.13.1 / §6.2.1 / §8.7）。"""
 
     def dispatch(self, request, *args, **kwargs):
         from .models import Campaign as _Campaign
@@ -196,6 +183,22 @@ class CampaignOwnerRequiredMixin:
 
         campaign = get_object_or_404(_Campaign, pk=kwargs.get("pk"))
         if not can_view_campaign(request.user, campaign):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+
+CampaignOwnerRequiredMixin = CampaignViewRequiredMixin
+
+
+class CampaignEditRequiredMixin:
+    """Campaign の編集判定を View に乗せる共通 Mixin（§4.13.1 / §6.2.1）。"""
+
+    def dispatch(self, request, *args, **kwargs):
+        from .models import Campaign as _Campaign
+        from .services.permissions import can_edit_campaign
+
+        campaign = get_object_or_404(_Campaign, pk=kwargs.get("pk"))
+        if not can_edit_campaign(request.user, campaign):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
@@ -259,9 +262,20 @@ class MailingListListView(LoginRequiredMixin, PermissionRequiredMixin, ListView)
         select_for_campaign = None
         campaign_id = self.request.GET.get("select_for_campaign", "").strip()
         if campaign_id:
-            select_for_campaign = Campaign.objects.filter(
-                pk=campaign_id, is_archived=False, status=Campaign.Status.DRAFT
-            ).first()
+            from .services.permissions import can_edit_campaign
+
+            target_campaign = Campaign.objects.filter(pk=campaign_id).first()
+            if target_campaign is not None:
+                if not (
+                    self.request.user.has_perm("mailings.change_campaign")
+                    and can_edit_campaign(self.request.user, target_campaign)
+                ):
+                    raise PermissionDenied
+                if (
+                    not target_campaign.is_archived
+                    and target_campaign.status == Campaign.Status.DRAFT
+                ):
+                    select_for_campaign = target_campaign
 
         context.update(
             {
@@ -328,9 +342,20 @@ class MailingListDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailV
         select_for_campaign = None
         campaign_id = self.request.GET.get("select_for_campaign", "").strip()
         if campaign_id:
-            select_for_campaign = Campaign.objects.filter(
-                pk=campaign_id, is_archived=False, status=Campaign.Status.DRAFT
-            ).first()
+            from .services.permissions import can_edit_campaign
+
+            target_campaign = Campaign.objects.filter(pk=campaign_id).first()
+            if target_campaign is not None:
+                if not (
+                    self.request.user.has_perm("mailings.change_campaign")
+                    and can_edit_campaign(self.request.user, target_campaign)
+                ):
+                    raise PermissionDenied
+                if (
+                    not target_campaign.is_archived
+                    and target_campaign.status == Campaign.Status.DRAFT
+                ):
+                    select_for_campaign = target_campaign
 
         context.update(
             {
@@ -351,14 +376,27 @@ class MailingListDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailV
         if request.POST.get("action") == "link_existing":
             from django.contrib import messages
             from django.db import transaction
+            from .services.permissions import can_edit_campaign
 
             self.object = self.get_object()
             campaign_id = request.GET.get("select_for_campaign") or request.POST.get(
                 "select_for_campaign"
             )
-            campaign = Campaign.objects.filter(
-                pk=campaign_id, is_archived=False, status=Campaign.Status.DRAFT
-            ).first()
+            raw_campaign = Campaign.objects.filter(pk=campaign_id).first()
+            if raw_campaign is not None and not (
+                request.user.has_perm("mailings.change_campaign")
+                and can_edit_campaign(request.user, raw_campaign)
+            ):
+                raise PermissionDenied
+            campaign = (
+                raw_campaign
+                if (
+                    raw_campaign is not None
+                    and not raw_campaign.is_archived
+                    and raw_campaign.status == Campaign.Status.DRAFT
+                )
+                else None
+            )
 
             if not campaign:
                 messages.error(
@@ -1924,13 +1962,20 @@ class NewListMetaView(LoginRequiredMixin, PermissionRequiredMixin, View):
         # session に campaign_id を保存（commit 時に拾って差し替え + 詳細画面へ戻る）。
         campaign_id_param = request.GET.get("campaign", "")
         if campaign_id_param:
-            target = Campaign.objects.filter(
-                pk=campaign_id_param,
-                is_archived=False,
-                status=Campaign.Status.DRAFT,
-            ).first()
+            from .services.permissions import can_edit_campaign
+
+            target = Campaign.objects.filter(pk=campaign_id_param).first()
             if target is not None:
-                _new_list_save(request, campaign_id=str(target.pk))
+                if not (
+                    request.user.has_perm("mailings.change_campaign")
+                    and can_edit_campaign(request.user, target)
+                ):
+                    raise PermissionDenied
+                if (
+                    not target.is_archived
+                    and target.status == Campaign.Status.DRAFT
+                ):
+                    _new_list_save(request, campaign_id=str(target.pk))
         form = MailingListForm()
         return self._render(request, form)
 
@@ -2151,12 +2196,19 @@ class NewListCommitView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 to_create, ignore_conflicts=True
             )
             if link_campaign_id:
-                linked_campaign = Campaign.objects.filter(
+                from .services.permissions import can_edit_campaign
+
+                candidate_campaign = Campaign.objects.filter(
                     pk=link_campaign_id,
                     is_archived=False,
                     status=Campaign.Status.DRAFT,
                 ).first()
-                if linked_campaign is not None:
+                if (
+                    candidate_campaign is not None
+                    and request.user.has_perm("mailings.change_campaign")
+                    and can_edit_campaign(request.user, candidate_campaign)
+                ):
+                    linked_campaign = candidate_campaign
                     linked_campaign.mailing_list = mailing_list
                     linked_campaign.save(
                         update_fields=["mailing_list", "updated_at"]
@@ -3317,13 +3369,18 @@ class CampaignListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         from .models import Campaign
+        from .services.permissions import can_archive_campaign
         from mailings.services.report_aggregation import get_campaign_summary
 
         ctx = super().get_context_data(**kwargs)
         # 表示中のページ分のみ集計（paginator 適用後の object_list）。
         # テンプレートでの dict キーアクセス困難回避のため、campaign + summary の組を渡す。
         ctx["campaigns_with_summary"] = [
-            {"campaign": c, "summary": get_campaign_summary(c)}
+            {
+                "campaign": c,
+                "summary": get_campaign_summary(c),
+                "can_archive": can_archive_campaign(self.request.user, c),
+            }
             for c in ctx["campaigns"]
         ]
         back = BackNavigator(self.request)
@@ -3406,6 +3463,7 @@ class CampaignReportView(
                 "campaign": campaign,
                 "summary": get_campaign_summary(campaign),
                 "link_aggregates": get_link_aggregates(campaign),
+                "can_export_report": request.user.has_perm("mailings.export_report"),
                 "back": back,
                 "active_app": "mailings",
             },
@@ -3469,6 +3527,7 @@ class CampaignReportClickedListView(_CampaignReportFilteredListBaseView):
     def get(self, request, pk):
         from django.shortcuts import get_object_or_404, render
 
+        from mailings.services.permissions import can_edit_campaign
         from mailings.services.report_aggregation import get_clicked_persons
 
         from .models import Campaign as _Campaign
@@ -3486,6 +3545,12 @@ class CampaignReportClickedListView(_CampaignReportFilteredListBaseView):
                 "rows": rows,
                 "page_title": self.page_title,
                 "target_url": target_url,
+                "can_record_activity": (
+                    not campaign.is_archived
+                    and request.user.has_perm("activities.add_activity")
+                    and can_edit_campaign(request.user, campaign)
+                ),
+                "can_create_deal": request.user.has_perm("deals.add_deal"),
                 "back": back,
                 "active_app": "mailings",
             },
@@ -3626,27 +3691,48 @@ def _highlight_unrendered_merge_tags(html_text):
 
 
 class EmailTemplateUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
-    """EmailTemplate 編集画面（仕様書 §4.3 / §6.1 No.44 / §12.2、URL一覧 rev19 No.44）。
-
-    指示書 (c) §3.2 で確定した 2 ボタン方式：
-      - 「保存して戻る」（name="action" value="save_return"）→ DB 保存 →
-        Campaign 詳細画面（mailings:campaign_detail）へリダイレクト
-      - 「プレビュー」（name="action" value="preview"）→ DB 保存 →
-        編集画面に `?preview=1` 付きでリダイレクト → テンプレ JS が既存
-        `openPreviewModal` 機構（app.js）を起動して No.82 プレビュー View
-        の HTML 断片を Ajax 取得・モーダル表示。POST プレビュー API は作らない
-        （指示書 §3.2 / §7、prepare に文字列直渡しを禁止）
-
-    Campaign の特定：rev18 OneToOneField の逆引き `self.object.campaign` で取得。
-
-    認可（Phase 7 ⑤）：mailings.manage_template のみ。権限者は誰のテンプレートでも
-        編集可（rev20 §14.4.2）。所有者判定は付けない。
-    """
+    """EmailTemplate 編集画面（仕様書 §4.3 / §6.1 No.44 / §12.2、URL一覧 rev19 No.44）。"""
 
     model = EmailTemplate
     form_class = EmailTemplateForm
     template_name = "mailings/email_template_update.html"
     permission_required = "mailings.manage_template"
+
+    def _guard_template_editable(self):
+        from django.contrib import messages
+        from .services.permissions import can_edit_campaign
+
+        template = self.object
+        campaign = getattr(template, "campaign", None)
+        if campaign is not None:
+            if not can_edit_campaign(self.request.user, campaign):
+                raise PermissionDenied
+            if template.is_archived or campaign.is_archived:
+                raise PermissionDenied("アーカイブ済みのキャンペーンまたはテンプレートは編集できません。")
+            if campaign.status != Campaign.Status.DRAFT:
+                messages.warning(
+                    self.request,
+                    "下書き状態のキャンペーンのみ編集できます。",
+                )
+                return redirect("mailings:campaign_detail", pk=campaign.pk)
+        elif template.is_archived:
+            raise PermissionDenied("アーカイブ済みのテンプレートは編集できません。")
+        return None
+
+    def get(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        guard = self._guard_template_editable()
+        if guard is not None:
+            return guard
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        guard = self._guard_template_editable()
+        if guard is not None:
+            return guard
+        return super().post(request, *args, **kwargs)
+
     def form_valid(self, form):
         # ModelForm の save をまず実行（updated_at 含めて DB 反映）。
         self.object = form.save()
@@ -3846,6 +3932,13 @@ class CampaignDetailView(
         # 詳細はキャンペーン作業の起点（ハブ）。HIG 3.2 に従い push_current し、編集・プレビュー・
         # リスト選択などの子画面から「戻る」で詳細へ戻れるようにする（keys は pk が path 側に
         # あるためクエリ無し＝["page"] のプレースホルダで path のみを積む）。
+        from .services.permissions import (
+            can_archive_campaign,
+            can_edit_campaign,
+            can_edit_campaign_template,
+            can_send_campaign,
+        )
+
         back = BackNavigator(self.request)
         back.push_current("", ["page"])
         context.update(
@@ -3855,6 +3948,10 @@ class CampaignDetailView(
                 "recipient_count": recipient_count,
                 "sample_recipients": sample_recipients,
                 "test_recipient_email": self.request.user.email,
+                "can_edit": can_edit_campaign(self.request.user, campaign),
+                "can_edit_template": can_edit_campaign_template(self.request.user, campaign),
+                "can_send": can_send_campaign(self.request.user, campaign),
+                "can_archive": can_archive_campaign(self.request.user, campaign),
                 "back": back,
                 "active_app": "mailings",
                 "active_menu": "mailings:campaign_list",
@@ -3864,7 +3961,7 @@ class CampaignDetailView(
 
 
 class CampaignUpdateView(
-    LoginRequiredMixin, PermissionRequiredMixin, CampaignOwnerRequiredMixin, UpdateView
+    LoginRequiredMixin, PermissionRequiredMixin, CampaignEditRequiredMixin, UpdateView
 ):
     """Campaign 編集画面（基本情報のみ、URL一覧 rev19 No.49、(b) §5.3）。
 
@@ -3924,7 +4021,7 @@ class CampaignUpdateView(
 
 
 class CampaignScheduleDatetimeView(
-    LoginRequiredMixin, PermissionRequiredMixin, CampaignOwnerRequiredMixin, View
+    LoginRequiredMixin, PermissionRequiredMixin, CampaignEditRequiredMixin, View
 ):
     """配信日時（scheduled_at）設定 AJAX（モーダル経由）。
 
@@ -3989,7 +4086,7 @@ class CampaignScheduleDatetimeView(
 
 
 class _CampaignActionBaseView(
-    LoginRequiredMixin, PermissionRequiredMixin, CampaignOwnerRequiredMixin, View
+    LoginRequiredMixin, PermissionRequiredMixin, CampaignEditRequiredMixin, View
 ):
     """schedule / cancel_schedule / test_send 共通基底：POST のみ・status 検査・PRG。
 
@@ -4062,7 +4159,7 @@ class CampaignCancelScheduleView(_CampaignActionBaseView):
 
 
 class CampaignArchiveView(
-    LoginRequiredMixin, PermissionRequiredMixin, CampaignOwnerRequiredMixin, View
+    LoginRequiredMixin, PermissionRequiredMixin, CampaignEditRequiredMixin, View
 ):
     """論理削除（(b) §5.6、仕様書 §12.4）。
 
@@ -4104,7 +4201,7 @@ class CampaignArchiveView(
 
 
 class CampaignUnarchiveView(
-    LoginRequiredMixin, PermissionRequiredMixin, CampaignOwnerRequiredMixin, View
+    LoginRequiredMixin, PermissionRequiredMixin, CampaignEditRequiredMixin, View
 ):
     """キャンペーン非アーカイブ化（復元、is_archived=False）。POST 専用。
 
@@ -4155,7 +4252,9 @@ class CampaignTestSendView(_CampaignActionBaseView):
         return self._redirect_detail(pk)
 
 
-class CampaignDuplicateView(LoginRequiredMixin, PermissionRequiredMixin, View):
+class CampaignDuplicateView(
+    LoginRequiredMixin, PermissionRequiredMixin, CampaignViewRequiredMixin, View
+):
     """Campaign 複製（下書きとして新規複製、キャンペーンリストを選び直す・§4.13.3）。
 
     認可：mailings.add_campaign

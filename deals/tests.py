@@ -607,6 +607,9 @@ class DealViewTests(TestCase):
         from mailings.models import Campaign, EmailTemplate, MailingList
         from back_navigator.back_navigator import BackNavigator
 
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings")
+        )
         self.client.login(username="deal_owner", password="password")
         template = EmailTemplate.objects.create(name="T", subject="S", body="B", created_by=self.owner)
         ml = MailingList.objects.create(name="ML", created_by=self.owner)
@@ -652,6 +655,9 @@ class DealViewTests(TestCase):
         from mailings.models import Campaign, EmailTemplate, MailingList
         from back_navigator.back_navigator import BackNavigator
 
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings")
+        )
         self.client.login(username="deal_owner", password="password")
         template = EmailTemplate.objects.create(name="T", subject="S", body="B", created_by=self.owner)
         ml = MailingList.objects.create(name="ML", created_by=self.owner)
@@ -1825,6 +1831,10 @@ class DealViewTests(TestCase):
         from activities.models import Activity, ActivityType
         from mailings.models import Campaign, EmailTemplate, MailingList
 
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
+        )
         self.client.login(username="deal_owner", password="password")
 
         # 関連データ作成（発生源キャンペーン、活動、社外関係者）
@@ -1905,6 +1915,10 @@ class DealViewTests(TestCase):
         from activities.models import Activity, ActivityPerson, ActivityType
         from mailings.models import Campaign, EmailTemplate, MailingList
 
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
+        )
         self.client.login(username="deal_owner", password="password")
 
         ml = MailingList.objects.create(name="テストリスト2", created_by=self.owner)

@@ -469,7 +469,7 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             .distinct()
             .order_by("-updated_at")
         )
-        activities = (
+        activities = list(
             visible_activities_for(user)
             .filter(
                 activity_persons__person=person,
@@ -479,6 +479,20 @@ class PersonDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             .distinct()
             .order_by("-occurred_at")
         )
+        act_deal_ids = [a.deal_id for a in activities if a.deal_id is not None]
+        visible_act_deal_ids = (
+            set(
+                Deal.objects.visible_for(user)
+                .filter(pk__in=act_deal_ids)
+                .values_list("pk", flat=True)
+            )
+            if act_deal_ids
+            else set()
+        )
+        for act in activities:
+            act.can_view_related_deal = bool(
+                act.deal_id and act.deal_id in visible_act_deal_ids
+            )
         return deals, activities
 
     def get_context_data(self, **kwargs):

@@ -1,8 +1,12 @@
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 
-from activities.permissions import editable_activity_list_ids
-from permissions.admin import BaseAccessScopedListAdmin
+from activities.permissions import (
+    can_add_activity_participant,
+    can_edit_activity,
+    editable_activity_list_ids,
+)
+from permissions.admin import AccessScopedAdminMixin, BaseAccessScopedListAdmin
 
 from .models import Activity, ActivityList, ActivityPerson, ActivityUser
 
@@ -95,7 +99,7 @@ class _ActivityListAdminMixin:
 
 
 @admin.register(Activity)
-class ActivityAdmin(_ActivityListAdminMixin, admin.ModelAdmin):
+class ActivityAdmin(AccessScopedAdminMixin, _ActivityListAdminMixin, admin.ModelAdmin):
     list_display = (
         "activity_type",
         "direction",
@@ -119,7 +123,7 @@ class ActivityAdmin(_ActivityListAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(ActivityPerson)
-class ActivityPersonAdmin(admin.ModelAdmin):
+class ActivityPersonAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("activity", "person", "role", "created_at")
     list_filter = ("role",)
     autocomplete_fields = ("activity", "person")
@@ -129,12 +133,21 @@ class ActivityPersonAdmin(admin.ModelAdmin):
 
 
 @admin.register(ActivityUser)
-class ActivityUserAdmin(admin.ModelAdmin):
+class ActivityUserAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = ("activity", "user", "role", "created_at")
     list_filter = ("role",)
     autocomplete_fields = ("activity", "user")
 
+    def save_model(self, request, obj, form, change):
+        if obj.activity_id is None or not can_edit_activity(request.user, obj.activity):
+            raise PermissionDenied("この活動を編集する権限がありません。")
+        if not can_add_activity_participant(obj.activity, obj.user):
+            raise PermissionDenied(
+                "対象ユーザーはこの活動の実効リストの閲覧権限がないため追加できません。"
+            )
+        super().save_model(request, obj, form, change)
+
 
 @admin.register(ActivityList)
-class ActivityListAdmin(BaseAccessScopedListAdmin):
+class ActivityListAdmin(AccessScopedAdminMixin, BaseAccessScopedListAdmin):
     pass
