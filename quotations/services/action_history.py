@@ -51,6 +51,7 @@ ACTION_LABELS: dict[str, str] = {
     "invoice_archived": "請求書をアーカイブ",
     "invoice_unarchived": "請求書のアーカイブを解除",
     "invoice_deal_linked": "案件を変更",
+    "quotation_list_changed": "アクセス権を変更",
 }
 
 
@@ -75,6 +76,11 @@ def _format_actor(log: ActionLog) -> str:
 def _format_summary(log: ActionLog) -> str:
     data = log.data if isinstance(log.data, dict) else {}
     parts: list[str] = []
+
+    if log.action == "quotation_list_changed":
+        from_name = data.get("from_quotation_list_name") or "案件に連動"
+        to_name = data.get("to_quotation_list_name") or "案件に連動"
+        parts.append(f"{from_name} → {to_name}")
 
     to_email = data.get("to_email")
     if to_email:

@@ -45,7 +45,7 @@
     </div>
   {% endif %}
 
-  {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}
+  {% if form.quotation_list and form.quotation_list.field.required and not form.has_editable_quotation_lists %}
     <div class="app-alert app-alert--danger" role="alert">
       選択可能な見積リストがありません。管理者に編集できる見積リストの権限付与を依頼してください。
     </div>
@@ -84,7 +84,7 @@
       <div class="app-detail-page__footer app-detail-page__footer--end">
         <div class="app-detail-page__actions-right">
           <button type="submit" name="wizard_action" value="back" formnovalidate class="app-btn app-btn--secondary">{% if skip_deal_step %}戻る（1. 宛先へ）{% else %}戻る（2. 案件へ）{% endif %}</button>
-          <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary" {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}disabled{% endif %}>この内容で見積書を作成する</button>
+          <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary" {% if form.quotation_list and form.quotation_list.field.required and not form.has_editable_quotation_lists %}disabled{% endif %}>この内容で見積書を作成する</button>
         </div>
       </div>
     </form>

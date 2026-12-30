@@ -32,6 +32,7 @@ from quotations.permissions import (
     can_finalize_quotation,
     can_view_quotation,
     validate_editable_quotation_list,
+    validate_operator_editable_quotation_list,
 )
 from quotations.services.calculation import calculate_document_totals
 from quotations.services.numbering import issue_document_number
@@ -393,8 +394,12 @@ def create_quotation(
         raise PermissionDenied("指定された案件を編集する権限がありません。")
     if deal is not None and deal.is_archived:
         raise ValidationError(ARCHIVED_OPERATION_ERROR)
-    eff_quotation_list = validate_editable_quotation_list(
-        user, quotation_list, required=(deal is None)
+    eff_owner = owner or user
+    eff_quotation_list = validate_operator_editable_quotation_list(
+        user,
+        quotation_list,
+        owner_id=eff_owner.pk,
+        required=(deal is None),
     )
     _validate_selected_company_and_person(company=company, person=person)
 

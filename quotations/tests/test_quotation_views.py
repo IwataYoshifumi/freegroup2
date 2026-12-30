@@ -479,7 +479,7 @@ class QuotationScreenTests(TestCase):
         self.assertContains(link_get, "請求書側でも案件を紐づけてください")
         link_post = self.client.post(
             link_url,
-            {"deal": str(self.deal_won.pk)},
+            {"deal": str(self.deal_won.pk), "access_mode": "keep_list"},
             follow=True,
         )
         self.assertEqual(link_post.status_code, 200)

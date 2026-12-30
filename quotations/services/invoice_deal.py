@@ -174,9 +174,13 @@ def reassign_invoice_deal(
 
 
 def link_invoice_to_deal(
-    invoice_or_id, user, *, deal: Deal
+    invoice_or_id,
+    user,
+    *,
+    deal: Deal,
+    keep_quotation_list: bool = False,
 ) -> InvoiceDealLinkResult:
-    """案件なしの請求書に後から案件を紐づける（取消以外の全状態で可、§10.5 / §14-32）。"""
+    """案件なしの請求書に後から案件を紐づける（取消以外の全状態で可、§10.5 / §14-32 / §4.12.4）。"""
     inv_id = invoice_or_id.id if isinstance(invoice_or_id, Invoice) else invoice_or_id
 
     with transaction.atomic():
@@ -194,9 +198,15 @@ def link_invoice_to_deal(
         if deal.is_archived:
             raise ValidationError("アーカイブ済みの案件には紐づけられません。")
 
+        old_ql = invoice.quotation_list
+        update_fields = ["deal", "updated_by", "updated_at"]
+        if not keep_quotation_list and invoice.quotation_list_id is not None:
+            invoice.quotation_list = None
+            update_fields.append("quotation_list")
+
         invoice.deal = deal
         invoice.updated_by = user
-        invoice.save(update_fields=["deal", "updated_by", "updated_at"])
+        invoice.save(update_fields=update_fields)
 
         ActionLog.record(
             user=user,
@@ -206,8 +216,23 @@ def link_invoice_to_deal(
             data={
                 "deal_id": str(deal.id),
                 "deal_name": deal.name,
+                "keep_quotation_list": bool(keep_quotation_list),
+                "quotation_list_id": (
+                    str(invoice.quotation_list_id)
+                    if invoice.quotation_list_id is not None
+                    else None
+                ),
             },
         )
+        if not keep_quotation_list and old_ql is not None:
+            from quotations.services.access_right import record_quotation_list_changed_log
+
+            record_quotation_list_changed_log(
+                user=user,
+                document=invoice,
+                from_quotation_list=old_ql,
+                to_quotation_list=None,
+            )
 
         deal_closed_warning = deal.stage in (Stage.WON, Stage.LOST)
         return InvoiceDealLinkResult(

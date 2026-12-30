@@ -530,11 +530,12 @@ class AclFourOneRulesAndViewsTests(TestCase):
         with self.assertRaises(ValidationError):
             create_invoice(self.no_list_user, title="不可請求", company=self.company, quotation_list=None)
 
-        # 案件ありは「案件に連動」で作れる
+        # 案件ありは「案件に連動」で作れる（4-3 では見積リスト欄があり、初期値は「案件と同じアクセス権（案件に連動）」で必須ではない）
         self.client.force_login(self.no_list_user)
         self.client.get(reverse("quotations:quotation_create"), {"deal_id": str(self.deal_a.pk)})
         res_deal_step3 = self.client.get(reverse("quotations:quotation_create_step3"))
-        self.assertNotIn("quotation_list", res_deal_step3.context["form"].fields)
+        self.assertIn("quotation_list", res_deal_step3.context["form"].fields)
+        self.assertFalse(res_deal_step3.context["form"].fields["quotation_list"].required)
         res_deal_post = self.client.post(
             reverse("quotations:quotation_create_step3"),
             {
@@ -689,8 +690,8 @@ class AclFourOneRulesAndViewsTests(TestCase):
         self.assertIsNone(q.deal_id)
         self.assertEqual(q.quotation_list_id, self.ql_a1.pk)
 
-        # 案件を後から紐づけても、4-1 ではいまの見積リスト（ql_a1）のまま残る
-        link_quotation_to_deal(q, self.user_a, deal=self.deal_a)
+        # keep_quotation_list=True のときは元の見積リストを保ち、既定では「案件に連動」（None）になる（4-3）
+        link_quotation_to_deal(q, self.user_a, deal=self.deal_a, keep_quotation_list=True)
         q.refresh_from_db()
         self.assertEqual(q.deal_id, self.deal_a.pk)
         self.assertEqual(q.quotation_list_id, self.ql_a1.pk)
@@ -715,7 +716,7 @@ class AclFourOneRulesAndViewsTests(TestCase):
         self.assertIsNone(inv.deal_id)
         self.assertEqual(inv.quotation_list_id, self.ql_a2.pk)
 
-        link_invoice_to_deal(inv, self.user_a, deal=self.deal_a)
+        link_invoice_to_deal(inv, self.user_a, deal=self.deal_a, keep_quotation_list=True)
         inv.refresh_from_db()
         self.assertEqual(inv.deal_id, self.deal_a.pk)
         self.assertEqual(inv.quotation_list_id, self.ql_a2.pk)

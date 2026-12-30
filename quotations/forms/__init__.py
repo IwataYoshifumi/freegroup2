@@ -12,6 +12,7 @@ from .invoices import (
 from .masters import CompanyProfileForm, ItemForm
 from .quotation_items import QuotationItemForm
 from .quotations import (
+    DocumentAccessRightForm,
     PublicWebOrderForm,
     QuotationCancelOrderForm,
     QuotationCopyForm,
@@ -26,6 +27,7 @@ from .quotations import (
 
 __all__ = [
     "CompanyProfileForm",
+    "DocumentAccessRightForm",
     "InvoiceCancelForm",
     "InvoiceHeaderForm",
     "InvoiceItemForm",

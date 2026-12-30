@@ -26,6 +26,11 @@
     <div class="app-alert app-alert--info" style="margin-bottom: 16px;">
       この案件の案件リストを変更すると、見積書・請求書など関連帳票の閲覧権限も新しい案件リストに従って変わります。
     </div>
+    {% if non_linked_document_total > 0 %}
+      <div class="app-alert app-alert--warning" role="status" style="margin-bottom: 16px;">
+        案件に連動していない帳票が {{ non_linked_document_total }} 件あります（見積書 {{ non_linked_quotation_count }} 件・請求書 {{ non_linked_invoice_count }} 件）。これらの帳票のアクセス権は、案件リストを付け替えても変わりません。
+      </div>
+    {% endif %}
 
     {% if form.non_field_errors %}
       <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 12px;">

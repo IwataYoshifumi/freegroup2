@@ -33,6 +33,7 @@ from quotations.permissions import (
     can_finalize_invoice,
     can_view_quotation,
     validate_editable_quotation_list,
+    validate_operator_editable_quotation_list,
 )
 from quotations.services.calculation import calc_item_amount, calculate_document_totals
 from quotations.services.numbering import issue_document_number
@@ -420,8 +421,12 @@ def create_invoice(
         raise PermissionDenied("指定された案件を編集する権限がありません。")
     if deal is not None and deal.is_archived:
         raise ValidationError(ARCHIVED_OPERATION_ERROR)
-    eff_quotation_list = validate_editable_quotation_list(
-        user, quotation_list, required=(deal is None)
+    eff_owner = owner or user
+    eff_quotation_list = validate_operator_editable_quotation_list(
+        user,
+        quotation_list,
+        owner_id=eff_owner.pk,
+        required=(deal is None),
     )
     _validate_selected_company_and_person(company=company, person=person)
 
@@ -525,6 +530,7 @@ def create_invoice_from_quotation(
         if quotation.status != QuotationStatus.WON:
             raise ValidationError("請求書を作成できるのは受注済みの見積書だけです。")
 
+        eff_owner_id = (owner or user).pk
         if quotation.deal_id is not None:
             if quotation_list is _UNSET:
                 if quotation.quotation_list_id is None:
@@ -532,12 +538,18 @@ def create_invoice_from_quotation(
                         raise PermissionDenied("元の見積書の案件を編集する権限がありません。")
                     eff_quotation_list = None
                 else:
-                    eff_quotation_list = validate_editable_quotation_list(
-                        user, quotation.quotation_list, required=True
+                    eff_quotation_list = validate_operator_editable_quotation_list(
+                        user,
+                        quotation.quotation_list,
+                        owner_id=eff_owner_id,
+                        required=True,
                     )
             else:
-                eff_quotation_list = validate_editable_quotation_list(
-                    user, quotation_list, required=False
+                eff_quotation_list = validate_operator_editable_quotation_list(
+                    user,
+                    quotation_list,
+                    owner_id=eff_owner_id,
+                    required=False,
                 )
                 if eff_quotation_list is None and not can_edit_deal(
                     user, quotation.deal
@@ -547,8 +559,11 @@ def create_invoice_from_quotation(
             candidate_ql = (
                 quotation.quotation_list if quotation_list is _UNSET else quotation_list
             )
-            eff_quotation_list = validate_editable_quotation_list(
-                user, candidate_ql, required=True
+            eff_quotation_list = validate_operator_editable_quotation_list(
+                user,
+                candidate_ql,
+                owner_id=eff_owner_id,
+                required=True,
             )
 
         _validate_selected_company_and_person(

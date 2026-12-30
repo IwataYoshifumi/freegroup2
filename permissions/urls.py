@@ -88,6 +88,16 @@ urlpatterns = [
         list_pref_views.PersonListPreferenceToggleVisibilityView.as_view(),
         name="person_list_pref_toggle_visibility",
     ),
+    path(
+        "list-prefs/quotation-lists/<uuid:list_pk>/colors/",
+        list_pref_views.QuotationListPreferenceColorUpdateView.as_view(),
+        name="quotation_list_pref_colors",
+    ),
+    path(
+        "list-prefs/quotation-lists/<uuid:list_pk>/toggle-visibility/",
+        list_pref_views.QuotationListPreferenceToggleVisibilityView.as_view(),
+        name="quotation_list_pref_toggle_visibility",
+    ),
 ]
 
 for _spec in LIST_SPECS:

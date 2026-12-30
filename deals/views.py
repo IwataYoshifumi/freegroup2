@@ -828,7 +828,18 @@ class DealReassignListView(LoginRequiredMixin, FormView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        non_linked_quotation_count = self.deal.quotations.filter(
+            quotation_list__isnull=False
+        ).count()
+        non_linked_invoice_count = self.deal.invoices.filter(
+            quotation_list__isnull=False
+        ).count()
         context["deal"] = self.deal
+        context["non_linked_quotation_count"] = non_linked_quotation_count
+        context["non_linked_invoice_count"] = non_linked_invoice_count
+        context["non_linked_document_total"] = (
+            non_linked_quotation_count + non_linked_invoice_count
+        )
         context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
             self.request.user
         )

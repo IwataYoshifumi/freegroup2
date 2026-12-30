@@ -1,5 +1,6 @@
 {% extends "quotations/app_base.html" %}
 {% load back_tags %}
+{% load list_pref_tags %}
 
 {% block title %}見積一覧 — FreeGroup2{% endblock %}
 
@@ -58,7 +59,7 @@
     font-size: 13px;
   }
 </style>
-<div style="max-width: 1120px; margin-left: 0; margin-right: auto; width: 100%;">
+<div style="max-width: 100%; margin-left: 0; margin-right: auto; width: 100%;">
   <div class="app-page-header" style="margin-bottom: 16px;">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書一覧</h1>
@@ -73,7 +74,7 @@
     </div>
   </div>
 
-  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+  <section class="app-card" style="max-width: 1120px; margin-left: 0; margin-right: auto; padding: 16px; margin-bottom: 16px;">
     <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
       <input type="hidden" name="filter_submitted" value="1">
       <input type="hidden" name="sort" value="{{ current_sort }}">
@@ -122,6 +123,12 @@
       <div>
         <label style="display: block; font-size: 12px;">見積日（終了）</label>
         <input type="date" name="date_to" value="{{ current_date_to }}" class="app-input app-input--date">
+      </div>
+      <div style="display: flex; align-items: center; min-height: 38px;">
+        <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; white-space: nowrap;">
+          <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+          <span>非表示のリストも含める</span>
+        </label>
       </div>
       <button type="submit" class="app-btn app-btn--primary" style="white-space: nowrap;">絞り込む</button>
     </form>
@@ -172,7 +179,7 @@
       </label>
     </div>
     <div class="app-table-wrapper">
-      <table class="app-table qt-list-table" style="width: 100%;">
+      <table class="app-table app-doc-list-table qt-list-table">
         <thead>
           <tr>
             <th style="width: 48px; text-align: left;">操作</th>
@@ -206,6 +213,7 @@
                 <span>案件</span>{% if sort_headers.deal.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.deal.indicator }}</span>{% endif %}
               </a>
             </th>
+            <th>リスト</th>
             <th aria-sort="{{ sort_headers.issued_on.aria_sort }}">
               <a href="{% querystring sort=sort_headers.issued_on.next_sort dir=None page=None %}" class="qt-sort-link">
                 <span>見積日</span>{% if sort_headers.issued_on.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.issued_on.indicator }}</span>{% endif %}
@@ -221,32 +229,32 @@
         <tbody>
           {% for q in quotations %}
             <tr>
-              <td style="text-align: left; white-space: nowrap;">
+              <td class="app-doc-list-table__nowrap" style="text-align: left;">
                 {% include "quotations/_quotation_row_menu.html" with quotation=q back=back can_create=can_create can_create_invoice=can_create_invoice %}
               </td>
-              <td style="white-space: nowrap;">
+              <td class="app-doc-list-table__nowrap">
                 {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ q.display_number }}</a>
               </td>
-              <td>{{ q.display_recipient|default:"-" }}</td>
-              <td>
+              <td class="app-doc-list-table__wrap">{{ q.display_recipient|default:"-" }}</td>
+              <td class="app-doc-list-table__wrap">
                 {% url 'quotations:quotation_detail' pk=q.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}">{{ q.title }}</a>
               </td>
-              <td style="white-space: nowrap;">
+              <td class="app-doc-list-table__nowrap">
                 <span class="app-badge" style="{{ q.status_badge_style }}">{{ q.display_status }}</span>
                 {% if q.is_archived %}
                   <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
                 {% endif %}
               </td>
-              <td style="text-align: right; white-space: nowrap;">
+              <td class="app-doc-list-table__nowrap" style="text-align: right;">
                 {% if q.list_total_info.is_reference %}
                   <span style="color: var(--app-muted, #64748b);">{{ q.list_total_info.text }}</span>
                 {% else %}
                   {{ q.list_total_info.text }}
                 {% endif %}
               </td>
-              <td class="qt-col-deal">
+              <td class="qt-col-deal app-doc-list-table__wrap">
                 {% if q.deal_id %}
                   {% if q.deal_id in visible_deal_ids %}
                     {% url 'deals:deal_detail' pk=q.deal_id as deal_url %}
@@ -255,15 +263,32 @@
                     {{ q.deal.name }}
                   {% endif %}
                 {% else %}
-                  <span style="color: var(--app-muted, #64748b);">案件なし</span>
+                  <span class="app-doc-list-table__nowrap" style="color: var(--app-muted, #64748b);">案件なし</span>
                 {% endif %}
               </td>
-              <td style="white-space: nowrap;">{{ q.issued_on|date:"Y-m-d" }}</td>
-              <td style="white-space: nowrap;">{{ q.valid_until|date:"Y-m-d"|default:"-" }}</td>
+              <td class="app-doc-list-table__wrap">
+                {% if q.quotation_list_id %}
+                  <div class="app-doc-list-table__list-stack">
+                    {% list_badge q.quotation_list ql_pref_map %}
+                    {% if q.deal_id %}
+                      <span class="app-status-badge app-status-badge--warning app-doc-list-table__nowrap" title="案件と別のアクセス権（見積リスト）">
+                        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                        <span>案件と別</span>
+                      </span>
+                    {% endif %}
+                  </div>
+                {% elif q.deal_id and q.deal.deal_list_id %}
+                  {% list_badge q.deal.deal_list dl_pref_map %}
+                {% else %}
+                  -
+                {% endif %}
+              </td>
+              <td class="app-doc-list-table__nowrap">{{ q.issued_on|date:"Y-m-d" }}</td>
+              <td class="app-doc-list-table__nowrap">{{ q.valid_until|date:"Y-m-d"|default:"-" }}</td>
             </tr>
           {% empty %}
             <tr>
-              <td colspan="9" style="text-align: center; color: var(--app-muted, #64748b);">
+              <td colspan="10" style="text-align: center; color: var(--app-muted, #64748b);">
                 該当する見積書はありません。
               </td>
             </tr>

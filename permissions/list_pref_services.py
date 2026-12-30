@@ -64,6 +64,19 @@ LIST_PREF_SPECS: tuple[ListPrefSpec, ...] = (
         colors_url_name="permissions:person_list_pref_colors",
         toggle_visibility_url_name="permissions:person_list_pref_toggle_visibility",
     ),
+    ListPrefSpec(
+        kind="quotation_list",
+        url_slug="quotation-lists",
+        kind_label="見積リスト",
+        item_label="見積書・請求書",
+        list_app_label="quotations",
+        list_model_name="QuotationList",
+        pref_app_label="quotations",
+        pref_model_name="QuotationListPreference",
+        fk_field_name="quotation_list",
+        colors_url_name="permissions:quotation_list_pref_colors",
+        toggle_visibility_url_name="permissions:quotation_list_pref_toggle_visibility",
+    ),
 )
 
 LIST_PREF_SPEC_BY_KIND: dict[str, ListPrefSpec] = {
@@ -89,6 +102,18 @@ def _is_active_authenticated(user) -> bool:
     )
 
 
+def _load_accessible_quotation_list_ids(user):
+    from quotations.permissions import accessible_quotation_list_ids
+
+    return accessible_quotation_list_ids(user)
+
+
+def _load_editable_quotation_list_ids(user):
+    from quotations.permissions import editable_quotation_list_ids
+
+    return editable_quotation_list_ids(user)
+
+
 def accessible_list_ids_for_kind(user, kind: str):
     """対象種別の閲覧可能リスト ID 群を返す。"""
     from permissions.services import AccessListService
@@ -96,6 +121,7 @@ def accessible_list_ids_for_kind(user, kind: str):
     loaders: dict[str, Callable] = {
         "deal_list": AccessListService.accessible_deal_list_ids,
         "person_list": AccessListService.accessible_person_list_ids,
+        "quotation_list": _load_accessible_quotation_list_ids,
     }
     return loaders[kind](user)
 
@@ -107,6 +133,7 @@ def editable_list_ids_for_kind(user, kind: str):
     loaders: dict[str, Callable] = {
         "deal_list": AccessListService.editable_deal_list_ids,
         "person_list": AccessListService.editable_person_list_ids,
+        "quotation_list": _load_editable_quotation_list_ids,
     }
     return loaders[kind](user)
 

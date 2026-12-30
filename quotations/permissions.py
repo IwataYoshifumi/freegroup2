@@ -9,7 +9,13 @@ from django.db.models import Q
 
 from deals.permissions import can_edit_deal, can_view_deal, visible_deals_for
 from permissions.models import AccessListUserRole, AclRole
-from quotations.models import Invoice, Quotation, QuotationList, QuotationStatus
+from quotations.models import (
+    Invoice,
+    InvoiceStatus,
+    Quotation,
+    QuotationList,
+    QuotationStatus,
+)
 
 DOCUMENT_ADMIN_GROUP_NAME = "document_admin"
 
@@ -68,6 +74,24 @@ def validate_editable_quotation_list(
     if not editable_quotation_list_ids(user).filter(pk=quotation_list.pk).exists():
         raise PermissionDenied("選択した見積リストに編集権限がありません。")
     return quotation_list
+
+
+def validate_operator_editable_quotation_list(
+    user,
+    quotation_list: QuotationList | None,
+    *,
+    owner_id,
+    required: bool = False,
+) -> QuotationList | None:
+    """有効かつ編集者以上に加え、変更後も操作者自身が編集可能か検証する（§4.12.4）。"""
+    validated = validate_editable_quotation_list(user, quotation_list, required=required)
+    if validated is None or getattr(user, "is_superuser", False):
+        return validated
+    if not _can_edit_via_quotation_list(user, validated, owner_id):
+        raise PermissionDenied(
+            "この見積リストの編集範囲が「作成者のみ」のため、変更後に編集できなくなるリストは選択できません。"
+        )
+    return validated
 
 
 def resolve_quotation_list_on_detach_deal(
@@ -355,3 +379,41 @@ def editable_document_ids_for(user, docs, perm_name: str) -> set:
             if deal_edit_cache[doc.deal_id]:
                 editable_ids.add(doc.pk)
     return editable_ids
+
+
+_CHANGE_ACCESS_RIGHT_QUOTATION_STATUSES = (
+    QuotationStatus.DRAFT,
+    QuotationStatus.FINALIZED,
+    QuotationStatus.SUBMITTED,
+    QuotationStatus.WON,
+)
+
+
+def can_change_quotation_access_right(user, quotation: Quotation | None) -> bool:
+    """見積書のアクセス権（見積リスト／案件に連動）を変更できるか判定する（§4.12.4）。"""
+    if not _is_active_authenticated(user) or quotation is None:
+        return False
+    if quotation.is_archived or quotation.status not in _CHANGE_ACCESS_RIGHT_QUOTATION_STATUSES:
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+    if quotation.deal_id is not None and not can_edit_deal(user, quotation.deal):
+        return False
+    if quotation.status == QuotationStatus.DRAFT:
+        return can_edit_quotation(user, quotation)
+    return can_finalize_quotation(user, quotation)
+
+
+def can_change_invoice_access_right(user, invoice: Invoice | None) -> bool:
+    """請求書のアクセス権（見積リスト／案件に連動）を変更できるか判定する（§4.12.4）。"""
+    if not _is_active_authenticated(user) or invoice is None:
+        return False
+    if invoice.is_archived or invoice.status == InvoiceStatus.CANCELLED:
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+    if invoice.deal_id is not None and not can_edit_deal(user, invoice.deal):
+        return False
+    if invoice.status == InvoiceStatus.DRAFT:
+        return can_edit_invoice(user, invoice)
+    return can_finalize_invoice(user, invoice)

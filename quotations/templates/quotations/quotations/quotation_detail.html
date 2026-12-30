@@ -28,6 +28,20 @@
     {% if quotation.is_archived %}
       {% include "_archive_banner.html" with banner_message="この見積書はアーカイブ済みです。一覧の初期表示には出ません。" modal_id="archiveConfirmModal" can_unarchive=actions.archive %}
     {% endif %}
+    {% if quotation.deal_id and quotation.quotation_list_id %}
+      <div class="app-alert app-alert--warning" role="status" style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+          <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+          <span>案件と別のアクセス権です（見積リスト：{{ quotation.quotation_list.name }}）。</span>
+        </span>
+        {% if actions.change_access_right %}
+          {% url 'quotations:quotation_access_right' pk=quotation.pk as relink_base_url %}
+          {% with relink_url=relink_base_url|add:"?confirm=1&target=relink" %}
+            <a href="{% append_back_url relink_url back %}" class="app-btn app-btn--secondary app-btn--sm">案件に連動へ戻す</a>
+          {% endwith %}
+        {% endif %}
+      </div>
+    {% endif %}
 
     {# 状態の流れ #}
     <div aria-label="見積状態の流れ" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; font-size: 15px; color: #334155;">
@@ -261,7 +275,19 @@
       </div>
       <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
         <dt class="app-detail-label" style="margin: 0;">アクセス権</dt>
-        <dd class="app-detail-value" style="margin: 0;">{{ quotation.access_right_display }}</dd>
+        <dd class="app-detail-value" style="margin: 0; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <span>{{ quotation.access_right_display }}</span>
+          {% if actions.change_access_right %}
+            {% url 'quotations:quotation_access_right' pk=quotation.pk as access_right_url %}
+            <a href="{% append_back_url access_right_url back %}"
+               class="app-icon-btn"
+               title="アクセス権を変更"
+               aria-label="アクセス権を変更"
+               style="color: var(--app-text, #0f172a); text-decoration: none;">
+              <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+            </a>
+          {% endif %}
+        </dd>
       </div>
       <div class="app-detail-item" style="display: grid; grid-template-columns: 88px 1fr; gap: 6px; align-items: baseline; padding-bottom: 4px;">
         <dt class="app-detail-label" style="margin: 0;">宛先会社</dt>

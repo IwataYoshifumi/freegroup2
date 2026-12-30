@@ -1,9 +1,10 @@
-"""見積リストモデル（ACL設計方針 v1.29 §4.12.2 / §4.10 / 別表F）。"""
+"""見積リスト・見積リスト表示設定モデル（ACL設計方針 v1.29 §4.12.2 / §4.10 / §4.11 / 別表F / 別表H）。"""
 
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
-from permissions.models import BaseAccessScopedList
+from permissions.models import BaseAccessScopedList, BaseAccessScopedListPreference
 
 
 class QuotationList(BaseAccessScopedList):
@@ -41,6 +42,36 @@ class QuotationList(BaseAccessScopedList):
                 name="quotations_quotationlist_default_not_disabled",
             ),
         ]
+
+
+class QuotationListPreference(BaseAccessScopedListPreference):
+    """ユーザー別の見積リスト表示設定（ACL設計方針 v1.29 §4.11.2 / 別表H）。"""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="quotation_list_prefs",
+        verbose_name="ユーザー",
+    )
+    quotation_list = models.ForeignKey(
+        QuotationList,
+        on_delete=models.CASCADE,
+        related_name="user_prefs",
+        verbose_name="見積リスト",
+    )
+
+    class Meta:
+        verbose_name = "見積リスト表示設定"
+        verbose_name_plural = "見積リスト表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "quotation_list"],
+                name="quotations_quotationlistpref_unique_user_list",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.quotation_list}"
 
 
 def get_document_effective_access_list(document):

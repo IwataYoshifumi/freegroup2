@@ -219,3 +219,15 @@ class PersonListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView
     """パーソンリストの表示・非表示切替。"""
 
     pref_kind = "person_list"
+
+
+class QuotationListPreferenceColorUpdateView(_BaseListPrefColorUpdateView):
+    """見積リスト表示色の保存（§2.3.6）。"""
+
+    pref_kind = "quotation_list"
+
+
+class QuotationListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView):
+    """見積リストの表示・非表示切替。"""
+
+    pref_kind = "quotation_list"

@@ -4,19 +4,35 @@
 {% block title %}案件の付け替え・解除 — {{ quotation.display_number }} — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 16px;">
+<div class="app-wizard-page">
+  <div class="app-page-header">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">案件の付け替え・案件なしにする</h1>
     </div>
     <div style="display: flex; align-items: center; gap: 8px;">
-      {% back_link back %}
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}
+        <a href="{{ back_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
     </div>
   </div>
 
-  <section class="app-card" style="padding: 20px;">
+  {% if quotation.quotation_list_id %}
+    <div class="app-alert app-alert--info" role="status" style="margin-bottom: 10px;">
+      現在個別の見積リスト（{{ quotation.quotation_list.name }}）が設定されているため、案件を付け替えてもアクセス権は変わりません。
+    </div>
+  {% else %}
+    <div class="app-alert app-alert--warning" role="status" style="margin-bottom: 10px;">
+      現在「案件に連動」のため、別の案件へ付け替えると新しい案件のアクセス権に追従し、閲覧・編集範囲が変わります。
+    </div>
+  {% endif %}
+
+  <section class="app-card">
     <p style="margin: 0 0 8px;">対象の見積書：<strong>{{ quotation.display_number }} {{ quotation.title }}</strong></p>
-    <p style="margin: 0 0 16px; color: var(--app-muted, #64748b);">
+    <p style="margin: 0 0 12px; color: var(--app-muted, #64748b);">
       現在の案件：{{ quotation.deal.name }}
     </p>
 

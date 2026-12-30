@@ -508,6 +508,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         resp_create = self.client.post(
             reverse("quotations:invoice_create_step2"),
             {
+                "quotation_list": str(won_q.quotation_list_id),
                 "title": "経理作成請求",
                 "issued_on": "2026-12-13",
                 "transaction_on": "2026-12-10",

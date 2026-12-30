@@ -1,3 +1,11 @@
+from .access_right import (
+    AccessDiffViewerRow,
+    DocumentAccessDiff,
+    change_invoice_access_right,
+    change_quotation_access_right,
+    compute_document_access_diff,
+    record_quotation_list_changed_log,
+)
 from .action_history import (
     ACTION_LABELS,
     DocumentHistoryRow,
@@ -243,7 +251,13 @@ __all__ = [
     "transfer_quotations_and_invoices_for_company",
     "transfer_quotations_and_invoices_for_person",
     "ACTION_LABELS",
+    "AccessDiffViewerRow",
+    "DocumentAccessDiff",
     "DocumentHistoryRow",
+    "change_invoice_access_right",
+    "change_quotation_access_right",
+    "compute_document_access_diff",
+    "record_quotation_list_changed_log",
     "format_action_log_row",
     "get_document_history_queryset",
     "get_document_history_rows",

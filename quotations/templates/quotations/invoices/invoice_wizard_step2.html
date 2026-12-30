@@ -96,7 +96,7 @@
     </div>
   {% endif %}
 
-  {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}
+  {% if form.quotation_list and form.quotation_list.field.required and not form.has_editable_quotation_lists %}
     <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
       選択可能な見積リストがありません。管理者に編集できる見積リストの権限付与を依頼してください。
     </div>
@@ -174,7 +174,7 @@
           {% else %}
             <a href="{% url 'quotations:invoice_list' %}" class="app-btn app-btn--secondary">戻る</a>
           {% endif %}
-          <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary" {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}disabled{% endif %}>この内容で請求書を作成する</button>
+          <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary" {% if form.quotation_list and form.quotation_list.field.required and not form.has_editable_quotation_lists %}disabled{% endif %}>この内容で請求書を作成する</button>
         </div>
       </div>
     </form>

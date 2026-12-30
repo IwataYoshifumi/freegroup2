@@ -1001,6 +1001,43 @@ a { color: inherit; text-decoration: none; }
   max-width: 240px;
 }
 
+.app-doc-list-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.app-doc-list-table th,
+.app-doc-list-table td {
+  padding: 8px 6px;
+}
+
+.app-doc-list-table th {
+  white-space: nowrap;
+}
+
+.app-doc-list-table__nowrap {
+  white-space: nowrap;
+}
+
+.app-doc-list-table__wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 96px;
+}
+
+.app-doc-list-table__list-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.app-doc-list-table .app-list-badge {
+  max-width: 190px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .app-table--nowrap th,
 .app-table--nowrap td {
   white-space: nowrap;

@@ -4,63 +4,101 @@
 {% block title %}案件を紐づける — {{ quotation.display_number }} — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="max-width: 720px; margin-left: 0; margin-right: auto; width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 16px;">
+<div class="app-wizard-page">
+  <div class="app-page-header">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">案件なし見積書に案件を紐づける</h1>
     </div>
     <div style="display: flex; align-items: center; gap: 8px;">
-      {% back_link back %}
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}
+        <a href="{{ back_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
     </div>
   </div>
 
-  <section class="app-card" style="padding: 20px;">
-    <p style="margin: 0 0 12px;">対象の見積書：<strong>{{ quotation.display_number }} {{ quotation.title }}</strong></p>
+  <div class="app-alert app-alert--info" style="margin-bottom: 10px;">
+    確定後も紐づけでき、選んだ「紐づけ後のアクセス権」によってこの見積書の閲覧・編集範囲が変わります。また、この見積から作った請求書がある場合は請求書側でも案件を紐づけてください。
+  </div>
+  <div class="app-alert app-alert--warning" style="margin-bottom: 10px;">
+    受注・失注済みの案件に紐づけることもできますが、案件のステージは自動では変わりません（アーカイブ済み案件は選択できません）。
+  </div>
 
-    <div class="app-alert app-alert--info" style="margin-bottom: 12px;">
-      この見積から作った請求書がある場合は、請求書側でも案件を紐づけてください。
+  {% if is_selected_closed %}
+    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 10px;">
+      選択中の案件は「{{ selected_deal.get_stage_display }}」です。このまま紐づけても案件ステージは変わりません。
     </div>
-    <div class="app-alert app-alert--warning" style="margin-bottom: 16px;">
-      受注・失注済みの案件に紐づけることもできますが、案件のステージは自動では変わりません（アーカイブ済み案件は選択できません）。
-    </div>
+  {% endif %}
 
-    {% if is_selected_closed %}
-      <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
-        選択中の案件は「{{ selected_deal.get_stage_display }}」です。このまま紐づけても案件ステージは変わりません。
-      </div>
-    {% endif %}
-
+  <section class="app-card">
     <form method="post">
       {% csrf_token %}{% hidden_back_field back %}
       {{ form.deal }}
       {% if form.non_field_errors %}
-        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">{{ form.non_field_errors }}</div>
+        <div class="app-alert app-alert--danger" style="margin-bottom: 12px;">{{ form.non_field_errors }}</div>
       {% endif %}
 
-      <div class="app-field" style="margin-bottom: 14px;">
-        <label class="app-field__label">{{ form.deal.label }}</label>
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px;">
-          <span>
-            {% if selected_deal %}
-              <strong>{{ selected_deal.name }}</strong>
-              <span class="app-badge app-badge--neutral" style="margin-left: 6px;">{{ selected_deal.get_stage_display }}</span>
-              <span style="font-size: 12px; color: var(--app-muted, #64748b); margin-left: 6px;">{{ selected_deal.company.organization|default:"会社未設定" }}</span>
-            {% else %}
-              <span style="color: var(--app-muted, #64748b);">（案件未選択）</span>
-            {% endif %}
-          </span>
-          <div style="display: flex; gap: 8px;">
-            <a href="{{ search_deal_url }}" class="app-btn app-btn--secondary app-btn--sm">案件を検索して選ぶ</a>
-          </div>
-        </div>
-        {% if form.deal.errors %}
-          <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ form.deal.errors }}</div>
-        {% endif %}
+      <div class="app-hform__row">
+        <span class="app-hform__label">対象の見積書</span>
+        <div class="app-hform__control" style="font-weight: 600;">{{ quotation.display_number }} {{ quotation.title }}</div>
       </div>
 
-      <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button type="submit" class="app-btn app-btn--success">案件を紐づける</button>
-        {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}<a href="{% append_back_url back_detail_url back %}" class="app-btn">詳細に戻る</a>
+      <div class="app-hform__row">
+        <span class="app-hform__label">現在の見積リスト</span>
+        <div class="app-hform__control">{{ quotation.access_right_display }}</div>
+      </div>
+
+      <div class="app-hform__row app-hform__row--top">
+        <span class="app-hform__label">{{ form.deal.label }} <span style="color: var(--app-color-danger, #ef4444);">*</span></span>
+        <div class="app-hform__control">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; min-height: 38px;">
+            <span>
+              {% if selected_deal %}
+                <strong>{{ selected_deal.name }}</strong>
+                <span class="app-badge app-badge--neutral" style="margin-left: 6px;">{{ selected_deal.get_stage_display }}</span>
+                <span style="color: var(--app-muted, #64748b); margin-left: 6px;">{{ selected_deal.company.organization|default:"会社未設定" }}</span>
+              {% else %}
+                <span style="color: var(--app-muted, #64748b);">（案件未選択）</span>
+              {% endif %}
+            </span>
+            <div style="display: flex; gap: 8px;">
+              <a href="{{ search_deal_url }}" class="app-btn app-btn--secondary app-btn--sm">案件を検索して選ぶ</a>
+            </div>
+          </div>
+          {% if form.deal.errors %}
+            <div style="color: #dc2626; margin-top: 4px;">{{ form.deal.errors }}</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="app-hform__row app-hform__row--top">
+        <span class="app-hform__label">{{ form.access_mode.label }} <span style="color: var(--app-color-danger, #ef4444);">*</span></span>
+        <div class="app-hform__control" style="display: flex; flex-direction: column; gap: 6px; padding-top: 4px;">
+          {% for radio in form.access_mode %}
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              {{ radio.tag }}
+              <span>{{ radio.choice_label }}</span>
+            </label>
+          {% endfor %}
+          {% if form.access_mode.errors %}
+            <div style="color: #dc2626; margin-top: 4px;">{{ form.access_mode.errors }}</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="app-detail-page__footer app-detail-page__footer--end">
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_link back %}
+          {% else %}
+            {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}
+            <a href="{{ back_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+          <button type="submit" class="app-btn app-btn--success">案件を紐づける</button>
+        </div>
       </div>
     </form>
   </section>
