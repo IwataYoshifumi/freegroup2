@@ -3,9 +3,12 @@
 
 {% block title %}{% if skip_deal_step %}見積作成 (1/2) 宛先{% else %}見積作成 (1/3) 宛先{% endif %} — FreeGroup2{% endblock %}
 
+{% block page_messages %}{% endblock %}
+
 {% block content %}
-<div style="width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 12px;">
+<div class="app-wizard-page">
+  {% include "core/includes/messages.html" %}
+  <div class="app-page-header">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">{% if skip_deal_step %}見積書作成 (1/2) 宛先{% else %}見積書作成 (1/3) 宛先{% endif %}</h1>
     </div>

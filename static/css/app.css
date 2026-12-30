@@ -3865,5 +3865,90 @@ ul.app-radio-list li label {
   cursor: pointer;
 }
 
+/* ========== 帳票作成ウィザード（最大800px左寄せ・2列組・短い日付/通貨幅） ========== */
+.app-wizard-page {
+  width: 100%;
+  max-width: 800px;
+  margin-left: 0;
+  margin-right: auto;
+  box-sizing: border-box;
+}
+
+.app-wizard-page .app-page-header {
+  margin-bottom: 10px;
+}
+
+.app-wizard-page .wizard-steps {
+  padding: 8px 14px;
+  margin-bottom: 10px;
+}
+
+.app-wizard-page .app-card {
+  padding: 12px 16px;
+  margin-bottom: 10px;
+}
+
+.app-wizard-page .app-alert {
+  padding: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.app-wizard-page .app-hform__row {
+  grid-template-columns: 165px minmax(0, 1fr);
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.app-wizard-page .app-hform__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+}
+
+.app-wizard-page .app-hform__pair .app-hform__row {
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.app-wizard-page .app-hform__control .app-input[type="date"],
+.app-wizard-page .app-hform__control .app-input--date {
+  width: 170px;
+  max-width: 100%;
+}
+
+.app-wizard-page .app-hform__control--short .app-input {
+  width: auto;
+  min-width: 170px;
+  max-width: 220px;
+}
+
+.app-wizard-page .app-detail-page__footer {
+  margin-top: 12px;
+}
+
+@media (max-width: 720px) {
+  .app-wizard-page .app-hform__pair {
+    grid-template-columns: 1fr;
+  }
+
+  .app-wizard-page .app-hform__pair .app-hform__row {
+    grid-template-columns: 165px minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-wizard-page .app-hform__row,
+  .app-wizard-page .app-hform__pair .app-hform__row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .app-wizard-page .app-hform__control--short .app-input {
+    max-width: 100%;
+  }
+}
+
+
 
 

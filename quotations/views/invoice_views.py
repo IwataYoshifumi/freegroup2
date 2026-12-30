@@ -348,8 +348,10 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
 
     template_name = "quotations/invoices/invoice_wizard_step1.html"
 
-    def _build_picker_urls(self, state: dict):
+    def _build_picker_urls(self, state: dict, back: BackNavigator | None = None):
         return_url = reverse("quotations:invoice_create") + "?keep=1"
+        if back is not None:
+            return_url = back.append_url(return_url)
         q_params = {
             "next": return_url,
             "param": "quotation_id",
@@ -418,12 +420,13 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
         mode, quotation, company, person, deal = _resolve_invoice_wizard_entities(
             state, request.user
         )
+        back = BackNavigator(request)
         (
             search_quotation_url,
             search_company_url,
             search_person_url,
             search_deal_url,
-        ) = self._build_picker_urls(state)
+        ) = self._build_picker_urls(state, back=back)
 
         related_deals = self._get_related_deals(request.user, company, person)
         comparison_deal = (
@@ -455,17 +458,15 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                 "search_person_url": search_person_url,
                 "search_deal_url": search_deal_url,
                 "error_message": error_message,
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:invoice_list",
             },
         )
 
     def _redirect_step2(self, request):
-        url = reverse("quotations:invoice_create_step2")
-        bs = (request.GET.get("back_stack") or request.POST.get("back_stack") or "").strip()
-        if bs:
-            url = f"{url}?{urlencode({'back_stack': bs})}"
-        return redirect(url)
+        return redirect(
+            BackNavigator(request).append_url(reverse("quotations:invoice_create_step2"))
+        )
 
     def get(self, request):
         keep = request.GET.get("keep") == "1"
@@ -661,30 +662,32 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
             d_choice = (request.POST.get("deal_choice") or "").strip()
             state["deal_id"] = "" if d_choice == "__none__" else d_choice
 
+        back = BackNavigator(request)
+        keep_url = back.append_url(reverse("quotations:invoice_create") + "?keep=1")
         if action == "clear_quotation":
             state["quotation_id"] = ""
             state["content_saved"] = False
             request.session[INVOICE_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+            return redirect(keep_url)
         if action == "clear_company":
             state["mode"] = "empty"
             state["company_id"] = ""
             if not state.get("locked_from_deal"):
                 _reset_invoice_wizard_deal_selection(state)
             request.session[INVOICE_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+            return redirect(keep_url)
         if action == "clear_person":
             state["mode"] = "empty"
             state["person_id"] = ""
             if not state.get("locked_from_deal"):
                 _reset_invoice_wizard_deal_selection(state)
             request.session[INVOICE_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+            return redirect(keep_url)
         if action == "clear_deal":
             state["mode"] = "empty"
             _reset_invoice_wizard_deal_selection(state)
             request.session[INVOICE_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+            return redirect(keep_url)
 
         mode, quotation, company, person, _deal = _resolve_invoice_wizard_entities(
             state, request.user
@@ -841,16 +844,17 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
         mode, quotation, company, person, deal = _resolve_invoice_wizard_entities(
             state, request.user
         )
+        back = BackNavigator(request)
         if mode == "quotation" and quotation is None:
             messages.warning(
                 request, "先にステップ 1 で作成元（受注見積書または宛先）を選択してください。"
             )
-            return redirect(reverse("quotations:invoice_create"))
+            return redirect(back.append_url(reverse("quotations:invoice_create")))
         if mode == "empty" and company is None and person is None:
             messages.warning(
                 request, "先にステップ 1 で宛先（会社または担当者）を選択してください。"
             )
-            return redirect(reverse("quotations:invoice_create"))
+            return redirect(back.append_url(reverse("quotations:invoice_create")))
 
         fixed_currency = (
             quotation.currency if mode == "quotation" and quotation is not None else None
@@ -875,20 +879,19 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
         mode, quotation, company, person, deal = _resolve_invoice_wizard_entities(
             state, request.user
         )
+        back = BackNavigator(request)
         if mode == "quotation" and quotation is None:
-            return redirect(reverse("quotations:invoice_create"))
+            return redirect(back.append_url(reverse("quotations:invoice_create")))
         if mode == "empty" and company is None and person is None:
-            return redirect(reverse("quotations:invoice_create"))
+            return redirect(back.append_url(reverse("quotations:invoice_create")))
 
         state = self._save_post_to_state(state, request.POST)
         request.session[INVOICE_WIZARD_SESSION_KEY] = state
 
         if request.POST.get("wizard_action") == "back":
-            url = reverse("quotations:invoice_create") + "?keep=1"
-            bs = (request.GET.get("back_stack") or request.POST.get("back_stack") or "").strip()
-            if bs:
-                url = f"{url}&{urlencode({'back_stack': bs})}"
-            return redirect(url)
+            return redirect(
+                back.append_url(reverse("quotations:invoice_create") + "?keep=1")
+            )
 
         fixed_currency = (
             quotation.currency if mode == "quotation" and quotation is not None else None

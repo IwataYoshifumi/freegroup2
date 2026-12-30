@@ -3,9 +3,12 @@
 
 {% block title %}{% if skip_deal_step %}見積作成 (2/2) 内容と確認{% else %}見積作成 (3/3) 内容と確認{% endif %} — FreeGroup2{% endblock %}
 
+{% block page_messages %}{% endblock %}
+
 {% block content %}
-<div style="width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 12px;">
+<div class="app-wizard-page">
+  {% include "core/includes/messages.html" %}
+  <div class="app-page-header">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">{% if skip_deal_step %}見積書作成 (2/2) 内容と確認{% else %}見積書作成 (3/3) 内容と確認{% endif %}</h1>
     </div>
@@ -15,7 +18,7 @@
     </div>
   </div>
 
-  <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:10px 14px; margin-bottom:14px; flex-wrap:wrap;">
+  <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; flex-wrap:wrap;">
     <span style="color:var(--app-muted, #64748b); font-weight:500;">1. 宛先</span>
     <i class="bi bi-chevron-right" style="color:#cbd5e1;"></i>
     {% if skip_deal_step %}
@@ -27,9 +30,9 @@
     {% endif %}
   </div>
 
-  <section class="app-card" style="padding: 14px 18px; margin-bottom: 12px;">
-    <h2 style="font-size: 16px; margin: 0 0 10px;">選択内容の確認</h2>
-    <dl style="display: grid; grid-template-columns: 185px minmax(0, 1fr); gap: 6px 12px; margin: 0;">
+  <section class="app-card">
+    <h2 style="font-size: 16px; margin: 0 0 8px;">選択内容の確認</h2>
+    <dl style="display: grid; grid-template-columns: 165px minmax(0, 1fr); gap: 6px 10px; margin: 0;">
       <dt class="app-detail-label" style="margin: 0;">宛先会社</dt><dd class="app-detail-value" style="margin: 0;">{% if company %}{{ company.organization }}{% else %}（未設定）{% endif %}</dd>
       <dt class="app-detail-label" style="margin: 0;">相手先担当者</dt><dd class="app-detail-value" style="margin: 0;">{% if person %}{{ person.display_name }}{% else %}（未設定）{% endif %}</dd>
       <dt class="app-detail-label" style="margin: 0;">案件</dt><dd class="app-detail-value" style="margin: 0;">{% if deal %}{{ deal.name }}（会社: {{ deal.company.organization|default:"未設定" }}）{% else %}案件なし{% endif %}</dd>
@@ -37,42 +40,48 @@
   </section>
 
   {% if company_mismatch_warning %}
-    <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+    <div class="app-alert app-alert--warning" role="alert">
       {{ company_mismatch_warning }}
     </div>
   {% endif %}
 
   {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}
-    <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+    <div class="app-alert app-alert--danger" role="alert">
       選択可能な見積リストがありません。管理者に編集できる見積リストの権限付与を依頼してください。
     </div>
   {% endif %}
 
-  <section class="app-card" style="padding: 14px 18px;">
+  <section class="app-card">
     <form method="post">
       {% csrf_token %}{% hidden_back_field back %}
 
       {% if form.non_field_errors %}
-        <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">
+        <div class="app-alert app-alert--danger">
           {{ form.non_field_errors }}
         </div>
       {% endif %}
 
-      {% for field in form %}
-        <div class="app-hform__row{% if field.name == 'note' or field.name == 'memo' %} app-hform__row--top{% endif %}">
-          <label class="app-hform__label" for="{{ field.id_for_label }}">
-            {{ field.label }}{% if field.field.required %} <span style="color: var(--app-color-danger, #ef4444);">*</span>{% endif %}
-          </label>
-          <div class="app-hform__control">
-            {{ field }}
-            {% if field.errors %}
-              <div class="app-field__error" style="color: #dc2626; margin-top: 4px;">{{ field.errors }}</div>
-            {% endif %}
-          </div>
-        </div>
-      {% endfor %}
+      {% if form.quotation_list %}
+        {% include "quotations/_hform_field.html" with field=form.quotation_list %}
+      {% endif %}
 
-      <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top: 20px;">
+      {% include "quotations/_hform_field.html" with field=form.title %}
+
+      <div class="app-hform__pair">
+        {% include "quotations/_hform_field.html" with field=form.issued_on %}
+        {% include "quotations/_hform_field.html" with field=form.valid_until %}
+      </div>
+
+      <div class="app-hform__pair">
+        {% include "quotations/_hform_field.html" with field=form.delivery_term %}
+        {% include "quotations/_hform_field.html" with field=form.payment_terms %}
+      </div>
+
+      {% include "quotations/_hform_field.html" with field=form.currency short_control=True %}
+      {% include "quotations/_hform_field.html" with field=form.note top_align=True %}
+      {% include "quotations/_hform_field.html" with field=form.memo top_align=True %}
+
+      <div class="app-detail-page__footer app-detail-page__footer--end">
         <div class="app-detail-page__actions-right">
           <button type="submit" name="wizard_action" value="back" formnovalidate class="app-btn app-btn--secondary">{% if skip_deal_step %}戻る（1. 宛先へ）{% else %}戻る（2. 案件へ）{% endif %}</button>
           <button type="submit" name="wizard_action" value="create" class="app-btn app-btn--primary" {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}disabled{% endif %}>この内容で見積書を作成する</button>

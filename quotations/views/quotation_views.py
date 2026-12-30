@@ -479,8 +479,10 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
 
     template_name = "quotations/quotations/quotation_wizard_step1.html"
 
-    def _build_picker_urls(self, company=None):
+    def _build_picker_urls(self, company=None, back: BackNavigator | None = None):
         return_url = reverse("quotations:quotation_create") + "?keep=1"
+        if back is not None:
+            return_url = back.append_url(return_url)
         search_company_url = (
             reverse("quotations:search_companies")
             + "?"
@@ -569,10 +571,11 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
                         state["company_id"] = new_company_id
 
         request.session[QUOTATION_WIZARD_SESSION_KEY] = state
-        company, person, deal = _resolve_wizard_entities(state, request.user)
-        search_company_url, search_person_url = self._build_picker_urls(company=company)
-
         back = BackNavigator(request)
+        company, person, deal = _resolve_wizard_entities(state, request.user)
+        search_company_url, search_person_url = self._build_picker_urls(
+            company=company, back=back
+        )
         return render(
             request,
             self.template_name,
@@ -592,24 +595,30 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
 
     def post(self, request):
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
+        back = BackNavigator(request)
         action = request.POST.get("wizard_action", "next")
 
         if action == "clear_company":
             state["company_id"] = ""
             _reset_wizard_deal_selection(state)
             request.session[QUOTATION_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:quotation_create") + "?keep=1")
+            return redirect(
+                back.append_url(reverse("quotations:quotation_create") + "?keep=1")
+            )
 
         if action == "clear_person":
             state["person_id"] = ""
             _reset_wizard_deal_selection(state)
             request.session[QUOTATION_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:quotation_create") + "?keep=1")
+            return redirect(
+                back.append_url(reverse("quotations:quotation_create") + "?keep=1")
+            )
 
-        back = BackNavigator(request)
         company, person, deal = _resolve_wizard_entities(state, request.user)
         if company is None and person is None:
-            search_company_url, search_person_url = self._build_picker_urls(company=company)
+            search_company_url, search_person_url = self._build_picker_urls(
+                company=company, back=back
+            )
             return render(
                 request,
                 self.template_name,
@@ -658,11 +667,11 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
     def get(self, request):
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
         company, person, deal = _resolve_wizard_entities(state, request.user)
+        back = BackNavigator(request)
         if company is None and person is None:
             messages.warning(request, "先にステップ 1 で宛先（会社または担当者）を選択してください。")
-            return redirect(reverse("quotations:quotation_create"))
+            return redirect(back.append_url(reverse("quotations:quotation_create")))
         if state.get("locked_from_deal") and deal is not None:
-            back = BackNavigator(request)
             step3_url = reverse("quotations:quotation_create_step3")
             return redirect(back.append_url(step3_url) if back.back_exist else step3_url)
 
@@ -686,12 +695,15 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
             else None
         )
 
+        step2_return_url = back.append_url(
+            reverse("quotations:quotation_create_step2") + "?keep=1"
+        )
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
             + urlencode(
                 {
-                    "next": reverse("quotations:quotation_create_step2") + "?keep=1",
+                    "next": step2_return_url,
                     "param": "deal_id",
                 }
             )
@@ -708,16 +720,17 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
                 "related_deals": related_deals,
                 "search_deal_url": search_deal_url,
                 "locked_from_deal": bool(state.get("locked_from_deal")),
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:quotation_list",
             },
         )
 
     def post(self, request):
+        back = BackNavigator(request)
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
         company, person, _ = _resolve_wizard_entities(state, request.user)
         if company is None and person is None:
-            return redirect(reverse("quotations:quotation_create"))
+            return redirect(back.append_url(reverse("quotations:quotation_create")))
 
         if "deal_choice" in request.POST:
             choice = (request.POST.get("deal_choice") or "").strip()
@@ -736,8 +749,10 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
         request.session[QUOTATION_WIZARD_SESSION_KEY] = state
 
         if request.POST.get("wizard_action") == "back":
-            return redirect(reverse("quotations:quotation_create") + "?keep=1")
-        return redirect(reverse("quotations:quotation_create_step3"))
+            return redirect(
+                back.append_url(reverse("quotations:quotation_create") + "?keep=1")
+            )
+        return redirect(back.append_url(reverse("quotations:quotation_create_step3")))
 
 
 class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
@@ -798,9 +813,10 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
     def get(self, request):
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
         company, person, deal = _resolve_wizard_entities(state, request.user)
+        back = BackNavigator(request)
         if company is None and person is None:
             messages.warning(request, "先にステップ 1 で宛先（会社または担当者）を選択してください。")
-            return redirect(reverse("quotations:quotation_create"))
+            return redirect(back.append_url(reverse("quotations:quotation_create")))
 
         form = QuotationWizardContentForm(
             initial=self._build_initial_from_state(state),
@@ -826,12 +842,12 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
     def post(self, request):
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
         company, person, deal = _resolve_wizard_entities(state, request.user)
+        back = BackNavigator(request)
         if company is None and person is None:
-            return redirect(reverse("quotations:quotation_create"))
+            return redirect(back.append_url(reverse("quotations:quotation_create")))
 
         state = self._save_post_to_state(state, request.POST)
         request.session[QUOTATION_WIZARD_SESSION_KEY] = state
-        back = BackNavigator(request)
         skip_deal_step = bool(state.get("locked_from_deal") and deal is not None)
 
         if request.POST.get("wizard_action") == "back":

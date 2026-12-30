@@ -3,9 +3,12 @@
 
 {% block title %}見積作成 (2/3) 案件 — FreeGroup2{% endblock %}
 
+{% block page_messages %}{% endblock %}
+
 {% block content %}
-<div style="width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 12px;">
+<div class="app-wizard-page">
+  {% include "core/includes/messages.html" %}
+  <div class="app-page-header">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">見積書作成 (2/3) 案件</h1>
     </div>

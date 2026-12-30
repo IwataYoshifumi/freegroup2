@@ -3,9 +3,12 @@
 
 {% block title %}請求書作成 (1/2) 作成元・宛先 — FreeGroup2{% endblock %}
 
+{% block page_messages %}{% endblock %}
+
 {% block content %}
-<div style="width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 12px;">
+<div class="app-wizard-page">
+  {% include "core/includes/messages.html" %}
+  <div class="app-page-header">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">請求書作成 (1/2) 作成元・宛先</h1>
     </div>
