@@ -373,10 +373,10 @@ def Execute_Merge_Only(candidate, surviving_person, merged_person, form, user):
 
 
 def _restore_person_relations(model_cls, parent_field_name, surviving_person, merged_person):
-    """DealPerson / ActivityPerson の 1 段階復元共通ヘルパー（仕様書 v1.16 §8.3）。
+    """DealPerson / ActivityPerson / EventPerson の 1 段階復元共通ヘルパー（仕様書 v1.16 §8.3）。
 
     person=surviving_person かつ previous_person=merged_person の行だけを created_at 順に取得し、
-    親（deal / activity）ごとに：
+    親（deal / activity / event）ごとに：
       - すでに merged_person の previous_person が空の行がある場合は previous_person を空にせず person のみ戻す
       - ない場合は先頭 1 件のみ previous_person=None とし、残りは previous_person を維持して person のみ戻す
     """
@@ -424,7 +424,7 @@ def Execute_Merge_Undo(merge_log, form, user):
            user: User（復元実行者、PersonMergeLog.undone_by および ActionLog.user
                  に記録）
     [出力] dict（contacts_restored_count / deal_persons_restored_count /
-                activity_persons_restored_count）
+                activity_persons_restored_count / event_persons_restored_count）
     [例外] ValidationError（merge_log が undoable でない場合。トランザクション開始前
            に送出するので DB は不変）
 
@@ -454,6 +454,7 @@ def Execute_Merge_Undo(merge_log, form, user):
       （レビュー回答「補足」）。
     """
     from activities.models import ActivityPerson  # 循環 import を避けるため遅延 import
+    from schedules.models import EventPerson  # 循環 import を避けるため遅延 import
     from contacts.models import Contact  # 循環 import を避けるため遅延 import
     from deals.models import DealPerson  # 循環 import を避けるため遅延 import
 
@@ -505,6 +506,10 @@ def Execute_Merge_Undo(merge_log, form, user):
             ActivityPerson, "activity_id", surviving_person, merged_person
         )
 
+        restored_events_grouped = _restore_person_relations(
+            EventPerson, "event_id", surviving_person, merged_person
+        )
+
         # 手順 4c (見積書DB 仕様書 §12.4): 見積書・請求書の相手先担当者を 1 段階復元
         from quotations.services.merge_transfer import (  # 循環 import を避けるため遅延 import
             restore_quotations_and_invoices_for_person_undo,
@@ -544,6 +549,9 @@ def Execute_Merge_Undo(merge_log, form, user):
         ),
         "activity_persons_restored_count": sum(
             len(rows) for rows in restored_activities_grouped.values()
+        ),
+        "event_persons_restored_count": sum(
+            len(rows) for rows in restored_events_grouped.values()
         ),
     }
 

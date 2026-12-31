@@ -3443,6 +3443,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
                 "contacts_restored_count": 1,
                 "deal_persons_restored_count": 2,
                 "activity_persons_restored_count": 1,
+                "event_persons_restored_count": 0,
             },
         )
 

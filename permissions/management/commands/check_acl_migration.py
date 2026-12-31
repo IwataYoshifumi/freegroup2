@@ -173,6 +173,7 @@ class Command(BaseCommand):
             "campaign": "キャンペーン（担当者退職/無効）",
             "activity": "活動（担当者退職/無効）",
             "original_image": "元画像（担当者退職/無効）",
+            "event": "予定（担当者退職/無効）",
         }
         total_issues = 0
         for key, label in post_labels.items():

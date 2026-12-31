@@ -14,6 +14,7 @@ class AttachmentAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
         "quotation",
         "invoice",
         "quotation_item",
+        "event",
         "auto_generated_kind",
         "uploaded_by",
         "created_at",
@@ -25,6 +26,7 @@ class AttachmentAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
         "activity",
         "quotation",
         "invoice",
+        "event",
         "uploaded_by",
     )
     raw_id_fields = ("quotation_item",)

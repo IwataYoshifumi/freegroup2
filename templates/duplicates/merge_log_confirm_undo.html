@@ -20,7 +20,8 @@
     {{ undo_preview.contacts_to_restore|length }} 件の連絡先が
     {{ merge_log.merged_person_display_name }} 配下に戻されます。
     あわせて、{{ undo_preview.deal_persons_to_restore_count }} 件の案件の相手方、
-    {{ undo_preview.activity_persons_to_restore_count }} 件の活動の参加者も戻されます。
+    {{ undo_preview.activity_persons_to_restore_count }} 件の活動の参加者、
+    {{ undo_preview.event_persons_to_restore_count }} 件の予定の相手も戻されます。
   </div>
 
   <section class="app-card" style="max-width:1100px; padding:12px 16px; margin-bottom:12px;">
@@ -107,6 +108,12 @@
             {% endfor %}
           </dl>
         {% else %}
+          <p class="app-muted">対象なし</p>
+        {% endif %}
+      </div>
+      <div class="app-form__group">
+        <h3>予定の相手（{{ undo_preview.event_persons_to_restore_count }}件）</h3>
+        {% if not undo_preview.event_persons_to_restore_count %}
           <p class="app-muted">対象なし</p>
         {% endif %}
       </div>

@@ -1490,12 +1490,16 @@ class PersonMergeLogConfirmUndoView(LoginRequiredMixin, PermissionRequiredMixin,
         contacts_count = undo_result["contacts_restored_count"]
         deal_persons_count = undo_result["deal_persons_restored_count"]
         activity_persons_count = undo_result["activity_persons_restored_count"]
+        event_persons_count = undo_result["event_persons_restored_count"]
+        event_text = (
+            f"、予定の相手 {event_persons_count} 件" if event_persons_count else ""
+        )
         messages.success(
             request,
             (
                 f"マージを復元しました。{merged_person_name} が有効な状態に戻り、"
                 f"連絡先 {contacts_count} 件、案件の相手方 {deal_persons_count} 件、"
-                f"活動の参加者 {activity_persons_count} 件が戻されました。"
+                f"活動の参加者 {activity_persons_count} 件{event_text}が戻されました。"
             ),
         )
         return redirect("duplicates:merge_log_detail", pk=merge_log.pk)

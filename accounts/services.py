@@ -557,6 +557,8 @@ def retire_user(user, successor, *, operator=None):
             "invoices_owned": user.owned_invoices.update(owner=successor),
             "campaigns_owned": user.owned_campaigns.update(owner=successor),
             "original_images_owned": user.owned_original_images.update(owner=successor),
+            # 予定の担当者。参加者・作成者は事実の記録なので付け替えない
+            "events_owned": user.owned_events.update(owner=successor),
         }
         user.is_active = False
         user.save(update_fields=["is_active"])

@@ -1,0 +1,609 @@
+"""予定の画面（スケジュール・タスク仕様書 §5・§6・§13.3）。"""
+
+import datetime
+import uuid
+
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Exists, OuterRef, Q
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views import View
+from django.views.generic import ListView
+
+from attachments.permissions import can_delete_attachment
+from back_navigator.back_navigator import BackNavigator
+from common.archive import format_validation_error
+from contacts.services.permissions import can_view_person
+from deals.models import Deal
+from deals.permissions import visible_deals_for
+from permissions.services import AccessListService
+from persons.models import Person
+from schedules import services
+from schedules.forms import (
+    DEFAULT_END_TIME,
+    DEFAULT_START_TIME,
+    EventForm,
+    to_form_period,
+    to_period,
+)
+from schedules.models import Calendar, Event, EventPerson, EventUser
+from schedules.permissions import (
+    can_change_event_owner,
+    can_create_event,
+    can_delete_event,
+    can_edit_event,
+    can_view_event,
+    can_view_event_deal,
+    visible_events_for,
+)
+
+PER_PAGE_CHOICES = [20, 50, 100]
+PERSON_SEARCH_LIMIT = 30
+LIST_FILTER_KEYS = [
+    "date_from",
+    "date_to",
+    "q",
+    "calendar",
+    "participant",
+    "deal",
+    "person",
+    "per_page",
+    "page",
+]
+FOLDED_FIELDS = ("place", "memo", "participants", "persons", "deal", "attachment_memo")
+
+
+def _parse_date(value):
+    try:
+        return datetime.date.fromisoformat((value or "").strip())
+    except ValueError:
+        return None
+
+
+def _parse_uuids(values) -> list[uuid.UUID]:
+    result = []
+    for value in values:
+        try:
+            result.append(uuid.UUID(str(value)))
+        except ValueError:
+            continue
+    return result
+
+
+def _parse_ints(values) -> list[int]:
+    return [int(value) for value in values if str(value).isdigit()]
+
+
+def _start_of_day(date):
+    return timezone.make_aware(datetime.datetime.combine(date, datetime.time(0, 0)))
+
+
+def _redirect_with_back(request, url):
+    back = BackNavigator(request)
+    return redirect(back.append_url(url) if back.back_exist else url)
+
+
+def _detail_url(event):
+    return reverse("schedules:event_detail", kwargs={"pk": event.pk})
+
+
+def _get_viewable_event(request, pk) -> Event:
+    event = get_object_or_404(
+        Event.objects.select_related(
+            "calendar", "deal", "deal__company", "owner", "created_by", "updated_by"
+        ),
+        pk=pk,
+    )
+    if not can_view_event(request.user, event):
+        raise PermissionDenied
+    return event
+
+
+class ScheduleHomeView(LoginRequiredMixin, View):
+    """予定の入口（月の画面ができるまでは、一覧へ移る）。"""
+
+    def get(self, request):
+        return redirect("schedules:event_list")
+
+
+class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
+    """予定の一覧・検索。非表示にしたカレンダーの予定も出す（§4.1）。"""
+
+    permission_required = "schedules.view_event"
+    template_name = "schedules/event_list.html"
+    context_object_name = "events"
+
+    def get_paginate_by(self, queryset):
+        per_page = self.request.GET.get("per_page", "")
+        if per_page.isdigit() and int(per_page) in PER_PAGE_CHOICES:
+            return int(per_page)
+        return PER_PAGE_CHOICES[0]
+
+    def _filters(self):
+        params = self.request.GET
+        return {
+            "date_from": _parse_date(params.get("date_from")),
+            "date_to": _parse_date(params.get("date_to")),
+            "q": (params.get("q") or "").strip(),
+            "calendar_ids": _parse_uuids(params.getlist("calendar")),
+            "participant_ids": _parse_ints(params.getlist("participant")),
+            "deal_ids": _parse_uuids(params.getlist("deal")),
+            "person_ids": _parse_uuids(params.getlist("person")),
+        }
+
+    def get_queryset(self):
+        user = self.request.user
+        filters = self._filters()
+        self.filters = filters
+        qs = visible_events_for(user)
+
+        if filters["date_from"]:
+            qs = qs.filter(end_at__gt=_start_of_day(filters["date_from"]))
+        if filters["date_to"] and filters["date_to"] < datetime.date.max:
+            qs = qs.filter(
+                start_at__lt=_start_of_day(filters["date_to"] + datetime.timedelta(days=1))
+            )
+        q = filters["q"]
+        if q:
+            participant_match = EventUser.objects.filter(event_id=OuterRef("pk")).filter(
+                Q(user__username__icontains=q)
+                | Q(user__last_name__icontains=q)
+                | Q(user__first_name__icontains=q)
+                | Q(user__person__primary_contact__last_name__icontains=q)
+                | Q(user__person__primary_contact__first_name__icontains=q)
+                | Q(user__person__primary_contact__full_name__icontains=q)
+            )
+            qs = qs.filter(
+                Q(title__icontains=q)
+                | Q(place__icontains=q)
+                | Q(memo__icontains=q)
+                | Q(Exists(participant_match))
+            )
+        if filters["calendar_ids"]:
+            qs = qs.filter(calendar_id__in=filters["calendar_ids"])
+        if filters["participant_ids"]:
+            qs = qs.filter(
+                Exists(
+                    EventUser.objects.filter(
+                        event_id=OuterRef("pk"), user_id__in=filters["participant_ids"]
+                    )
+                )
+            )
+        # 見えない案件・相手で絞り込めると、結びつきが分かってしまうので、見えるものだけで絞る
+        if filters["deal_ids"]:
+            qs = qs.filter(
+                deal_id__in=visible_deals_for(user)
+                .filter(pk__in=filters["deal_ids"])
+                .values("pk")
+            )
+        if filters["person_ids"]:
+            qs = qs.filter(
+                Exists(
+                    EventPerson.objects.filter(
+                        event_id=OuterRef("pk"),
+                        person_id__in=Person.objects.visible_for(user)
+                        .filter(pk__in=filters["person_ids"])
+                        .values("pk"),
+                    )
+                )
+            )
+        return (
+            qs.select_related("calendar", "deal")
+            .prefetch_related("event_users__user__person__primary_contact")
+            .order_by("-start_at", "-end_at", "id")
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        filters = self.filters
+        back = BackNavigator(self.request)
+        back.push_current("予定一覧", LIST_FILTER_KEYS)
+
+        pref_map = AccessListService.get_calendar_list_pref_map(user)
+        visible = visible_events_for(user)
+        calendars = list(
+            Calendar.objects.filter(
+                Q(pk__in=AccessListService.accessible_calendar_list_ids(user))
+                | Q(pk__in=visible.values("calendar_id"))
+            )
+        )
+        for calendar in calendars:
+            calendar.label = pref_map.get(calendar.pk, {}).get("label") or calendar.name
+        calendars.sort(key=lambda c: (c.label, str(c.pk)))
+
+        visible_deal_ids = set(
+            visible_deals_for(user)
+            .filter(pk__in=visible.values("deal_id"))
+            .values_list("pk", flat=True)
+        )
+        for event in context["events"]:
+            event.can_view_related_deal = event.deal_id in visible_deal_ids
+
+        selected_participants = set(filters["participant_ids"])
+        participant_choices = [
+            (u, u.pk in selected_participants)
+            for u in get_user_model()
+            .objects.filter(Q(is_active=True) | Q(pk__in=selected_participants))
+            .select_related("department", "person__primary_contact")
+            .order_by("username")
+        ]
+        selected_persons = (
+            list(
+                Person.objects.visible_for(user)
+                .filter(pk__in=filters["person_ids"])
+                .select_related("primary_contact__company")
+            )
+            if filters["person_ids"]
+            else []
+        )
+
+        query_params = self.request.GET.copy()
+        query_params.pop("page", None)
+        context.update(
+            {
+                "back": back,
+                "calendar_choices": calendars,
+                "selected_calendar_ids": set(filters["calendar_ids"]),
+                "calendar_pref_map": pref_map,
+                "deal_choices": Deal.objects.filter(pk__in=visible_deal_ids).order_by("name"),
+                "selected_deal_ids": set(filters["deal_ids"]),
+                "participant_choices": participant_choices,
+                "selected_persons": selected_persons,
+                "current_q": filters["q"],
+                "date_from": filters["date_from"],
+                "date_to": filters["date_to"],
+                "per_page": self.get_paginate_by(None),
+                "per_page_choices": PER_PAGE_CHOICES,
+                "detail_open": bool(
+                    filters["participant_ids"]
+                    or filters["deal_ids"]
+                    or filters["person_ids"]
+                    or "per_page" in self.request.GET
+                    and self.get_paginate_by(None) != PER_PAGE_CHOICES[0]
+                ),
+                "query_params": query_params.urlencode(),
+                "can_create": can_create_event(user),
+                "active_menu": "schedules:event_list",
+            }
+        )
+        return context
+
+
+class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """予定の登録画面。"""
+
+    permission_required = "schedules.add_event"
+    template_name = "schedules/event_form.html"
+    heading = "予定の登録"
+
+    def get_source(self):
+        """複製元の予定（登録のときはない）。"""
+        return None
+
+    def get_initial(self, source):
+        date = _parse_date(self.request.GET.get("date")) or timezone.localdate()
+        start_at, end_at = to_period(
+            False, date, DEFAULT_START_TIME, date, DEFAULT_END_TIME
+        )
+        initial = {"participants": [self.request.user]}
+        initial.update(to_form_period(start_at, end_at, False))
+        return initial
+
+    def _render(self, request, form, source):
+        action_url = request.path
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "heading": self.heading,
+                "is_create": True,
+                "action_url": action_url,
+                "source_event": source,
+                "folded_open": _folded_open(form),
+                "back": BackNavigator(request),
+                "cancel_url": _detail_url(source) if source else reverse("schedules:event_list"),
+                "active_menu": "schedules:event_list",
+            },
+        )
+
+    def _no_calendar(self, request):
+        messages.error(
+            request,
+            "予定を登録できるカレンダーがありません。カレンダーの編集者以上の権限が必要です。",
+        )
+        return redirect("schedules:event_list")
+
+    def get(self, request, *args, **kwargs):
+        source = self.get_source()
+        if not can_create_event(request.user):
+            return self._no_calendar(request)
+        form = EventForm(
+            user=request.user, allow_files=True, initial=self.get_initial(source)
+        )
+        return self._render(request, form, source)
+
+    def post(self, request, *args, **kwargs):
+        source = self.get_source()
+        if not can_create_event(request.user):
+            return self._no_calendar(request)
+        form = EventForm(request.POST, request.FILES, user=request.user, allow_files=True)
+        if form.is_valid():
+            try:
+                event = services.create_event(
+                    operator=request.user,
+                    files=form.uploads,
+                    file_memo=form.cleaned_data.get("attachment_memo", ""),
+                    **form.event_values(),
+                )
+            except ValidationError as exc:
+                form.add_error(None, format_validation_error(exc))
+            else:
+                messages.success(request, "予定を登録しました。")
+                return _redirect_with_back(request, _detail_url(event))
+        return self._render(request, form, source)
+
+
+class EventDuplicateView(EventCreateView):
+    """予定の複製（保存するまで、予定は作られない）。"""
+
+    heading = "予定の複製"
+
+    def get_source(self):
+        return _get_viewable_event(self.request, self.kwargs["pk"])
+
+    def get_initial(self, source):
+        data = services.get_event_duplicate_initial(self.request.user, source)
+        initial = {
+            key: data[key]
+            for key in (
+                "calendar",
+                "title",
+                "is_all_day",
+                "place",
+                "memo",
+                "deal",
+                "participants",
+                "persons",
+            )
+        }
+        initial.update(
+            to_form_period(data["start_at"], data["end_at"], data["is_all_day"])
+        )
+        return initial
+
+
+def _folded_open(form) -> bool:
+    """畳んである欄を開いて見せるか（エラーがあるとき、または何か入っているとき）。"""
+    if any(name in form.errors for name in FOLDED_FIELDS) or form.non_field_errors():
+        return True
+    if form.is_bound:
+        return any(
+            form.data.get(form.add_prefix(name)) for name in ("place", "memo", "deal", "persons")
+        )
+    return any(form.initial.get(name) for name in ("place", "memo", "deal", "persons"))
+
+
+class EventDetailView(LoginRequiredMixin, View):
+    """予定の詳細画面。"""
+
+    def get(self, request, pk):
+        event = _get_viewable_event(request, pk)
+        user = request.user
+        back = BackNavigator(request)
+        back.push_current(title=f"予定: {event.title}", keys=["page"])
+
+        persons = services.get_visible_event_persons(user, event)
+        can_edit = can_edit_event(user, event)
+        attachments = []
+        if user.has_perm("attachments.view_attachment"):
+            attachments = list(event.attachments.select_related("uploaded_by"))
+        for attachment in attachments:
+            attachment.can_delete = can_delete_attachment(user, attachment)
+        can_change_owner = can_change_event_owner(user, event)
+        pref_map = AccessListService.get_calendar_list_pref_map(user)
+
+        return render(
+            request,
+            "schedules/event_detail.html",
+            {
+                "event": event,
+                "back": back,
+                "calendar_pref_map": pref_map,
+                "calendar_label": pref_map.get(event.calendar_id, {}).get("label"),
+                "can_view_related_deal": can_view_event_deal(user, event),
+                "participants": [
+                    row.user
+                    for row in event.event_users.select_related(
+                        "user__department", "user__person__primary_contact"
+                    )
+                ],
+                "persons": persons,
+                "attachments": attachments,
+                "can_edit": can_edit,
+                "can_upload": can_edit and user.has_perm("attachments.add_attachment"),
+                "can_edit_memo": can_edit and user.has_perm("attachments.change_attachment"),
+                "can_delete": can_delete_event(user, event),
+                "can_duplicate": can_create_event(user),
+                "can_change_owner": can_change_owner,
+                "owner_candidates": (
+                    services.get_event_owner_candidates(event) if can_change_owner else []
+                ),
+                "active_menu": "schedules:event_list",
+            },
+        )
+
+
+class EventUpdateView(LoginRequiredMixin, View):
+    """予定の変更画面。カレンダーを移すときは、確認画面を通す。"""
+
+    template_name = "schedules/event_form.html"
+
+    def _get_event(self, request, pk):
+        event = _get_viewable_event(request, pk)
+        if not can_edit_event(request.user, event):
+            raise PermissionDenied
+        return event
+
+    def _initial(self, request, event):
+        initial = {
+            "calendar": event.calendar,
+            "title": event.title,
+            "is_all_day": event.is_all_day,
+            "place": event.place,
+            "memo": event.memo,
+            "deal": event.deal,
+            "participants": [row.user for row in event.event_users.select_related("user")],
+            "persons": services.get_visible_event_persons(request.user, event),
+        }
+        initial.update(to_form_period(event.start_at, event.end_at, event.is_all_day))
+        return initial
+
+    def _render(self, request, event, form):
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "event": event,
+                "heading": "予定の変更",
+                "is_create": False,
+                "action_url": request.path,
+                "folded_open": _folded_open(form),
+                "back": BackNavigator(request),
+                "cancel_url": _detail_url(event),
+                "active_menu": "schedules:event_list",
+            },
+        )
+
+    def _render_confirm(self, request, event, form):
+        calendar = form.cleaned_data["calendar"]
+        diff = services.compute_event_calendar_diff(
+            event,
+            target_calendar=calendar,
+            target_participants=form.cleaned_data["participants"],
+        )
+        skip = {"csrfmiddlewaretoken", "confirm_calendar_change", "return_to_form"}
+        hidden_values = [
+            (name, value)
+            for name, values in request.POST.lists()
+            if name not in skip and name != BackNavigator.PARAM_NAME
+            for value in values
+        ]
+        return render(
+            request,
+            "schedules/event_calendar_confirm.html",
+            {
+                "event": event,
+                "target_calendar": calendar,
+                "diff": diff,
+                "hidden_values": hidden_values,
+                "action_url": request.path,
+                "back": BackNavigator(request),
+                "active_menu": "schedules:event_list",
+            },
+        )
+
+    def get(self, request, pk):
+        event = self._get_event(request, pk)
+        form = EventForm(user=request.user, event=event, initial=self._initial(request, event))
+        return self._render(request, event, form)
+
+    def post(self, request, pk):
+        event = self._get_event(request, pk)
+        form = EventForm(request.POST, user=request.user, event=event)
+        if not form.is_valid() or request.POST.get("return_to_form"):
+            return self._render(request, event, form)
+
+        calendar = form.cleaned_data["calendar"]
+        try:
+            if calendar.pk != event.calendar_id:
+                services.validate_event_calendar_move(request.user, event, calendar)
+                if request.POST.get("confirm_calendar_change") != str(calendar.pk):
+                    return self._render_confirm(request, event, form)
+            services.update_event(event.pk, operator=request.user, **form.event_values())
+        except ValidationError as exc:
+            form.add_error(None, format_validation_error(exc))
+            return self._render(request, event, form)
+        messages.success(request, "予定を更新しました。")
+        back = BackNavigator(request)
+        return redirect(back.redirect_to_detail(_detail_url(event)))
+
+
+class EventDeleteView(LoginRequiredMixin, View):
+    """予定の削除（POST）。確認は、詳細画面のダイアログで行う。"""
+
+    def post(self, request, pk):
+        event = _get_viewable_event(request, pk)
+        if not can_delete_event(request.user, event):
+            raise PermissionDenied
+        detail_url = _detail_url(event)
+        title = event.title
+        services.delete_event(event.pk, operator=request.user)
+        messages.success(request, f"予定「{title}」を削除しました。")
+        back = BackNavigator(request)
+        return redirect(
+            back.redirect_after_delete(detail_url, reverse("schedules:event_list"))
+        )
+
+
+class EventChangeOwnerView(LoginRequiredMixin, View):
+    """予定の担当者の変更（POST、§5.7）。"""
+
+    def post(self, request, pk):
+        event = _get_viewable_event(request, pk)
+        if not can_change_event_owner(request.user, event):
+            raise PermissionDenied
+        raw = request.POST.get("new_owner", "")
+        new_owner = (
+            get_user_model().objects.filter(pk=int(raw)).first() if raw.isdigit() else None
+        )
+        try:
+            services.change_event_owner(event.pk, operator=request.user, new_owner=new_owner)
+        except ValidationError as exc:
+            messages.error(request, format_validation_error(exc))
+        else:
+            messages.success(request, "担当者を変えました。")
+        back = BackNavigator(request)
+        return redirect(back.redirect_to_detail(_detail_url(event)))
+
+
+class EventPersonSearchView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """相手（パーソン）の検索。見られる有効なパーソンだけを返す。"""
+
+    permission_required = "schedules.view_event"
+
+    def get(self, request):
+        q = request.GET.get("q", "").strip()
+        results = []
+        if q:
+            persons = (
+                Person.objects.visible_for(request.user)
+                .filter(status=Person.Status.ACTIVE)
+                .filter(
+                    Q(primary_contact__full_name__icontains=q)
+                    | Q(primary_contact__first_name__icontains=q)
+                    | Q(primary_contact__last_name__icontains=q)
+                    | Q(primary_contact__company__organization__icontains=q)
+                    | Q(primary_contact__organization__icontains=q)
+                    | Q(primary_contact__email__icontains=q)
+                )
+                .select_related("primary_contact__company")
+                .order_by("primary_contact__last_name", "pk")[:PERSON_SEARCH_LIMIT]
+            )
+            results = [
+                {
+                    "id": str(person.pk),
+                    "name": person.display_name,
+                    "company": person.effective_company_name,
+                }
+                for person in persons
+                if can_view_person(request.user, person)
+            ]
+        return JsonResponse({"results": results})

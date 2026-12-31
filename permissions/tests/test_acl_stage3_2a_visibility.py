@@ -63,7 +63,7 @@ from quotations.forms.invoices import InvoiceHeaderForm
 from quotations.forms.quotations import QuotationHeaderForm
 from quotations.models import Invoice, InvoiceItem, Quotation, QuotationItem, QuotationList, TaxCategory
 from quotations.permissions import can_edit_quotation
-from schedules.models import Calendar, FacilityList
+from schedules.models import Calendar, Event, FacilityList
 from tasks.models import TaskList
 from tags.models import Tag, TagAssignment, TagCategory
 
@@ -496,6 +496,7 @@ class AclStage32aVisibilityTests(TestCase):
             EmailTemplate,
             CampaignList,
             Calendar,
+            Event,
             FacilityList,
             TaskList,
         }

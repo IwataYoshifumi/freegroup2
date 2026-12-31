@@ -1,0 +1,11 @@
+{# 予定サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
+<nav class="app-sidebar" aria-label="予定メニュー">
+  <div class="app-sidebar__section-title">予定</div>
+  <a href="{% url 'schedules:event_list' %}" {% if active_menu == 'schedules:event_list' %}class="is-active"{% endif %}>一覧・検索</a>
+  {% for item in list_nav_items %}
+    {% if item.key == "calendar_list" %}
+      <a href="{% url item.url_name %}">カレンダーの管理</a>
+    {% endif %}
+  {% endfor %}
+  <a href="{% url 'permissions:list_pref_index' %}">色・表示名の設定</a>
+</nav>

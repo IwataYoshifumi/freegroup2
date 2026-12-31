@@ -99,6 +99,12 @@ OCR runs via the Claude API by default; for the external worker route (`OCR_BACK
 
 Docker を使わない環境では、`python manage.py migrate` のあとに `python manage.py setup_initial_acls` を実行します。
 
+## スケジュール・タスク（段階2a：予定）の反映手順
+
+移行だけで反映できます。予定の機能権限は、移行で `schedule_editor`・`schedule_viewer` に足されます。
+
+添付ファイルのテーブルの制約を付け替えるので、事前に DB のバックアップを取得し、移行のあとで既存の添付が開けることを確認します。
+
 ## License
 
 FreeGroup2 is source-available software provided under the FreeGroup2 License v1.0. Internal use within your own organization is free of charge; commercial use requires registration. Modification is permitted and may be kept fully private, while redistribution is not allowed. See [`LICENSE.md`](LICENSE.md) for the full terms.

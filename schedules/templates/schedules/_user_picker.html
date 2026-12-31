@@ -1,0 +1,45 @@
+{% comment %}
+社内ユーザーの選択（チップ＋選択のダイアログ）。<form> の中で include する。
+必要な値：picker_id, field_name, choices（(ユーザー, 選択中) の一覧）, empty_label, modal_title, open_label
+_picker_scripts.html を同じ画面で 1 回 include すること。
+{% endcomment %}
+<div class="js-user-picker" data-empty-label="{{ empty_label }}">
+  <div class="js-user-picker-chips" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:38px; padding:4px 8px; border:1px solid var(--app-border, #cbd5e1); border-radius:8px; background:#fff;"></div>
+  <div style="margin-top:6px;">
+    <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="{{ picker_id }}Modal">{{ open_label }}</button>
+  </div>
+
+  <div class="app-modal" id="{{ picker_id }}Modal" hidden role="dialog" aria-modal="true" aria-labelledby="{{ picker_id }}Title">
+    <div class="app-modal__panel" style="width:min(640px, 95vw); max-height:85vh;">
+      <div class="app-modal__header">
+        <h2 id="{{ picker_id }}Title" style="font-size:16px; margin:0;">{{ modal_title }}</h2>
+        <button type="button" class="app-btn app-btn--sm" data-action="close-modal">閉じる</button>
+      </div>
+      <div class="app-modal__body" style="display:flex; flex-direction:column; gap:12px; overflow:hidden;">
+        <input type="text" class="app-input js-user-picker-search" placeholder="氏名・ユーザー名・部署で検索..." autocomplete="off" aria-label="ユーザーを検索">
+        <div style="overflow-y:auto; max-height:360px; border:1px solid var(--app-border, #cbd5e1); border-radius:6px;">
+          <table class="app-table" style="width:100%; min-width:0;">
+            <thead>
+              <tr><th style="width:40px;"></th><th>氏名</th><th>ユーザー名</th><th>部署</th></tr>
+            </thead>
+            <tbody>
+              {% for u, checked in choices %}
+                <tr class="js-user-picker-row" data-search="{{ u.display_name }} {{ u.username }} {{ u.department.name|default:'' }}">
+                  <td style="text-align:center;">
+                    <input type="checkbox" name="{{ field_name }}" value="{{ u.pk }}" id="{{ picker_id }}-{{ u.pk }}" data-name="{{ u.display_name|default:u.username }}" {% if checked %}checked{% endif %}>
+                  </td>
+                  <td><label for="{{ picker_id }}-{{ u.pk }}">{{ u.display_name|default:u.username }}</label></td>
+                  <td>{{ u.username }}</td>
+                  <td>{{ u.department.name|default:"-" }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex; justify-content:flex-end;">
+          <button type="button" class="app-btn app-btn--primary" data-action="close-modal">決定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

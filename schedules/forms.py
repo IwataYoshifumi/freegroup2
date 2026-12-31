@@ -1,0 +1,340 @@
+"""予定の登録・変更フォーム（スケジュール・タスク仕様書 §6.1）。"""
+
+import datetime
+from pathlib import Path
+
+from django import forms
+from django.contrib.auth import get_user_model
+from django.db.models import Q
+from django.utils import timezone
+
+from attachments.forms import BLOCKED_EXTENSIONS, MAX_ATTACHMENT_SIZE
+from contacts.services.permissions import can_view_person
+from deals.models import Deal
+from deals.permissions import visible_deals_for
+from permissions.services import AccessListService
+from persons.models import Person
+from schedules.models import Calendar
+from schedules.permissions import editable_calendar_list_ids
+from schedules.services import get_visible_event_persons
+
+DEFAULT_START_TIME = datetime.time(9, 0)
+DEFAULT_END_TIME = datetime.time(10, 0)
+
+
+def _midnight(date):
+    return timezone.make_aware(datetime.datetime.combine(date, datetime.time(0, 0)))
+
+
+def to_period(is_all_day, start_date, start_time, end_date, end_time):
+    """画面の日付・時刻を、保存する開始・終了にする。終日の終了は最終日の翌日の 0 時。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    [入力] is_all_day: bool, 開始日・開始時刻・終了日・終了時刻
+    [出力] (start_at, end_at)
+    """
+    if is_all_day:
+        return _midnight(start_date), _midnight(end_date + datetime.timedelta(days=1))
+    return (
+        timezone.make_aware(datetime.datetime.combine(start_date, start_time)),
+        timezone.make_aware(datetime.datetime.combine(end_date, end_time)),
+    )
+
+
+def to_form_period(start_at, end_at, is_all_day) -> dict:
+    """保存している開始・終了を、画面の日付・時刻にする。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    [出力] {start_date, start_time, end_date, end_time}
+    """
+    start = timezone.localtime(start_at)
+    end = timezone.localtime(end_at)
+    if is_all_day:
+        return {
+            "start_date": start.date(),
+            "start_time": DEFAULT_START_TIME,
+            "end_date": end.date() - datetime.timedelta(days=1),
+            "end_time": DEFAULT_END_TIME,
+        }
+    return {
+        "start_date": start.date(),
+        "start_time": start.time(),
+        "end_date": end.date(),
+        "end_time": end.time(),
+    }
+
+
+class _LabeledModelMultipleChoiceField(forms.ModelMultipleChoiceField):
+    def label_from_instance(self, obj):
+        return str(obj)
+
+
+class EventForm(forms.Form):
+    """予定の登録・変更・複製で使うフォーム。"""
+
+    calendar = forms.ModelChoiceField(
+        label="カレンダー",
+        queryset=Calendar.objects.none(),
+        empty_label="--- 選択してください ---",
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+    title = forms.CharField(
+        label="件名",
+        max_length=255,
+        widget=forms.TextInput(attrs={"class": "app-input"}),
+    )
+    is_all_day = forms.BooleanField(label="終日", required=False)
+    start_date = forms.DateField(
+        label="開始日",
+        widget=forms.DateInput(
+            attrs={"class": "app-input", "type": "date"}, format="%Y-%m-%d"
+        ),
+    )
+    start_time = forms.TimeField(
+        label="開始時刻",
+        required=False,
+        widget=forms.TimeInput(
+            attrs={"class": "app-input", "type": "time"}, format="%H:%M"
+        ),
+    )
+    end_date = forms.DateField(
+        label="終了日",
+        widget=forms.DateInput(
+            attrs={"class": "app-input", "type": "date"}, format="%Y-%m-%d"
+        ),
+    )
+    end_time = forms.TimeField(
+        label="終了時刻",
+        required=False,
+        widget=forms.TimeInput(
+            attrs={"class": "app-input", "type": "time"}, format="%H:%M"
+        ),
+    )
+    place = forms.CharField(
+        label="場所",
+        max_length=255,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "app-input"}),
+    )
+    memo = forms.CharField(
+        label="メモ",
+        required=False,
+        widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 5}),
+    )
+    deal = forms.ModelChoiceField(
+        label="案件",
+        queryset=Deal.objects.none(),
+        required=False,
+        empty_label="（なし）",
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+    participants = _LabeledModelMultipleChoiceField(
+        label="参加者（社内）",
+        queryset=get_user_model().objects.none(),
+        required=False,
+        widget=forms.MultipleHiddenInput,
+    )
+    persons = _LabeledModelMultipleChoiceField(
+        label="相手（社外）",
+        queryset=Person.objects.none(),
+        required=False,
+        widget=forms.MultipleHiddenInput,
+    )
+    attachment_memo = forms.CharField(
+        label="添付のメモ",
+        max_length=255,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "app-input"}),
+    )
+
+    def __init__(self, *args, user, event=None, allow_files=False, **kwargs):
+        self.user = user
+        self.event = event
+        self.allow_files = allow_files and user.has_perm("attachments.add_attachment")
+        self.uploads = []
+        super().__init__(*args, **kwargs)
+        self._setup_calendar()
+        self._setup_deal()
+        self._setup_participants()
+        self._setup_persons()
+
+    def _setup_calendar(self):
+        query = Q(pk__in=editable_calendar_list_ids(self.user))
+        if self.event is not None:
+            query |= Q(pk=self.event.calendar_id)
+        pref_map = AccessListService.get_calendar_list_pref_map(self.user)
+
+        def label(calendar):
+            return pref_map.get(calendar.pk, {}).get("label") or calendar.name
+
+        field = self.fields["calendar"]
+        field.queryset = Calendar.objects.filter(query)
+        field.label_from_instance = label
+
+        def order_key(calendar):
+            sort_order = pref_map.get(calendar.pk, {}).get("sort_order")
+            return (sort_order is None, sort_order or 0, label(calendar), str(calendar.pk))
+
+        field.choices = [("", field.empty_label)] + [
+            (calendar.pk, label(calendar))
+            for calendar in sorted(field.queryset, key=order_key)
+        ]
+
+    def _setup_deal(self):
+        # 今の案件が見えない利用者には、欄を出さない（サービス層で、そのまま残す）
+        self.deal_locked = False
+        if self.event is not None and self.event.deal_id is not None:
+            if not visible_deals_for(self.user).filter(pk=self.event.deal_id).exists():
+                self.deal_locked = True
+                del self.fields["deal"]
+                return
+        query = Q(pk__in=visible_deals_for(self.user).filter(is_archived=False).values("pk"))
+        for deal_id in (
+            self.event.deal_id if self.event is not None else None,
+            getattr(self.initial.get("deal"), "pk", None),
+        ):
+            if deal_id is not None:
+                query |= Q(pk=deal_id)
+        self.fields["deal"].queryset = (
+            Deal.objects.filter(query).select_related("company").order_by("name", "pk")
+        )
+        self.fields["deal"].label_from_instance = lambda deal: (
+            f"{deal.name}（{deal.company.organization}）" if deal.company_id else deal.name
+        )
+
+    def _setup_participants(self):
+        query = Q(is_active=True)
+        if self.event is not None:
+            query |= Q(
+                pk__in=self.event.event_users.values("user_id")
+            )
+        self.fields["participants"].queryset = (
+            get_user_model()
+            .objects.filter(query)
+            .select_related("department", "person__primary_contact")
+            .order_by("username")
+        )
+
+    def _setup_persons(self):
+        query = Q(
+            pk__in=Person.objects.visible_for(self.user)
+            .filter(status=Person.Status.ACTIVE)
+            .values("pk")
+        )
+        if self.event is not None:
+            query |= Q(
+                pk__in=[person.pk for person in get_visible_event_persons(self.user, self.event)]
+            )
+        self.fields["persons"].queryset = Person.objects.filter(query).select_related(
+            "primary_contact__company"
+        )
+
+    def selected_values(self, name) -> set[str]:
+        """今の画面で選ばれている参加者・相手の ID（文字列）。
+
+        [性質] 純関数（DB操作なし・副作用なし）
+        """
+        if self.is_bound:
+            raw = self.data.getlist(self.add_prefix(name))
+        else:
+            raw = self.initial.get(name) or []
+        return {str(getattr(value, "pk", value)) for value in raw if value}
+
+    def selected_persons(self) -> list:
+        """画面に並べる、選ばれている相手。選べないパーソンは含めない。
+
+        [性質] 準関数（DB読み取り）
+        """
+        ids = self.selected_values("persons")
+        if not ids:
+            return []
+        persons = []
+        for person in self.fields["persons"].queryset:
+            if str(person.pk) in ids and can_view_person(self.user, person):
+                persons.append(person)
+        return sorted(persons, key=lambda p: (p.display_name, str(p.pk)))
+
+    def participant_choices(self) -> list:
+        """参加者の選択の一覧（ユーザー, 選ばれているか）。
+
+        [性質] 準関数（DB読み取り）
+        """
+        ids = self.selected_values("participants")
+        return [
+            (user, str(user.pk) in ids) for user in self.fields["participants"].queryset
+        ]
+
+    def clean(self):
+        cleaned = super().clean()
+        self._clean_period(cleaned)
+        if self.allow_files:
+            self._clean_files()
+        return cleaned
+
+    def _clean_period(self, cleaned):
+        start_date = cleaned.get("start_date")
+        end_date = cleaned.get("end_date")
+        if start_date is None or end_date is None:
+            return
+        is_all_day = cleaned.get("is_all_day", False)
+        start_time = cleaned.get("start_time")
+        end_time = cleaned.get("end_time")
+        if is_all_day:
+            if end_date < start_date:
+                self.add_error("end_date", "終了日は、開始日と同じか後の日にしてください。")
+                return
+        else:
+            if start_time is None:
+                if "start_time" not in self.errors:
+                    self.add_error("start_time", "開始時刻を入力してください。")
+                return
+            if end_time is None:
+                if "end_time" not in self.errors:
+                    self.add_error("end_time", "終了時刻を入力してください。")
+                return
+        try:
+            start_at, end_at = to_period(
+                is_all_day, start_date, start_time, end_date, end_time
+            )
+        except OverflowError:
+            self.add_error("end_date", "日付が正しくありません。")
+            return
+        if end_at <= start_at:
+            self.add_error("end_date", "終了は、開始より後にしてください。")
+            return
+        cleaned["start_at"] = start_at
+        cleaned["end_at"] = end_at
+
+    def _clean_files(self):
+        errors = []
+        uploads = self.files.getlist("files") if self.files else []
+        for upload in uploads:
+            if upload.size > MAX_ATTACHMENT_SIZE:
+                errors.append(f"「{upload.name}」: ファイルサイズは15MB以下にしてください。")
+            if Path(upload.name).suffix.lower() in BLOCKED_EXTENSIONS:
+                errors.append(
+                    f"「{upload.name}」: このファイル形式はセキュリティ上の理由によりアップロードできません。"
+                )
+        if errors:
+            self.add_error(None, errors)
+        else:
+            self.uploads = uploads
+
+    def event_values(self) -> dict:
+        """サービス層に渡す値（検証のあとで使う）。
+
+        [性質] 純関数（DB操作なし・副作用なし）
+        """
+        data = self.cleaned_data
+        return {
+            "calendar": data["calendar"],
+            "title": data["title"],
+            "start_at": data["start_at"],
+            "end_at": data["end_at"],
+            "is_all_day": data["is_all_day"],
+            "place": data["place"],
+            "memo": data["memo"],
+            "deal": data.get("deal"),
+            "participants": list(data["participants"]),
+            "persons": list(data["persons"]),
+        }

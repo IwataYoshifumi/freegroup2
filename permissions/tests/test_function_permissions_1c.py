@@ -41,16 +41,23 @@ def _run_migration_forward():
 
 
 class GroupTests(TestCase):
-    def test_new_groups_have_only_attachment_permissions(self):
+    def test_new_groups_have_attachment_and_event_permissions(self):
+        """添付の権限（段階1c）に加えて、予定の権限（段階2a）を持つ。タスクは段階4で足す。"""
         editor = {
             ("attachments", f"{action}_attachment")
             for action in ("view", "add", "change", "delete")
         }
         viewer = {("attachments", "view_attachment")}
-        for name in ("schedule_editor", "task_editor"):
-            self.assertEqual(_group_perms(name), editor, name)
-        for name in ("schedule_viewer", "task_viewer"):
-            self.assertEqual(_group_perms(name), viewer, name)
+        event_editor = {
+            ("schedules", f"{action}_event")
+            for action in ("view", "add", "change", "delete")
+        }
+        self.assertEqual(_group_perms("schedule_editor"), editor | event_editor)
+        self.assertEqual(
+            _group_perms("schedule_viewer"), viewer | {("schedules", "view_event")}
+        )
+        self.assertEqual(_group_perms("task_editor"), editor)
+        self.assertEqual(_group_perms("task_viewer"), viewer)
 
     def test_roles_get_the_groups_of_their_level(self):
         new = set(NEW_GROUPS)

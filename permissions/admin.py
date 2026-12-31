@@ -233,6 +233,7 @@ def _filter_known_admin_queryset(model, user, qs):
         from activities.permissions import visible_activities_for
         from deals.models import Deal
         from quotations.permissions import visible_invoices_for, visible_quotations_for
+        from schedules.permissions import visible_events_for
 
         visible_deals = Deal.objects.visible_for(user).values("pk")
         visible_acts = visible_activities_for(user).values("pk")
@@ -244,6 +245,7 @@ def _filter_known_admin_queryset(model, user, qs):
             | Q(quotation_id__in=visible_quots)
             | Q(invoice_id__in=visible_invs)
             | Q(quotation_item__quotation_id__in=visible_quots)
+            | Q(event_id__in=visible_events_for(user).values("pk"))
         )
 
     if key == ("quotations", "quotation"):
@@ -293,6 +295,14 @@ def _filter_known_admin_queryset(model, user, qs):
 
         return qs.filter(pk__in=accessible_campaign_list_ids(user))
 
+    if key == ("schedules", "event"):
+        from schedules.permissions import visible_events_for
+
+        return qs.filter(pk__in=visible_events_for(user).values("pk"))
+    if key in {("schedules", "eventuser"), ("schedules", "eventperson")}:
+        from schedules.permissions import visible_events_for
+
+        return qs.filter(event_id__in=visible_events_for(user).values("pk"))
     if key == ("schedules", "calendar"):
         return qs.filter(pk__in=AccessListService.accessible_calendar_list_ids(user))
     if key == ("schedules", "facilitylist"):
@@ -401,6 +411,14 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
         return campaign is not None and can_edit_campaign(user, campaign)
     if key == ("mailings", "campaignlist"):
         return True
+    if key == ("schedules", "event"):
+        from schedules.permissions import can_edit_event
+
+        return can_edit_event(user, obj)
+    if key in {("schedules", "eventuser"), ("schedules", "eventperson")}:
+        from schedules.permissions import can_edit_event
+
+        return obj.event_id is not None and can_edit_event(user, obj.event)
     # リストの管理者かどうかは、BaseAccessScopedListAdmin が確かめる
     if key in {("schedules", "calendar"), ("schedules", "facilitylist"), ("tasks", "tasklist")}:
         return True
@@ -494,6 +512,9 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
         return campaign is not None and can_delete_campaign(user, campaign)
     if key == ("mailings", "campaignlist"):
         return True
+    # 予定の削除は、スーパーユーザーだけ（上で True を返している）
+    if key in {("schedules", "event"), ("schedules", "eventuser"), ("schedules", "eventperson")}:
+        return False
     if key in {("schedules", "calendar"), ("schedules", "facilitylist"), ("tasks", "tasklist")}:
         return True
 

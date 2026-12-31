@@ -11,6 +11,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.urls import reverse
+from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from activities.models import Activity, ActivityList
@@ -21,6 +22,8 @@ from permissions.migration_audit import eligible_active_user_q, is_roleless_acti
 from permissions.models import AccessListUserRole, AclRole
 from permissions.services import AccessListService
 from quotations.models import Invoice, Quotation, QuotationList
+from schedules.models import Calendar, Event
+from schedules.services import lock_event_for_write
 
 OWNER_KIND_CHOICES: tuple[tuple[str, str], ...] = (
     ("deal", "案件"),
@@ -29,6 +32,7 @@ OWNER_KIND_CHOICES: tuple[tuple[str, str], ...] = (
     ("campaign", "キャンペーン"),
     ("activity", "活動"),
     ("original_image", "元画像"),
+    ("event", "予定"),
 )
 
 OWNER_KIND_LABELS: dict[str, str] = dict(OWNER_KIND_CHOICES)
@@ -137,9 +141,9 @@ def _editor_user_ids_by_acl(acl_ids: set[uuid.UUID]) -> dict[uuid.UUID, set[int]
 
 
 def get_entity_list_acl_ids() -> set[uuid.UUID]:
-    """担当者を持つ 4 モデルが参照し得るリストの AccessList ID 集合を返す。"""
+    """担当者を持つモデルが参照し得るリストの AccessList ID 集合を返す。"""
     acl_ids: set[uuid.UUID] = set()
-    for model_cls in (DealList, QuotationList, CampaignList, ActivityList):
+    for model_cls in (DealList, QuotationList, CampaignList, ActivityList, Calendar):
         acl_ids.update(model_cls.objects.values_list("access_list_id", flat=True))
     return acl_ids
 
@@ -371,6 +375,32 @@ def _build_original_item(oi: OriginalImage) -> ProblematicOwnerItem:
     )
 
 
+def _build_event_item(
+    event: Event, editors_by_acl: dict[uuid.UUID, set[int]]
+) -> ProblematicOwnerItem:
+    acl = event.calendar.access_list
+    start = timezone.localtime(event.start_at)
+    return ProblematicOwnerItem(
+        kind="event",
+        kind_label=OWNER_KIND_LABELS["event"],
+        pk=str(event.pk),
+        token=f"event:{event.pk}",
+        title=event.title,
+        status_label=f"{start:%Y-%m-%d}",
+        is_archived=False,
+        current_owner_id=event.owner_id,
+        current_owner_label=_format_owner_label(event.owner),
+        current_owner_is_active=bool(event.owner and event.owner.is_active),
+        issue_code="retired_owner",
+        issue_label=ISSUE_REASON_LABELS["retired_owner"],
+        effective_list_name=f"カレンダー: {event.calendar.name}",
+        effective_access_list_id=acl.pk,
+        effective_access_list_name=acl.name,
+        effective_editor_count=len(editors_by_acl.get(acl.pk, set())),
+        detail_url=reverse("schedules:event_detail", kwargs={"pk": event.pk}),
+    )
+
+
 def _collect_all_problematic_raw():
     confirmed_ids = _confirmed_document_ids()
 
@@ -431,12 +461,20 @@ def _collect_all_problematic_raw():
         .order_by("-created_at", "pk")
     )
 
-    return deals, quotations, invoices, campaigns, activities, originals
+    events = list(
+        Event.objects.filter(owner__is_active=False)
+        .select_related("owner", "calendar__access_list")
+        .order_by("-start_at", "pk")
+    )
+
+    return deals, quotations, invoices, campaigns, activities, originals, events
 
 
 def get_problematic_owner_counts() -> dict[str, int]:
     """§9.2.2 (a)〜(e) の問題レコード件数を種別ごとに返す（全体件数）。"""
-    deals, quotations, invoices, campaigns, activities, originals = _collect_all_problematic_raw()
+    deals, quotations, invoices, campaigns, activities, originals, events = (
+        _collect_all_problematic_raw()
+    )
     return {
         "deal": len(deals),
         "quotation": len(quotations),
@@ -444,6 +482,7 @@ def get_problematic_owner_counts() -> dict[str, int]:
         "campaign": len(campaigns),
         "activity": len(activities),
         "original_image": len(originals),
+        "event": len(events),
     }
 
 
@@ -462,9 +501,13 @@ def list_problematic_owner_items(
     ):
         return []
 
-    deals, quotations, invoices, campaigns, activities, originals = _collect_all_problematic_raw()
+    deals, quotations, invoices, campaigns, activities, originals, events = (
+        _collect_all_problematic_raw()
+    )
 
     acl_ids: set[uuid.UUID] = set()
+    for event in events:
+        acl_ids.add(event.calendar.access_list_id)
     for d in deals:
         if d.deal_list_id:
             acl_ids.add(d.deal_list.access_list_id)
@@ -504,6 +547,8 @@ def list_problematic_owner_items(
         items.append(_build_activity_item(act, editors_by_acl))
     for oi in originals:
         items.append(_build_original_item(oi))
+    for event in events:
+        items.append(_build_event_item(event, editors_by_acl))
 
     filtered: list[ProblematicOwnerItem] = []
     for item in items:
@@ -577,6 +622,11 @@ def _fetch_objects_by_tokens(tokens: list[str]) -> list[tuple[str, Any]]:
             "owner", "user"
         ):
             fetched[("original_image", str(obj.pk))] = obj
+    if "event" in ids_by_kind:
+        for obj in Event.objects.filter(pk__in=ids_by_kind["event"]).select_related(
+            "owner", "calendar__access_list"
+        ):
+            fetched[("event", str(obj.pk))] = obj
 
     ordered: list[tuple[str, Any]] = []
     for k, pk in unique_parsed:
@@ -613,6 +663,8 @@ def _build_item_for_obj(
         return _build_activity_item(obj, editors_by_acl)
     if kind == "original_image":
         return _build_original_item(obj)
+    if kind == "event":
+        return _build_event_item(obj, editors_by_acl)
     raise ValidationError("不正なレコード種別です。")
 
 
@@ -637,6 +689,8 @@ def build_bulk_reassign_plan(
     for kind, obj in records:
         if kind == "deal" and obj.deal_list_id:
             acl_ids.add(obj.deal_list.access_list_id)
+        elif kind == "event":
+            acl_ids.add(obj.calendar.access_list_id)
         elif kind in ("quotation", "invoice"):
             if obj.quotation_list_id:
                 acl_ids.add(obj.quotation_list.access_list_id)
@@ -805,6 +859,18 @@ def execute_bulk_reassign(
                 counts_by_kind["original_image"] = counts_by_kind.get("original_image", 0) + 1
                 updated_records_meta.append(
                     {"kind": "original_image", "id": str(oi.pk), "old_owner_id": str(old_id) if old_id else ""}
+                )
+
+        if "event" in ids_by_kind:
+            for event_id in ids_by_kind["event"]:
+                event = lock_event_for_write(event_id)
+                old_id = event.owner_id
+                event.owner = locked_new_owner
+                event.updated_by = operator
+                event.save(update_fields=["owner", "updated_by", "updated_at"])
+                counts_by_kind["event"] = counts_by_kind.get("event", 0) + 1
+                updated_records_meta.append(
+                    {"kind": "event", "id": str(event.pk), "old_owner_id": str(old_id) if old_id else ""}
                 )
 
         log = ActionLog.record(

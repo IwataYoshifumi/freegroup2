@@ -28,6 +28,7 @@ urlpatterns = [
     path("deals/", include("deals.urls", namespace="deals")),
     path("activities/", include("activities.urls", namespace="activities")),
     path("companies/", include("companies.urls", namespace="companies")),
+    path("schedules/", include("schedules.urls", namespace="schedules")),
     path("attachments/", include("attachments.urls", namespace="attachments")),
     path("", include("quotations.urls", namespace="quotations")),
     # 仕様書 v1.6 §5.1 / §5.2.1：mailings アプリは通常 URL（`/mailings/` 配下）と

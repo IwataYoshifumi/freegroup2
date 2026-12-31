@@ -1,6 +1,7 @@
 from activities.permissions import can_edit_activity, can_view_activity
 from attachments.models import Attachment
 from deals.permissions import can_edit_deal, can_view_deal
+from schedules.permissions import can_edit_event, can_view_event
 
 
 def can_view_attachment(user, attachment: Attachment) -> bool:
@@ -9,6 +10,8 @@ def can_view_attachment(user, attachment: Attachment) -> bool:
         return can_view_deal(user, attachment.deal)
     if attachment.activity_id is not None:
         return can_view_activity(user, attachment.activity)
+    if attachment.event_id is not None:
+        return can_view_event(user, attachment.event)
 
     from quotations.permissions import (
         can_view_cost,
@@ -33,6 +36,8 @@ def can_edit_attachment(user, attachment: Attachment) -> bool:
         return can_edit_deal(user, attachment.deal)
     if attachment.activity_id is not None:
         return can_edit_activity(user, attachment.activity)
+    if attachment.event_id is not None:
+        return can_edit_event(user, attachment.event)
 
     from quotations.permissions import can_edit_invoice, can_edit_quotation
 

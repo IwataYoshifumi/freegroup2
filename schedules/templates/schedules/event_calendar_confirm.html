@@ -1,0 +1,82 @@
+{% extends "schedules/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}カレンダー移動の確認 — {{ event.title }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:820px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>カレンダー移動の確認</h1></div>
+  </div>
+
+  <section class="app-card">
+    <h2 style="font-size:16px; margin:0 0 8px;">変更内容の確認</h2>
+    <div class="app-hform__row">
+      <span class="app-hform__label">予定</span>
+      <div class="app-hform__control" style="font-weight:600;">{{ event.title }}</div>
+    </div>
+    <div class="app-hform__row">
+      <span class="app-hform__label">変更前</span>
+      <div class="app-hform__control">{{ diff.before_label }}</div>
+    </div>
+    <div class="app-hform__row">
+      <span class="app-hform__label">変更後</span>
+      <div class="app-hform__control" style="font-weight:600;">{{ diff.after_label }}</div>
+    </div>
+  </section>
+
+  <div class="app-alert app-alert--info" role="status">
+    ※参加者は、カレンダーの権限がなくても予定を見られます。移したあとの参加者で数えています。スーパーユーザーは一覧に含めません。
+  </div>
+
+  <section class="app-card">
+    <h2 style="font-size:16px; margin:0 0 8px;">この予定を見られなくなる人（{{ diff.lost_viewers|length }}名）</h2>
+    {% if diff.lost_viewers %}
+      <div class="app-table-wrapper" style="max-height:320px; overflow-y:auto;">
+        <table class="app-table" style="width:100%;">
+          <thead><tr><th>氏名</th><th>ログイン名</th><th>部署</th><th>元の権限レベル</th></tr></thead>
+          <tbody>
+            {% for row in diff.lost_viewers %}
+              <tr><td>{{ row.display_name }}</td><td>{{ row.username }}</td><td>{{ row.department_name }}</td><td>{{ row.role_label }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="app-muted" style="margin:0;">見られなくなる人はいません（0名）。</p>
+    {% endif %}
+  </section>
+
+  <section class="app-card">
+    <h2 style="font-size:16px; margin:0 0 8px;">この予定を新たに見られるようになる人（{{ diff.gained_viewers|length }}名）</h2>
+    {% if diff.gained_viewers %}
+      <div class="app-table-wrapper" style="max-height:320px; overflow-y:auto;">
+        <table class="app-table" style="width:100%;">
+          <thead><tr><th>氏名</th><th>ログイン名</th><th>部署</th><th>新しい権限レベル</th></tr></thead>
+          <tbody>
+            {% for row in diff.gained_viewers %}
+              <tr><td>{{ row.display_name }}</td><td>{{ row.username }}</td><td>{{ row.department_name }}</td><td>{{ row.role_label }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="app-muted" style="margin:0;">新たに見られるようになる人はいません（0名）。</p>
+    {% endif %}
+  </section>
+
+  <form method="post" action="{{ action_url }}">
+    {% csrf_token %}
+    {% hidden_back_field back %}
+    {% for name, value in hidden_values %}
+      <textarea name="{{ name }}" hidden>
+{{ value }}</textarea>
+    {% endfor %}
+    <input type="hidden" name="confirm_calendar_change" value="{{ target_calendar.pk }}">
+    <div class="app-action-area">
+      <button type="submit" name="return_to_form" value="1" class="app-btn app-btn--secondary">入力に戻る</button>
+      <button type="submit" class="app-btn app-btn--success">カレンダーを移して保存する</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
