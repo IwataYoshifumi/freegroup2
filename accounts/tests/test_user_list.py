@@ -236,6 +236,14 @@ class UserListPersonNameDisplayTests(TestCase):
             resp, f"{self.user_with_name_only.last_name} {self.user_with_name_only.first_name}"
         )
 
+    def test_get_full_name_and_display_name_are_family_first(self):
+        """CustomUser.get_full_name / display_name は「姓 名」順を返す（B10）。"""
+        u = User.objects.create_user(
+            "takahashi", password="x", first_name="健一", last_name="高橋"
+        )
+        self.assertEqual(u.get_full_name(), "高橋 健一")
+        self.assertEqual(u.display_name, "高橋 健一")
+
     def test_queryset_select_related_optimization(self):
         from accounts.views import UserListView
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -27,6 +29,23 @@ def _format_error(exc: ValidationError) -> str:
     if hasattr(exc, "messages"):
         return "; ".join(exc.messages)
     return str(exc)
+
+
+def _resolve_list_return_url(back: BackNavigator, fallback_list_url: str) -> str:
+    """confirm 画面から一覧へ戻す／完了後に遷移する URL を返す（一覧自身の二重スタックを防ぐ）。"""
+    stack = list(back.back_stack)
+    list_path = fallback_list_url.split("?")[0]
+    target_url = fallback_list_url
+    while stack and (
+        stack[-1].get("view_name") == "permissions:owner_migration_list"
+        or stack[-1].get("url", "").split("?")[0] == list_path
+    ):
+        target_url = stack.pop().get("url") or fallback_list_url
+    if not stack:
+        return target_url
+    encoded = back._calc_encode_stack(stack)
+    sep = "&" if "?" in target_url else "?"
+    return f"{target_url}{sep}{urlencode({BackNavigator.PARAM_NAME: encoded})}"
 
 
 class OwnerMigrationListView(LoginRequiredMixin, View):
@@ -103,8 +122,23 @@ class OwnerMigrationListView(LoginRequiredMixin, View):
     def get(self, request: HttpRequest) -> HttpResponse:
         if not can_user_access_owner_migration_view(request.user):
             raise PermissionDenied("担当者移行確認画面を開く権限がありません。")
-        form = BulkOwnerReassignSelectForm()
-        ctx = self._build_context(request, form=form)
+        selected_tokens: list[str] = []
+        initial = None
+        if request.GET.get("restore") == "1":
+            saved = request.session.pop("owner_migration_restore", None)
+            if isinstance(saved, dict):
+                selected_tokens = [
+                    str(t).strip()
+                    for t in (saved.get("tokens") or [])
+                    if str(t).strip()
+                ]
+                new_owner_id = str(saved.get("new_owner") or "").strip()
+                if new_owner_id:
+                    initial = {"new_owner": new_owner_id}
+        form = BulkOwnerReassignSelectForm(initial=initial)
+        ctx = self._build_context(
+            request, form=form, selected_tokens=selected_tokens
+        )
         return render(request, self.template_name, ctx)
 
 
@@ -180,8 +214,15 @@ class OwnerMigrationConfirmView(LoginRequiredMixin, View):
 
         back = BackNavigator(request)
         fallback_list_url = reverse("permissions:owner_migration_list")
+        list_return_url = _resolve_list_return_url(back, fallback_list_url)
+        restore_sep = "&" if "?" in list_return_url else "?"
+        list_restore_url = f"{list_return_url}{restore_sep}restore=1"
 
         if not is_confirmed:
+            request.session["owner_migration_restore"] = {
+                "tokens": selected_tokens,
+                "new_owner": str(new_owner.pk),
+            }
             return render(
                 request,
                 self.confirm_template_name,
@@ -190,6 +231,8 @@ class OwnerMigrationConfirmView(LoginRequiredMixin, View):
                     "active_menu": "permissions:owner_migration_list",
                     "back": back,
                     "fallback_list_url": fallback_list_url,
+                    "list_return_url": list_return_url,
+                    "list_restore_url": list_restore_url,
                     "plan": plan,
                     "new_owner": new_owner,
                     "selected_tokens": selected_tokens,
@@ -198,6 +241,10 @@ class OwnerMigrationConfirmView(LoginRequiredMixin, View):
             )
 
         if plan.has_zero_editor_list or not plan.can_execute:
+            request.session["owner_migration_restore"] = {
+                "tokens": selected_tokens,
+                "new_owner": str(new_owner.pk),
+            }
             return render(
                 request,
                 self.confirm_template_name,
@@ -206,6 +253,8 @@ class OwnerMigrationConfirmView(LoginRequiredMixin, View):
                     "active_menu": "permissions:owner_migration_list",
                     "back": back,
                     "fallback_list_url": fallback_list_url,
+                    "list_return_url": list_return_url,
+                    "list_restore_url": list_restore_url,
                     "plan": plan,
                     "new_owner": new_owner,
                     "selected_tokens": selected_tokens,
@@ -232,6 +281,8 @@ class OwnerMigrationConfirmView(LoginRequiredMixin, View):
                     "active_menu": "permissions:owner_migration_list",
                     "back": back,
                     "fallback_list_url": fallback_list_url,
+                    "list_return_url": list_return_url,
+                    "list_restore_url": list_restore_url,
                     "plan": plan,
                     "new_owner": new_owner,
                     "selected_tokens": selected_tokens,
@@ -239,10 +290,9 @@ class OwnerMigrationConfirmView(LoginRequiredMixin, View):
                 },
             )
 
+        request.session.pop("owner_migration_restore", None)
         messages.success(
             request,
             f"{result.updated_count} 件の担当者を「{result.new_owner.display_name} (@{result.new_owner.username})」に付け替えました。",
         )
-        return redirect(
-            back.append_url(fallback_list_url) if back.back_exist else fallback_list_url
-        )
+        return redirect(list_return_url)

@@ -22,14 +22,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card" style="max-width: 800px; margin-left: 0; margin-right: auto;">
-        <div class="app-message">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   <section class="app-card" style="max-width: 800px; margin-left: 0; margin-right: auto;">
     {% if is_create %}
       <p class="app-muted" style="margin-bottom:12px;">

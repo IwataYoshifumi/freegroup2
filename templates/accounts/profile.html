@@ -60,7 +60,7 @@
           </div>
           <div class="app-detail-item">
             <div class="app-detail-label">認証ソース</div>
-            <div class="app-detail-value">{{ user.auth_source }}</div>
+            <div class="app-detail-value">{{ user.get_auth_source_display }}</div>
           </div>
           <div class="app-detail-item" style="grid-column: 1 / -1;">
             <div class="app-detail-label">差出人の署名</div>
@@ -114,7 +114,7 @@
           </div>
           <div class="app-detail-item">
             <div class="app-detail-label">認証ソース</div>
-            <div class="app-detail-value">{{ user.auth_source }}</div>
+            <div class="app-detail-value">{{ user.get_auth_source_display }}</div>
           </div>
           <div class="app-detail-item">
             <div class="app-detail-label">差出人の署名</div>

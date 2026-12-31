@@ -326,7 +326,9 @@ class OriginalListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         qs = (
             OriginalImage.objects.visible_for(user)
             # user__person / owner__person はアップロード者・担当者列の Person 氏名表示（N+1 回避）。
-            .select_related("user", "user__person", "owner", "owner__person")
+            .select_related(
+                "user", "user__person__primary_contact", "owner", "owner__person__primary_contact"
+            )
             .annotate(
                 bc_business_card_count=Count(
                     "businesscard",
@@ -390,7 +392,7 @@ class OriginalDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView
 
     def get_queryset(self):
         return OriginalImage.objects.visible_for(self.request.user).select_related(
-            "user", "user__person", "owner", "owner__person"
+            "user", "user__person__primary_contact", "owner", "owner__person__primary_contact"
         )
 
     def get_context_data(self, **kwargs):
@@ -404,6 +406,11 @@ class OriginalDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView
         # Django 標準の {% if debug %} は INTERNAL_IPS 依存で罠があるため View から明示的に渡す。
         context["recalc_debug_enabled"] = settings.DEBUG
         business_cards = self.object.businesscard_set.all().order_by("created_at")
+        context["business_cards"] = (
+            BusinessCard.objects.visible_for(self.request.user)
+            .filter(original_image=self.object)
+            .order_by("created_at")
+        )
         back = BackNavigator(self.request)
         back.push_current("元画像詳細", ["pk"])
         context["back"] = back

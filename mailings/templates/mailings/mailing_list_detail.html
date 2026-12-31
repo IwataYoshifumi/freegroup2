@@ -42,14 +42,6 @@
     {% endif %}
   {% endif %}
 
-  {% if messages %}
-    <section class="app-card">
-      {% for message in messages %}
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
-      {% endfor %}
-    </section>
-  {% endif %}
-
   <section class="app-card">
     {% url 'mailings:mailing_list_update' pk=mailing_list.id as update_url %}
     {% url 'mailings:mailing_list_delete' pk=mailing_list.id as delete_url %}
@@ -185,7 +177,7 @@
     {% if members %}
       <div class="js-limited-list" data-limit="50">
         <div class="app-table-wrapper">
-          <table class="app-table app-table--nowrap">
+          <table class="app-table app-doc-list-table">
             <thead>
               <tr>
                 {% include "mailings/_sortable_th.html" with key="name" label="氏名" %}
@@ -194,30 +186,30 @@
                 {% include "mailings/_sortable_th.html" with key="department" label="部署" %}
                 {% include "mailings/_sortable_th.html" with key="salutation_name" label="宛名" %}
                 {% include "mailings/_sortable_th.html" with key="address" label="住所" %}
-                {% include "mailings/_sortable_th.html" with key="email" label="メール" extra_style="min-width:240px;" %}
-                <th data-col-key="added_by">追加者</th>
-                <th data-col-key="created_at" class="app-table__col--date">追加日時</th>
+                {% include "mailings/_sortable_th.html" with key="email" label="メール" %}
+                <th style="width:1%;" data-col-key="added_by">追加者</th>
+                <th data-col-key="created_at" class="app-table__col--date" style="width:1%;">追加日時</th>
               </tr>
             </thead>
             <tbody>
               {% for m in members %}
                 {% with surviving=m.person.get_surviving_person %}
                   <tr>
-                    <td data-col-key="name">
+                    <td class="app-doc-list-table__wrap" data-col-key="name">
                       {{ surviving.primary_contact.full_name|default:"(氏名なし)" }}
                       {% if surviving.status == "archived" %}
                         <i class="bi bi-archive-fill" style="color:#d97706; font-size:0.9em; margin-left:2px;" title="アーカイブ済み" aria-label="アーカイブ済み"></i>
                       {% endif %}
                       {% include "mailings/_unsubscribed_badge.html" with person=m.person %}
                     </td>
-                    <td data-col-key="company">{{ surviving.primary_contact.organization|default:"-" }}</td>
-                    <td data-col-key="title">{{ surviving.primary_contact.title|default:"-" }}</td>
-                    <td data-col-key="department">{{ surviving.primary_contact.department|default:"-" }}</td>
-                    <td data-col-key="salutation_name">{{ surviving.primary_contact.salutation_name|default:"-" }}</td>
-                    <td data-col-key="address">{{ surviving.primary_contact.address|default:"-" }}</td>
-                    <td data-col-key="email" style="font-weight:bold;">{{ surviving.primary_contact.email|default:"-" }}</td>
-                    <td data-col-key="added_by">{{ m.added_by.username|default:"-" }}</td>
-                    <td data-col-key="created_at">{{ m.created_at|date:"Y/m/d H:i" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="company">{{ surviving.primary_contact.organization|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="title">{{ surviving.primary_contact.title|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="department">{{ surviving.primary_contact.department|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="salutation_name">{{ surviving.primary_contact.salutation_name|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="address">{{ surviving.primary_contact.address|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="email" style="font-weight:bold;">{{ surviving.primary_contact.email|default:"-" }}</td>
+                    <td class="app-doc-list-table__nowrap" data-col-key="added_by">{{ m.added_by.username|default:"-" }}</td>
+                    <td class="app-doc-list-table__nowrap" data-col-key="created_at">{{ m.created_at|date:"Y/m/d H:i" }}</td>
                   </tr>
                 {% endwith %}
               {% endfor %}

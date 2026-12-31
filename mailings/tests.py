@@ -7630,6 +7630,38 @@ class CampaignChecklistTests(_PhaseBTestBase):
         self.assertContains(response, 'data-target="scheduleConfirmModal"')
         self.assertNotContains(response, 'disabled title="必須項目が未完了のため予約できません"')
 
+    def test_detail_view_blocks_schedule_when_zero_sendable_and_single_error(self):
+        """宛先 0 件で予約できないとき、チェックリストも予約不可・ボタン無効となり、予約拒否エラーは1か所だけに出る（A1/A2）。"""
+        from mailings.models import MailingListMember
+
+        MailingListMember.objects.filter(mailing_list=self.mailing_list).delete()
+        c = self.campaign
+        c.mailing_list = self.mailing_list
+        c.template.subject = "件名"
+        c.template.body = "本文"
+        c.template.save()
+        c.scheduled_at = timezone.now() + timedelta(hours=1)
+        c.save()
+
+        self.client.force_login(self.user)
+        detail_url = reverse("mailings:campaign_detail", kwargs={"pk": c.pk})
+        resp = self.client.get(detail_url)
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn("予約不可", html)
+        self.assertNotIn("予約可能", html)
+        self.assertIn("送信可能な宛先が 0 件のため予約できません", html)
+        self.assertNotIn('data-target="scheduleConfirmModal"', html)
+
+        resp_post = self.client.post(
+            reverse("mailings:campaign_schedule", kwargs={"pk": c.pk}),
+            follow=True,
+        )
+        self.assertEqual(resp_post.status_code, 200)
+        body = resp_post.content.decode("utf-8")
+        self.assertEqual(body.count('<div class="app-alert app-alert--danger">'), 1)
+        self.assertNotIn('<div class="app-message">', body)
+
 
 class SelectMailingListForCampaignTests(_PhaseBTestBase):
     """既存リスト選択（select_for_campaign）フローの表示・紐づけPOSTテスト。"""

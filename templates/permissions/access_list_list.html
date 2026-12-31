@@ -47,43 +47,45 @@
 
   <section class="app-card" style="max-width: 1040px; margin-left: 0; margin-right: auto;">
     <div class="app-table-wrapper">
-      <table class="app-table app-table--nowrap">
+      <table class="app-table" style="min-width: 0; width: 100%; table-layout: auto;">
         <thead>
           <tr>
-            <th class="app-table__col--action">操作</th>
+            <th class="app-table__col--action" style="width: 1%; white-space: nowrap;">操作</th>
             <th>名前</th>
             <th>説明</th>
-            <th>あなたの権限</th>
-            <th>設定行数</th>
-            <th>付与人数</th>
-            <th class="app-table__col--action" style="width:48px;"><span class="visually-hidden">削除</span></th>
+            <th style="width: 1%; white-space: nowrap;">あなたの権限</th>
+            <th style="width: 1%; white-space: nowrap;">設定行数</th>
+            <th style="width: 1%; white-space: nowrap;">付与人数</th>
+            <th class="app-table__col--action" style="width: 1%; white-space: nowrap;"><span class="visually-hidden">削除</span></th>
           </tr>
         </thead>
         <tbody>
           {% for item in items %}
             {% url 'permissions:access_list_detail' pk=item.acl.pk as detail_url %}
             <tr>
-              <td class="app-table__col--action">
-                <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">詳細</a>
-                {% if item.can_edit %}
-                  {% url 'permissions:access_list_update' pk=item.acl.pk as edit_url %}
-                  <a href="{% append_back_url edit_url back %}" class="app-icon-btn" style="color:var(--app-text); margin-left:4px;" title="名前・説明を編集" aria-label="名前・説明を編集"><i class="bi bi-pencil-fill"></i></a>
-                {% endif %}
+              <td class="app-table__col--action" style="width: 1%; white-space: nowrap;">
+                <div class="app-table__actions">
+                  <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">詳細</a>
+                  {% if item.can_edit %}
+                    {% url 'permissions:access_list_update' pk=item.acl.pk as edit_url %}
+                    <a href="{% append_back_url edit_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="名前・説明を編集" aria-label="名前・説明を編集"><i class="bi bi-pencil-fill"></i></a>
+                  {% endif %}
+                </div>
               </td>
-              <td>
+              <td style="white-space: nowrap;">
                 <a href="{% append_back_url detail_url back %}" style="font-weight:600;">{{ item.acl.name }}</a>
               </td>
               <td>{{ item.acl.description|default:"-"|truncatechars:60 }}</td>
-              <td>
+              <td style="white-space: nowrap;">
                 {% if item.my_role_badge %}
                   <span class="{{ item.my_role_badge }}">{{ item.my_role_label }}</span>
                 {% else %}
                   {{ item.my_role_label }}
                 {% endif %}
               </td>
-              <td>{{ item.entry_count }} 件</td>
-              <td>{{ item.role_count }} 名</td>
-              <td class="app-table__col--action" style="width:48px; text-align:center;">
+              <td style="white-space: nowrap;">{{ item.entry_count }} 件</td>
+              <td style="white-space: nowrap;">{{ item.role_count }} 名</td>
+              <td class="app-table__col--action" style="width: 1%; white-space: nowrap; text-align:center;">
                 {% if item.can_delete %}
                   {% url 'permissions:access_list_delete' pk=item.acl.pk as delete_url %}
                   <a href="{% append_back_url delete_url back %}" class="app-btn-trash" title="削除" aria-label="削除"><i class="bi bi-trash-fill"></i></a>

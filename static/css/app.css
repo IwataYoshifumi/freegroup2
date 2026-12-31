@@ -1042,22 +1042,22 @@ a { color: inherit; text-decoration: none; }
   display: block;
 }
 
-.app-doc-list-table .app-list-badge {
+.app-table.app-doc-list-table .app-list-badge {
   max-width: 190px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.app-campaign-list-table th,
-.app-campaign-list-table td,
-.app-activity-list-table th,
-.app-activity-list-table td {
-  padding: 8px 4px;
+.app-table.app-campaign-list-table th,
+.app-table.app-campaign-list-table td,
+.app-table.app-activity-list-table th,
+.app-table.app-activity-list-table td {
+  padding: 8px 3px;
 }
 
-.app-campaign-list-table .app-list-badge,
-.app-activity-list-table .app-list-badge {
-  max-width: 118px;
+.app-table.app-campaign-list-table .app-list-badge,
+.app-table.app-activity-list-table .app-list-badge {
+  max-width: 108px;
 }
 
 .app-campaign-list-table th.app-campaign-list-table__wrap-th {
@@ -1067,33 +1067,58 @@ a { color: inherit; text-decoration: none; }
 
 .app-campaign-list-table th[data-col-key="name"],
 .app-campaign-list-table td[data-col-key="name"] {
-  min-width: 280px;
-  width: 34%;
+  min-width: 300px;
+  width: auto;
+}
+
+.app-campaign-list-table th[data-col-key="status"],
+.app-campaign-list-table td[data-col-key="status"],
+.app-campaign-list-table th[data-col-key="total"],
+.app-campaign-list-table td[data-col-key="total"],
+.app-campaign-list-table th[data-col-key="sent"],
+.app-campaign-list-table td[data-col-key="sent"],
+.app-campaign-list-table th[data-col-key="bounced"],
+.app-campaign-list-table td[data-col-key="bounced"],
+.app-campaign-list-table th[data-col-key="clicks"],
+.app-campaign-list-table td[data-col-key="clicks"],
+.app-campaign-list-table th[data-col-key="unsub"],
+.app-campaign-list-table td[data-col-key="unsub"],
+.app-campaign-list-table th[data-col-key="created_at"],
+.app-campaign-list-table td[data-col-key="created_at"] {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.app-activity-list-table .app-activity-list-table__date {
+  width: 1%;
+  min-width: 120px;
+  white-space: nowrap;
 }
 
 .app-activity-list-table .app-activity-list-table__title {
-  min-width: 280px;
-  width: 34%;
+  min-width: 260px;
+  width: 30%;
 }
 
 .app-activity-list-table th[data-col-key="persons"],
 .app-activity-list-table td[data-col-key="persons"] {
-  max-width: 88px;
+  max-width: 80px;
 }
 
 .app-activity-list-table th[data-col-key="deal"],
 .app-activity-list-table td[data-col-key="deal"] {
-  max-width: 120px;
+  max-width: 96px;
 }
 
 .app-activity-list-table th[data-col-key="place"],
 .app-activity-list-table td[data-col-key="place"] {
-  max-width: 105px;
+  max-width: 82px;
 }
 
 .app-activity-list-table th[data-col-key="memo"],
 .app-activity-list-table td[data-col-key="memo"] {
-  max-width: 125px;
+  min-width: 132px;
+  width: 16%;
 }
 
 .app-table--nowrap th,
@@ -1162,7 +1187,7 @@ a { color: inherit; text-decoration: none; }
    nowrap テーブルの td 既定 overflow:hidden で右端がクリップされないよう、
    状態セルだけはみ出しを許可し中央寄せする（列幅 100px に収まる想定）。 */
 .app-table--nowrap td[data-col-key="status"] { overflow: visible; text-align: center; }
-.app-table__col--date { width: 128px; }
+.app-table__col--date { width: 156px; white-space: nowrap; }
 
 /* ========== 人物一覧：検索フォーム横長是正・フィルタ折りたたみ・列見出しソート ==========
    いずれも persons 一覧スコープ（.app-person-search / .app-person-filter-* / .js-person-page-sort）。
@@ -3842,7 +3867,7 @@ ul.app-radio-list li label {
   overflow-wrap: anywhere;
 }
 
-.app-table .app-list-badge {
+.app-table:not(.app-doc-list-table) .app-list-badge {
   max-width: none;
   white-space: nowrap;
   overflow-wrap: normal;

@@ -1783,14 +1783,14 @@ class DealViewTests(TestCase):
         # 戻るボタンが1つだけ存在すること（フォールバック時）
         self.assertEqual(html_persons.count(">戻る</a>"), 1)
 
-        # 3. 案件詳細画面（コンテナ幅1040px・ラベル幅96px・テーブル列幅固定・ellipsis）
+        # 3. 案件詳細画面（コンテナ幅1040px・ラベル幅118px・テーブル列幅固定・ellipsis）
         detail_url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
         res_detail = self.client.get(detail_url)
         self.assertEqual(res_detail.status_code, 200)
         html_detail = res_detail.content.decode("utf-8")
         self.assertIn("deal-detail-container", html_detail)
         self.assertIn("max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;", html_detail)
-        self.assertIn("min-width:96px; width:96px;", html_detail)
+        self.assertIn("min-width:118px; width:118px;", html_detail)
         self.assertIn('table-layout: fixed; width: 100%;', html_detail)
         self.assertIn('width: 30%;', html_detail)
         self.assertIn('width: 25%;', html_detail)
@@ -2895,7 +2895,32 @@ class DealStageBadgeStyleTests(TestCase):
         detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         res_detail = self.client.get(detail_url)
         self.assertEqual(res_detail.status_code, 200)
-        self.assertContains(res_detail, expected_badge_html)
+        expected_detail_badge_html = (
+            f'<span class="app-badge" style="{deal.stage_badge_style} '
+            'font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">交渉</span>'
+        )
+        self.assertContains(res_detail, expected_detail_badge_html)
+
+    def test_deal_list_displays_owner_display_name(self):
+        """案件一覧の社内担当列にユーザー名ではなく氏名（姓 名）が表示されること。"""
+        owner_user = get_user_model().objects.create_user(
+            username="list_owner_user",
+            password="password",
+            first_name="健一",
+            last_name="高橋",
+        )
+        create_test_deal(
+            name="担当表示確認案件",
+            company=self.company,
+            owner=owner_user,
+            created_by=self.user,
+        )
+        self.client.login(username="badge_test_user", password="password")
+        res = self.client.get(reverse("deals:deal_list"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        self.assertIn("高橋 健一", html)
+        self.assertNotIn("list_owner_user", html)
 
 
 class SalesRoleDealCreatePermissionTests(TestCase):

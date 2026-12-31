@@ -741,3 +741,63 @@ class ProblematicOwnerListAndBulkReassignTests(TestCase):
             new_owner=self.superuser,
         )
         self.assertEqual(len(plan_su.valid_items), 1)
+
+    def test_confirm_back_preserves_selection_and_post_exec_back_does_not_loop(self):
+        """確認画面の「戻る」で選択と付け替え先を保持し、完了後の「戻る」は親画面に戻る（A5）。"""
+        from back_navigator.back_navigator import BackNavigator
+
+        c_su = Client()
+        c_su.force_login(self.superuser)
+
+        # 1. Home から遷移した想定で一覧を開く
+        home_url = reverse("home")
+        list_with_parent = f"{self.list_url}?kind=deal&" + BackNavigator(
+            c_su.get(home_url).wsgi_request
+        )._calc_encode_stack(
+            [{"title": "ホーム", "url": home_url, "view_name": "home", "view_kwargs": {}}]
+        )
+        # BackNavigator で正規に back_stack 付き URL を組み立てる
+        req = c_su.get(self.list_url).wsgi_request
+        bn = BackNavigator(req)
+        stack_param = bn._calc_encode_stack(
+            [{"title": "ホーム", "url": home_url, "view_name": "home", "view_kwargs": {}}]
+        )
+        resp_list = c_su.get(f"{self.list_url}?kind=deal&back_stack={stack_param}")
+        self.assertEqual(resp_list.status_code, 200)
+        confirm_action_stack = resp_list.context["back"]._encode_stack()
+
+        tokens = [f"deal:{self.deal_empty.pk}"]
+        resp_confirm = c_su.post(
+            f"{self.confirm_url}?back_stack={confirm_action_stack}",
+            {"selected_tokens": tokens, "new_owner": str(self.editor_a.pk)},
+        )
+        self.assertEqual(resp_confirm.status_code, 200)
+        restore_url = resp_confirm.context["list_restore_url"]
+        self.assertIn("kind=deal", restore_url)
+        self.assertIn("restore=1", restore_url)
+        confirm_html = resp_confirm.content.decode("utf-8")
+        self.assertEqual(confirm_html.count(">戻る</a>"), 2)
+        self.assertNotIn("owner-migration-back-form", confirm_html)
+
+        # 確認画面の「戻る」GET リンク遷移 → 選択チェックと新担当者が維持される（1回消費）
+        resp_back = c_su.get(restore_url)
+        self.assertEqual(resp_back.status_code, 200)
+        self.assertEqual(resp_back.context["selected_tokens"], set(tokens))
+        self.assertEqual(
+            str(resp_back.context["form"].initial.get("new_owner")),
+            str(self.editor_a.pk),
+        )
+        self.assertEqual(resp_back.context["back"].back_url, home_url)
+
+        # 実行確定後のリダイレクト先では「戻る」が親画面（ホーム）を指し自画面ループしない
+        resp_exec = c_su.post(
+            f"{self.confirm_url}?back_stack={confirm_action_stack}",
+            {
+                "selected_tokens": tokens,
+                "new_owner": str(self.editor_a.pk),
+                "confirm": "1",
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_exec.status_code, 200)
+        self.assertEqual(resp_exec.context["back"].back_url, home_url)

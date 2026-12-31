@@ -94,6 +94,10 @@ class CustomUser(AbstractUser):
             self.ldap_uid = self.ldap_uid.strip() or None
         return super().save(*args, **kwargs)
 
+    def get_full_name(self):
+        """日本人名表記に合わせ「姓 名」の順で返す。"""
+        return f"{self.last_name} {self.first_name}".strip()
+
     @property
     def display_name(self) -> str:
         """ユーザの画面表示名。

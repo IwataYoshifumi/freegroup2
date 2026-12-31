@@ -24,14 +24,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    <section class="app-card" style="max-width: 720px; margin-left: 0; margin-right: auto;">
-      {% for message in messages %}
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
-      {% endfor %}
-    </section>
-  {% endif %}
-
   <section class="app-card" style="max-width: 720px; margin-left: 0; margin-right: auto;">
     <h2 style="margin-bottom:12px;">以下の内容でリストを作成します</h2>
     <dl style="display:grid; grid-template-columns:auto 1fr; gap:8px 16px; margin:0;">

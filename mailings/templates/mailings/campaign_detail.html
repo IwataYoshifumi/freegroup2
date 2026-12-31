@@ -36,14 +36,6 @@
     </section>
   {% endif %}
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
-        <div class="app-message">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   {# ====== キャンペーン概要（§3-3） ====== #}
   {# ラベル:値を2列で表示（app-detail-grid は 900px 以下で1列に折り返す）。件名は載せない（メール内容にある）。 #}
   <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
@@ -121,8 +113,10 @@
       {% if campaign.is_archived %}
         {% include "_archive_badge.html" %}
       {% elif campaign.status == 'draft' %}
-        {% if campaign.is_ready_to_schedule %}
+        {% if can_schedule_now %}
           <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 予約可能</span>
+        {% elif schedule_block_reason %}
+          <span class="app-status-badge app-status-badge--error"><i class="bi bi-exclamation-square-fill" aria-hidden="true"></i> 予約不可</span>
         {% else %}
           <span class="app-status-badge app-status-badge--warning"><i class="bi bi-dash-square-fill" aria-hidden="true"></i> 作成途中</span>
         {% endif %}
@@ -283,8 +277,10 @@
             <td><strong>6. メール配信予約</strong></td>
             <td>
               {% if campaign.status == 'draft' %}
-                {% if campaign.is_ready_to_schedule %}
+                {% if can_schedule_now %}
                   <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 完了</span>
+                {% elif schedule_block_reason %}
+                  <span class="app-status-badge app-status-badge--error"><i class="bi bi-exclamation-square-fill" aria-hidden="true"></i> 予約不可</span>
                 {% else %}
                   <span class="app-status-badge app-status-badge--muted"><i class="bi bi-dash-square-fill" aria-hidden="true"></i> 未完了</span>
                 {% endif %}
@@ -296,11 +292,14 @@
             </td>
             <td>
               {% if campaign.status == 'draft' %}
-                {% if campaign.is_ready_to_schedule %}
+                {% if can_schedule_now %}
                   <span class="app-muted">予約可能です</span>
+                {% elif campaign.is_ready_to_schedule and schedule_block_reason %}
+                  <span style="color: #991b1b;">{{ schedule_block_reason }}</span>
                 {% else %}
                   <span class="app-muted">
                     （あと{% for m in campaign.missing_required_steps %}『{{ m }}』{% endfor %}が未です）
+                    {% if schedule_block_reason %}／ {{ schedule_block_reason }}{% endif %}
                   </span>
                 {% endif %}
               {% elif campaign.status == 'scheduled' %}
@@ -317,8 +316,10 @@
                   <span class="app-muted">—</span>
                 {% elif campaign.status == 'draft' %}
                   {% if can_edit %}
-                    {% if campaign.is_ready_to_schedule %}
+                    {% if can_schedule_now %}
                       <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="scheduleConfirmModal">予約する</button>
+                    {% elif schedule_block_reason %}
+                      <button type="button" class="app-btn app-btn--primary app-btn--sm" disabled title="{{ schedule_block_reason }}">予約する</button>
                     {% else %}
                       <button type="button" class="app-btn app-btn--primary app-btn--sm" disabled title="必須項目が未完了のため予約できません">予約する</button>
                     {% endif %}

@@ -18,14 +18,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card">
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% else %} app-message--error{% endif %}">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   <section class="app-card">
     {% if has_editable_person_lists == False %}
       <div class="app-alert app-alert--danger" role="alert" style="margin-bottom:16px;">

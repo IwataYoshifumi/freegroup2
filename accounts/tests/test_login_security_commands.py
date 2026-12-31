@@ -187,7 +187,7 @@ class ResetTwoFactorCommandTests(TestCase):
         mock_input.assert_called_once()
         output_text = stdout.getvalue()
         self.assertIn("cmd_target", output_text)
-        self.assertIn("太郎 山田", output_text)
+        self.assertIn("山田 太郎", output_text)
         self.assertIn("cmd_target@example.com", output_text)
         self.assertIn("管理者: いいえ", output_text)
         self.assertFalse(TOTPDevice.objects.filter(user=self.target).exists())

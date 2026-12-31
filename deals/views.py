@@ -155,7 +155,9 @@ class DealListView(LoginRequiredMixin, ListView):
             if hidden_ids:
                 qs = qs.exclude(deal_list_id__in=hidden_ids)
 
-        return qs.select_related("deal_list", "company", "owner").prefetch_related(
+        return qs.select_related(
+            "deal_list", "company", "owner", "owner__person__primary_contact"
+        ).prefetch_related(
             Deal.primary_partner_prefetch()
         )
 

@@ -711,14 +711,14 @@ class AclStage33bListPreferencesTests(TestCase):
         self.assertContains(r_pv, "パーソンリスト編集1_33b")
 
         # 案件・パーソン・コンタクト一覧が table-layout: auto 系クラスを持ち、カンバン・詳細・会社詳細も開ける
-        for url in (
-            reverse("deals:deal_list"),
-            reverse("persons:person_list"),
-            reverse("contacts:contact_list"),
+        for url, expected_table_class in (
+            (reverse("deals:deal_list"), "app-doc-list-table"),
+            (reverse("persons:person_list"), "app-table--auto-nowrap"),
+            (reverse("contacts:contact_list"), "app-table--auto-nowrap"),
         ):
             r = c_a.get(url)
             self.assertEqual(r.status_code, 200)
-            self.assertContains(r, "app-table--auto-nowrap")
+            self.assertContains(r, expected_table_class)
             self.assertContains(r, "app-list-badge")
 
         self.assertEqual(c_a.get(reverse("deals:deal_list"), {"view": "kanban"}).status_code, 200)

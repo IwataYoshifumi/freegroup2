@@ -13,10 +13,8 @@
         <div class="app-detail-page__actions-right">
           {% if back.back_exist %}
             {% back_all_link back %}
-            {% back_link back %}
-          {% else %}
-            <a href="{{ fallback_list_url }}" class="app-btn app-btn--secondary">戻る</a>
           {% endif %}
+          <a href="{{ list_restore_url|default:fallback_list_url }}" class="app-btn app-btn--secondary">戻る</a>
         </div>
       </div>
     </div>
@@ -137,11 +135,7 @@
 
         <div class="app-detail-page__footer">
           <div class="app-detail-page__actions-left">
-            {% if back.back_exist %}
-              {% back_link back %}
-            {% else %}
-              <a href="{{ fallback_list_url }}" class="app-btn app-btn--secondary">戻る</a>
-            {% endif %}
+            <a href="{{ list_restore_url|default:fallback_list_url }}" class="app-btn app-btn--secondary">戻る</a>
             {% if plan.can_execute %}
               <button type="submit" class="app-btn app-btn--primary">担当者を付け替える</button>
             {% endif %}

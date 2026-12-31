@@ -569,6 +569,53 @@ class ProtectedMediaDeliveryAndMaskingTests(TestCase):
             resp = c_su.get(f"/media/{self.original.image_file.name}")
             self.assertEqual(resp.status_code, 404)
 
+    def test_original_detail_displays_visible_business_cards_even_when_cards_extracted(self):
+        """cards_extracted でも紐づく名刺が見え、「処理中です。」にならず状態も日本語表示になる（A3/B9）。"""
+        detail_url = reverse("originals:original_detail", kwargs={"pk": self.original.pk})
+
+        # uploader がアクセスできないパーソンリストに紐付く名刺はテーブルに出ない
+        stranger_only_pl = create_restricted_person_list(
+            self.stranger,
+            name="他者専用リスト61",
+        )
+        stranger_person = create_test_person(person_list=stranger_only_pl)
+        inaccessible_card = BusinessCard.objects.create(
+            original_image=self.original,
+            card_index=3,
+        )
+        Contact.objects.create(
+            person=stranger_person,
+            company=self.company,
+            business_card=inaccessible_card,
+            full_name="他者 秘密",
+            email="secret61@example.com",
+            created_by=self.stranger,
+        )
+
+        # uploader は自分が見られる名刺（linked_card・unlinked_card）が表示され、
+        # アクセス不能な別リスト Contact の名刺（inaccessible_card）は表示されない
+        c_up = Client()
+        c_up.force_login(self.uploader)
+        resp_up = c_up.get(detail_url)
+        self.assertEqual(resp_up.status_code, 200)
+        html_up = resp_up.content.decode("utf-8")
+        self.assertIn("OpenCV完了・OCR待ち", html_up)
+        self.assertNotIn("cards_extracted", html_up)
+        self.assertNotIn("処理中です。", html_up)
+        self.assertIn(str(self.linked_card.pk), html_up)
+        self.assertIn(str(self.unlinked_card.pk), html_up)
+        self.assertNotIn(str(inaccessible_card.pk), html_up)
+
+        # reassigned_owner（linked_card の PersonList 閲覧権なし）は unlinked_card のみ表示される
+        c_own = Client()
+        c_own.force_login(self.reassigned_owner)
+        resp_own = c_own.get(detail_url)
+        self.assertEqual(resp_own.status_code, 200)
+        html_own = resp_own.content.decode("utf-8")
+        self.assertNotIn("処理中です。", html_own)
+        self.assertIn(str(self.unlinked_card.pk), html_own)
+        self.assertNotIn(str(self.linked_card.pk), html_own)
+
     def test_card_detail_and_admin_mask_original_and_ocr_json(self):
         card_url = reverse("cards:card_detail", kwargs={"pk": self.linked_card.pk})
 

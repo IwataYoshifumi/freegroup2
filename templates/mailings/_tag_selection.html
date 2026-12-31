@@ -86,14 +86,6 @@ JS フック予約：
     </div>
   {% endif %}
 
-  {% if messages %}
-    <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
-      {% for message in messages %}
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
-      {% endfor %}
-    </section>
-  {% endif %}
-
   {% comment %}
     条件ビルダー本体（mode 共通の DOM 骨格、JS フック予約済み）
   {% endcomment %}

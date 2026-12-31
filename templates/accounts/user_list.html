@@ -79,7 +79,7 @@
     {# 一覧表示のカード（検索カードと分離）。 #}
     <section class="app-card" style="margin-top: var(--app-space-md);">
       <div class="app-table-wrapper">
-        <table class="app-table app-table--nowrap">
+        <table class="app-table app-doc-list-table">
           <thead>
             <tr>
               <th aria-sort="{{ sort_headers.username.aria_sort }}">
@@ -102,32 +102,32 @@
                   <span>部署</span>{% if sort_headers.department.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.department.indicator }}</span>{% endif %}
                 </a>
               </th>
-              <th aria-sort="{{ sort_headers.auth_source.aria_sort }}">
+              <th style="width:1%;" aria-sort="{{ sort_headers.auth_source.aria_sort }}">
                 <a href="{% querystring sort=sort_headers.auth_source.next_sort %}" class="app-sort-link">
                   <span>認証</span>{% if sort_headers.auth_source.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.auth_source.indicator }}</span>{% endif %}
                 </a>
               </th>
-              <th aria-sort="{{ sort_headers.status.aria_sort }}">
+              <th style="width:1%;" aria-sort="{{ sort_headers.status.aria_sort }}">
                 <a href="{% querystring sort=sort_headers.status.next_sort %}" class="app-sort-link">
                   <span>状態</span>{% if sort_headers.status.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.status.indicator }}</span>{% endif %}
                 </a>
               </th>
-              <th aria-sort="{{ sort_headers.security.aria_sort }}">
+              <th style="width:1%;" aria-sort="{{ sort_headers.security.aria_sort }}">
                 <a href="{% querystring sort=sort_headers.security.next_sort %}" class="app-sort-link">
                   <span>セキュリティ</span>{% if sort_headers.security.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.security.indicator }}</span>{% endif %}
                 </a>
               </th>
-              <th style="width: 180px;">操作</th>
+              <th style="white-space: nowrap;">操作</th>
             </tr>
           </thead>
           <tbody>
             {% for user in users %}
               <tr>
-                <td>
+                <td class="app-doc-list-table__wrap">
                   {% url 'accounts:user_detail' user_id=user.id as user_detail_url %}
                   <a href="{% append_back_url user_detail_url back %}">{{ user.username }}</a>
                 </td>
-                <td>
+                <td class="app-doc-list-table__wrap">
                   {% if user.person %}
                     {% url 'persons:person_detail' pk=user.person.id as person_detail_url %}
                     <a href="{% append_back_url person_detail_url back %}">{{ user.display_name }}</a>
@@ -141,23 +141,23 @@
                     -
                   {% endif %}
                 </td>
-                <td>
+                <td class="app-doc-list-table__wrap">
                   {% if user.role %}
                     {{ user.role }}
                   {% else %}
-                    <span class="app-status-badge app-status-badge--unset">未設定</span>
+                    <span class="app-status-badge app-status-badge--unset" style="white-space:nowrap;">未設定</span>
                   {% endif %}
                 </td>
-                <td>
+                <td class="app-doc-list-table__wrap">
                   {% if user.department %}
                     {{ user.department }}
                   {% else %}
-                    <span class="app-status-badge app-status-badge--unset">未設定</span>
+                    <span class="app-status-badge app-status-badge--unset" style="white-space:nowrap;">未設定</span>
                   {% endif %}
                 </td>
-                <td>{{ user.auth_source }}</td>
-                <td>{% if user.is_active %}現職{% else %}退職済{% endif %}</td>
-                <td>
+                <td class="app-doc-list-table__nowrap">{{ user.get_auth_source_display }}</td>
+                <td class="app-doc-list-table__nowrap">{% if user.is_active %}現職{% else %}退職済{% endif %}</td>
+                <td class="app-doc-list-table__nowrap">
                   {% if user.has_confirmed_totp %}
                     <span class="app-status-badge app-status-badge--success">登録済み</span>
                   {% else %}
@@ -170,19 +170,21 @@
                     <span class="app-status-badge app-status-badge--warning">通知先なし</span>
                   {% endif %}
                 </td>
-                <td>
+                <td class="app-doc-list-table__nowrap" style="white-space: nowrap;">
                   {% if user.is_active and perms.accounts.assign_role_to_user and user.id != request.user.id and user.role.code != 'admin' or user.can_change_dept %}
                     <div style="display: inline-flex; gap: 6px; align-items: center; flex-wrap: nowrap;">
                       {% if user.is_active and perms.accounts.assign_role_to_user and user.id != request.user.id and user.role.code != 'admin' %}
                         {# ロール変更は編集系＝緑（HIG 3.6）。ユーザ詳細画面の同ボタンと色を統一。 #}
                         {% url 'accounts:assign_role' user_id=user.id as assign_role_url %}
                         <a href="{% append_back_url assign_role_url back %}"
-                           class="app-btn app-btn--success app-btn--sm">ロール変更</a>
+                           class="app-btn app-btn--success app-btn--sm"
+                           style="white-space: nowrap;">ロール変更</a>
                       {% endif %}
                       {% if user.can_change_dept %}
                         {% url 'accounts:change_user_department' user_id=user.id as change_dept_url %}
                         <a href="{% append_back_url change_dept_url back %}"
-                           class="app-btn app-btn--success app-btn--sm">部署変更</a>
+                           class="app-btn app-btn--success app-btn--sm"
+                           style="white-space: nowrap;">部署変更</a>
                       {% endif %}
                     </div>
                   {% else %}

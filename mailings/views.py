@@ -4039,6 +4039,20 @@ class CampaignDetailView(
 
         back = BackNavigator(self.request)
         back.push_current("", ["page"])
+        owner_active = bool(stats["owner_active"])
+        schedule_block_reason = ""
+        if not owner_active:
+            schedule_block_reason = "担当者が無効なため予約できません。"
+        elif campaign.mailing_list_id is not None and stats["owner_sendable"] == 0:
+            if stats["owner_hidden"] > 0:
+                schedule_block_reason = (
+                    "担当者が閲覧できる送信可能な宛先が 0 件のため予約できません。"
+                )
+            else:
+                schedule_block_reason = "送信可能な宛先が 0 件のため予約できません。"
+        can_schedule_now = bool(
+            campaign.is_ready_to_schedule and not schedule_block_reason
+        )
         context.update(
             {
                 "template": campaign.template,
@@ -4047,6 +4061,8 @@ class CampaignDetailView(
                 "owner_sendable_count": stats["owner_sendable"],
                 "owner_hidden_recipient_count": stats["owner_hidden"],
                 "owner_is_active": stats["owner_active"],
+                "can_schedule_now": can_schedule_now,
+                "schedule_block_reason": schedule_block_reason,
                 "returned_to_draft_reason": get_campaign_returned_to_draft_reason(campaign),
                 "sample_recipients": sample_recipients,
                 "test_recipient_email": self.request.user.email,

@@ -11,7 +11,7 @@
     <div class="app-page-header" style="margin-bottom: 10px;">
       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
         <h1 style="font-size:20px; font-weight:700; margin:0;">案件詳細</h1>
-        <span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 9999px;">{{ deal.get_stage_display }}</span>
+        <span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 14px; font-weight: 600; padding: 3px 10px; border-radius: 9999px;">{{ deal.get_stage_display }}</span>
         {% if deal.is_archived %}
           {% include "_archive_badge.html" %}
         {% endif %}
@@ -83,7 +83,7 @@
       {# 1. 案件名行（全幅・flex・背景色付き見出し帯） #}
       <div class="qt-detail-card-header qt-detail-card-header--deal">
         <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">案件名:</span>
+          <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">案件名:</span>
           <span style="font-size:16px; font-weight:700; color:var(--app-text, #0f172a); word-break:break-word;">{{ deal.name }}</span>
           {% if can_edit %}
             {% url 'deals:deal_update' pk=deal.id as edit_url %}
@@ -104,8 +104,8 @@
 
       {# 2. 会社（全幅） #}
       <div style="display:flex; align-items:baseline; gap:8px; padding-bottom:8px; border-bottom:1px dashed var(--app-border, #f1f5f9);">
-        <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">会社:</span>
-        <span style="flex:1; word-break:break-word; font-size:13px; font-weight:600;">
+        <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">会社:</span>
+        <span style="flex:1; word-break:break-word; font-size:14px; font-weight:600;">
           {% if deal.company %}
             {% url 'companies:company_detail' pk=deal.company.id as company_url %}
             <a href="{% append_back_url company_url back %}">{{ deal.company.organization }}</a>
@@ -117,12 +117,12 @@
 
       {# 2b. 案件リスト（全幅） #}
       <div style="display:flex; align-items:center; gap:8px; padding-bottom:8px; border-bottom:1px dashed var(--app-border, #f1f5f9); flex-wrap:wrap;">
-        <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">案件リスト:</span>
+        <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">案件リスト:</span>
         <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
           {% list_badge deal.deal_list deal_list_pref_map %}
           {% if can_reassign_deal_list %}
             {% url 'deals:deal_reassign_list' pk=deal.id as reassign_list_url %}
-            <a href="{% append_back_url reassign_list_url back %}" class="app-btn app-btn--secondary app-btn--sm" style="padding:2px 8px; font-size:12px; text-decoration:none; white-space:nowrap;">案件リストを付け替え</a>
+            <a href="{% append_back_url reassign_list_url back %}" class="app-btn app-btn--secondary app-btn--sm" style="padding:2px 8px; text-decoration:none; white-space:nowrap;">案件リストを付け替え</a>
           {% endif %}
         </div>
       </div>
@@ -130,18 +130,18 @@
       {# 3. 担当者 / ステージ / 確度（3列横並び、900px以下は1列） #}
       <div class="deal-info-row-grid">
         <div style="display:flex; align-items:center; gap:8px;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">担当者:</span>
+          <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">担当者:</span>
           <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;">
-            <span style="word-break:break-word; font-size:13px; font-weight:500; color:var(--app-text, #0f172a);">
+            <span style="word-break:break-word; font-size:14px; font-weight:500; color:var(--app-text, #0f172a);">
               {{ deal.owner.display_name|default:"-" }}
             </span>
             {% if can_reassign_owner and not deal.is_archived %}
               {% url 'deals:deal_reassign_owner' pk=deal.id as reassign_owner_url %}
               <details class="owner-reassign-details" style="display:inline-flex; align-items:center; margin-left:2px;">
                 <summary style="cursor:pointer; list-style:none; outline:none; background:none; border:none; padding:0 2px; color:var(--app-muted, #64748b); display:inline-flex; align-items:center;" title="担当者を変更">
-                  <span class="toggle-arrow" style="display:inline-block; font-size:10px; transition:transform 0.2s ease;">▼</span>
+                  <span class="toggle-arrow" style="display:inline-block; font-size:12px; transition:transform 0.2s ease;">▼</span>
                 </summary>
-                <a href="{% append_back_url reassign_owner_url back %}" class="app-btn app-btn--success app-btn--sm" style="margin-left:6px; padding:2px 8px; font-size:11px; line-height:1.4; text-decoration:none; white-space:nowrap;">
+                <a href="{% append_back_url reassign_owner_url back %}" class="app-btn app-btn--success app-btn--sm" style="margin-left:6px; padding:2px 8px; line-height:1.4; text-decoration:none; white-space:nowrap;">
                   担当者を変更
                 </a>
               </details>
@@ -149,9 +149,9 @@
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">ステージ:</span>
+          <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">ステージ:</span>
           <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.get_stage_display }}</span>
+            <span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.get_stage_display }}</span>
             {% if can_change_open_stage %}
               <details class="qt-row-menu">
                 <summary class="app-icon-btn qt-row-action-btn"
@@ -180,8 +180,8 @@
           </div>
         </div>
         <div style="display:flex; align-items:baseline; gap:8px;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">確度:</span>
-          <span style="flex:1; word-break:break-word; font-size:13px; font-weight:600; color:var(--app-text, #0f172a);">
+          <span style="display:inline-block; min-width:136px; width:auto; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">確度:</span>
+          <span style="flex:1; word-break:break-word; font-size:14px; font-weight:600; color:var(--app-text, #0f172a);">
             {% if deal.probability is not None %}{{ deal.probability }}%{% else %}-{% endif %}
           </span>
         </div>
@@ -190,9 +190,9 @@
       {# 4. 金額 / 受注予定日 / 成約確定日（3列横並び、900px以下は1列） #}
       <div class="deal-info-row-grid">
         <div style="display:flex; align-items:center; gap:8px;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">金額:</span>
+          <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">金額:</span>
           <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span style="word-break:break-word; font-size:13px; font-weight:700; color:var(--app-text, #0f172a);">
+            <span style="word-break:break-word; font-size:14px; font-weight:700; color:var(--app-text, #0f172a);">
               {% if deal.amount is not None %}¥{{ deal.amount|floatformat:"0g" }}{% else %}-{% endif %}
             </span>
             {% if show_apply_quotation_amount %}
@@ -211,28 +211,28 @@
           </div>
         </div>
         <div style="display:flex; align-items:baseline; gap:8px;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">受注予定日:</span>
-          <span style="flex:1; word-break:break-word; font-size:13px; color:var(--app-text, #0f172a);">{{ deal.expected_close_date|default:"-" }}</span>
+          <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">受注予定日:</span>
+          <span style="flex:1; word-break:break-word; font-size:14px; color:var(--app-text, #0f172a);">{{ deal.expected_close_date|default:"-" }}</span>
         </div>
         <div style="display:flex; align-items:baseline; gap:8px;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">成約確定日:</span>
-          <span style="flex:1; word-break:break-word; font-size:13px; color:var(--app-text, #0f172a);">{{ deal.closed_at|default:"-" }}</span>
+          <span style="display:inline-block; min-width:136px; width:auto; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">成約確定日:</span>
+          <span style="flex:1; word-break:break-word; font-size:14px; color:var(--app-text, #0f172a);">{{ deal.closed_at|default:"-" }}</span>
         </div>
       </div>
 
       {# 5. 種別 / 案件発生源 / 発生源キャンペーン（3列横並び、900px以下は1列） #}
       <div class="deal-info-row-grid">
         <div style="display:flex; align-items:baseline; gap:8px;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">種別:</span>
-          <span style="flex:1; word-break:break-word; font-size:13px; color:var(--app-text, #0f172a);">{{ deal.get_deal_type_display|default:"-" }}</span>
+          <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">種別:</span>
+          <span style="flex:1; word-break:break-word; font-size:14px; color:var(--app-text, #0f172a);">{{ deal.get_deal_type_display|default:"-" }}</span>
         </div>
         <div style="display:flex; align-items:baseline; gap:8px;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">案件発生源:</span>
-          <span style="flex:1; word-break:break-word; font-size:13px; color:var(--app-text, #0f172a);">{{ deal.get_lead_source_display|default:"-" }}</span>
+          <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">案件発生源:</span>
+          <span style="flex:1; word-break:break-word; font-size:14px; color:var(--app-text, #0f172a);">{{ deal.get_lead_source_display|default:"-" }}</span>
         </div>
         <div style="display:flex; align-items:baseline; gap:8px;">
-          <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">発生源キャンペーン:</span>
-          <span style="flex:1; word-break:break-word; font-size:13px; color:var(--app-text, #0f172a);">
+          <span style="display:inline-block; min-width:136px; width:auto; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">発生源キャンペーン:</span>
+          <span style="flex:1; word-break:break-word; font-size:14px; color:var(--app-text, #0f172a);">
             {% if deal.source_campaign and can_view_source_campaign %}
               {% url 'mailings:campaign_detail' pk=deal.source_campaign.id as campaign_url %}
               <a href="{% append_back_url campaign_url back %}">{{ deal.source_campaign.name }}</a>
@@ -247,7 +247,7 @@
 
       {# 失注理由（存在する場合） #}
       {% if deal.lost_reason %}
-        <div class="app-alert app-alert--danger" style="margin:0; padding:8px 12px; font-size:13px; display:flex; align-items:baseline; gap:8px;">
+        <div class="app-alert app-alert--danger" style="margin:0; padding:8px 12px; font-size:14px; display:flex; align-items:baseline; gap:8px;">
           <strong style="white-space:nowrap;">失注理由:</strong>
           <span>{{ deal.lost_reason }}</span>
         </div>
@@ -255,12 +255,12 @@
 
       {# 6. 概要メモ（全幅） #}
       <div style="display:flex; align-items:flex-start; gap:8px;">
-        <span style="display:inline-block; min-width:96px; width:96px; font-size:12px; color:var(--app-muted, #64748b); white-space:nowrap;">概要メモ:</span>
+        <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">概要メモ:</span>
         <div style="flex:1; word-break:break-word; position:relative;">
-          <div id="deal-memo-text" style="font-size:13px; line-height:1.6; color:var(--app-text, #0f172a); white-space:pre-wrap; -webkit-line-clamp:3; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; word-break:break-word;">{{ deal.memo|default:"-" }}</div>
+          <div id="deal-memo-text" style="font-size:14px; line-height:1.6; color:var(--app-text, #0f172a); white-space:pre-wrap; -webkit-line-clamp:3; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; word-break:break-word;">{{ deal.memo|default:"-" }}</div>
           {% if deal.memo %}
             <div id="deal-memo-more-btn-wrapper" style="display:none; margin-top:4px;">
-              <button type="button" id="deal-memo-more-btn" class="app-btn app-btn--ghost app-btn--sm" style="padding:2px 8px; font-size:12px; color:var(--app-color-primary, #2563eb);">
+              <button type="button" id="deal-memo-more-btn" class="app-btn app-btn--ghost app-btn--sm" style="padding:2px 8px; font-size:14px; color:var(--app-color-primary, #2563eb);">
                 ... 全て表示
               </button>
             </div>
@@ -269,7 +269,7 @@
       </div>
 
       {# カード内下部: メタ情報 #}
-      <div style="display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:16px; margin-top:4px; padding-top:8px; border-top:1px solid var(--app-border, #f1f5f9); font-size:11px; color:var(--app-muted, #94a3b8);">
+      <div style="display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:16px; margin-top:4px; padding-top:8px; border-top:1px solid var(--app-border, #f1f5f9); font-size:14px; color:var(--app-muted, #94a3b8);">
         {% if deal.primary_partner %}
           <div>
             相手方主担当:
@@ -308,13 +308,13 @@
         </div>
         <div class="app-collapsible-body" style="margin-top: 6px;">
           <div class="app-table-wrapper" style="min-width: 0;">
-            <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 13px;">
+            <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 14px;">
               <thead>
                 <tr>
-                  <th style="width: 30%; font-size: 12px; color: var(--app-muted, #64748b);">会社名</th>
-                  <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">部署</th>
-                  <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">名前</th>
-                  <th style="width: 20%; font-size: 12px; color: var(--app-muted, #64748b);">権限</th>
+                  <th style="width: 30%; color: var(--app-muted, #64748b);">会社名</th>
+                  <th style="width: 25%; color: var(--app-muted, #64748b);">部署</th>
+                  <th style="width: 25%; color: var(--app-muted, #64748b);">名前</th>
+                  <th style="width: 20%; color: var(--app-muted, #64748b);">権限</th>
                 </tr>
               </thead>
               <tbody>
@@ -342,7 +342,7 @@
                       {% endif %}
                     </td>
                     <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ dp.role_display }}</span>
+                      <span class="app-badge app-badge--neutral" style="font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ dp.role_display }}</span>
                     </td>
                   </tr>
                 {% empty %}
@@ -376,13 +376,13 @@
         </div>
         <div class="app-collapsible-body" style="margin-top: 6px;">
           <div class="app-table-wrapper" style="min-width: 0;">
-            <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 13px;">
+            <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 14px;">
               <thead>
                 <tr>
-                  <th style="width: 30%; font-size: 12px; color: var(--app-muted, #64748b);">部署名</th>
-                  <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">名前</th>
-                  <th style="width: 25%; font-size: 12px; color: var(--app-muted, #64748b);">役割</th>
-                  <th style="width: 20%; font-size: 12px; color: var(--app-muted, #64748b);">編集可否</th>
+                  <th style="width: 30%; color: var(--app-muted, #64748b);">部署名</th>
+                  <th style="width: 25%; color: var(--app-muted, #64748b);">名前</th>
+                  <th style="width: 25%; color: var(--app-muted, #64748b);">役割</th>
+                  <th style="width: 20%; color: var(--app-muted, #64748b);">編集可否</th>
                 </tr>
               </thead>
               <tbody>
@@ -395,13 +395,13 @@
                       <strong>{{ du.user.display_name }}</strong>
                     </td>
                     <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ du.get_role_display }}</span>
+                      <span class="app-badge app-badge--neutral" style="font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ du.get_role_display }}</span>
                     </td>
                     <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
                       {% if du.can_edit %}
-                        <span class="app-badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">編集可</span>
+                        <span class="app-badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">編集可</span>
                       {% else %}
-                        <span class="app-muted" style="font-size:12px;">閲覧のみ</span>
+                        <span class="app-muted" style="font-size:14px;">閲覧のみ</span>
                       {% endif %}
                     </td>
                   </tr>
@@ -490,7 +490,7 @@
               {% if can_view_deal_cost %}
                 <th style="text-align: right;">
                   見積粗利(粗利率)
-                  <span title="受注した見積の仕入れ単価から計算（請求の実績ではありません）" aria-label="受注した見積の仕入れ単価から計算（請求の実績ではありません）" style="cursor: help; color: var(--app-muted, #64748b); font-size: 12px; margin-left: 4px;">(?)</span>
+                  <span title="受注した見積の仕入れ単価から計算（請求の実績ではありません）" aria-label="受注した見積の仕入れ単価から計算（請求の実績ではありません）" style="cursor: help; color: var(--app-muted, #64748b); font-size: 14px; margin-left: 4px;">(?)</span>
                 </th>
               {% endif %}
             </tr>
@@ -509,7 +509,7 @@
                 <td style="white-space: nowrap;">
                   <span class="app-badge" style="{{ q.status_badge_style }}">{{ q.display_status }}</span>
                   {% if q.is_archived %}
-                    <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
+                    <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 14px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
                   {% endif %}
                 </td>
                 <td style="text-align: right; white-space: nowrap;">
@@ -582,7 +582,7 @@
         </p>
       {% endif %}
       {% if has_non_jpy_won_quotations and can_edit_deal and not deal.is_archived %}
-        <p style="font-size: 12px; color: var(--app-muted, #64748b); margin: 0 0 8px;">
+        <p style="font-size: 14px; color: var(--app-muted, #64748b); margin: 0 0 8px;">
           ※ 円以外の受注見積があるため、金額反映は日本円（JPY）の受注見積のみ合計します。
         </p>
       {% endif %}
@@ -657,7 +657,7 @@
                     <td style="white-space: nowrap;">
                       <span class="app-badge" style="{{ inv.status_badge_style }}">{{ inv.display_status }}</span>
                       {% if inv.is_archived %}
-                        <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
+                        <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 14px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
                       {% endif %}
                     </td>
                     <td style="text-align: right; white-space: nowrap;">
@@ -687,7 +687,7 @@
                     </tr>
                     {% if can_view_quotations %}
                       <tr>
-                        <td colspan="4" style="font-size: 13px;">
+                        <td colspan="4" style="font-size: 14px;">
                           {% if invoice_summary.currency_totals|length > 1 %}{{ ct.currency_display }} {% endif %}受注見積との差額（税抜）
                         </td>
                         <td style="text-align: right; white-space: nowrap; {% if ct.has_difference %}font-weight: 700; color: var(--app-text, #0f172a);{% else %}color: var(--app-muted, #64748b);{% endif %}">
@@ -732,17 +732,17 @@
     </div>
     <div class="app-collapsible-body">
     <div class="app-table-wrapper">
-      <table class="app-table" style="font-size: 13px;">
+      <table class="app-table" style="font-size: 14px;">
         <thead>
           <tr>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">実施日時</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">タイトル</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">種別</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">方向</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">実施者</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">参加者</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">内容メモ</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b); white-space: nowrap;">操作</th>
+            <th style="color: var(--app-muted, #64748b); white-space: nowrap;">実施日時</th>
+            <th style="color: var(--app-muted, #64748b); white-space: nowrap;">タイトル</th>
+            <th style="color: var(--app-muted, #64748b); white-space: nowrap;">種別</th>
+            <th style="color: var(--app-muted, #64748b); white-space: nowrap;">方向</th>
+            <th style="color: var(--app-muted, #64748b); white-space: nowrap;">実施者</th>
+            <th style="color: var(--app-muted, #64748b); white-space: nowrap;">参加者</th>
+            <th style="color: var(--app-muted, #64748b); white-space: nowrap;">内容メモ</th>
+            <th style="color: var(--app-muted, #64748b); white-space: nowrap;">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -751,9 +751,9 @@
               <td style="white-space: nowrap;">{{ activity.occurred_at|date:"Y-m-d H:i" }}</td>
               <td>
                 {% url 'activities:activity_detail' pk=activity.id as act_detail_url %}
-                <a href="{% append_back_url act_detail_url back %}" style="font-size: 13px; font-weight:600; color:var(--app-text, #0f172a); text-decoration:none;">{{ activity.title|default:"（タイトルなし）" }}</a>
+                <a href="{% append_back_url act_detail_url back %}" style="font-size: 14px; font-weight:600; color:var(--app-text, #0f172a); text-decoration:none;">{{ activity.title|default:"（タイトルなし）" }}</a>
               </td>
-              <td style="white-space: nowrap;"><span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; white-space: nowrap;">{{ activity.get_activity_type_display }}</span></td>
+              <td style="white-space: nowrap;"><span class="app-badge app-badge--neutral" style="font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; white-space: nowrap;">{{ activity.get_activity_type_display }}</span></td>
               <td style="white-space: nowrap;">{{ activity.get_direction_display|default:"-" }}</td>
               <td style="white-space: nowrap;">{{ activity.user|default:"-" }}</td>
               <td>
@@ -799,14 +799,14 @@
     </div>
     <div class="app-collapsible-body">
     <div class="app-table-wrapper" style="margin-bottom:0;">
-      <table class="app-table" style="font-size: 13px;">
+      <table class="app-table" style="font-size: 14px;">
         <thead>
           <tr>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">ファイル名</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">メモ</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">アップロード者</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">日時</th>
-            <th style="font-size: 12px; color: var(--app-muted, #64748b);">操作</th>
+            <th style="color: var(--app-muted, #64748b);">ファイル名</th>
+            <th style="color: var(--app-muted, #64748b);">メモ</th>
+            <th style="color: var(--app-muted, #64748b);">アップロード者</th>
+            <th style="color: var(--app-muted, #64748b);">日時</th>
+            <th style="color: var(--app-muted, #64748b);">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -819,16 +819,16 @@
                 <div class="memo-view-mode" style="display:flex; align-items:center; gap:6px;">
                   <span class="memo-text" style="word-break:break-word;">{{ att.memo|default:"-" }}</span>
                   {% if can_edit %}
-                    <button type="button" class="app-icon-btn memo-edit-btn" title="メモを編集" aria-label="メモを編集" style="border:none; background:none; cursor:pointer; padding:2px; color:var(--app-muted, #64748b); font-size:12px; display:inline-flex; align-items:center;">
+                    <button type="button" class="app-icon-btn memo-edit-btn" title="メモを編集" aria-label="メモを編集" style="border:none; background:none; cursor:pointer; padding:2px; color:var(--app-muted, #64748b); font-size:14px; display:inline-flex; align-items:center;">
                       <i class="bi bi-pencil-fill"></i>
                     </button>
                   {% endif %}
                 </div>
                 {% if can_edit %}
                   <div class="memo-edit-mode" style="display:none; align-items:center; gap:4px;">
-                    <input type="text" class="app-input app-input--compact memo-input" value="{{ att.memo|default:'' }}" placeholder="メモを入力..." style="padding:2px 6px; font-size:12px; height:28px; width:180px; max-width:100%;">
-                    <button type="button" class="app-btn app-btn--success app-btn--xs memo-save-btn" style="padding:2px 8px; font-size:11px; height:28px; line-height:24px;">保存</button>
-                    <button type="button" class="app-btn app-btn--ghost app-btn--xs memo-cancel-btn" style="padding:2px 6px; font-size:11px; height:28px; line-height:24px;">取消</button>
+                    <input type="text" class="app-input app-input--compact memo-input" value="{{ att.memo|default:'' }}" placeholder="メモを入力..." style="padding:2px 6px; font-size:14px; height:30px; width:180px; max-width:100%;">
+                    <button type="button" class="app-btn app-btn--success app-btn--xs memo-save-btn" style="padding:2px 8px; height:30px;">保存</button>
+                    <button type="button" class="app-btn app-btn--ghost app-btn--xs memo-cancel-btn" style="padding:2px 6px; height:30px;">取消</button>
                   </div>
                 {% endif %}
               </td>
@@ -869,10 +869,10 @@
               <input type="file" name="files" id="attachment-file-input" style="display:none;" multiple required>
               <div id="dropzone-prompt">
                 <i class="bi bi-cloud-arrow-up" style="font-size:32px; color:var(--app-muted, #64748b); display:block; margin-bottom:8px;"></i>
-                <div style="font-size:13px; font-weight:600; color:var(--app-text, #0f172a); margin-bottom:4px;">
+                <div style="font-size:14px; font-weight:600; color:var(--app-text, #0f172a); margin-bottom:4px;">
                   ファイルをここにドラッグ＆ドロップ、またはクリックして選択
                 </div>
-                <div style="font-size:12px; color:var(--app-muted, #94a3b8);">
+                <div style="font-size:14px; color:var(--app-muted, #94a3b8);">
                   15MB以下・複数選択可能
                 </div>
               </div>
@@ -880,7 +880,7 @@
                 <div style="display:inline-flex; flex-direction:column; align-items:center; gap:8px; max-width:100%; padding:10px 16px; background:var(--app-card-bg, #ffffff); border:1px solid var(--app-border, #cbd5e1); border-radius:6px; box-shadow:0 1px 2px rgba(0,0,0,0.05);">
                   <div style="display:inline-flex; align-items:center; gap:8px; width:100%; justify-content:center;">
                     <i class="bi bi-file-earmark-check" style="color:var(--app-color-primary, #2563eb); font-size:18px;"></i>
-                    <span id="dropzone-summary-text" style="font-size:13px; color:var(--app-text, #0f172a);"></span>
+                    <span id="dropzone-summary-text" style="font-size:14px; color:var(--app-text, #0f172a);"></span>
                     <button type="button" id="dropzone-clear-btn" class="app-icon-btn" title="クリア" aria-label="ファイルをクリア" style="border:none; background:none; cursor:pointer; padding:2px; font-size:16px; color:var(--app-muted, #94a3b8); margin-left:4px; line-height:1;">
                       <i class="bi bi-x"></i>
                     </button>
@@ -892,7 +892,7 @@
 
             {# メモ入力欄（任意） #}
             <div class="app-form__group" style="margin-bottom:0;">
-              <label class="app-form__label" for="attachment-memo-input" style="font-size:12px; margin-bottom:4px; display:block;">メモ・備考（任意：全ファイル共通）</label>
+              <label class="app-form__label" for="attachment-memo-input" style="font-size:14px; margin-bottom:4px; display:block;">メモ・備考（任意：全ファイル共通）</label>
               <input type="text" name="memo" id="attachment-memo-input" class="app-input" placeholder="メモ・備考（任意：全ファイル共通）" style="height:36px; width:100%; box-sizing:border-box;">
             </div>
           </div>
@@ -1106,7 +1106,7 @@
 
       if (count === 1) {
         if (summaryTextEl) {
-          summaryTextEl.innerHTML = '<span style="font-weight:600; word-break:break-all;">' + escapeHtml(files[0].name) + '</span> <span style="font-size:12px; color:var(--app-muted, #64748b);">(' + formatBytes(files[0].size) + ')</span>';
+          summaryTextEl.innerHTML = '<span style="font-weight:600; word-break:break-all;">' + escapeHtml(files[0].name) + '</span> <span style="font-size:14px; color:var(--app-muted, #64748b);">(' + formatBytes(files[0].size) + ')</span>';
         }
         if (fileListEl) fileListEl.style.display = 'none';
       } else {
@@ -1117,7 +1117,7 @@
           fileListEl.style.display = 'flex';
           for (var j = 0; j < count; j++) {
             var tag = document.createElement('span');
-            tag.style.cssText = 'display:inline-flex; align-items:center; font-size:11px; padding:2px 8px; background:var(--app-bg-subtle, #f1f5f9); border:1px solid var(--app-border, #e2e8f0); border-radius:4px; color:var(--app-text, #334155); max-width:240px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
+            tag.style.cssText = 'display:inline-flex; align-items:center; font-size:14px; padding:2px 8px; background:var(--app-bg-subtle, #f1f5f9); border:1px solid var(--app-border, #e2e8f0); border-radius:4px; color:var(--app-text, #334155); max-width:240px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
             tag.textContent = files[j].name + ' (' + formatBytes(files[j].size) + ')';
             tag.title = files[j].name;
             fileListEl.appendChild(tag);

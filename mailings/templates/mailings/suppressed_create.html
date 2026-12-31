@@ -10,14 +10,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card">
-        <div class="app-message">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   <section class="app-card" style="max-width: 720px;">
     <form method="post" action="{% url 'mailings:suppressed_create' %}" style="display:flex; flex-direction:column; gap:16px;">
       {% csrf_token %}

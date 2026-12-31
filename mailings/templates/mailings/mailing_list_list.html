@@ -123,18 +123,18 @@
       </div>
       <div class="app-table-wrapper">
         {# js-mailings-page-sort：列見出しクリックの現在ページ内DOMソート（補助系統、URL不変）。 #}
-        <table class="app-table app-table--nowrap js-mailings-page-sort">
+        <table class="app-table app-doc-list-table js-mailings-page-sort">
           <thead>
             <tr>
               {% if not is_export_mode %}
-                <th class="app-table__col--action">操作</th>
+                <th class="app-table__col--action" style="width:1%;">操作</th>
               {% endif %}
               <th data-sort-col>リスト名</th>
               <th data-col-key="description" data-sort-col>説明</th>
-              <th data-col-key="member_count" data-sort-col>メンバー数</th>
-              <th data-col-key="status" data-sort-col>状態</th>
-              <th data-col-key="created_by" data-sort-col>作成者</th>
-              <th class="app-table__col--date" data-col-key="updated_at" data-sort-col>更新日時</th>
+              <th style="width:1%;" data-col-key="member_count" data-sort-col>メンバー数</th>
+              <th style="width:1%;" data-col-key="status" data-sort-col>状態</th>
+              <th style="width:1%;" data-col-key="created_by" data-sort-col>作成者</th>
+              <th class="app-table__col--date" style="width:1%;" data-col-key="updated_at" data-sort-col>更新日時</th>
             </tr>
           </thead>
           <tbody>
@@ -143,7 +143,7 @@
               {% url 'mailings:mailing_list_update' pk=ml.id as update_url %}
               <tr>
                 {% if not is_export_mode %}
-                  <td class="app-table__col--action">
+                  <td class="app-table__col--action app-doc-list-table__nowrap">
                     <div class="app-table__actions">
                       {% if select_for_campaign %}
                         {% append_back_url detail_url back as detail_back_url %}
@@ -161,7 +161,7 @@
                     </div>
                   </td>
                 {% endif %}
-                <td>
+                <td class="app-doc-list-table__wrap">
                   {% if ml.members_frozen_at %}
                     <i class="bi bi-lock-fill" style="color:#64748b; margin-right:4px;"
                        title="凍結: {{ ml.members_frozen_at|date:'Y/m/d H:i' }}"></i>
@@ -173,21 +173,21 @@
                     <a href="{{ detail_back_url }}">{{ ml.name }}</a>
                   {% endif %}
                 </td>
-                <td data-col-key="description">
+                <td class="app-doc-list-table__wrap" data-col-key="description">
                   {% if ml.description %}
-                    <span class="app-ellipsis" data-tooltip="{{ ml.description }}" style="display:inline-block; max-width:280px; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom;">{{ ml.description|truncatechars:40 }}</span>
+                    {{ ml.description }}
                   {% else %}-{% endif %}
                 </td>
-                <td data-col-key="member_count">{{ ml.member_count }}</td>
-                <td data-col-key="status">
+                <td class="app-doc-list-table__nowrap" data-col-key="member_count">{{ ml.member_count }}</td>
+                <td class="app-doc-list-table__nowrap" data-col-key="status">
                   {% if ml.is_archived %}
                     <span class="app-status-badge app-status-badge--muted">アーカイブ済み</span>
                   {% else %}
                     <span class="app-status-badge app-status-badge--success">アクティブ</span>
                   {% endif %}
                 </td>
-                <td data-col-key="created_by">{{ ml.created_by.username|default:"-" }}</td>
-                <td data-col-key="updated_at">{{ ml.updated_at|date:"Y/m/d H:i" }}</td>
+                <td class="app-doc-list-table__nowrap" data-col-key="created_by">{{ ml.created_by.username|default:"-" }}</td>
+                <td class="app-doc-list-table__nowrap" data-col-key="updated_at">{{ ml.updated_at|date:"Y/m/d H:i" }}</td>
               </tr>
             {% endfor %}
           </tbody>

@@ -24,14 +24,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    <section class="app-card">
-      {% for message in messages %}
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
-      {% endfor %}
-    </section>
-  {% endif %}
-
   <section class="app-card">
     <h2 style="margin-bottom:12px;">Person 検索</h2>
     {% include "persons/_search_form.html" with show_status_filter=False %}
