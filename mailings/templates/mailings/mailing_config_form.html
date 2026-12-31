@@ -10,14 +10,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card" style="max-width: 600px;">
-        <div class="app-message app-message--success">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   <section class="app-card app-form-wrapper" style="max-width: 600px;">
     <p class="app-muted" style="margin-bottom:12px;">
       特電法フッターで使用するシステム会社情報と DKIM 設定。シングルトン

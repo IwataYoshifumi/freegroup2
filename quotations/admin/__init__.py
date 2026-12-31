@@ -5,6 +5,7 @@ from .masters import (
     DocumentNumberSequenceAdmin,
     ItemAdmin,
     ItemCategoryAdmin,
+    QuotationListAdmin,
     TaxCategoryAdmin,
 )
 
@@ -18,5 +19,6 @@ __all__ = [
     "ItemCategoryAdmin",
     "QuotationAdmin",
     "QuotationItemAdmin",
+    "QuotationListAdmin",
     "TaxCategoryAdmin",
 ]

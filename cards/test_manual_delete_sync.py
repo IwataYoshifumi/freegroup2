@@ -23,7 +23,7 @@ def _poly(x0, y0):
     }
 
 
-@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="fg2_manual_delsync_test_"))
+@override_settings(PROTECTED_MEDIA_ROOT=tempfile.mkdtemp(prefix="fg2_manual_delsync_test_"))
 class ManualResultsDeleteSyncTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_superuser(username="del_sync", password="d")

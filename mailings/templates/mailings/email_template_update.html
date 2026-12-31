@@ -14,14 +14,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
-        <div class="app-message">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   <section id="js-template-editor-card" class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
     <p class="app-muted" style="margin-bottom:12px;">
       件名・本文はプレーンテキストで入力します（HTML タグは書きません）。本文に置ける記法は

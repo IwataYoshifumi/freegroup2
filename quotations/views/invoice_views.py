@@ -10,7 +10,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -23,6 +23,7 @@ from back_navigator.back_navigator import BackNavigator
 from companies.models import Company
 from deals.models import Deal, Stage
 from deals.permissions import can_view_deal, visible_deals_for
+from permissions.list_pref_services import get_list_pref_map, hidden_list_ids
 from persons.models import Person
 from quotations.currencies import format_currency_amount
 from quotations.forms import (
@@ -46,11 +47,12 @@ from quotations.models import (
     QuotationStatus,
 )
 from quotations.permissions import (
+    can_change_invoice_access_right,
+    can_create_invoice_from_quotation,
     can_edit_invoice,
     can_finalize_invoice,
     can_view_invoice,
     editable_document_ids_for,
-    is_document_admin,
     visible_invoices_for,
     visible_quotations_for,
 )
@@ -66,6 +68,7 @@ from quotations.services import (
     cancel_invoice,
     cancel_invoice_payment,
     set_invoice_archived,
+    compute_document_access_diff,
     create_invoice,
     create_invoice_from_quotation,
     finalize_invoice,
@@ -84,6 +87,7 @@ from quotations.services import (
     unfinalize_invoice,
     update_invoice_header,
 )
+from quotations.views.access_right_views import paginate_document_access_diff
 from quotations.views.quotation_views import _apply_validation_error_to_form
 
 logger = logging.getLogger(__name__)
@@ -96,6 +100,7 @@ def _new_invoice_wizard_state() -> dict:
         "mode": "quotation",
         "quotation_id": "",
         "copy_mode": INVOICE_COPY_MODE_ALL,
+        "quotation_list": "",
         "company_id": "",
         "person_id": "",
         "deal_id": "",
@@ -127,7 +132,12 @@ def _resolve_invoice_wizard_entities(state: dict, user):
         quotation = (
             visible_quotations_for(user)
             .filter(pk=q_id, status=QuotationStatus.WON)
-            .select_related("deal__company", "company", "person__primary_contact")
+            .select_related(
+                "deal__company",
+                "quotation_list",
+                "company",
+                "person__primary_contact",
+            )
             .first()
         )
 
@@ -142,7 +152,8 @@ def _resolve_invoice_wizard_entities(state: dict, user):
     person_id = (state.get("person_id") or "").strip()
     if person_id:
         person = (
-            Person.objects.filter(pk=person_id, status=Person.Status.ACTIVE)
+            Person.objects.visible_for(user)
+            .filter(pk=person_id, status=Person.Status.ACTIVE)
             .select_related("primary_contact__company")
             .first()
         )
@@ -151,7 +162,7 @@ def _resolve_invoice_wizard_entities(state: dict, user):
     deal_id = (state.get("deal_id") or "").strip()
     if deal_id:
         deal = (
-            get_selectable_deals_queryset(user)
+            get_selectable_deals_queryset(user, require_edit=True)
             .filter(pk=deal_id)
             .select_related("company")
             .first()
@@ -170,6 +181,7 @@ class _InvoiceObjectMixin(LoginRequiredMixin):
             Invoice.objects.select_related(
                 "deal",
                 "deal__owner",
+                "quotation_list",
                 "corrected_from",
                 "company",
                 "person__primary_contact",
@@ -186,9 +198,7 @@ class _InvoiceObjectMixin(LoginRequiredMixin):
 
 class _InvoiceWizardPermissionMixin(LoginRequiredMixin, UserPassesTestMixin):
     def test_func(self):
-        return self.request.user.has_perm("quotations.add_invoice") or is_document_admin(
-            self.request.user
-        )
+        return self.request.user.has_perm("quotations.add_invoice")
 
 
 
@@ -206,14 +216,14 @@ class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
     paginate_by = 30
 
     def test_func(self):
-        return self.request.user.has_perm("quotations.view_invoice") or is_document_admin(
-            self.request.user
-        )
+        return self.request.user.has_perm("quotations.view_invoice")
 
     def get_queryset(self):
         qs = visible_invoices_for(self.request.user).select_related(
             "deal",
+            "deal__deal_list",
             "deal__owner",
+            "quotation_list",
             "company",
             "person__primary_contact",
             "created_by",
@@ -257,6 +267,20 @@ class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
             d_to = parse_date(date_to_raw)
             if d_to is not None:
                 qs = qs.filter(issued_on__lte=d_to)
+
+        if self.request.GET.get("include_hidden") != "1":
+            hidden_ql_ids = hidden_list_ids(self.request.user, "quotation_list")
+            hidden_dl_ids = hidden_list_ids(self.request.user, "deal_list")
+            hidden_q = Q()
+            if hidden_ql_ids:
+                hidden_q |= Q(quotation_list_id__in=hidden_ql_ids)
+            if hidden_dl_ids:
+                hidden_q |= Q(
+                    quotation_list__isnull=True,
+                    deal__deal_list_id__in=hidden_dl_ids,
+                )
+            if hidden_q:
+                qs = qs.exclude(hidden_q)
 
         sort_key = (self.request.GET.get("sort") or "-issued_on").strip()
         sort_map = {
@@ -302,15 +326,14 @@ class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
                 "deal_filter",
                 "date_from",
                 "date_to",
+                "include_hidden",
                 "sort",
                 "page",
             ],
         )
         context["back"] = back
         context["active_menu"] = "quotations:invoice_list"
-        context["can_create"] = self.request.user.has_perm(
-            "quotations.add_invoice"
-        ) or is_document_admin(self.request.user)
+        context["can_create"] = self.request.user.has_perm("quotations.add_invoice")
         context["status_choices"] = list(InvoiceStatus.choices)
         filter_submitted = self.request.GET.get("filter_submitted") == "1"
         raw_statuses = self.request.GET.getlist("status")
@@ -324,6 +347,13 @@ class InvoiceListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         context["checked_statuses"] = checked_statuses
         context["selected_status_count"] = len(checked_statuses)
         context["include_archived"] = self.request.GET.get("include_archived") == "1"
+        context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
+        context["ql_pref_map"] = get_list_pref_map(
+            self.request.user, "quotation_list"
+        )
+        context["dl_pref_map"] = get_list_pref_map(
+            self.request.user, "deal_list"
+        )
         context["current_q"] = self.request.GET.get("q", "")
         context["current_deal_filter"] = self.request.GET.get("deal_filter", "")
         context["current_date_from"] = self.request.GET.get("date_from", "")
@@ -340,12 +370,15 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
 
     template_name = "quotations/invoices/invoice_wizard_step1.html"
 
-    def _build_picker_urls(self, state: dict):
+    def _build_picker_urls(self, state: dict, back: BackNavigator | None = None):
         return_url = reverse("quotations:invoice_create") + "?keep=1"
+        if back is not None:
+            return_url = back.append_url(return_url)
         q_params = {
             "next": return_url,
             "param": "quotation_id",
             "status": QuotationStatus.WON,
+            "for_invoice": "1",
         }
         if state.get("locked_from_deal") and state.get("deal_id"):
             q_params["deal_id"] = state["deal_id"]
@@ -366,7 +399,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
-            + urlencode({"next": return_url, "param": "deal_id"})
+            + urlencode({"next": return_url, "param": "deal_id", "require_edit": "1"})
         )
         return (
             search_quotation_url,
@@ -379,20 +412,22 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
         qs = (
             visible_quotations_for(user)
             .filter(status=QuotationStatus.WON)
-            .select_related("deal", "company", "person__primary_contact")
+            .select_related("deal", "deal__deal_list", "quotation_list", "company", "person__primary_contact")
             .order_by("-issued_on", "-created_at")
         )
         if deal is not None:
             qs = qs.filter(deal=deal)
-        items = list(qs[:30])
-        if selected_quotation is not None and all(
-            q.pk != selected_quotation.pk for q in items
+        items = [q for q in qs[:60] if can_create_invoice_from_quotation(user, q)][:30]
+        if (
+            selected_quotation is not None
+            and can_create_invoice_from_quotation(user, selected_quotation)
+            and all(q.pk != selected_quotation.pk for q in items)
         ):
             items.insert(0, selected_quotation)
         return items
 
     def _get_related_deals(self, user, company, person):
-        base_qs = get_selectable_deals_queryset(user)
+        base_qs = get_selectable_deals_queryset(user, require_edit=True)
         rel_q = Q()
         if company is not None:
             rel_q |= Q(company=company)
@@ -410,12 +445,13 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
         mode, quotation, company, person, deal = _resolve_invoice_wizard_entities(
             state, request.user
         )
+        back = BackNavigator(request)
         (
             search_quotation_url,
             search_company_url,
             search_person_url,
             search_deal_url,
-        ) = self._build_picker_urls(state)
+        ) = self._build_picker_urls(state, back=back)
 
         related_deals = self._get_related_deals(request.user, company, person)
         comparison_deal = (
@@ -424,7 +460,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
             else deal
         )
         deal_comparison = (
-            build_deal_invoice_comparison(comparison_deal)
+            build_deal_invoice_comparison(comparison_deal, user=request.user)
             if comparison_deal is not None
             else []
         )
@@ -447,17 +483,15 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                 "search_person_url": search_person_url,
                 "search_deal_url": search_deal_url,
                 "error_message": error_message,
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:invoice_list",
             },
         )
 
     def _redirect_step2(self, request):
-        url = reverse("quotations:invoice_create_step2")
-        bs = (request.GET.get("back_stack") or request.POST.get("back_stack") or "").strip()
-        if bs:
-            url = f"{url}?{urlencode({'back_stack': bs})}"
-        return redirect(url)
+        return redirect(
+            BackNavigator(request).append_url(reverse("quotations:invoice_create_step2"))
+        )
 
     def get(self, request):
         keep = request.GET.get("keep") == "1"
@@ -491,6 +525,11 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                                 )
                             )
                         )
+                    if not can_create_invoice_from_quotation(request.user, q_obj):
+                        err = "この見積書から請求書を作成する権限がありません。"
+                        messages.error(request, err)
+                        request.session[INVOICE_WIZARD_SESSION_KEY] = state
+                        return self._render_step1(request, state, error_message=err)
                     state["mode"] = "quotation"
                     state["quotation_id"] = str(q_obj.pk)
                     state["locked_from_quotation"] = True
@@ -506,7 +545,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                 return self._render_step1(request, state, error_message=err)
             elif deal_param:
                 deal = (
-                    get_selectable_deals_queryset(request.user)
+                    get_selectable_deals_queryset(request.user, require_edit=True)
                     .filter(pk=deal_param)
                     .select_related("company")
                     .prefetch_related(Deal.primary_partner_prefetch())
@@ -524,11 +563,16 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                         surv_person = partner.get_surviving_person()
                         if surv_person.status == Person.Status.ACTIVE:
                             state["person_id"] = str(surv_person.pk)
-                    won_list = list(
-                        visible_quotations_for(request.user)
-                        .filter(deal=deal, status=QuotationStatus.WON)
-                        .order_by("-issued_on", "-created_at")[:2]
-                    )
+                    won_list = [
+                        q
+                        for q in (
+                            visible_quotations_for(request.user)
+                            .filter(deal=deal, status=QuotationStatus.WON)
+                            .select_related("deal", "deal__deal_list", "quotation_list")
+                            .order_by("-issued_on", "-created_at")[:10]
+                        )
+                        if can_create_invoice_from_quotation(request.user, q)
+                    ]
                     if len(won_list) == 1:
                         only_q = won_list[0]
                         state["mode"] = "quotation"
@@ -591,7 +635,8 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
 
             if person_param:
                 person_obj = (
-                    Person.objects.filter(pk=person_param, status=Person.Status.ACTIVE)
+                    Person.objects.visible_for(request.user)
+                    .filter(pk=person_param, status=Person.Status.ACTIVE)
                     .select_related("primary_contact__company")
                     .first()
                 )
@@ -614,7 +659,7 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
 
             if deal_param:
                 deal_obj = (
-                    get_selectable_deals_queryset(request.user)
+                    get_selectable_deals_queryset(request.user, require_edit=True)
                     .filter(pk=deal_param)
                     .first()
                 )
@@ -652,30 +697,32 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
             d_choice = (request.POST.get("deal_choice") or "").strip()
             state["deal_id"] = "" if d_choice == "__none__" else d_choice
 
+        back = BackNavigator(request)
+        keep_url = back.append_url(reverse("quotations:invoice_create") + "?keep=1")
         if action == "clear_quotation":
             state["quotation_id"] = ""
             state["content_saved"] = False
             request.session[INVOICE_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+            return redirect(keep_url)
         if action == "clear_company":
             state["mode"] = "empty"
             state["company_id"] = ""
             if not state.get("locked_from_deal"):
                 _reset_invoice_wizard_deal_selection(state)
             request.session[INVOICE_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+            return redirect(keep_url)
         if action == "clear_person":
             state["mode"] = "empty"
             state["person_id"] = ""
             if not state.get("locked_from_deal"):
                 _reset_invoice_wizard_deal_selection(state)
             request.session[INVOICE_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+            return redirect(keep_url)
         if action == "clear_deal":
             state["mode"] = "empty"
             _reset_invoice_wizard_deal_selection(state)
             request.session[INVOICE_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:invoice_create") + "?keep=1")
+            return redirect(keep_url)
 
         mode, quotation, company, person, _deal = _resolve_invoice_wizard_entities(
             state, request.user
@@ -687,6 +734,13 @@ class InvoiceCreateWizardStep1View(_InvoiceWizardPermissionMixin, View):
                     request,
                     state,
                     error_message="作成元の受注済み見積書を選択してください（または「空の請求書を作成」を選んでください）。",
+                )
+            if not can_create_invoice_from_quotation(request.user, quotation):
+                request.session[INVOICE_WIZARD_SESSION_KEY] = state
+                return self._render_step1(
+                    request,
+                    state,
+                    error_message="この見積書から請求書を作成する権限がありません。",
                 )
             if not state.get("content_saved") and not state.get("title"):
                 state["title"] = quotation.title
@@ -713,7 +767,7 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
             if quotation is not None:
                 return {"title": quotation.title, "currency": quotation.currency}
             return {}
-        return {
+        initial = {
             "title": state.get("title", ""),
             "issued_on": parse_date(state.get("issued_on", "")) or state.get("issued_on", ""),
             "transaction_on": (
@@ -730,10 +784,32 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
             "note": state.get("note", ""),
             "memo": state.get("memo", ""),
         }
+        if "quotation_list" in state:
+            initial["quotation_list"] = state.get("quotation_list") or None
+        return initial
+
+    def _state_to_post_data(self, state: dict) -> QueryDict:
+        qd = QueryDict("", mutable=True)
+        for key in (
+            "quotation_list",
+            "title",
+            "issued_on",
+            "transaction_on",
+            "due_on",
+            "currency",
+            "note",
+            "memo",
+        ):
+            val = state.get(key)
+            if val is not None:
+                qd[key] = str(val)
+        qd.setlist("bank_accounts", [str(v) for v in state.get("bank_accounts", [])])
+        return qd
 
     def _save_post_to_state(self, state: dict, post_data) -> dict:
         state["content_saved"] = True
         for key in (
+            "quotation_list",
             "title",
             "issued_on",
             "transaction_on",
@@ -786,7 +862,7 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
             target_deal = deal
             mismatch_warning = self._get_company_mismatch_warning(company, deal)
 
-        deal_comparison = build_deal_invoice_comparison(target_deal)
+        deal_comparison = build_deal_invoice_comparison(target_deal, user=request.user)
         copy_mode = state.get("copy_mode") or INVOICE_COPY_MODE_ALL
         copy_mode_label = (
             "見出し単位でまとめる"
@@ -825,28 +901,120 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
             request.session.get(INVOICE_WIZARD_SESSION_KEY)
             or _new_invoice_wizard_state()
         )
-        mode, quotation, company, person, _deal = _resolve_invoice_wizard_entities(
+        mode, quotation, company, person, deal = _resolve_invoice_wizard_entities(
             state, request.user
         )
+        back = BackNavigator(request)
         if mode == "quotation" and quotation is None:
             messages.warning(
                 request, "先にステップ 1 で作成元（受注見積書または宛先）を選択してください。"
             )
-            return redirect(reverse("quotations:invoice_create"))
+            return redirect(back.append_url(reverse("quotations:invoice_create")))
         if mode == "empty" and company is None and person is None:
             messages.warning(
                 request, "先にステップ 1 で宛先（会社または担当者）を選択してください。"
             )
-            return redirect(reverse("quotations:invoice_create"))
+            return redirect(back.append_url(reverse("quotations:invoice_create")))
 
         fixed_currency = (
             quotation.currency if mode == "quotation" and quotation is not None else None
         )
+        target_deal = (
+            quotation.deal if mode == "quotation" and quotation is not None else deal
+        )
+        initial_inherited_ql_id = (
+            quotation.quotation_list_id
+            if (mode == "quotation" and quotation is not None)
+            else None
+        )
+        if (
+            request.GET.get("confirm") == "1"
+            and state.get("content_saved")
+            and target_deal is not None
+        ):
+            confirm_form = InvoiceWizardContentForm(
+                self._state_to_post_data(state),
+                fixed_currency=fixed_currency,
+                user=request.user,
+                deal=target_deal,
+                source_quotation=(quotation if mode == "quotation" else None),
+            )
+            if confirm_form.is_valid():
+                selected_ql = confirm_form.cleaned_data.get("quotation_list")
+                if (
+                    selected_ql is not None
+                    and selected_ql.pk != initial_inherited_ql_id
+                ):
+                    diff = compute_document_access_diff(
+                        deal=target_deal,
+                        current_quotation_list=None,
+                        target_quotation_list=selected_ql,
+                        created_by_id=request.user.pk,
+                    )
+                    step2_url = reverse("quotations:invoice_create_step2")
+                    cancel_url = (
+                        back.append_url(step2_url) if back.back_exist else step2_url
+                    )
+                    return render(
+                        request,
+                        "quotations/access_right_confirm.html",
+                        {
+                            "mode": "create",
+                            "doc_label": "請求書",
+                            "doc_title": confirm_form.cleaned_data["title"],
+                            "deal": target_deal,
+                            "form_action_url": step2_url,
+                            "submit_label": "この内容で請求書を作成する",
+                            "cancel_url": cancel_url,
+                            "cancel_label": "戻る（入力へ）",
+                            "back": back,
+                            "active_menu": "quotations:invoice_list",
+                            **paginate_document_access_diff(request, diff),
+                        },
+                    )
+
         form = InvoiceWizardContentForm(
             fixed_currency=fixed_currency,
+            user=request.user,
+            deal=target_deal,
+            source_quotation=(quotation if mode == "quotation" else None),
             initial=self._build_initial_from_state(state, quotation),
         )
         return self._render_step2(request, state, form)
+
+    def _create_from_cleaned_data(self, request, state, mode, quotation, company, person, deal, cd):
+        if mode == "quotation":
+            extra_kwargs = {}
+            if "quotation_list" in cd:
+                extra_kwargs["quotation_list"] = cd["quotation_list"]
+            return create_invoice_from_quotation(
+                quotation,
+                request.user,
+                copy_mode=state.get("copy_mode") or INVOICE_COPY_MODE_ALL,
+                title=cd["title"],
+                issued_on=cd["issued_on"],
+                transaction_on=cd["transaction_on"],
+                due_on=cd["due_on"],
+                bank_accounts=cd["bank_accounts"],
+                note=cd["note"],
+                memo=cd["memo"],
+                **extra_kwargs,
+            )
+        return create_invoice(
+            request.user,
+            title=cd["title"],
+            company=company,
+            person=person,
+            deal=deal,
+            quotation_list=cd.get("quotation_list"),
+            issued_on=cd["issued_on"],
+            transaction_on=cd["transaction_on"],
+            due_on=cd["due_on"],
+            bank_accounts=cd["bank_accounts"],
+            currency=cd["currency"],
+            note=cd["note"],
+            memo=cd["memo"],
+        )
 
     def post(self, request):
         state = dict(
@@ -856,56 +1024,80 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
         mode, quotation, company, person, deal = _resolve_invoice_wizard_entities(
             state, request.user
         )
+        back = BackNavigator(request)
         if mode == "quotation" and quotation is None:
-            return redirect(reverse("quotations:invoice_create"))
+            return redirect(back.append_url(reverse("quotations:invoice_create")))
         if mode == "empty" and company is None and person is None:
-            return redirect(reverse("quotations:invoice_create"))
-
-        state = self._save_post_to_state(state, request.POST)
-        request.session[INVOICE_WIZARD_SESSION_KEY] = state
-
-        if request.POST.get("wizard_action") == "back":
-            url = reverse("quotations:invoice_create") + "?keep=1"
-            bs = (request.GET.get("back_stack") or request.POST.get("back_stack") or "").strip()
-            if bs:
-                url = f"{url}&{urlencode({'back_stack': bs})}"
-            return redirect(url)
+            return redirect(back.append_url(reverse("quotations:invoice_create")))
 
         fixed_currency = (
             quotation.currency if mode == "quotation" and quotation is not None else None
         )
-        form = InvoiceWizardContentForm(request.POST, fixed_currency=fixed_currency)
+        target_deal = (
+            quotation.deal if mode == "quotation" and quotation is not None else deal
+        )
+        initial_inherited_ql_id = (
+            quotation.quotation_list_id
+            if (mode == "quotation" and quotation is not None)
+            else None
+        )
+        wizard_action = request.POST.get("wizard_action")
+
+        if wizard_action == "confirm_create":
+            form = InvoiceWizardContentForm(
+                self._state_to_post_data(state),
+                fixed_currency=fixed_currency,
+                user=request.user,
+                deal=target_deal,
+                source_quotation=(quotation if mode == "quotation" else None),
+            )
+            if form.is_valid():
+                try:
+                    invoice = self._create_from_cleaned_data(
+                        request, state, mode, quotation, company, person, deal, form.cleaned_data
+                    )
+                    request.session.pop(INVOICE_WIZARD_SESSION_KEY, None)
+                    messages.success(
+                        request, f"請求書「{invoice.number}」を作成しました。"
+                    )
+                    return _redirect_to_invoice_detail(request, invoice.pk)
+                except ValidationError as exc:
+                    _apply_validation_error_to_form(form, exc)
+                except PermissionDenied as exc:
+                    form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+            return self._render_step2(request, state, form)
+
+        state = self._save_post_to_state(state, request.POST)
+        request.session[INVOICE_WIZARD_SESSION_KEY] = state
+
+        if wizard_action == "back":
+            return redirect(
+                back.append_url(reverse("quotations:invoice_create") + "?keep=1")
+            )
+
+        form = InvoiceWizardContentForm(
+            request.POST,
+            fixed_currency=fixed_currency,
+            user=request.user,
+            deal=target_deal,
+            source_quotation=(quotation if mode == "quotation" else None),
+        )
         if form.is_valid():
             cd = form.cleaned_data
+            selected_ql = cd.get("quotation_list")
+            if (
+                target_deal is not None
+                and selected_ql is not None
+                and selected_ql.pk != initial_inherited_ql_id
+            ):
+                confirm_url = reverse("quotations:invoice_create_step2") + "?confirm=1"
+                return redirect(
+                    back.append_url(confirm_url) if back.back_exist else confirm_url
+                )
             try:
-                if mode == "quotation":
-                    invoice = create_invoice_from_quotation(
-                        quotation,
-                        request.user,
-                        copy_mode=state.get("copy_mode") or INVOICE_COPY_MODE_ALL,
-                        title=cd["title"],
-                        issued_on=cd["issued_on"],
-                        transaction_on=cd["transaction_on"],
-                        due_on=cd["due_on"],
-                        bank_accounts=cd["bank_accounts"],
-                        note=cd["note"],
-                        memo=cd["memo"],
-                    )
-                else:
-                    invoice = create_invoice(
-                        request.user,
-                        title=cd["title"],
-                        company=company,
-                        person=person,
-                        deal=deal,
-                        issued_on=cd["issued_on"],
-                        transaction_on=cd["transaction_on"],
-                        due_on=cd["due_on"],
-                        bank_accounts=cd["bank_accounts"],
-                        currency=cd["currency"],
-                        note=cd["note"],
-                        memo=cd["memo"],
-                    )
+                invoice = self._create_from_cleaned_data(
+                    request, state, mode, quotation, company, person, deal, cd
+                )
                 request.session.pop(INVOICE_WIZARD_SESSION_KEY, None)
                 messages.success(
                     request, f"請求書「{invoice.number}」を作成しました。"
@@ -1054,6 +1246,7 @@ class InvoiceDetailView(_InvoiceObjectMixin, View):
             "link_deal": can_finalize
             and invoice.deal_id is None
             and st != InvoiceStatus.CANCELLED,
+            "change_access_right": can_change_invoice_access_right(user, invoice),
         }
 
         finalize_blocker = (
@@ -1155,7 +1348,7 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
             if person_param:
                 draft["person"] = person_param
             request.session[draft_key] = draft
-            form = InvoiceHeaderForm(invoice=invoice, initial=draft)
+            form = InvoiceHeaderForm(invoice=invoice, initial=draft, user=request.user)
         elif company_param or person_param:
             request.session.pop(draft_key, None)
             initial = {
@@ -1169,10 +1362,10 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
                 "note": invoice.note,
                 "memo": invoice.memo,
             }
-            form = InvoiceHeaderForm(invoice=invoice, initial=initial)
+            form = InvoiceHeaderForm(invoice=invoice, initial=initial, user=request.user)
         else:
             request.session.pop(draft_key, None)
-            form = InvoiceHeaderForm(invoice=invoice)
+            form = InvoiceHeaderForm(invoice=invoice, user=request.user)
 
         return self._render_edit(request, invoice, form)
 
@@ -1217,7 +1410,7 @@ class InvoiceUpdateView(_InvoiceObjectMixin, View):
                 )
             return redirect(edit_keep_url)
 
-        form = InvoiceHeaderForm(request.POST, invoice=invoice)
+        form = InvoiceHeaderForm(request.POST, invoice=invoice, user=request.user)
         if form.is_valid():
             cd = form.cleaned_data
             try:
@@ -1599,20 +1792,22 @@ class InvoiceReassignDealView(_InvoiceObjectMixin, View):
     def _render_reassign(
         self, request, invoice: Invoice, form: InvoiceReassignDealForm
     ):
+        back = BackNavigator(request)
         deal_id = form["new_deal"].value()
         selected_deal = (
             Deal.objects.select_related("company").filter(pk=deal_id).first()
             if deal_id
             else None
         )
+        clear_deal_url = back.append_url(
+            reverse("quotations:invoice_reassign_deal", kwargs={"pk": invoice.pk})
+        )
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
             + urlencode(
                 {
-                    "next": reverse(
-                        "quotations:invoice_reassign_deal", kwargs={"pk": invoice.pk}
-                    ),
+                    "next": clear_deal_url,
                     "param": "deal_id",
                     "require_edit": "1",
                     "exclude": str(invoice.deal_id or ""),
@@ -1626,8 +1821,9 @@ class InvoiceReassignDealView(_InvoiceObjectMixin, View):
                 "invoice": invoice,
                 "form": form,
                 "selected_deal": selected_deal,
+                "clear_deal_url": clear_deal_url,
                 "search_deal_url": search_deal_url,
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:invoice_list",
             },
         )
@@ -1657,7 +1853,10 @@ class InvoiceReassignDealView(_InvoiceObjectMixin, View):
             new_deal = form.cleaned_data["new_deal"]
             try:
                 updated = reassign_invoice_deal(
-                    invoice, request.user, new_deal=new_deal
+                    invoice,
+                    request.user,
+                    new_deal=new_deal,
+                    quotation_list=form.cleaned_data.get("quotation_list"),
                 )
                 if new_deal is None:
                     messages.success(
@@ -1685,20 +1884,24 @@ class InvoiceLinkDealView(_InvoiceObjectMixin, View):
     template_name = "quotations/invoices/invoice_link_deal.html"
 
     def _render_link(self, request, invoice: Invoice, form: InvoiceLinkDealForm):
+        back = BackNavigator(request)
         deal_id = form["deal"].value()
         selected_deal = (
             Deal.objects.select_related("company").filter(pk=deal_id).first()
             if deal_id
             else None
         )
+        link_next_url = reverse(
+            "quotations:invoice_link_deal", kwargs={"pk": invoice.pk}
+        )
+        if back.back_exist:
+            link_next_url = back.append_url(link_next_url)
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
             + urlencode(
                 {
-                    "next": reverse(
-                        "quotations:invoice_link_deal", kwargs={"pk": invoice.pk}
-                    ),
+                    "next": link_next_url,
                     "param": "deal_id",
                     "require_edit": "1",
                 }
@@ -1715,7 +1918,7 @@ class InvoiceLinkDealView(_InvoiceObjectMixin, View):
                     selected_deal and selected_deal.stage in (Stage.WON, Stage.LOST)
                 ),
                 "search_deal_url": search_deal_url,
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:invoice_list",
             },
         )
@@ -1742,7 +1945,12 @@ class InvoiceLinkDealView(_InvoiceObjectMixin, View):
         if form.is_valid():
             cd = form.cleaned_data
             try:
-                result = link_invoice_to_deal(invoice, request.user, deal=cd["deal"])
+                result = link_invoice_to_deal(
+                    invoice,
+                    request.user,
+                    deal=cd["deal"],
+                    keep_quotation_list=(cd["access_mode"] == "keep_list"),
+                )
                 messages.success(
                     request,
                     f"請求書「{result.invoice.number}」に案件「{result.invoice.deal.name}」を紐づけました。",

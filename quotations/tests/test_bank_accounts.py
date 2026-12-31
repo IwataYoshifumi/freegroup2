@@ -13,6 +13,7 @@ from django.urls import reverse
 from accounts.models import Role
 from actionlogs.models import ActionLog
 from companies.models import Company
+from permissions.test_helpers import get_or_create_test_quotation_list
 from quotations.models import (
     BankAccount,
     BankAccountType,
@@ -267,6 +268,7 @@ class BankAccountManagementTests(TestCase):
             self.doc_admin,
             title="口座無効化テスト請求",
             company=self.company,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.doc_admin),
             bank_accounts=[acc],
             due_on=date(2027, 1, 31),
         )

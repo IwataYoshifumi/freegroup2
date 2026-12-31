@@ -3,10 +3,12 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from deals.models import PersonRole, UserRole
+from permissions.models import BaseAccessScopedList, BaseAccessScopedListPreference
 
 
 class ActivityType(models.TextChoices):
@@ -35,23 +37,37 @@ class Activity(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     deal = models.ForeignKey(
         "deals.Deal",
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name="activities",
     )
     campaign = models.ForeignKey(
         "mailings.Campaign",
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name="activities",
+    )
+    activity_list = models.ForeignKey(
+        "activities.ActivityList",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="activities",
+        verbose_name="活動リスト",
     )
     activity_type = models.CharField(max_length=30, choices=ActivityType.choices)
     direction = models.CharField(
         max_length=10, choices=Direction.choices, blank=True, default=""
     )
     occurred_at = models.DateTimeField()
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_activities",
+        verbose_name="担当者",
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -91,16 +107,57 @@ class Activity(models.Model):
                 ),
                 name="activity_at_most_one_target",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(deal__isnull=False)
+                    | models.Q(campaign__isnull=False)
+                    | models.Q(activity_list__isnull=False)
+                ),
+                name="activity_require_target_or_activity_list",
+            ),
         ]
         permissions = [
             ("view_all_activities", "Can view all activities"),
             ("edit_all_activities", "Can edit all activities"),
         ]
 
+    @property
+    def effective_access_list(self):
+        """この活動の実効 AccessList を返す（§4.13.2）。"""
+        if self.activity_list_id is not None:
+            return self.activity_list.access_list
+        if self.deal_id is not None and self.deal.deal_list_id is not None:
+            return self.deal.deal_list.access_list
+        if self.campaign_id is not None and self.campaign.campaign_list_id is not None:
+            return self.campaign.campaign_list.access_list
+        return None
+
+    @property
+    def access_right_display(self) -> str:
+        """詳細表示用のアクセス権表記を返す。"""
+        if self.activity_list_id is not None:
+            return self.activity_list.name
+        if self.deal_id is not None:
+            return "案件に連動"
+        if self.campaign_id is not None:
+            return "キャンペーンに連動"
+        return "-"
+
     def clean(self):
         super().clean()
+        errors = {}
         if self.occurred_at and self.occurred_at > timezone.now():
-            raise ValidationError({"occurred_at": "実施日時に未来の日時は指定できません。"})
+            errors["occurred_at"] = "実施日時に未来の日時は指定できません。"
+        if self.deal_id is not None and self.campaign_id is not None:
+            errors["campaign"] = "案件とキャンペーンは同時に設定できません。"
+        if (
+            self.deal_id is None
+            and self.campaign_id is None
+            and self.activity_list_id is None
+        ):
+            errors["activity_list"] = "案件もキャンペーンも指定しない場合は活動リストを選択してください。"
+        if errors:
+            raise ValidationError(errors)
 
     @property
     def grouped_activity_persons(self):
@@ -214,3 +271,71 @@ class ActivityUser(models.Model):
 
     def __str__(self):
         return f"{self.activity} - {self.user} ({self.get_role_display()})"
+
+
+class ActivityList(BaseAccessScopedList):
+    """活動リスト（ACL設計方針 v1.29 §4.13.2 / §4.10 / 別表F）。"""
+
+    class EditScope(models.TextChoices):
+        CREATOR_ONLY = "creator_only", "作成者のみ"
+        CREATOR_AND_PARTICIPANTS = "creator_and_participants", "作成者・同席者"
+        ALL_EDITORS = "all_editors", "編集者全員"
+
+    access_list = models.ForeignKey(
+        "permissions.AccessList",
+        on_delete=models.PROTECT,
+        related_name="activity_lists",
+        verbose_name="アクセスリスト",
+    )
+    edit_scope = models.CharField(
+        "編集範囲",
+        max_length=32,
+        choices=EditScope.choices,
+        default=EditScope.CREATOR_AND_PARTICIPANTS,
+    )
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "活動リスト"
+        verbose_name_plural = "活動リスト"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=Q(is_default=True),
+                name="activities_activitylist_single_default",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_default=False) | Q(is_disabled=False),
+                name="activities_activitylist_default_not_disabled",
+            ),
+        ]
+
+
+class ActivityListPreference(BaseAccessScopedListPreference):
+    """ユーザー別の活動リスト表示設定（ACL設計方針 v1.29 §4.11.2 / §4.13.4 / 別表H）。"""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="activity_list_prefs",
+        verbose_name="ユーザー",
+    )
+    activity_list = models.ForeignKey(
+        ActivityList,
+        on_delete=models.CASCADE,
+        related_name="user_prefs",
+        verbose_name="活動リスト",
+    )
+
+    class Meta:
+        verbose_name = "活動リスト表示設定"
+        verbose_name_plural = "活動リスト表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "activity_list"],
+                name="activities_activitylistpref_unique_user_list",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.activity_list}"

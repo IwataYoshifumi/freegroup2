@@ -1,7 +1,7 @@
 """ログインセキュリティ設定の Django システムチェック（仕様書 v1.3.1 §5.7）。"""
 
 from django.conf import settings
-from django.core.checks import Tags, Warning, register
+from django.core.checks import Error, Tags, Warning, register
 
 
 @register(Tags.security)
@@ -31,6 +31,21 @@ def check_client_ip_source(app_configs, **kwargs):
                     "1人の失敗で全員が IP 遮断されます。CLIENT_IP_SOURCE='x_real_ip' を設定してください。"
                 ),
                 id="accounts.W001",
+            )
+        ]
+    return []
+
+
+@register(Tags.security)
+def check_ldap_department_source(app_configs, **kwargs):
+    """LDAP_DEPARTMENT_SOURCE に許可されていない値が設定されていないか検証する。"""
+    source = getattr(settings, "LDAP_DEPARTMENT_SOURCE", "attribute")
+    if source not in ("attribute", "ou"):
+        return [
+            Error(
+                f"LDAP_DEPARTMENT_SOURCE に不正な値 {source!r} が設定されています。",
+                hint="'attribute' または 'ou' を設定してください。",
+                id="accounts.E001",
             )
         ]
     return []

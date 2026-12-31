@@ -9,6 +9,10 @@ from django.utils import timezone
 
 from quotations.currencies import CURRENCIES, format_currency_amount
 from quotations.models.choices import OrderChannel, QuotationStatus, RoundingMethod
+from quotations.models.quotation_list import (
+    get_document_access_right_display,
+    get_document_effective_access_list,
+)
 
 
 class Quotation(models.Model):
@@ -22,6 +26,14 @@ class Quotation(models.Model):
         blank=True,
         related_name="quotations",
         verbose_name="案件",
+    )
+    quotation_list = models.ForeignKey(
+        "quotations.QuotationList",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="quotations",
+        verbose_name="見積リスト",
     )
     number = models.CharField("見積番号", max_length=30)
     branch_no = models.PositiveIntegerField("枝番", default=1)
@@ -133,6 +145,12 @@ class Quotation(models.Model):
         default="",
     )
     order_ip = models.GenericIPAddressField("発注元IPアドレス", null=True, blank=True)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_quotations",
+        verbose_name="担当者",
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -169,6 +187,10 @@ class Quotation(models.Model):
             models.CheckConstraint(
                 condition=models.Q(company__isnull=False) | models.Q(person__isnull=False),
                 name="quotation_require_company_or_person",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(deal__isnull=False) | models.Q(quotation_list__isnull=False),
+                name="quotation_require_deal_or_quotation_list",
             ),
         ]
         permissions = [
@@ -273,9 +295,21 @@ class Quotation(models.Model):
 
         return calculate_quotation_cost_summary(self)
 
+    @property
+    def effective_access_list(self):
+        """この見積書の実効 AccessList を返す（§4.12.3）。"""
+        return get_document_effective_access_list(self)
+
+    @property
+    def access_right_display(self) -> str:
+        """詳細表示用のアクセス権表記（見積リスト名、または「案件に連動」）を返す。"""
+        return get_document_access_right_display(self)
+
     def clean(self):
         super().clean()
         errors = {}
+        if self.deal_id is None and self.quotation_list_id is None:
+            errors["quotation_list"] = "案件がない場合は見積リストを指定してください。"
         if self.company_id is None and self.person_id is None:
             errors["company"] = "会社または相手先担当者のどちらかを指定してください。"
         currency = (self.currency or "").strip().upper()

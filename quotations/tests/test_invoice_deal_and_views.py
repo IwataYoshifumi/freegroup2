@@ -44,6 +44,13 @@ from quotations.services import (
     reassign_invoice_deal,
     register_internal_quotation_order,
 )
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_restricted_quotation_list,
+    create_test_deal,
+    create_test_person,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
@@ -72,30 +79,31 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         cls.viewer_u.groups.add(*cls.viewer_role.default_groups.all())
 
         cls.doc_admin = User.objects.create_user(
-            username="inv_view_doc_admin", password="pw"
+            username="inv_view_doc_admin", password="pw", role=cls.viewer_role
         )
         cls.doc_admin.groups.add(Group.objects.get(name="document_admin"))
 
         cls.company = Company.objects.create(organization="請求画面テスト株式会社")
-        cls.deal_a = Deal.objects.create(
+        cls.deal_a = create_test_deal(
             name="請求画面案件A",
             company=cls.company,
             owner=cls.sales_a,
             stage=Stage.WON,
         )
-        cls.deal_b = Deal.objects.create(
+        cls.deal_b = create_test_deal(
             name="請求画面案件B",
             company=cls.company,
             owner=cls.sales_a,
             stage=Stage.QUOTATION,
         )
-        cls.deal_other = Deal.objects.create(
+        cls.deal_other = create_test_deal(
             name="他者案件",
             company=cls.company,
             owner=cls.sales_b,
             stage=Stage.WON,
+            deal_list=create_restricted_deal_list(cls.sales_b),
         )
-        cls.deal_archived = Deal.objects.create(
+        cls.deal_archived = create_test_deal(
             name="アーカイブ案件",
             company=cls.company,
             owner=cls.sales_a,
@@ -144,21 +152,22 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             self.sales_a,
             title="案件なし請求書",
             company=self.company,
+            quotation_list=create_restricted_quotation_list(self.sales_a),
             due_on=date(2027, 1, 31),
         )
         self.assertTrue(can_view_invoice(self.sales_a, inv_no_deal))
         self.assertTrue(can_edit_invoice(self.sales_a, inv_no_deal))
         self.assertTrue(can_finalize_invoice(self.sales_a, inv_no_deal))
-        self.assertTrue(can_view_invoice(self.doc_admin, inv_no_deal))
-        self.assertTrue(can_edit_invoice(self.doc_admin, inv_no_deal))
-        self.assertTrue(can_finalize_invoice(self.doc_admin, inv_no_deal))
+        self.assertFalse(can_view_invoice(self.doc_admin, inv_no_deal))
+        self.assertFalse(can_edit_invoice(self.doc_admin, inv_no_deal))
+        self.assertFalse(can_finalize_invoice(self.doc_admin, inv_no_deal))
 
         # 他者（sales_b）や閲覧専用は案件なし請求を見られない
         self.assertFalse(can_view_invoice(self.sales_b, inv_no_deal))
         self.assertFalse(can_edit_invoice(self.sales_b, inv_no_deal))
         self.assertFalse(can_view_invoice(self.viewer_u, inv_no_deal))
 
-        # 案件あり請求：案件オーナー閲覧可、権限なしの他社・閲覧者は不可、帳票管理者は案件を見られなくても可
+        # 案件あり請求：案件オーナー閲覧可、権限なしの他社・閲覧者・ACLなし帳票管理者は不可
         inv_deal = create_invoice(
             self.sales_a,
             title="案件あり請求書",
@@ -169,9 +178,9 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         self.assertTrue(can_view_invoice(self.sales_a, inv_deal))
         self.assertTrue(can_finalize_invoice(self.sales_a, inv_deal))
         self.assertFalse(can_finalize_invoice(self.viewer_u, inv_deal))
-        self.assertTrue(can_view_invoice(self.doc_admin, inv_deal))
-        self.assertTrue(can_finalize_invoice(self.doc_admin, inv_deal))
-        self.assertIn(inv_deal, visible_invoices_for(self.doc_admin))
+        self.assertFalse(can_view_invoice(self.doc_admin, inv_deal))
+        self.assertFalse(can_finalize_invoice(self.doc_admin, inv_deal))
+        self.assertNotIn(inv_deal, visible_invoices_for(self.doc_admin))
         self.assertNotIn(inv_no_deal, visible_invoices_for(self.sales_b))
 
     def test_reassign_and_link_invoice_deal_rules(self):
@@ -193,7 +202,12 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             reassign_invoice_deal(inv, self.sales_a, new_deal=self.deal_archived)
 
         # 案件なしにする
-        inv = reassign_invoice_deal(inv, self.sales_a, new_deal=None)
+        inv = reassign_invoice_deal(
+            inv,
+            self.sales_a,
+            new_deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
+        )
         self.assertIsNone(inv.deal)
 
         # 確定後でも紐づけ可（受注・失注済み案件なら警告フラグ）
@@ -414,6 +428,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             self.sales_a,
             title="権限制御テスト",
             company=self.company,
+            quotation_list=create_restricted_quotation_list(self.sales_a),
             due_on=date(2027, 1, 31),
         )
         # 閲覧者に案件を見られるようにする代わりに請求の編集権限なし確認（sales_bに閲覧権限だけ、またはviewerを追加）
@@ -458,10 +473,20 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
             403,
         )
 
-    def test_document_admin_can_create_invoice_from_won_quotation_without_deal_view(self):
-        """案件を見られない帳票管理者でも受注見積の詳細から請求書を作成でき、案件リンクが出ないこと。"""
+    def test_document_admin_cannot_bypass_and_list_editor_without_deal_view_can_create_invoice(self):
+        """4-2：ACLなし帳票管理者は請求書を作成不可。見積リスト編集者は案件を見られなくても作成可・案件リンクなし。"""
         won_q = self._make_won_quotation(deal=self.deal_a)
         self.client.force_login(self.doc_admin)
+        self.assertEqual(
+            self.client.get(
+                reverse("quotations:quotation_detail", kwargs={"pk": won_q.pk})
+            ).status_code,
+            403,
+        )
+
+        # 案件あり＋doc_admin 編集可の見積リストにした場合は作成でき、案件リンクが出ない
+        won_q.quotation_list = create_restricted_quotation_list(self.doc_admin)
+        won_q.save(update_fields=["quotation_list"])
 
         resp_qd = self.client.get(
             reverse("quotations:quotation_detail", kwargs={"pk": won_q.pk})
@@ -483,6 +508,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         resp_create = self.client.post(
             reverse("quotations:invoice_create_step2"),
             {
+                "quotation_list": str(won_q.quotation_list_id),
                 "title": "経理作成請求",
                 "issued_on": "2026-12-13",
                 "transaction_on": "2026-12-10",
@@ -626,7 +652,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         """請求書詳細の基本情報が3列×2行＋詳細折りたたみで表示され、振込先口座未設定が赤字表示になること。"""
         self.client.force_login(self.sales_a)
 
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         Contact.objects.create(
             person=person,
             company=self.company,
@@ -662,6 +688,7 @@ class InvoiceDealPermissionsAndViewsTests(TestCase):
         inv_with_bank = create_invoice(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=self.company,
             bank_accounts=[self.bank],
             title="口座あり請求",

@@ -3,9 +3,34 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models, transaction
+from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 from config.constants import DuplicateMergeReason
+from permissions.models import BaseAccessScopedList, BaseAccessScopedListPreference
+
+
+class PersonQuerySet(models.QuerySet):
+    """人物 QuerySet（ACL 設計方針 §4.18 / §8.3.1）。"""
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("persons.view_person")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        from permissions.services import AccessListService
+
+        accessible_ids = AccessListService.accessible_person_list_ids(user)
+        return self.filter(person_list_id__in=accessible_ids)
+
+    def visible_for_acl_only(self, user):
+        """CSV 出力等向け（Person はリスト経由のみであり visible_for と同一、§4.18 / §8.3.4）。"""
+        return self.visible_for(user)
 
 
 class Person(models.Model):
@@ -15,6 +40,8 @@ class Person(models.Model):
     （二重管理の設計趣旨は §4.5.2 参照）。
     """
 
+    objects = PersonQuerySet.as_manager()
+
     class Status(models.TextChoices):
         """Person のステータス（仕様書 §4.5.1 / 別表 C.11）。"""
 
@@ -23,6 +50,12 @@ class Person(models.Model):
         ARCHIVED = "archived", _("アーカイブ")
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    person_list = models.ForeignKey(
+        "PersonList",
+        on_delete=models.PROTECT,
+        related_name="persons",
+        verbose_name="パーソンリスト",
+    )
     primary_contact = models.ForeignKey(
         "contacts.Contact",
         on_delete=models.SET_NULL,
@@ -515,3 +548,70 @@ class Person(models.Model):
         [出力] QuerySet[Person]（status='archived' のもの。active / merged は含まない）
         """
         return cls.objects.filter(status=cls.Status.ARCHIVED)
+
+
+class PersonList(BaseAccessScopedList):
+    """パーソンリスト（ACL設計方針 v1.29 §4.6 / §4.10 / 別表F）。"""
+
+    class EditScope(models.TextChoices):
+        CREATOR_ONLY = "creator_only", "作成者のみ"
+        ALL_EDITORS = "all_editors", "編集者全員"
+
+    access_list = models.ForeignKey(
+        "permissions.AccessList",
+        on_delete=models.PROTECT,
+        related_name="person_lists",
+        verbose_name="アクセスリスト",
+    )
+    edit_scope = models.CharField(
+        "編集範囲",
+        max_length=32,
+        choices=EditScope.choices,
+        default=EditScope.ALL_EDITORS,
+    )
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "パーソンリスト"
+        verbose_name_plural = "パーソンリスト"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=Q(is_default=True),
+                name="persons_personlist_single_default",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_default=False) | Q(is_disabled=False),
+                name="persons_personlist_default_not_disabled",
+            ),
+        ]
+
+
+class PersonListPreference(BaseAccessScopedListPreference):
+    """ユーザー別のパーソンリスト表示設定（ACL設計方針 v1.29 §4.11.2 / 別表H）。"""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="person_list_prefs",
+        verbose_name="ユーザー",
+    )
+    person_list = models.ForeignKey(
+        PersonList,
+        on_delete=models.CASCADE,
+        related_name="user_prefs",
+        verbose_name="パーソンリスト",
+    )
+
+    class Meta:
+        verbose_name = "パーソンリスト表示設定"
+        verbose_name_plural = "パーソンリスト表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "person_list"],
+                name="persons_personlistpref_unique_user_list",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.person_list}"

@@ -14,8 +14,46 @@ from deals.models import Deal, Stage
 from deals.permissions import can_edit_deal, visible_deals_for
 from persons.models import Person
 from quotations.currencies import get_enabled_currency_choices
-from quotations.models import CompanyProfile, OrderChannel, Quotation
-from quotations.permissions import is_document_admin
+from quotations.models import CompanyProfile, OrderChannel, Quotation, QuotationList
+from quotations.permissions import (
+    _can_edit_via_quotation_list,
+    editable_quotation_list_ids,
+)
+
+
+def configure_quotation_list_field(
+    form: forms.Form,
+    *,
+    user,
+    show_field: bool,
+    required: bool,
+    initial_list: QuotationList | None = None,
+    empty_label: str = "--- 選択してください ---",
+    exclude_list_id=None,
+) -> None:
+    """フォーム上の quotation_list 欄を有効・編集可能な見積リストに絞り込み、表示/必須設定を行う（§4.12.4）。"""
+    form.show_quotation_list_field = show_field
+    form.has_editable_quotation_lists = True
+    if not show_field:
+        form.fields.pop("quotation_list", None)
+        return
+
+    qs = QuotationList.objects.filter(
+        pk__in=editable_quotation_list_ids(user),
+        is_disabled=False,
+    )
+    if exclude_list_id is not None:
+        qs = qs.exclude(pk=exclude_list_id)
+    qs = qs.order_by("name")
+    field = form.fields["quotation_list"]
+    field.queryset = qs
+    field.empty_label = empty_label
+    field.required = required
+    field.error_messages["required"] = "見積リストを選択してください。"
+    form.has_editable_quotation_lists = qs.exists()
+    if not form.is_bound and initial_list is not None:
+        if qs.filter(pk=initial_list.pk).exists():
+            form.initial.setdefault("quotation_list", initial_list.pk)
 
 
 def get_selectable_deals_queryset(
@@ -24,15 +62,11 @@ def get_selectable_deals_queryset(
     require_edit: bool = False,
     exclude_deal_id=None,
 ):
-    """見積作成・コピー・案件変更で選択可能な案件の QuerySet を返す（§6.3 / §6.7 / §13.1）。
-
-    帳票管理者はアーカイブ済み以外の全案件、一般利用者は visible_deals_for() の範囲から選ぶ。
-    """
-    qs = Deal.objects.all() if is_document_admin(user) else visible_deals_for(user)
-    qs = qs.filter(is_archived=False).select_related("company")
+    """見積作成・コピー・案件変更で選択可能な案件の QuerySet を返す（§6.3 / §6.7 / §8.5）。"""
+    qs = visible_deals_for(user).filter(is_archived=False).select_related("company")
     if exclude_deal_id is not None:
         qs = qs.exclude(pk=exclude_deal_id)
-    if require_edit and not is_document_admin(user):
+    if require_edit:
         editable_ids = [d.pk for d in qs if can_edit_deal(user, d)]
         qs = Deal.objects.filter(pk__in=editable_ids).select_related("company")
     return qs.order_by("-created_at", "name")
@@ -49,8 +83,14 @@ class _DealWithStageLabelField(forms.ModelChoiceField):
 
 
 class QuotationWizardContentForm(forms.Form):
-    """見積作成ウィザード ステップ 3「内容と確認」フォーム（§6.3 / Step 3a-2）。"""
+    """見積作成ウィザード ステップ 3「内容と確認」フォーム（§6.3 / §4.12.4 / Step 3a-2）。"""
 
+    quotation_list = forms.ModelChoiceField(
+        label="見積リスト",
+        queryset=QuotationList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
     title = forms.CharField(
         label="件名",
         max_length=255,
@@ -93,8 +133,21 @@ class QuotationWizardContentForm(forms.Form):
         widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, deal=None, **kwargs):
         super().__init__(*args, **kwargs)
+        has_deal = deal is not None
+        configure_quotation_list_field(
+            self,
+            user=user,
+            show_field=True,
+            required=(not has_deal),
+            empty_label=(
+                "案件と同じアクセス権（案件に連動）"
+                if has_deal
+                else "--- 選択してください ---"
+            ),
+            initial_list=None,
+        )
         self.fields["currency"].choices = get_enabled_currency_choices()
         if not self.is_bound:
             profile = CompanyProfile.load()
@@ -169,7 +222,7 @@ class QuotationHeaderForm(forms.Form):
         widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
     )
 
-    def __init__(self, *args, quotation: Quotation, **kwargs):
+    def __init__(self, *args, quotation: Quotation, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.quotation = quotation
 
@@ -180,7 +233,14 @@ class QuotationHeaderForm(forms.Form):
             "organization"
         )
 
-        person_q = Q(status=Person.Status.ACTIVE)
+        visible_person_qs = (
+            Person.objects.visible_for(user)
+            if user is not None
+            else Person.objects.all()
+        )
+        person_q = Q(
+            pk__in=visible_person_qs.filter(status=Person.Status.ACTIVE).values("pk")
+        )
         if quotation.person_id and quotation.person.status != Person.Status.MERGED:
             person_q |= Q(pk=quotation.person_id)
         self.fields["person"].queryset = Person.objects.filter(person_q).select_related(
@@ -247,7 +307,7 @@ class QuotationLoseForm(forms.Form):
 
 
 class QuotationCopyForm(forms.Form):
-    """別の案件（または案件なし）へ同じ内容で見積書を作成するフォーム（§6.7 / 検索画面選択対応）。"""
+    """別の案件（または案件なし）へ同じ内容で見積書を作成するフォーム（§6.7 / §4.12.4 / 検索画面選択対応）。"""
 
     target_deal = forms.ModelChoiceField(
         label="作成先の案件",
@@ -255,17 +315,49 @@ class QuotationCopyForm(forms.Form):
         required=False,
         widget=forms.HiddenInput,
     )
+    quotation_list = forms.ModelChoiceField(
+        label="見積リスト",
+        queryset=QuotationList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
 
     def __init__(self, *args, user, quotation: Quotation, **kwargs):
         super().__init__(*args, **kwargs)
-        qs = get_selectable_deals_queryset(user)
+        self.user = user
+        self.quotation = quotation
+        qs = get_selectable_deals_queryset(user, require_edit=True)
         self.fields["target_deal"].queryset = qs
-        if not self.is_bound and quotation.deal_id and qs.filter(pk=quotation.deal_id).exists():
+        if (
+            not self.is_bound
+            and "target_deal" not in self.initial
+            and quotation.deal_id
+            and qs.filter(pk=quotation.deal_id).exists()
+        ):
             self.initial.setdefault("target_deal", quotation.deal_id)
+
+        if self.is_bound:
+            has_target_deal = bool((self.data.get("target_deal") or "").strip())
+        else:
+            has_target_deal = bool(self.initial.get("target_deal"))
+        configure_quotation_list_field(
+            self,
+            user=user,
+            show_field=not has_target_deal,
+            required=not has_target_deal,
+            initial_list=(quotation.quotation_list if not has_target_deal else None),
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("target_deal") is None and "quotation_list" in self.fields:
+            if cleaned.get("quotation_list") is None:
+                self.add_error("quotation_list", "見積リストを選択してください。")
+        return cleaned
 
 
 class QuotationReassignDealForm(forms.Form):
-    """下書き見積書の案件を付け替え・案件なしにするフォーム（§6.7 / 検索画面選択対応）。"""
+    """下書き見積書の案件を付け替え・案件なしにするフォーム（§6.7 / §4.12.4 / 検索画面選択対応）。"""
 
     new_deal = forms.ModelChoiceField(
         label="新しい案件（未選択で「案件なしにする」）",
@@ -273,18 +365,49 @@ class QuotationReassignDealForm(forms.Form):
         required=False,
         widget=forms.HiddenInput,
     )
+    quotation_list = forms.ModelChoiceField(
+        label="見積リスト",
+        queryset=QuotationList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
 
     def __init__(self, *args, user, quotation: Quotation, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
+        self.quotation = quotation
         self.fields["new_deal"].queryset = get_selectable_deals_queryset(
             user,
             require_edit=True,
             exclude_deal_id=quotation.deal_id,
         )
+        if self.is_bound:
+            has_new_deal = bool((self.data.get("new_deal") or "").strip())
+        else:
+            has_new_deal = bool(self.initial.get("new_deal"))
+        needs_ql = (not has_new_deal) and (quotation.quotation_list_id is None)
+        configure_quotation_list_field(
+            self,
+            user=user,
+            show_field=needs_ql,
+            required=needs_ql,
+            initial_list=None,
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        if (
+            cleaned.get("new_deal") is None
+            and self.quotation.quotation_list_id is None
+            and "quotation_list" in self.fields
+            and cleaned.get("quotation_list") is None
+        ):
+            self.add_error("quotation_list", "見積リストを選択してください。")
+        return cleaned
 
 
 class QuotationLinkDealForm(forms.Form):
-    """案件なしの見積書に後から案件を紐づけるフォーム（§6.7 / 検索画面選択対応）。"""
+    """案件なしの見積書に後から案件を紐づけるフォーム（§6.7 / §4.12.4 / 検索画面選択対応）。"""
 
     deal = _DealWithStageLabelField(
         label="紐づけ先の案件",
@@ -292,6 +415,12 @@ class QuotationLinkDealForm(forms.Form):
         required=True,
         error_messages={"required": "紐づける案件を検索画面から選択してください。"},
         widget=forms.HiddenInput,
+    )
+    access_mode = forms.ChoiceField(
+        label="紐づけ後のアクセス権",
+        choices=(),
+        required=True,
+        widget=forms.RadioSelect,
     )
 
     def __init__(self, *args, user, quotation: Quotation, **kwargs):
@@ -302,6 +431,73 @@ class QuotationLinkDealForm(forms.Form):
             user,
             require_edit=True,
         )
+        ql_name = quotation.quotation_list.name if quotation.quotation_list_id else "-"
+        self.fields["access_mode"].choices = [
+            ("link_deal", "案件に連動する"),
+            ("keep_list", f"今の見積リストのまま（{ql_name}）"),
+        ]
+        if not self.is_bound:
+            self.initial.setdefault("access_mode", "link_deal")
+
+
+class DocumentAccessRightForm(forms.Form):
+    """既存帳票のアクセス権（案件に連動／見積リスト）を選び直すフォーム（§4.12.4）。"""
+
+    quotation_list = forms.ModelChoiceField(
+        label="新しいアクセス権",
+        queryset=QuotationList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+
+    def __init__(self, *args, user, document, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.document = document
+        has_deal = getattr(document, "deal_id", None) is not None
+        current_ql_id = getattr(document, "quotation_list_id", None)
+        can_relink = has_deal and current_ql_id is not None
+        self.can_relink = can_relink
+        configure_quotation_list_field(
+            self,
+            user=user,
+            show_field=True,
+            required=(not can_relink),
+            empty_label=(
+                "案件と同じアクセス権（案件に連動）"
+                if can_relink
+                else "--- 選択してください ---"
+            ),
+            exclude_list_id=current_ql_id,
+        )
+        self.has_target_choices = bool(can_relink or self.has_editable_quotation_lists)
+
+    def clean(self):
+        cleaned = super().clean()
+        target_ql = cleaned.get("quotation_list")
+        has_deal = getattr(self.document, "deal_id", None) is not None
+        current_ql_id = getattr(self.document, "quotation_list_id", None)
+
+        if target_ql is None:
+            if not has_deal:
+                self.add_error("quotation_list", "見積リストを選択してください。")
+            elif current_ql_id is None:
+                self.add_error("quotation_list", "別のアクセス権（見積リスト）を選択してください。")
+            return cleaned
+
+        if current_ql_id is not None and target_ql.pk == current_ql_id:
+            self.add_error("quotation_list", "現在と同じ見積リストは選択できません。")
+            return cleaned
+
+        if (
+            not getattr(self.user, "is_superuser", False)
+            and not _can_edit_via_quotation_list(self.user, target_ql, self.document.owner_id)
+        ):
+            self.add_error(
+                "quotation_list",
+                "この見積リストの編集範囲が「作成者のみ」のため、変更後にご自身が編集できなくなるリストは選択できません。",
+            )
+        return cleaned
 
 
 class QuotationSendMailForm(forms.Form):

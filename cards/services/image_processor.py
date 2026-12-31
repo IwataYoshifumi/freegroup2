@@ -126,19 +126,22 @@ def _coerce_json_value(value):
     """[性質] 純関数。EXIF 値を JSON シリアライズ可能な値に変換する。
 
     変換ルール：
-      - bytes → ASCII デコード（不能文字は \\ufffd、NUL を末尾除去）。decode 自体が
+      - bytes → ASCII デコード（不能文字は \\ufffd、NUL はすべて除去）。decode 自体が
         失敗するケースは base64 文字列にフォールバック
+      - str → NUL をすべて除去（PostgreSQL の jsonb は NUL を保存できない）
       - IFDRational (Fraction 系) → float。分母 0 のときは None
       - tuple / list → 各要素を再帰変換した list
-      - dict → 各値を再帰変換した dict（キーは str 化）
-      - int / float / str / bool / None → そのまま
-      - その他 → str(value)
+      - dict → 各値を再帰変換した dict（キーは str 化して NUL を除去）
+      - int / float / bool / None → そのまま
+      - その他 → str(value) から NUL を除去
     """
     if isinstance(value, bool):
         return value
+    if isinstance(value, str):
+        return _strip_nul(value)
     if isinstance(value, bytes):
         try:
-            return value.decode("ascii", errors="replace").rstrip("\x00")
+            return _strip_nul(value.decode("ascii", errors="replace"))
         except Exception:
             return base64.b64encode(value).decode("ascii")
     if hasattr(value, "numerator") and hasattr(value, "denominator"):
@@ -151,7 +154,12 @@ def _coerce_json_value(value):
     if isinstance(value, (list, tuple)):
         return [_coerce_json_value(v) for v in value]
     if isinstance(value, dict):
-        return {str(k): _coerce_json_value(v) for k, v in value.items()}
-    if isinstance(value, (int, float, str)) or value is None:
+        return {_strip_nul(str(k)): _coerce_json_value(v) for k, v in value.items()}
+    if isinstance(value, (int, float)) or value is None:
         return value
-    return str(value)
+    return _strip_nul(str(value))
+
+
+def _strip_nul(text):
+    """[性質] 純関数。文字列中の NUL 文字をすべて取り除く。"""
+    return text.replace("\x00", "")

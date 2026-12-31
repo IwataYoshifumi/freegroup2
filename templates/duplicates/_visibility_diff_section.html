@@ -1,0 +1,95 @@
+<section class="app-card" style="max-width:1100px; margin-top:var(--app-space-md);">
+  <div class="app-section__header">
+    <h2>公開範囲の変化（{{ source_list_name }} → {{ dest_list_name }}）</h2>
+  </div>
+  <p class="app-muted" style="margin-bottom:12px;">
+    ※ スーパーユーザー・操作者本人、およびコンタクトの作成者（created_by）特例で見え続ける人はこの一覧に含まれません。
+  </p>
+
+  <h3 style="font-size:15px; margin:12px 0 8px;">新たに見られるようになる人（{{ transfer_diff.gained_viewers|length }}名）</h3>
+  {% if transfer_diff.gained_viewers %}
+    <div class="app-table-wrapper" style="margin-bottom:16px;">
+      <table class="app-table app-table--nowrap">
+        <thead>
+          <tr>
+            <th>氏名</th>
+            <th>所属</th>
+            <th>権限レベル</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in transfer_diff.gained_viewers %}
+            <tr>
+              <td>
+                <strong>{{ row.display_name }}</strong>
+                <span class="app-muted" style="margin-left:4px;">@{{ row.username }}</span>
+              </td>
+              <td>{{ row.department_name }}</td>
+              <td>{{ row.role_label }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="app-muted" style="margin-bottom:16px;">該当するユーザーはいません。</p>
+  {% endif %}
+
+  <h3 style="font-size:15px; margin:12px 0 8px;">見られなくなる人（{{ transfer_diff.lost_viewers|length }}名）</h3>
+  {% if transfer_diff.lost_viewers %}
+    <div class="app-table-wrapper" style="margin-bottom:16px;">
+      <table class="app-table app-table--nowrap">
+        <thead>
+          <tr>
+            <th>氏名</th>
+            <th>所属</th>
+            <th>元の権限レベル</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in transfer_diff.lost_viewers %}
+            <tr>
+              <td>
+                <strong>{{ row.display_name }}</strong>
+                <span class="app-muted" style="margin-left:4px;">@{{ row.username }}</span>
+              </td>
+              <td>{{ row.department_name }}</td>
+              <td>{{ row.role_label }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="app-muted" style="margin-bottom:16px;">該当するユーザーはいません。</p>
+  {% endif %}
+
+  {% if transfer_diff.role_changes %}
+    <h3 style="font-size:15px; margin:12px 0 8px;">権限レベルが変わる人（{{ transfer_diff.role_changes|length }}名）</h3>
+    <div class="app-table-wrapper">
+      <table class="app-table app-table--nowrap">
+        <thead>
+          <tr>
+            <th>氏名</th>
+            <th>所属</th>
+            <th>権限レベル</th>
+            <th>備考</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in transfer_diff.role_changes %}
+            <tr>
+              <td>
+                <strong>{{ row.display_name }}</strong>
+                <span class="app-muted" style="margin-left:4px;">@{{ row.username }}</span>
+              </td>
+              <td>{{ row.department_name }}</td>
+              <td>{{ row.new_role_label }}</td>
+              <td>{{ row.note }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>

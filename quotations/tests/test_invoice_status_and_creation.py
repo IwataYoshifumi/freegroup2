@@ -54,6 +54,11 @@ from quotations.services import (
     unfinalize_invoice,
     update_invoice_header,
 )
+from permissions.test_helpers import (
+    create_test_deal,
+    create_test_person,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
@@ -90,7 +95,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
             organization="請求テスト株式会社",
             address="東京都千代田区丸の内1-1-1",
         )
-        cls.person_only = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person_only = create_test_person(status=Person.Status.ACTIVE)
         cls.contact_only = Contact.objects.create(
             person=cls.person_only,
             last_name="鈴木",
@@ -104,7 +109,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
         cls.person_only.primary_contact = cls.contact_only
         cls.person_only.save(update_fields=["primary_contact"])
 
-        cls.person_corp = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person_corp = create_test_person(status=Person.Status.ACTIVE)
         cls.contact_corp = Contact.objects.create(
             person=cls.person_corp,
             company=cls.company,
@@ -117,7 +122,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
         cls.person_corp.primary_contact = cls.contact_corp
         cls.person_corp.save(update_fields=["primary_contact"])
 
-        cls.deal = Deal.objects.create(
+        cls.deal = create_test_deal(
             name="請求テスト案件",
             company=cls.company,
             owner=cls.sales_user,
@@ -500,6 +505,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
             title="個人請求",
             company=None,
             person=self.person_only,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_user),
             due_on=date(2027, 1, 31),
         )
         add_invoice_item(
@@ -525,6 +531,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
             self.sales_user,
             title="口座チェック",
             company=self.company,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_user),
             bank_accounts=[],
             due_on=date(2027, 1, 31),
         )
@@ -712,7 +719,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
             create_invoice_from_quotation(q, self.sales_user, due_on=date(2027, 1, 31))
 
         # 訂正再発行で merged パーソンが付いていたら拒否
-        merged_person = Person.objects.create(
+        merged_person = create_test_person(
             status=Person.Status.MERGED, merged_into=self.person_corp
         )
         inv_arch = finalize_invoice(inv_arch, self.sales_user)
@@ -749,10 +756,12 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
         self.bank.save(update_fields=["sort_order"])
 
         # 1. 既定が6件あるとき、請求書作成では並び順の先頭5件が入る
+        ql = get_or_create_test_quotation_list(created_by=self.sales_user)
         inv_auto = create_invoice(
             self.sales_user,
             title="複数既定自動設定",
             company=self.company,
+            quotation_list=ql,
             due_on=date(2027, 1, 31),
         )
         selected_ids = list(
@@ -772,6 +781,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
             self.sales_user,
             title="既定なし作成",
             company=self.company,
+            quotation_list=ql,
             due_on=date(2027, 1, 31),
         )
         self.assertEqual(inv_empty.bank_accounts.count(), 0)
@@ -819,10 +829,12 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
         today = timezone.localdate()
 
         # 1) 支払期限が新しい請求日(today)より前の請求書 → 新しい請求日の翌月末が入る
+        ql = get_or_create_test_quotation_list(created_by=self.sales_user)
         overdue = create_invoice(
             self.sales_user,
             title="期限切れ請求書",
             company=self.company,
+            quotation_list=ql,
             issued_on=today - timedelta(days=20),
             due_on=today - timedelta(days=5),
             bank_accounts=[self.bank],
@@ -849,6 +861,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
             self.sales_user,
             title="期限内請求書",
             company=self.company,
+            quotation_list=ql,
             issued_on=today,
             due_on=future_due,
             bank_accounts=[self.bank],
@@ -873,6 +886,7 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
             self.sales_user,
             title="期限未設定請求書",
             company=self.company,
+            quotation_list=ql,
             issued_on=today,
             due_on=None,
             bank_accounts=[self.bank],

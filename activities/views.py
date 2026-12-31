@@ -22,8 +22,10 @@ from activities.permissions import (
     can_archive_activity,
     can_edit_activity,
     can_view_activity,
+    is_activity_acl_visible,
     visible_activities_for,
 )
+from attachments.permissions import can_delete_attachment
 from activities.services import (
     add_activity_person,
     add_activity_user,
@@ -210,8 +212,8 @@ class ActivityListView(LoginRequiredMixin, ListView):
                 qs = qs.filter(occurred_at__date=date_str)
             except Exception:
                 pass
-        elif mode == "daily" or (not self.request.GET and not mode):
-            # デフォルトで日報（本日分）を表示
+        elif mode == "daily":
+            # 明示的に ?mode=daily が指定された場合のみ本日分へ絞り込む
             today = timezone.localdate()
             qs = qs.filter(occurred_at__date=today)
 
@@ -241,13 +243,21 @@ class ActivityListView(LoginRequiredMixin, ListView):
 
         q = self.request.GET.get("q")
         if q:
+            from deals.permissions import visible_deals_for
+
             q = q.strip()
+            visible_deal_ids = visible_deals_for(self.request.user).values("pk")
             qs = qs.filter(
                 Q(title__icontains=q)
                 | Q(memo__icontains=q)
                 | Q(place__icontains=q)
-                | Q(deal__name__icontains=q)
-                | Q(deal__company__organization__icontains=q)
+                | (
+                    Q(deal_id__in=visible_deal_ids)
+                    & (
+                        Q(deal__name__icontains=q)
+                        | Q(deal__company__organization__icontains=q)
+                    )
+                )
                 | Q(activity_persons__person__primary_contact__last_name__icontains=q)
                 | Q(activity_persons__person__primary_contact__first_name__icontains=q)
                 | Q(activity_persons__person__primary_contact__company__organization__icontains=q)
@@ -262,12 +272,74 @@ class ActivityListView(LoginRequiredMixin, ListView):
 
         qs = _apply_activity_list_sort(qs, self.request.GET)
 
-        return qs.select_related("deal", "campaign", "user").prefetch_related(
+        if self.request.GET.get("include_hidden") != "1":
+            from permissions.services import AccessListService
+
+            hidden_act_ids = AccessListService.hidden_activity_list_ids(self.request.user)
+            hidden_deal_ids = AccessListService.hidden_deal_list_ids(self.request.user)
+            hidden_camp_ids = AccessListService.hidden_campaign_list_ids(self.request.user)
+            exclude_q = Q()
+            if hidden_act_ids:
+                exclude_q |= Q(activity_list_id__in=hidden_act_ids)
+            if hidden_deal_ids:
+                exclude_q |= Q(
+                    activity_list__isnull=True,
+                    deal__deal_list_id__in=hidden_deal_ids,
+                )
+            if hidden_camp_ids:
+                exclude_q |= Q(
+                    activity_list__isnull=True,
+                    deal__isnull=True,
+                    campaign__campaign_list_id__in=hidden_camp_ids,
+                )
+            if exclude_q:
+                qs = qs.exclude(exclude_q)
+
+        return qs.select_related(
+            "deal",
+            "deal__deal_list",
+            "campaign",
+            "campaign__campaign_list",
+            "activity_list",
+            "user",
+        ).prefetch_related(
             "activity_persons__person__primary_contact"
         )
 
     def get_context_data(self, **kwargs):
+        from activities.permissions import accessible_activity_list_ids
+        from deals.permissions import visible_deals_for
+        from mailings.services.permissions import visible_campaigns_for
+        from permissions.services import AccessListService
+
         context = super().get_context_data(**kwargs)
+        visible_deal_ids = set(
+            visible_deals_for(self.request.user).values_list("pk", flat=True)
+        )
+        visible_campaign_ids = set(
+            visible_campaigns_for(self.request.user).values_list("pk", flat=True)
+        )
+        is_su = getattr(self.request.user, "is_superuser", False)
+        visible_act_list_ids = (
+            set(accessible_activity_list_ids(self.request.user))
+            if not is_su
+            else set()
+        )
+        for act in context.get("activities", ()):
+            act.can_view_related_deal = bool(
+                act.deal_id and act.deal_id in visible_deal_ids
+            )
+            if is_su:
+                act.is_acl_visible = True
+            elif act.activity_list_id is not None:
+                act.is_acl_visible = act.activity_list_id in visible_act_list_ids
+            elif act.deal_id is not None:
+                act.is_acl_visible = act.deal_id in visible_deal_ids
+            elif act.campaign_id is not None:
+                act.is_acl_visible = act.campaign_id in visible_campaign_ids
+            else:
+                act.is_acl_visible = False
+
         back = BackNavigator(self.request)
         back.push_current(
             title="活動報告一覧",
@@ -284,12 +356,33 @@ class ActivityListView(LoginRequiredMixin, ListView):
                 "user_id",
                 "user_ids",
                 "attendee_user_ids",
+                "include_hidden",
                 "sort",
                 "per_page",
                 "page",
             ],
         )
         context["back"] = back
+        context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
+        context["activity_list_pref_map"] = AccessListService.get_activity_list_pref_map(
+            self.request.user
+        )
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
+        )
+        context["campaign_list_pref_map"] = AccessListService.get_campaign_list_pref_map(
+            self.request.user
+        )
+        context["column_storage_key"] = "activity_list_visible_columns"
+        context["column_defs"] = [
+            {"key": "direction", "label": "方向"},
+            {"key": "user", "label": "実施者"},
+            {"key": "persons", "label": "相手方参加者"},
+            {"key": "deal", "label": "関連案件"},
+            {"key": "access_list", "label": "リスト"},
+            {"key": "place", "label": "場所・URL"},
+            {"key": "memo", "label": "内容メモ"},
+        ]
         context["activity_types"] = ActivityType.choices
         context["directions"] = Direction.choices
         context["current_activity_type"] = self.request.GET.get("activity_type", "")
@@ -298,7 +391,7 @@ class ActivityListView(LoginRequiredMixin, ListView):
         context["current_date"] = self.request.GET.get("date", "")
         context["occurred_after"] = self.request.GET.get("occurred_after", "")
         context["occurred_before"] = self.request.GET.get("occurred_before", "")
-        context["current_mode"] = self.request.GET.get("mode", "daily" if not self.request.GET else "")
+        context["current_mode"] = self.request.GET.get("mode", "")
         context["current_q"] = self.request.GET.get("q", "")
 
         # ユーザー一覧および複数選択状態
@@ -348,7 +441,14 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
 
     def get_queryset(self):
         return Activity.objects.select_related(
-            "deal", "campaign", "user", "created_by"
+            "deal",
+            "deal__deal_list",
+            "campaign",
+            "campaign__campaign_list",
+            "activity_list",
+            "owner",
+            "user",
+            "created_by",
         )
 
     def get_object(self, queryset=None):
@@ -374,14 +474,69 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
             .select_related("person__primary_contact__company")
             .all()
         )
-        context["activity_persons"] = group_persons_for_display(raw_activity_persons)
+        grouped_persons = group_persons_for_display(raw_activity_persons)
+        effective_person_ids = [gp.person.effective_person.id for gp in grouped_persons]
+        visible_person_ids = (
+            set(
+                Person.objects.visible_for(self.request.user)
+                .filter(pk__in=effective_person_ids)
+                .values_list("pk", flat=True)
+            )
+            if effective_person_ids
+            else set()
+        )
+        for gp in grouped_persons:
+            gp.can_view_person = gp.person.effective_person.id in visible_person_ids
+
+        from deals.permissions import can_view_deal
+        from mailings.services.permissions import can_view_campaign
+
+        is_acl_visible = is_activity_acl_visible(self.request.user, activity)
+        can_view_related_deal = bool(
+            activity.deal_id and can_view_deal(self.request.user, activity.deal)
+        )
+        can_view_related_campaign = bool(
+            activity.campaign_id
+            and can_view_campaign(self.request.user, activity.campaign)
+        )
+
+        context["activity_persons"] = grouped_persons
+        context["is_acl_visible"] = is_acl_visible
+        context["can_view_related_deal"] = can_view_related_deal
+        context["can_view_related_campaign"] = can_view_related_campaign
         context["activity_users"] = activity.activity_users.select_related("user").all()
-        context["attachments"] = activity.attachments.select_related("uploaded_by").all()
+        attachments = list(activity.attachments.select_related("uploaded_by").all())
+        for att in attachments:
+            att.can_delete = not activity.is_archived and can_delete_attachment(
+                self.request.user, att
+            )
+        context["attachments"] = attachments
         context["can_edit"] = (
             can_edit_activity(self.request.user, activity) and not activity.is_archived
         )
+        from activities.services_access_right import (
+            can_change_activity_list,
+            can_relink_activity_to_related,
+        )
+        from permissions.services import AccessListService
+
+        context["can_change_access_right"] = can_change_activity_list(
+            self.request.user, activity
+        )
+        context["can_relink_activity"] = can_relink_activity_to_related(
+            self.request.user, activity
+        )
+        context["activity_list_pref_map"] = AccessListService.get_activity_list_pref_map(
+            self.request.user
+        )
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
+        )
+        context["campaign_list_pref_map"] = AccessListService.get_campaign_list_pref_map(
+            self.request.user
+        )
         context["can_archive"] = can_archive_activity(self.request.user, activity)
-        context["activity_person_form"] = ActivityPersonForm()
+        context["activity_person_form"] = ActivityPersonForm(user=self.request.user)
         context["activity_user_form"] = ActivityUserForm()
         from attachments.forms import AttachmentUploadForm
 
@@ -402,6 +557,50 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
     template_name = "activities/activity_form.html"
     permission_required = "activities.add_activity"
 
+    def _validate_target_access(self):
+        from deals.models import Deal
+        from deals.permissions import can_edit_deal
+        from mailings.services.permissions import can_edit_campaign
+
+        deal_id = (
+            self.request.POST.get("deal")
+            or self.request.GET.get("deal_id")
+            or self.request.GET.get("deal")
+        )
+        if deal_id:
+            try:
+                deal = Deal.objects.filter(pk=deal_id).first()
+            except Exception:
+                deal = None
+            if deal is not None and (
+                deal.is_archived or not can_edit_deal(self.request.user, deal)
+            ):
+                raise PermissionDenied("選択した案件を編集する権限がありません。")
+
+        campaign_id = (
+            self.request.POST.get("campaign")
+            or self.request.GET.get("campaign_id")
+            or self.request.GET.get("campaign")
+        )
+        if campaign_id:
+            try:
+                campaign = Campaign.objects.filter(pk=campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived
+                or not can_edit_campaign(self.request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを編集する権限がありません。")
+
+    def get(self, request, *args, **kwargs):
+        self._validate_target_access()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self._validate_target_access()
+        return super().post(request, *args, **kwargs)
+
     def _get_target_company(self):
         company_id = (
             self.request.POST.get("company_id")
@@ -420,7 +619,12 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         )
         if person_id:
             try:
-                person = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
+                person = (
+                    Person.objects.visible_for(self.request.user)
+                    .select_related("primary_contact__company")
+                    .filter(pk=person_id)
+                    .first()
+                )
                 if person and person.primary_contact and person.primary_contact.company:
                     return person.primary_contact.company
             except Exception:
@@ -457,6 +661,7 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
     def form_valid(self, form):
         form.instance.user = self.request.user
         form.instance.created_by = self.request.user
+        form.instance.owner = self.request.user
         activity = form.save()
         self.object = activity
 
@@ -496,7 +701,7 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         )
         if person_id:
             try:
-                person = Person.objects.get(pk=person_id)
+                person = Person.objects.visible_for(self.request.user).get(pk=person_id)
                 if (
                     person.status == Person.Status.ACTIVE
                     and get_activity_person_row(activity, person) is None
@@ -532,7 +737,12 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         context["person_id"] = person_id
         if person_id:
             try:
-                context["selected_person"] = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
+                context["selected_person"] = (
+                    Person.objects.visible_for(self.request.user)
+                    .select_related("primary_contact__company")
+                    .filter(pk=person_id)
+                    .first()
+                )
             except Exception:
                 pass
 
@@ -564,6 +774,36 @@ class ActivityUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView
         if not can_edit_activity(self.request.user, obj):
             raise PermissionDenied
         return obj
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        deal_id = (request.POST.get("deal") or "").strip()
+        if deal_id and str(self.object.deal_id or "") != deal_id:
+            from deals.models import Deal
+            from deals.permissions import can_edit_deal
+
+            try:
+                deal = Deal.objects.filter(pk=deal_id).first()
+            except Exception:
+                deal = None
+            if deal is not None and (
+                deal.is_archived or not can_edit_deal(request.user, deal)
+            ):
+                raise PermissionDenied("選択した案件を編集する権限がありません。")
+        campaign_id = (request.POST.get("campaign") or "").strip()
+        if campaign_id and str(self.object.campaign_id or "") != campaign_id:
+            from mailings.services.permissions import can_edit_campaign
+
+            try:
+                campaign = Campaign.objects.filter(pk=campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived
+                or not can_edit_campaign(request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを編集する権限がありません。")
+        return super().post(request, *args, **kwargs)
 
     @transaction.atomic
     def form_valid(self, form):
@@ -650,23 +890,37 @@ class ActivityUnarchiveView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return redirect(detail_url)
 
 
-class CampaignUnfollowedListView(LoginRequiredMixin, ListView):
+class CampaignUnfollowedListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
     """メールキャンペーン未フォローパーソン一覧画面（仕様書 v1.5 §3.5.2）。"""
 
     template_name = "activities/campaign_unfollowed_list.html"
     context_object_name = "persons"
     paginate_by = 50
+    permission_required = "mailings.view_campaign"
 
     def get_queryset(self):
+        from mailings.services.permissions import can_view_campaign
+
         campaign_id = self.kwargs.get("campaign_id")
         self.campaign = get_object_or_404(Campaign, pk=campaign_id)
-        return get_unfollowed_campaign_persons(self.campaign).order_by("id")
+        if not can_view_campaign(self.request.user, self.campaign):
+            raise PermissionDenied
+        return get_unfollowed_campaign_persons(
+            self.campaign, user=self.request.user
+        ).order_by("id")
 
     def get_context_data(self, **kwargs):
+        from mailings.services.permissions import can_edit_campaign
+
         context = super().get_context_data(**kwargs)
         back = BackNavigator(self.request)
         back.push_current(title="未フォローパーソン一覧", keys=["page"])
         context["campaign"] = self.campaign
+        context["can_record_activity"] = (
+            not self.campaign.is_archived
+            and self.request.user.has_perm("activities.add_activity")
+            and can_edit_campaign(self.request.user, self.campaign)
+        )
         context["back"] = back
         context["active_menu"] = "activities:activity_list"
         return context
@@ -679,7 +933,7 @@ class ActivityAddPersonView(LoginRequiredMixin, View):
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
-        form = ActivityPersonForm(request.POST, activity=activity)
+        form = ActivityPersonForm(request.POST, activity=activity, user=request.user)
         if form.is_valid():
             try:
                 rel = add_activity_person(
@@ -808,7 +1062,8 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.filter(status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -905,7 +1160,12 @@ class ActivityUserManageView(LoginRequiredMixin, View):
 
     def get(self, request, pk):
         activity = get_object_or_404(
-            Activity.objects.select_related("user"),
+            Activity.objects.select_related(
+                "user",
+                "activity_list__access_list",
+                "deal__deal_list__access_list",
+                "campaign__campaign_list__access_list",
+            ),
             pk=pk,
         )
         if not can_edit_activity(request.user, activity):
@@ -918,13 +1178,18 @@ class ActivityUserManageView(LoginRequiredMixin, View):
         if activity.user_id:
             existing_user_ids.add(activity.user_id)
 
+        from permissions.services import AccessListService
+
         User = get_user_model()
+        allowed_viewer_ids = AccessListService.activity_effective_viewer_user_ids(activity)
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
         if is_searched:
+            from permissions.migration_audit import eligible_active_user_q
+
             user_qs = (
-                User.objects.filter(is_active=True)
+                User.objects.filter(eligible_active_user_q(), pk__in=allowed_viewer_ids)
                 .exclude(id__in=existing_user_ids)
                 .select_related("person__primary_contact")
                 .order_by("username")
@@ -955,6 +1220,16 @@ class ActivityUserManageView(LoginRequiredMixin, View):
 
         is_edit_mode = request.GET.get("edit") == "1"
 
+        acl_admins = AccessListService.get_activity_effective_acl_admins(activity)
+        if activity.activity_list_id is not None:
+            effective_list_label = f"活動リスト「{activity.activity_list.name}」"
+        elif activity.deal_id is not None and activity.deal.deal_list_id is not None:
+            effective_list_label = f"案件リスト「{activity.deal.deal_list.name}」"
+        elif activity.campaign_id is not None and activity.campaign.campaign_list_id is not None:
+            effective_list_label = f"キャンペーンリスト「{activity.campaign.campaign_list.name}」"
+        else:
+            effective_list_label = ""
+
         return render(
             request,
             "activities/activity_users_manage.html",
@@ -962,6 +1237,8 @@ class ActivityUserManageView(LoginRequiredMixin, View):
                 "activity": activity,
                 "activity_users": activity_users,
                 "candidate_users": user_qs,
+                "acl_admins": acl_admins,
+                "effective_list_label": effective_list_label,
                 "current_q": q,
                 "q": q,
                 "is_searched": is_searched,
@@ -1053,7 +1330,8 @@ class ActivityMembersView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.filter(status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -1188,8 +1466,12 @@ class ActivityAttachmentManageView(LoginRequiredMixin, View):
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
 
-        attachments = activity.attachments.select_related("uploaded_by").all()
+        attachments = list(activity.attachments.select_related("uploaded_by").all())
         can_edit = can_edit_activity(request.user, activity)
+        for att in attachments:
+            att.can_delete = not activity.is_archived and can_delete_attachment(
+                request.user, att
+            )
 
         back = BackNavigator(request)
         activity_detail_url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})

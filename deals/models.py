@@ -4,8 +4,11 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+
+from permissions.models import BaseAccessScopedList, BaseAccessScopedListPreference
 
 
 class Stage(models.TextChoices):
@@ -75,8 +78,49 @@ class UserRole(models.TextChoices):
     OTHER = "other", _("その他")
 
 
+class DealQuerySet(models.QuerySet):
+    """案件 QuerySet（ACL 設計方針 §4.18 / §8.1）。"""
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("deals.view_deal")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        from permissions.services import AccessListService
+
+        accessible_ids = AccessListService.accessible_deal_list_ids(user)
+        return self.filter(
+            Q(owner=user)
+            | Q(deal_users__user=user)
+            | Q(deal_list_id__in=accessible_ids)
+        ).distinct()
+
+    def visible_for_acl_only(self, user):
+        """CSV 出力等、閲覧特例（owner / DealUser）を除いた ACL のみの可視範囲（§4.18）。"""
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("deals.view_deal")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        from permissions.services import AccessListService
+
+        accessible_ids = AccessListService.accessible_deal_list_ids(user)
+        return self.filter(deal_list_id__in=accessible_ids)
+
+
 class Deal(models.Model):
     """案件（仕様書 v1.5 第2章）。"""
+
+    objects = DealQuerySet.as_manager()
 
     Stage = Stage
     DealType = DealType
@@ -84,6 +128,12 @@ class Deal(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=255)
+    deal_list = models.ForeignKey(
+        "DealList",
+        on_delete=models.PROTECT,
+        related_name="deals",
+        verbose_name="案件リスト",
+    )
     company = models.ForeignKey(
         "companies.Company",
         on_delete=models.PROTECT,
@@ -344,3 +394,71 @@ class DealUser(models.Model):
 
     def __str__(self):
         return f"{self.deal.name} - {self.user} ({self.get_role_display()})"
+
+
+class DealList(BaseAccessScopedList):
+    """案件リスト（ACL設計方針 v1.29 §4.5 / §4.10 / 別表F）。"""
+
+    class EditScope(models.TextChoices):
+        CREATOR_ONLY = "creator_only", "作成者のみ"
+        CREATOR_AND_PARTICIPANTS = "creator_and_participants", "作成者・参加者"
+        ALL_EDITORS = "all_editors", "編集者全員"
+
+    access_list = models.ForeignKey(
+        "permissions.AccessList",
+        on_delete=models.PROTECT,
+        related_name="deal_lists",
+        verbose_name="アクセスリスト",
+    )
+    edit_scope = models.CharField(
+        "編集範囲",
+        max_length=32,
+        choices=EditScope.choices,
+        default=EditScope.ALL_EDITORS,
+    )
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "案件リスト"
+        verbose_name_plural = "案件リスト"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=Q(is_default=True),
+                name="deals_deallist_single_default",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_default=False) | Q(is_disabled=False),
+                name="deals_deallist_default_not_disabled",
+            ),
+        ]
+
+
+class DealListPreference(BaseAccessScopedListPreference):
+    """ユーザー別の案件リスト表示設定（ACL設計方針 v1.29 §4.11.2 / 別表H）。"""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="deal_list_prefs",
+        verbose_name="ユーザー",
+    )
+    deal_list = models.ForeignKey(
+        DealList,
+        on_delete=models.CASCADE,
+        related_name="user_prefs",
+        verbose_name="案件リスト",
+    )
+
+    class Meta:
+        verbose_name = "案件リスト表示設定"
+        verbose_name_plural = "案件リスト表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "deal_list"],
+                name="deals_deallistpref_unique_user_list",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.deal_list}"

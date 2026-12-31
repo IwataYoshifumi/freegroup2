@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from accounts.models import Role
 from quotations.models import Item, ItemCategory
 
 User = get_user_model()
@@ -18,9 +19,11 @@ class MasterScreenBugfixTests(TestCase):
 
     @classmethod
     def setUpTestData(cls):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         cls.user = User.objects.create_user(
             username="masters_bugfix_admin",
             password="pw",
+            role=viewer_role,
         )
         cls.user.groups.add(Group.objects.get(name="document_admin"))
 

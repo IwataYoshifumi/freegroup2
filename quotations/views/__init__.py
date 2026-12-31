@@ -1,3 +1,7 @@
+from .access_right_views import (
+    InvoiceAccessRightView,
+    QuotationAccessRightView,
+)
 from .invoice_item_views import (
     InvoiceItemAddView,
     InvoiceItemBulkMoveView,
@@ -117,6 +121,7 @@ __all__ = [
     "CompanyPickerView",
     "CompanyProfileEditView",
     "DealPickerView",
+    "InvoiceAccessRightView",
     "InvoiceArchiveToggleView",
     "InvoiceCancelPaymentView",
     "InvoiceCancelView",
@@ -165,6 +170,7 @@ __all__ = [
     "PublicQuotationOrderFormPdfView",
     "PublicQuotationOrderInputView",
     "PublicQuotationPdfView",
+    "QuotationAccessRightView",
     "QuotationArchiveToggleView",
     "QuotationCancelOrderView",
     "QuotationCancelView",

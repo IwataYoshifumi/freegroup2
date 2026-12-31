@@ -1,6 +1,9 @@
-from django.contrib import admin
+from django import forms
+from django.contrib import admin, messages
 from django.contrib.auth.admin import GroupAdmin, UserAdmin
+from django.contrib.auth.forms import UserChangeForm
 from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import render
 
@@ -42,8 +45,22 @@ admin.site.unregister(Group)
 admin.site.register(Group, CustomGroupAdmin)
 
 
+class DepartmentAdminForm(forms.ModelForm):
+    """DepartmentAdmin 用フォーム（保存前検査に操作者を渡す）。"""
+
+    class Meta:
+        model = Department
+        fields = "__all__"
+
+    def clean(self):
+        if getattr(self, "_acl_operator", None) is not None:
+            self.instance._acl_operator = self._acl_operator
+        return super().clean()
+
+
 @admin.register(Department)
 class DepartmentAdmin(admin.ModelAdmin):
+    form = DepartmentAdminForm
     list_display = ("name", "code", "parent", "auth_source", "is_active")
     list_filter = ("auth_source", "is_active")
     search_fields = ("name", "code")
@@ -52,6 +69,64 @@ class DepartmentAdmin(admin.ModelAdmin):
         if obj and obj.auth_source == "ldap":
             return _ldap_readonly_fields(Department)
         return super().get_readonly_fields(request, obj)
+
+    def get_form(self, request, obj=None, **kwargs):
+        form_cls = super().get_form(request, obj, **kwargs)
+
+        class _BoundDepartmentAdminForm(form_cls):
+            def __init__(self, *args, **inner_kwargs):
+                super().__init__(*args, **inner_kwargs)
+                self._acl_operator = request.user
+
+        return _BoundDepartmentAdminForm
+
+    def save_model(self, request, obj, form, change):
+        if change and obj.pk is not None:
+            db_row = (
+                self.model.objects.filter(pk=obj.pk)
+                .values_list("parent_id", "is_active")
+                .first()
+            )
+            if db_row is not None:
+                from permissions.services import AccessListService
+
+                db_parent_id, db_is_active = db_row
+                if db_is_active is True and not obj.is_active:
+                    AccessListService.validate_department_deactivation(
+                        obj, operator=request.user
+                    )
+                if db_parent_id != obj.parent_id:
+                    AccessListService.validate_department_parent_change(
+                        obj, obj.parent, operator=request.user
+                    )
+        super().save_model(request, obj, form, change)
+
+    def get_deleted_objects(self, objs, request):
+        deleted_objects, model_count, perms_needed, protected = super().get_deleted_objects(
+            objs, request
+        )
+        from permissions.services import AccessListService
+
+        acl_protected = list(protected)
+        for dept in objs:
+            try:
+                AccessListService.validate_department_deletion(dept)
+            except ValidationError as exc:
+                acl_protected.extend(exc.messages)
+        return deleted_objects, model_count, perms_needed, acl_protected
+
+    def delete_model(self, request, obj):
+        from permissions.services import AccessListService
+
+        AccessListService.validate_department_deletion(obj)
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        from permissions.services import AccessListService
+
+        for dept in queryset:
+            AccessListService.validate_department_deletion(dept)
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(LdapGroup)
@@ -73,8 +148,19 @@ class RoleAdmin(admin.ModelAdmin):
     search_fields = ("name", "code")
 
 
+class CustomUserChangeForm(UserChangeForm):
+    """CustomUser 管理画面の変更フォーム（ldap_uid の空文字を NULL へ正規化）。"""
+
+    def clean_ldap_uid(self):
+        val = self.cleaned_data.get("ldap_uid")
+        if val is None:
+            return None
+        return val.strip() or None
+
+
 @admin.register(CustomUser)
 class CustomUserAdmin(UserAdmin):
+    form = CustomUserChangeForm
     actions = ["retire_user_action"]
     list_display = (
         "username",
@@ -95,7 +181,7 @@ class CustomUserAdmin(UserAdmin):
     # 両側ガード・ActionLog を迂回するため禁止、仕様書 §12）。
     ROLE_FIELDSET = (
         "ロール・所属（v1.5）",
-        {"fields": ("role", "department", "auth_source")},
+        {"fields": ("role", "department", "auth_source", "ldap_uid")},
     )
 
     # 新規作成フォーム（add_fieldsets）にも role を出す。新規作成時に Role を選んで保存すると
@@ -139,6 +225,28 @@ class CustomUserAdmin(UserAdmin):
         """管理画面のユーザー別パスワード変更画面（<id>/password/）を塞ぐ（仕様書 §12 / §13-5）。"""
         raise Http404("この画面は無効化されています。")
 
+    def get_search_results(self, request, queryset, search_term):
+        from permissions.migration_audit import eligible_active_user_q
+
+        qs, use_distinct = super().get_search_results(request, queryset, search_term)
+        key = (
+            (request.GET.get("app_label") or "").lower(),
+            (request.GET.get("model_name") or "").lower(),
+            (request.GET.get("field_name") or "").lower(),
+        )
+        if key in {
+            ("deals", "deal", "owner"),
+            ("deals", "dealuser", "user"),
+            ("activities", "activity", "owner"),
+            ("activities", "activity", "user"),
+            ("activities", "activityuser", "user"),
+            ("quotations", "quotation", "owner"),
+            ("quotations", "invoice", "owner"),
+            ("cards", "originalimage", "owner"),
+        }:
+            qs = qs.filter(eligible_active_user_q())
+        return qs, use_distinct
+
     def retire_user_action(self, request, queryset):
         """選択されたユーザを退職処理する Admin アクション（インターメディエイト画面付き）。
 
@@ -157,7 +265,9 @@ class CustomUserAdmin(UserAdmin):
             self.message_user(request, f"{count}名の退職処理が完了しました")
             return None
 
-        successor_choices = CustomUser.objects.filter(is_active=True).exclude(
+        from permissions.migration_audit import eligible_active_user_q
+
+        successor_choices = CustomUser.objects.filter(eligible_active_user_q()).exclude(
             pk__in=queryset.values_list("pk", flat=True)
         )
         return render(request, "admin/accounts/retire_user_intermediate.html", {
@@ -170,14 +280,22 @@ class CustomUserAdmin(UserAdmin):
     retire_user_action.short_description = "退職処理（後継者選択あり）"
 
     def save_model(self, request, obj, form, change):
-        """Role が変わった時のみ apply_role() を呼ぶガード（仕様書 §4.1 / §8）。"""
+        """Role が変わった時のみ apply_role() を呼ぶガード、および最後の ACL 管理者無効化ガード。"""
         old_role_id = None
         if change:
-            old_role_id = (
+            old_row = (
                 self.model.objects.filter(pk=obj.pk)
-                .values_list("role_id", flat=True)
+                .values_list("role_id", "is_active")
                 .first()
             )
+            if old_row is not None:
+                old_role_id, old_is_active = old_row
+                if old_is_active is True and not obj.is_active:
+                    from permissions.services import AccessListService
+
+                    AccessListService.validate_user_deactivation(
+                        obj, operator=request.user
+                    )
         role_changed = not change or old_role_id != obj.role_id
         obj._role_changed = role_changed
         super().save_model(request, obj, form, change)

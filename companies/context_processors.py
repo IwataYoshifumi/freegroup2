@@ -17,9 +17,11 @@ def duplicate_counts(request: HttpRequest) -> dict:
         from duplicates.models import DuplicateCandidate
         from companies.models import CompanyDuplicateCandidate
 
-        person_dup_count = DuplicateCandidate.objects.filter(
-            review_status=DuplicateCandidate.ReviewStatus.PENDING
-        ).count()
+        person_dup_count = (
+            DuplicateCandidate.objects.visible_for(request.user)
+            .filter(review_status=DuplicateCandidate.ReviewStatus.PENDING)
+            .count()
+        )
         company_dup_count = CompanyDuplicateCandidate.objects.filter(
             review_status=CompanyDuplicateCandidate.ReviewStatus.PENDING
         ).count()

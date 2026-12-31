@@ -6,7 +6,7 @@ from django.contrib.auth import SESSION_KEY
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import CustomUser
+from accounts.models import CustomUser, Role
 
 
 class AdminLoginRedirectTests(TestCase):
@@ -21,10 +21,14 @@ class AdminLoginRedirectTests(TestCase):
             password="admin_pw",
             email="admin@example.com",
         )
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.general_user = CustomUser.objects.create_user(
             username="general_u",
             password="general_pw",
             email="general@example.com",
+            role=viewer_role,
         )
 
     def test_admin_login_get_and_head_redirect_with_safe_next(self):

@@ -35,7 +35,7 @@ from contacts.services.json_parser import (
 )
 from contacts.services.normalization import validate_phone_against_country
 from contacts.models import Contact, ContactFieldConfidence
-from persons.models import Person
+from persons.models import Person, PersonList
 
 # 二重検算（仕様書 §2.4）対象の電話系 5 フィールド（v1.6.1 で全て CharField 単一値）。
 _PHONE_FIELDS = (
@@ -342,7 +342,15 @@ def _judge_and_persist_ocr_result(
         business_card.save()
 
         if contact_dict is not None:
-            person = Person.objects.create()
+            target_person_list = business_card.original_image.uploaded_person_list
+            if target_person_list is None:
+                target_person_list = PersonList.objects.filter(is_default=True).first()
+                if target_person_list is None:
+                    raise RuntimeError(
+                        "デフォルトパーソンリストが存在しないため OCR で Person を作成できません。"
+                        "setup_initial_acls を実行してください。"
+                    )
+            person = Person.objects.create(person_list=target_person_list)
             contact = Contact.objects.create(
                 business_card=business_card,
                 person=person,

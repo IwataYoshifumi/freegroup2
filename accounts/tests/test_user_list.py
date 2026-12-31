@@ -14,6 +14,7 @@ from accounts.models import Role
 from accounts.services import apply_role
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -29,7 +30,12 @@ def _grant(user, *codenames):
 
 class UserListSearchTests(TestCase):
     def setUp(self):
-        self.operator = User.objects.create_user("op_admin", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        self.operator = User.objects.create_user(
+            "op_admin", password="x", role=viewer_role
+        )
         self.operator = _grant(self.operator, "retire_user", "assign_role_to_user")
         self.client = Client()
         self.client.force_login(self.operator)
@@ -73,7 +79,7 @@ class UserListSearchTests(TestCase):
         self.assertNotIn(self.alice.id, ids)
 
     def test_search_by_person_name(self):
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, full_name="Carol Nakamura"
         )
@@ -98,14 +104,20 @@ class UserListAssignLinkVisibilityTests(TestCase):
         return reverse("accounts:assign_role", kwargs={"user_id": user.pk})
 
     def test_link_visible_for_holder_on_other_user(self):
-        operator = User.objects.create_user("holder", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        operator = User.objects.create_user("holder", password="x", role=viewer_role)
         operator = _grant(operator, "retire_user", "assign_role_to_user")
         self.client.force_login(operator)
         resp = self.client.get(self.url)
         self.assertContains(resp, self._assign_url(self.target))
 
     def test_link_hidden_for_self(self):
-        operator = User.objects.create_user("holder2", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        operator = User.objects.create_user("holder2", password="x", role=viewer_role)
         operator = _grant(operator, "retire_user", "assign_role_to_user")
         self.client.force_login(operator)
         resp = self.client.get(self.url)
@@ -114,7 +126,10 @@ class UserListAssignLinkVisibilityTests(TestCase):
 
     def test_link_hidden_without_assign_perm(self):
         # retire_user だけ持つ → 一覧は見えるが割り当て導線は出ない
-        viewer = User.objects.create_user("list_viewer", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        viewer = User.objects.create_user("list_viewer", password="x", role=viewer_role)
         viewer = _grant(viewer, "retire_user")
         self.client.force_login(viewer)
         resp = self.client.get(self.url)
@@ -123,9 +138,12 @@ class UserListAssignLinkVisibilityTests(TestCase):
 
     def test_link_hidden_for_admin_target_row(self):
         # 現ロール admin のユーザ行には割り当て導線を出さない（admin 両方向ガード）
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         admin_user = User.objects.create_user("admin_target", password="x")
         apply_role(admin_user, Role.objects.get(code="admin"))
-        operator = User.objects.create_user("holder3", password="x")
+        operator = User.objects.create_user("holder3", password="x", role=viewer_role)
         operator = _grant(operator, "retire_user", "assign_role_to_user")
         self.client.force_login(operator)
         resp = self.client.get(self.url)
@@ -137,7 +155,12 @@ class UserListAssignLinkVisibilityTests(TestCase):
 class UserDetailAssignButtonTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.operator = User.objects.create_user("dholder", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        self.operator = User.objects.create_user(
+            "dholder", password="x", role=viewer_role
+        )
         self.operator = _grant(self.operator, "retire_user", "assign_role_to_user")
         self.client.force_login(self.operator)
 
@@ -163,13 +186,18 @@ class UserListPersonNameDisplayTests(TestCase):
     """UserListView における Person 紐付け氏名表示・リンクおよび N+1 最適化の検証。"""
 
     def setUp(self):
-        self.operator = User.objects.create_user("list_op", password="x")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        self.operator = User.objects.create_user(
+            "list_op", password="x", role=viewer_role
+        )
         self.operator = _grant(self.operator, "retire_user")
         self.client = Client()
         self.client.force_login(self.operator)
         self.url = reverse("accounts:user_list")
 
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -203,8 +231,18 @@ class UserListPersonNameDisplayTests(TestCase):
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
-        # Person 未紐付けで氏名あり: full_name が表示される
-        self.assertContains(resp, self.user_with_name_only.get_full_name())
+        # Person 未紐付けで氏名あり: 「姓 名」順で表示される
+        self.assertContains(
+            resp, f"{self.user_with_name_only.last_name} {self.user_with_name_only.first_name}"
+        )
+
+    def test_get_full_name_and_display_name_are_family_first(self):
+        """CustomUser.get_full_name / display_name は「姓 名」順を返す（B10）。"""
+        u = User.objects.create_user(
+            "takahashi", password="x", first_name="健一", last_name="高橋"
+        )
+        self.assertEqual(u.get_full_name(), "高橋 健一")
+        self.assertEqual(u.display_name, "高橋 健一")
 
     def test_queryset_select_related_optimization(self):
         from accounts.views import UserListView

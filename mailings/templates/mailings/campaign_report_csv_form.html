@@ -18,14 +18,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card">
-        <div class="app-message">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   <section class="app-card">
     <p>出力したい項目を選択してください（UTF-8 BOM 付き、Excel 用）。</p>
     <form method="post" action="{% url 'mailings:campaign_report_csv' pk=campaign.pk %}">

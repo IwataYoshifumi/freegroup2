@@ -115,6 +115,7 @@ INSTALLED_APPS = [
     "activities",
     "attachments",
     "quotations",
+    "permissions",
     "django_otp",
     "django_otp.plugins.otp_totp",
 ]
@@ -129,6 +130,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "accounts.middleware.TwoFactorEnforcementMiddleware",
+    "accounts.middleware.PendingApprovalMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -146,6 +148,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "companies.context_processors.duplicate_counts",
+                "permissions.context_processors.acl_navigation",
             ],
         },
     },
@@ -224,12 +227,18 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 PROTECTED_MEDIA_ROOT = BASE_DIR / "protected_media"
+USE_X_ACCEL_REDIRECT = os.getenv("USE_X_ACCEL_REDIRECT", "False").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 
 # Card detector backend ("opencv" | "ai")
 CARD_DETECTOR_BACKEND = os.getenv("CARD_DETECTOR_BACKEND", "opencv")
 
 # OCR backend ("claude_sonnet_4_6" | "worker_cowork")
-# claude_sonnet_4_6: Claude API（OcrService）。worker_cowork: media/ocr_json の JSON を読む。
+# claude_sonnet_4_6: Claude API（OcrService）。worker_cowork: protected_media/ocr_json の JSON を読む。
 OCR_BACKEND = os.getenv("OCR_BACKEND", "claude_sonnet_4_6")
 
 # OCR pipeline: processing 状態が stuck と判断するまでの分数（stuck sweeper 用）
@@ -261,6 +270,15 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 # OSS 配布時、LDAP を使わない利用者にまで python-ldap のインストールを強制しない。
 
 AUTH_BACKEND = os.getenv("AUTH_BACKEND", "local")
+VALID_LDAP_DEPARTMENT_SOURCES = ("attribute", "ou")
+_ldap_department_source = os.getenv("LDAP_DEPARTMENT_SOURCE", "attribute").strip()
+if _ldap_department_source not in VALID_LDAP_DEPARTMENT_SOURCES:
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured(
+        f"LDAP_DEPARTMENT_SOURCE に不正な値 {_ldap_department_source!r} が設定されています。"
+        f"許可されている値は {', '.join(VALID_LDAP_DEPARTMENT_SOURCES)} です。"
+    )
 
 if AUTH_BACKEND in ("ldap", "both"):
     # python-ldap / django-auth-ldap は AUTH_BACKEND が ldap/both のときのみ要求する。
@@ -282,6 +300,18 @@ if AUTH_BACKEND in ("ldap", "both"):
 
     # username 突合属性（AD: sAMAccountName / LDAP: uid）。.env で切替可能。
     LDAP_USER_USERNAME_ATTR = os.getenv("LDAP_USER_USERNAME_ATTR", "sAMAccountName")
+
+    # 部署の決め方（attribute: 属性 / ou: 読み込み済み ou の DN。自動切替はしない）
+    LDAP_DEPARTMENT_SOURCE = _ldap_department_source
+
+    # 部署（ou）同期用の起点と除外 DN（v1.28 §6.6）
+    # DN 自体にカンマが含まれるため、複数の除外 DN はセミコロン（;）区切りで指定する。
+    LDAP_OU_SEARCH_BASE = os.getenv("LDAP_OU_SEARCH_BASE", "").strip()
+    LDAP_EXCLUDED_OU_DNS = [
+        dn.strip()
+        for dn in os.getenv("LDAP_EXCLUDED_OU_DNS", "").split(";")
+        if dn.strip()
+    ]
 
     AUTH_LDAP_USER_SEARCH = LDAPSearch(
         os.getenv("LDAP_USER_SEARCH_BASE", ""),

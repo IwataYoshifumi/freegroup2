@@ -10,15 +10,17 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
 
 class ProfileLayoutRenderTests(TestCase):
     def _person_with_contact(self, email, full_name="紐づく人物"):
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -34,7 +36,12 @@ class ProfileLayoutRenderTests(TestCase):
 
     def test_unlinked_no_candidate_shows_upload(self):
         """未紐付け×候補0件：名刺アップロード誘導（cards:card_upload）を出す。"""
-        user = User.objects.create_user(username="p_unlinked", password="d", email="u@example.com")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        user = User.objects.create_user(
+            username="p_unlinked", password="d", email="u@example.com", role=viewer_role
+        )
         self.client.force_login(user)
         resp = self.client.get(reverse("accounts:profile"))
         self.assertEqual(resp.status_code, 200)
@@ -49,7 +56,12 @@ class ProfileLayoutRenderTests(TestCase):
 
     def test_unlinked_single_candidate_shows_confirm(self):
         """未紐付け×候補単一：その候補へ confirm 導線（accounts:link_user_person_confirm）。"""
-        user = User.objects.create_user(username="p_single", password="d", email="s@example.com")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        user = User.objects.create_user(
+            username="p_single", password="d", email="s@example.com", role=viewer_role
+        )
         person = self._person_with_contact("s@example.com")
         self.client.force_login(user)
         resp = self.client.get(reverse("accounts:profile"))
@@ -68,7 +80,12 @@ class ProfileLayoutRenderTests(TestCase):
         マージ画面ではない。"""
         from accounts.services import self_link_person_list_url
 
-        user = User.objects.create_user(username="p_multi", password="d", email="m@example.com")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        user = User.objects.create_user(
+            username="p_multi", password="d", email="m@example.com", role=viewer_role
+        )
         self._person_with_contact("m@example.com", full_name="候補A")
         self._person_with_contact("m@example.com", full_name="候補B")
         self.client.force_login(user)
@@ -95,7 +112,12 @@ class ProfileLayoutRenderTests(TestCase):
         self.assertNotContains(resp, "名刺をアップロード")
 
     def test_linked_shows_two_cards_and_unlink(self):
-        user = User.objects.create_user(username="p_linked", password="d", email="l@example.com")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        user = User.objects.create_user(
+            username="p_linked", password="d", email="l@example.com", role=viewer_role
+        )
         person = self._person_with_contact("l@example.com")
         user.person = person
         user.save(update_fields=["person"])
@@ -135,8 +157,11 @@ class StartLinkFlowRedirectTests(TestCase):
     def test_redirects_to_person_list_prefill_status_active(self):
         from accounts.services import self_link_person_list_url
 
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         user = User.objects.create_user(
-            username="slf_user", password="d", email="slf@example.com"
+            username="slf_user", password="d", email="slf@example.com", role=viewer_role
         )
         self.client.force_login(user)
         resp = self.client.get(reverse("accounts:start_link_flow"))

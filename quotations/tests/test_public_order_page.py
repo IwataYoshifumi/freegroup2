@@ -50,6 +50,7 @@ from quotations.services import (
     unfinalize_quotation,
 )
 from quotations.tests.test_quotation_pdf import extract_pdf_text_per_page
+from permissions.test_helpers import create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -103,7 +104,7 @@ class PublicQuotationOrderPageTests(TestCase):
             organization="株式会社公開テスト顧客",
             address="愛知県名古屋市中区テスト1-1",
         )
-        cls.person = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person = create_test_person(status=Person.Status.ACTIVE)
         cls.contact = Contact.objects.create(
             person=cls.person,
             company=cls.company,
@@ -115,7 +116,7 @@ class PublicQuotationOrderPageTests(TestCase):
         cls.person.save(update_fields=["primary_contact"])
 
         # 個人顧客（会社なし）
-        cls.individual_person = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.individual_person = create_test_person(status=Person.Status.ACTIVE)
         cls.individual_contact = Contact.objects.create(
             person=cls.individual_person,
             company=None,
@@ -159,7 +160,7 @@ class PublicQuotationOrderPageTests(TestCase):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def _create_deal(self, *, stage=Stage.QUOTATION, is_archived=False) -> Deal:
-        return Deal.objects.create(
+        return create_test_deal(
             name="公開ページテスト案件",
             company=self.company,
             owner=self.sales_a,
@@ -182,9 +183,16 @@ class PublicQuotationOrderPageTests(TestCase):
     ) -> Quotation:
         target_company = company if (company is not None or person is not None) else self.company
         target_person = person if (company is not None or person is not None) else self.person
+        from permissions.test_helpers import get_or_create_test_quotation_list
+
         q = create_quotation(
             self.sales_a,
             deal=deal,
+            quotation_list=(
+                None
+                if deal is not None
+                else get_or_create_test_quotation_list(created_by=self.sales_a)
+            ),
             company=target_company,
             person=target_person,
             title=title,

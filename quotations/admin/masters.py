@@ -2,14 +2,21 @@
 
 from django.contrib import admin
 
+from permissions.admin import AccessScopedAdminMixin, BaseAccessScopedListAdmin
 from quotations.models import (
     BankAccount,
     CompanyProfile,
     DocumentNumberSequence,
     Item,
     ItemCategory,
+    QuotationList,
     TaxCategory,
 )
+
+
+@admin.register(QuotationList)
+class QuotationListAdmin(AccessScopedAdminMixin, BaseAccessScopedListAdmin):
+    pass
 
 
 @admin.register(CompanyProfile)

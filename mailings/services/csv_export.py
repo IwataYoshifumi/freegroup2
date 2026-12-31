@@ -130,9 +130,15 @@ def extract_column_value(col_key, member, contact, surviving_person):
     return ""
 
 
-def generate_mailing_list_csv(mailing_list, selected_keys):
-    """メーリングリストのメンバーから CSV 文字列（UTF-8 BOM 付き）を生成する。"""
+def get_exportable_members(mailing_list, user=None):
+    """CSV 出力対象のメンバーを解決して返す（ACL §4.18：作成者特例なしの ACL のみ）。
+
+    user が指定された場合は、PersonList の正規 ACL で閲覧可能な Person
+    （マージ済みの場合は統合先 surviving_person も含む）だけを返す。
+    primary_contact が存在しない Person もこの段階で除外して返す。
+    """
     from mailings.models import MailingListMember
+    from persons.models import Person
 
     members_qs = (
         MailingListMember.objects.filter(mailing_list=mailing_list)
@@ -146,6 +152,38 @@ def generate_mailing_list_csv(mailing_list, selected_keys):
         .order_by("created_at")
     )
 
+    visible_person_ids = None
+    if user is not None:
+        visible_person_ids = set(
+            Person.objects.visible_for_acl_only(user).values_list("pk", flat=True)
+        )
+
+    rows = []
+    for member in members_qs:
+        surviving_person = member.person.get_surviving_person()
+        if visible_person_ids is not None:
+            if (
+                member.person_id not in visible_person_ids
+                or surviving_person.id not in visible_person_ids
+            ):
+                continue
+        contact = surviving_person.primary_contact
+        if contact is None:
+            # primary_contact が存在しない場合は防御的にログ記録してスキップ（仕様書 §3.5）
+            logger.warning(
+                "エクスポート対象Person(id=%s)にprimary_contactが存在しないためスキップ",
+                surviving_person.id,
+            )
+            continue
+        rows.append((member, contact, surviving_person))
+    return rows
+
+
+def generate_mailing_list_csv(mailing_list, selected_keys, *, user=None, exportable_rows=None):
+    """メーリングリストのメンバーから CSV 文字列（UTF-8 BOM 付き）を生成する。"""
+    if exportable_rows is None:
+        exportable_rows = get_exportable_members(mailing_list, user=user)
+
     buf = io.StringIO()
     writer = csv.writer(buf)
 
@@ -156,16 +194,7 @@ def generate_mailing_list_csv(mailing_list, selected_keys):
     writer.writerow(headers)
 
     # データ行
-    for member in members_qs:
-        surviving_person = member.person.get_surviving_person()
-        contact = surviving_person.primary_contact
-        if contact is None:
-            # primary_contact が存在しない場合は防御的にログ記録してスキップ（仕様書 §3.5）
-            logger.warning(
-                "エクスポート対象Person(id=%s)にprimary_contactが存在しないためスキップ",
-                surviving_person.id,
-            )
-            continue
+    for member, contact, surviving_person in exportable_rows:
         row = [
             extract_column_value(col_key, member, contact, surviving_person)
             for col_key in selected_keys

@@ -11,6 +11,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from companies.models import Company
+from permissions.test_helpers import create_test_quotation, get_or_create_test_quotation_list
 from quotations.models import (
     BankAccount,
     CompanyProfile,
@@ -133,6 +134,7 @@ class QuotationInvoiceAndHierarchyTests(TestCase):
         cls.tax_10 = TaxCategory.objects.get(is_default=True)
 
     def test_quotation_and_invoice_require_company_or_person_constraint(self):
+        ql = get_or_create_test_quotation_list()
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
                 Quotation.objects.create(
@@ -140,6 +142,8 @@ class QuotationInvoiceAndHierarchyTests(TestCase):
                     branch_no=1,
                     title="宛先なし",
                     issued_on=date(2026, 12, 13),
+                    quotation_list=ql,
+                    owner=ql.created_by,
                 )
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
@@ -149,11 +153,13 @@ class QuotationInvoiceAndHierarchyTests(TestCase):
                     issued_on=date(2026, 12, 13),
                     transaction_on=date(2026, 12, 13),
                     due_on=date(2027, 1, 31),
+                    quotation_list=ql,
+                    owner=ql.created_by,
                 )
 
     def test_quotation_helper_properties(self):
         today = timezone.localdate()
-        q = Quotation.objects.create(
+        q = create_test_quotation(
             number="Q-2026-0200",
             branch_no=2,
             company=self.company,
@@ -168,7 +174,7 @@ class QuotationInvoiceAndHierarchyTests(TestCase):
         self.assertTrue(q.can_be_revised)  # 失効していても改訂可
 
     def test_five_level_hierarchy_allowed_and_sixth_rejected(self):
-        q = Quotation.objects.create(
+        q = create_test_quotation(
             number="Q-2026-0300",
             branch_no=1,
             company=self.company,

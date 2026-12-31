@@ -13,7 +13,7 @@ include する形に変更。各 path は最終 URL を明示する文字列を�
 
 from django.urls import path
 
-from . import views
+from . import views, views_access_right
 
 app_name = "mailings"
 
@@ -321,6 +321,11 @@ urlpatterns = [
         "mailings/campaigns/<uuid:pk>/update/",
         views.CampaignUpdateView.as_view(),
         name="campaign_update",
+    ),
+    path(
+        "mailings/campaigns/<uuid:pk>/access-right/",
+        views_access_right.CampaignAccessRightView.as_view(),
+        name="campaign_access_right",
     ),
     path(
         "mailings/campaigns/<uuid:pk>/schedule-datetime/",

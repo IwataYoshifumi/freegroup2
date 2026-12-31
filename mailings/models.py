@@ -12,6 +12,7 @@ from django.db import models
 from django.db.models import CheckConstraint, Q, UniqueConstraint
 
 from contacts.models import Contact
+from permissions.models import BaseAccessScopedList, BaseAccessScopedListPreference
 from persons.models import Person
 
 
@@ -274,6 +275,12 @@ class Campaign(models.Model):
         blank=True,
         help_text="このキャンペーンの宛先リスト。配信を予約する時点までに必ず選んでください。",
     )
+    campaign_list = models.ForeignKey(
+        "mailings.CampaignList",
+        on_delete=models.PROTECT,
+        related_name="campaigns",
+        verbose_name="キャンペーンリスト",
+    )
     scheduled_at = models.DateTimeField(
         null=True,
         blank=True,
@@ -303,6 +310,12 @@ class Campaign(models.Model):
     apply_unsubscribe_filter = models.BooleanField(
         default=True,
         help_text="配信停止を希望した宛先には送らない設定です。通常はオンのままにしてください。メルマガとして配信する場合は常時オンに固定されます。",
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_campaigns",
+        verbose_name="担当者",
     )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -418,6 +431,16 @@ class Campaign(models.Model):
 
         if errors:
             raise ValidationError(errors)
+
+    @property
+    def effective_access_list(self):
+        """このキャンペーンの実効 AccessList を返す（§4.13.1）。"""
+        return self.campaign_list.access_list if self.campaign_list_id else None
+
+    @property
+    def access_right_display(self) -> str:
+        """詳細表示用のアクセス権表記（キャンペーンリスト名）を返す。"""
+        return self.campaign_list.name if self.campaign_list_id else "-"
 
     @property
     def is_mailing_list_ready(self):
@@ -991,3 +1014,70 @@ class SoftBounceCounter(models.Model):
 
     def __str__(self):
         return f"{self.email} (count={self.count})"
+
+
+class CampaignList(BaseAccessScopedList):
+    """キャンペーンリスト（ACL設計方針 v1.29 §4.13.1 / §4.10 / 別表F）。"""
+
+    class EditScope(models.TextChoices):
+        CREATOR_ONLY = "creator_only", "作成者のみ"
+        ALL_EDITORS = "all_editors", "編集者全員"
+
+    access_list = models.ForeignKey(
+        "permissions.AccessList",
+        on_delete=models.PROTECT,
+        related_name="campaign_lists",
+        verbose_name="アクセスリスト",
+    )
+    edit_scope = models.CharField(
+        "編集範囲",
+        max_length=32,
+        choices=EditScope.choices,
+        default=EditScope.CREATOR_ONLY,
+    )
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "キャンペーンリスト"
+        verbose_name_plural = "キャンペーンリスト"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=Q(is_default=True),
+                name="mailings_campaignlist_single_default",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_default=False) | Q(is_disabled=False),
+                name="mailings_campaignlist_default_not_disabled",
+            ),
+        ]
+
+
+class CampaignListPreference(BaseAccessScopedListPreference):
+    """ユーザー別のキャンペーンリスト表示設定（ACL設計方針 v1.29 §4.11.2 / §4.13.4 / 別表H）。"""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="campaign_list_prefs",
+        verbose_name="ユーザー",
+    )
+    campaign_list = models.ForeignKey(
+        CampaignList,
+        on_delete=models.CASCADE,
+        related_name="user_prefs",
+        verbose_name="キャンペーンリスト",
+    )
+
+    class Meta:
+        verbose_name = "キャンペーンリスト表示設定"
+        verbose_name_plural = "キャンペーンリスト表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "campaign_list"],
+                name="mailings_campaignlistpref_unique_user_list",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.campaign_list}"

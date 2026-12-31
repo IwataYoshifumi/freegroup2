@@ -45,18 +45,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    {% if category.is_archived %}
-    {% include "_archive_banner.html" with banner_message="このタグカテゴリーはアーカイブ済みです。" banner_style="max-width:1100px;" modal_id="tagCategoryUnarchiveModal" can_unarchive=True %}
-  {% endif %}
-
-  <section class="app-card" style="max-width:1100px;">
-      {% for message in messages %}
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
-      {% endfor %}
-    </section>
-  {% endif %}
-
   {% if category.is_archived %}
     {% include "_archive_banner.html" with banner_message="このタグカテゴリーはアーカイブ済みです。" banner_style="max-width:1100px;" modal_id="tagCategoryUnarchiveModal" can_unarchive=True %}
   {% endif %}

@@ -265,6 +265,41 @@ class BackNavigator:
         separator = "&" if clean_query else "?"
         return f"{clean_url}{separator}{new_param}"
 
+    def _build_url_for_stack(self, stack):
+        """指定スタックの末尾を遷移先、残りを back_stack にした URL を返す。"""
+        if not stack:
+            return ""
+        base_url = stack[-1]["url"]
+        prev_stack = stack[:-1]
+        if not prev_stack:
+            return base_url
+        encoded = self._calc_encode_stack(prev_stack)
+        params = urlencode({self.PARAM_NAME: encoded})
+        separator = "&" if "?" in base_url else "?"
+        return f"{base_url}{separator}{params}"
+
+    def redirect_to_detail(self, detail_url):
+        """詳細配下の操作後に詳細画面へ戻る URL を返す（同一詳細の二重積みを防ぐ）。"""
+        detail_path = urlparse(detail_url).path
+        if (
+            self.back_stack
+            and urlparse(self.back_stack[-1]["url"]).path == detail_path
+        ):
+            return self.back_url
+        return self.append_url(detail_url)
+
+    def redirect_after_delete(self, deleted_detail_url, fallback_url):
+        """削除完了後に、削除対象と重複を除いた前画面またはフォールバック URL を返す。"""
+        deleted_prefix = urlparse(deleted_detail_url).path.rstrip("/") + "/"
+        remaining = [
+            item
+            for item in self.back_stack
+            if not (urlparse(item["url"]).path.rstrip("/") + "/").startswith(deleted_prefix)
+        ]
+        if remaining:
+            return self._build_url_for_stack(remaining)
+        return fallback_url
+
     def hidden_fields(self):
         """POSTフォーム用のhiddenフィールドを生成"""
         if not self.back_stack:

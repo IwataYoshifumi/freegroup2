@@ -19,8 +19,15 @@ from contacts.forms import (
 )
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import (
+    _get_or_create_helper_admin,
+    create_test_person,
+    get_or_create_test_person_list,
+)
 
-User = get_user_model()
+
+def _form_user():
+    return _get_or_create_helper_admin()
 
 
 def _create_data(**overrides):
@@ -28,6 +35,7 @@ def _create_data(**overrides):
     data = {f: "" for f in Contact.UPDATABLE_FIELDS}
     data["salutation_name"] = "宛名 様"
     data["full_name"] = "山田太郎"
+    data["person_list"] = str(get_or_create_test_person_list().pk)
     data.update(overrides)
     return data
 
@@ -36,34 +44,34 @@ class FullNameRequiredCreateTests(TestCase):
     """ContactCreateForm（手動作成）で full_name 必須が効く。"""
 
     def test_empty_full_name_invalid(self):
-        form = ContactCreateForm(data=_create_data(full_name=""))
+        form = ContactCreateForm(data=_create_data(full_name=""), user=_form_user())
         self.assertFalse(form.is_valid())
         self.assertIn("full_name", form.errors)
 
     def test_whitespace_only_full_name_invalid(self):
-        form = ContactCreateForm(data=_create_data(full_name="   "))
+        form = ContactCreateForm(data=_create_data(full_name="   "), user=_form_user())
         self.assertFalse(form.is_valid())
         self.assertIn("full_name", form.errors)
 
     def test_fullwidth_space_only_full_name_invalid(self):
         # 全角スペースのみも空扱い（CharField strip + _require_full_name の strip）。
-        form = ContactCreateForm(data=_create_data(full_name="　　"))
+        form = ContactCreateForm(data=_create_data(full_name="　　"), user=_form_user())
         self.assertFalse(form.is_valid())
         self.assertIn("full_name", form.errors)
 
     def test_filled_full_name_valid(self):
-        form = ContactCreateForm(data=_create_data(full_name="新規太郎"))
+        form = ContactCreateForm(data=_create_data(full_name="新規太郎"), user=_form_user())
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["full_name"], "新規太郎")
 
     def test_error_message_is_japanese(self):
-        form = ContactCreateForm(data=_create_data(full_name=""))
+        form = ContactCreateForm(data=_create_data(full_name=""), user=_form_user())
         self.assertFalse(form.is_valid())
         self.assertIn("氏名（フルネーム）を入力してください。", form.errors["full_name"])
 
     def test_salutation_still_required_regression(self):
         # full_name はあるが salutation を空にする → salutation エラーは引き続き出る。
-        form = ContactCreateForm(data=_create_data(salutation_name="   "))
+        form = ContactCreateForm(data=_create_data(salutation_name="   "), user=_form_user())
         self.assertFalse(form.is_valid())
         self.assertIn("salutation_name", form.errors)
 
@@ -72,7 +80,7 @@ class FullNameGuardScopeTests(TestCase):
     """full_name 必須化は ContactCreateForm 限定。他フォームへ波及しない。"""
 
     def setUp(self):
-        self.person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.person = create_test_person(status=Person.Status.ACTIVE)
         self.primary = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,

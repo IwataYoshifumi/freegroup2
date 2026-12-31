@@ -1,0 +1,223 @@
+{% extends "permissions/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{{ ug.name }} — ユーザーグループ詳細 — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-detail-page">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>{{ ug.name }}</h1>
+        </div>
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'user_groups:user_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if can_view_acl %}
+        <div class="app-detail-page__actions">
+          <div class="app-detail-page__actions-left">
+            {% url 'permissions:access_list_detail' pk=ug.access_list_id as acl_detail_url %}
+            <a href="{% append_back_url acl_detail_url back %}" class="app-btn app-btn--outline-secondary">管理用アクセスリストを見る</a>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+
+    {# §4.4: グループが ACL で使われている警告（グループの ACL 管理者とスーパーユーザーだけに表示） #}
+    {% if can_manage and usage and usage.total_count > 0 %}
+      <section class="app-card" style="border-left:4px solid var(--app-color-warning, #f59e0b);">
+        <div class="app-alert app-alert--warning" role="alert">
+          <strong>このユーザーグループは {{ usage.total_count }} 件のACLで使われています。</strong>
+          {% if usage.has_unset_anywhere %}
+            <div>注意: 「未設定」の行として使われているアクセスリストが含まれます。メンバーを外すと閲覧対象が変わる場合があります。</div>
+          {% endif %}
+        </div>
+
+        {% if usage.visible_usages %}
+          <div class="app-table-wrapper">
+            <table class="app-table">
+              <thead>
+                <tr>
+                  <th>アクセスリスト名</th>
+                  <th>付与されている権限レベル</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in usage.visible_usages %}
+                  <tr>
+                    <td>
+                      {% url 'permissions:access_list_detail' pk=item.access_list.pk as used_acl_url %}
+                      <a href="{% append_back_url used_acl_url back %}">{{ item.access_list.name }}</a>
+                    </td>
+                    <td><span class="{{ item.badge_class }}">{{ item.level_label }}</span></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+
+        {% if usage.hidden_count > 0 %}
+          <p class="app-muted" style="margin:8px 0 0 0;">閲覧権限のないACL {{ usage.hidden_count }} 件</p>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    {# 基本情報カード #}
+    <section class="app-card">
+      <div class="app-section__header">
+        <div class="app-section__header-title">
+          <h2>基本情報</h2>
+          {% if can_manage %}
+            {% url 'user_groups:user_group_update' pk=ug.pk as update_url %}
+            <a href="{% append_back_url update_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="グループを編集" aria-label="グループを編集">
+              <i class="bi bi-pencil-fill"></i>
+            </a>
+          {% endif %}
+        </div>
+        {% if can_manage %}
+          {% url 'user_groups:user_group_delete' pk=ug.pk as delete_url %}
+          <a href="{% append_back_url delete_url back %}" class="app-btn-trash" title="グループを削除" aria-label="グループを削除">
+            <i class="bi bi-trash-fill"></i>
+          </a>
+        {% endif %}
+      </div>
+
+      <div class="app-detail-list">
+        <div class="app-detail-item">
+          <div class="app-detail-label">グループ名</div>
+          <div class="app-detail-value">{{ ug.name }}</div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">説明</div>
+          <div class="app-detail-value">{{ ug.description|default:"-" }}</div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">管理用アクセスリスト</div>
+          <div class="app-detail-value">
+            {% if can_view_acl %}
+              {% url 'permissions:access_list_detail' pk=ug.access_list_id as acl_detail_url %}
+              <a href="{% append_back_url acl_detail_url back %}">{{ ug.access_list.name }}</a>
+            {% else %}
+              {{ ug.access_list.name }}
+            {% endif %}
+          </div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">作成者</div>
+          <div class="app-detail-value">{{ ug.created_by }}</div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">更新日時</div>
+          <div class="app-detail-value">{{ ug.updated_at|date:"Y-m-d H:i" }}</div>
+        </div>
+      </div>
+    </section>
+
+    {# メンバー一覧（ACL 閲覧者以上に見せる）＋ メンバー追加・除外（ACL 管理者とスーパーユーザーのみ） #}
+    <section class="app-card">
+      <div class="app-section__header">
+        <div class="app-section__header-title">
+          <h2>メンバー一覧</h2>
+          <span class="app-muted">全 {{ total_member_count }} 名{% if q %}（表示対象 {{ filtered_member_count }} 名）{% endif %}</span>
+        </div>
+      </div>
+
+      {% if can_manage and add_form %}
+        <form method="post" action="{% url 'user_groups:user_group_add_member' pk=ug.pk %}" class="app-form-grid">
+          {% csrf_token %}
+          {% hidden_back_field back %}
+          <div class="app-form__group" style="margin-bottom:0;">
+            <label class="app-form__label" for="{{ add_form.user.id_for_label }}">{{ add_form.user.label }}</label>
+            {{ add_form.user }}
+          </div>
+          <div>
+            <button type="submit" class="app-btn app-btn--primary app-btn--sm">メンバーを追加</button>
+          </div>
+        </form>
+      {% endif %}
+
+      <form method="get" class="app-form-grid">
+        <div class="app-form__group" style="margin-bottom:0;">
+          <label class="app-form__label" for="id_member_q">メンバー検索</label>
+          <input type="text" id="id_member_q" name="q" value="{{ q }}" class="app-input" placeholder="氏名・ユーザー名">
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="app-btn app-btn--secondary app-btn--sm">検索</button>
+          {% if q %}
+            <a href="{% url 'user_groups:user_group_detail' pk=ug.pk %}" class="app-btn app-btn--secondary app-btn--sm">クリア</a>
+          {% endif %}
+        </div>
+      </form>
+
+      <div class="app-table-wrapper">
+        <table class="app-table app-table--nowrap">
+          <thead>
+            <tr>
+              <th>ユーザー名・氏名</th>
+              <th>所属部署</th>
+              {% if can_manage %}
+                <th class="app-table__col--action" style="text-align:right;">操作</th>
+              {% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in member_rows %}
+              <tr>
+                <td>
+                  {{ row.user_label }}
+                  {% if not row.user.is_active %}
+                    <span class="app-status-badge app-status-badge--warning">退職・無効</span>
+                  {% endif %}
+                </td>
+                <td>{{ row.department_label }}</td>
+                {% if can_manage %}
+                  <td class="app-table__col--action" style="text-align:right;">
+                    {% url 'user_groups:user_group_remove_member' pk=ug.pk as remove_url %}
+                    {% with uid_str=row.user.pk|stringformat:"s" %}
+                    {% with full_remove_url=remove_url|add:"?user_id="|add:uid_str %}
+                    <a href="{% append_back_url full_remove_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">外す</a>
+                    {% endwith %}
+                    {% endwith %}
+                  </td>
+                {% endif %}
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="{% if can_manage %}3{% else %}2{% endif %}">
+                  {% if q %}
+                    条件に一致するメンバーはいません。
+                  {% else %}
+                    メンバーが登録されていません。
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if is_paginated %}
+        {% include "persons/_pagination.html" %}
+      {% endif %}
+    </section>
+
+    <div class="app-detail-page__footer">
+      <div class="app-detail-page__actions-left">
+        {% if back.back_exist %}
+          {% back_all_link back %}
+          {% back_link back %}
+        {% else %}
+          <a href="{% url 'user_groups:user_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+{% endblock %}

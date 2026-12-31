@@ -14,14 +14,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card" style="max-width:1100px;">
-        <div class="app-message">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   <section class="app-card" style="max-width:1100px;">
     <dl class="app-dl">
       <dt>メアド</dt><dd>{{ suppressed.email }}</dd>

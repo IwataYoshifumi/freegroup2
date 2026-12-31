@@ -1,0 +1,156 @@
+{% extends "permissions/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{% if mode == 'edit' %}ユーザーグループ編集 — {{ ug.name }}{% else %}ユーザーグループ作成{% endif %} — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-detail-page app-detail-page--narrow">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>{% if mode == 'edit' %}ユーザーグループ編集{% else %}ユーザーグループ作成{% endif %}</h1>
+        </div>
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'user_groups:user_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <section class="app-card">
+    {% if mode == 'edit' %}
+      <div class="app-alert app-alert--info" role="note" style="margin-bottom:16px;">
+        運用上の注意: ユーザーグループは部署（Department）の異動と自動では連動しません。異動者への反映は手動でメンバーを追加・除外してください。
+      </div>
+
+      {% if usage and usage.total_count > 0 %}
+        <div class="app-alert app-alert--warning" role="alert" style="margin-bottom:16px;">
+          <div style="font-weight:700; margin-bottom:6px;">
+            このグループは {{ usage.total_count }} 件のアクセスリストで使われています。
+          </div>
+          {% if usage.visible_usages %}
+            <ul style="margin:0 0 6px 18px; padding:0;">
+              {% for item in usage.visible_usages %}
+                <li>{{ item.access_list.name }}（{{ item.level_label }}）</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+          {% if usage.hidden_count > 0 %}
+            <div>閲覧権限のないACL {{ usage.hidden_count }} 件</div>
+          {% endif %}
+          {% if usage.has_unset_anywhere %}
+            <div style="margin-top:6px;">注意: 「未設定」の行として使われているアクセスリストが含まれます。</div>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endif %}
+
+    {% if form.non_field_errors %}
+      <div class="app-alert app-alert--danger" role="alert" style="margin-bottom:16px;">
+        {% for err in form.non_field_errors %}
+          <div>{{ err }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <form method="post" action="">
+      {% csrf_token %}
+      {% hidden_back_field back %}
+
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.name.id_for_label }}">{{ form.name.label }}（必須）</label>
+        {{ form.name }}
+        {% if form.name.errors %}<div class="app-alert app-alert--danger">{{ form.name.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+        {{ form.description }}
+        {% if form.description.errors %}<div class="app-alert app-alert--danger">{{ form.description.errors }}</div>{% endif %}
+      </div>
+
+      {% if mode == 'create' %}
+        {% if can_create_new_acl %}
+          <div class="app-form__group">
+            <label class="app-form__label">{{ form.acl_mode.label }}</label>
+            <div class="app-radio-toggle" id="ugAclModeToggle">
+              {{ form.acl_mode }}
+            </div>
+            {% if form.acl_mode.errors %}<div class="app-alert app-alert--danger">{{ form.acl_mode.errors }}</div>{% endif %}
+          </div>
+        {% else %}
+          <input type="hidden" name="acl_mode" value="existing">
+        {% endif %}
+
+        <div class="app-form__group" id="ugExistingAclGroup">
+          <label class="app-form__label" for="{{ form.access_list.id_for_label }}">
+            {{ form.access_list.label }}
+            <span class="app-help-icon" data-tooltip="自分が管理者となっているアクセスリストのみ選択できます。">?</span>
+          </label>
+          {% if not has_admin_acls and not can_create_new_acl %}
+            <div class="app-alert app-alert--warning" style="margin-bottom:8px;">
+              選択できるアクセスリストがありません。先に自分が管理者のアクセスリストを作成してもらう必要があります。
+            </div>
+          {% endif %}
+          {{ form.access_list }}
+          {% if form.access_list.errors %}<div class="app-alert app-alert--danger">{{ form.access_list.errors }}</div>{% endif %}
+        </div>
+
+        {% if can_create_new_acl %}
+          <div class="app-form__group" id="ugNewAclGroup">
+            <label class="app-form__label" for="{{ form.new_acl_name.id_for_label }}">{{ form.new_acl_name.label }}</label>
+            {{ form.new_acl_name }}
+            {% if form.new_acl_name.errors %}<div class="app-alert app-alert--danger">{{ form.new_acl_name.errors }}</div>{% endif %}
+          </div>
+        {% endif %}
+      {% else %}
+        <div class="app-form__group">
+          <label class="app-form__label" for="{{ form.access_list.id_for_label }}">
+            {{ form.access_list.label }}
+            <span class="app-help-icon" data-tooltip="自分が管理者となっているアクセスリストのみ差し替え先に選択できます。">?</span>
+          </label>
+          {{ form.access_list }}
+          {% if form.access_list.errors %}<div class="app-alert app-alert--danger">{{ form.access_list.errors }}</div>{% endif %}
+        </div>
+      {% endif %}
+
+      <div class="app-detail-page__footer">
+        <div class="app-detail-page__actions-left">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'user_groups:user_group_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+        <div class="app-detail-page__actions-right">
+          <button type="submit" class="app-btn app-btn--primary">{% if mode == 'edit' %}修正{% else %}保存{% endif %}</button>
+        </div>
+      </div>
+    </form>
+  </section>
+  </div>
+
+  {% if mode == 'create' and can_create_new_acl %}
+    <script>
+      (function () {
+        var existingGroup = document.getElementById('ugExistingAclGroup');
+        var newGroup = document.getElementById('ugNewAclGroup');
+        var radios = document.querySelectorAll('#ugAclModeToggle input[type="radio"]');
+        if (!radios.length || !existingGroup || !newGroup) return;
+        function syncAclMode() {
+          var checked = document.querySelector('#ugAclModeToggle input[type="radio"]:checked');
+          var val = checked ? checked.value : 'existing';
+          existingGroup.style.display = (val === 'existing') ? '' : 'none';
+          newGroup.style.display = (val === 'create_new') ? '' : 'none';
+        }
+        radios.forEach(function (r) { r.addEventListener('change', syncAclMode); });
+        syncAclMode();
+      })();
+    </script>
+  {% endif %}
+{% endblock %}

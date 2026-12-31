@@ -10,6 +10,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from contacts.forms import (
     AppErrorList,
     ContactAddAdditionalRoleForm,
@@ -21,6 +22,11 @@ from contacts.forms import (
 from contacts.models import Contact, ContactFieldConfidence, ContactSns
 from duplicates.models import DuplicateCandidate
 from persons.models import Person
+from permissions.test_helpers import (
+    create_restricted_person_list,
+    create_test_person,
+    get_or_create_test_person_list,
+)
 
 
 User = get_user_model()
@@ -79,7 +85,7 @@ class ContactUpdateFieldTests(TestCase):
             username="d3a_test_user", password="dummy"
         )
         # surviving 側 Person + Contact（編集対象）
-        self.person_a = Person.objects.create()
+        self.person_a = create_test_person()
         self.contact_a = Contact.objects.create(
             person=self.person_a,
             status=Contact.Status.PRIMARY,
@@ -91,7 +97,7 @@ class ContactUpdateFieldTests(TestCase):
         self.person_a.save(update_fields=["primary_contact", "updated_at"])
 
         # 別 Person + (A,B) pending DC（§12.7 invalidate 確認用）
-        self.person_b = Person.objects.create()
+        self.person_b = create_test_person()
         self.contact_b = Contact.objects.create(
             person=self.person_b,
             status=Contact.Status.PRIMARY,
@@ -348,10 +354,18 @@ class _ContactAjaxTestBase(TestCase):
     """AJAX テスト共通の setUp（D-3c）。"""
 
     def setUp(self):
+        from django.contrib.auth.models import Permission
+
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="d3c_test_user", password="dummy"
+            username="d3c_test_user", password="dummy", role=viewer_role
         )
-        self.person_a = Person.objects.create()
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                codename="change_contact", content_type__app_label="contacts"
+            )
+        )
+        self.person_a = create_test_person()
         self.contact_a = Contact.objects.create(
             person=self.person_a,
             status=Contact.Status.PRIMARY,
@@ -386,7 +400,7 @@ class _ContactAjaxTestBase(TestCase):
         )
 
         # invalidate 検証用：(A,B) pending DC
-        self.person_b = Person.objects.create()
+        self.person_b = create_test_person()
         self.contact_b = Contact.objects.create(
             person=self.person_b,
             status=Contact.Status.PRIMARY,
@@ -791,28 +805,53 @@ class ContactAjaxConfirmFieldsViewTests(_ContactAjaxTestBase):
 
 
 class CanEditContactTests(TestCase):
-    """can_edit_contact の単体テスト（Phase 7 段2-B、所有者ガードの正本）。
-
-    判定 4 ケース：created_by 本人 / managed_by 本人 / 横断権限保持者 / 他人。
-    """
+    """can_edit_contact の単体テスト（ACL 3-2b：contacts.change_contact AND ACL編集範囲 / created_by 特例）。"""
 
     def setUp(self):
         from django.contrib.auth.models import Permission
+        from django.contrib.contenttypes.models import ContentType
+        from permissions.models import ACLEntry, AclPermissionLevel
+        from permissions.services import AccessListService
 
+        self.acl_admin = User.objects.create_user(username="ce_acl_admin", password="x")
         self.owner = User.objects.create_user(username="ce_owner", password="x")
+        self.editor_other = User.objects.create_user(username="ce_editor_other", password="x")
         self.manager = User.objects.create_user(username="ce_manager", password="x")
         self.privileged = User.objects.create_user(username="ce_priv", password="x")
         self.stranger = User.objects.create_user(username="ce_stranger", password="x")
 
-        # privileged に横断権限 contacts.edit_all_contacts を付与
-        perm = Permission.objects.get(
+        change_perm = Permission.objects.get(
+            codename="change_contact", content_type__app_label="contacts"
+        )
+        edit_all_perm = Permission.objects.get(
             codename="edit_all_contacts", content_type__app_label="contacts"
         )
-        self.privileged.user_permissions.add(perm)
-        # has_perm のキャッシュを避けるため取り直す
+        for u in (self.acl_admin, self.owner, self.editor_other, self.manager, self.privileged):
+            u.user_permissions.add(change_perm)
+        self.privileged.user_permissions.add(edit_all_perm)
+
+        self.acl_admin = User.objects.get(pk=self.acl_admin.pk)
+        self.owner = User.objects.get(pk=self.owner.pk)
+        self.editor_other = User.objects.get(pk=self.editor_other.pk)
+        self.manager = User.objects.get(pk=self.manager.pk)
         self.privileged = User.objects.get(pk=self.privileged.pk)
 
-        self.person = Person.objects.create()
+        creator_only_pl = create_restricted_person_list(
+            self.acl_admin,
+            edit_scope="creator_only",
+            extra_viewers=(self.privileged,),
+        )
+        ct_user = ContentType.objects.get_for_model(User)
+        ACLEntry.objects.create(
+            access_list=creator_only_pl.access_list,
+            order=50,
+            permission_level=AclPermissionLevel.EDITOR,
+            target_content_type=ct_user,
+            target_object_id=str(self.editor_other.pk),
+        )
+        AccessListService.rebuild_for_access_list(creator_only_pl.access_list)
+
+        self.person = create_test_person(person_list=creator_only_pl)
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -822,41 +861,66 @@ class CanEditContactTests(TestCase):
         )
 
     def test_created_by_owner_can_edit(self):
-        """created_by 本人は編集可。"""
+        """created_by 本人は creator_only リストでも change_contact があれば編集可（§8.3.4）。"""
         from contacts.services.permissions import can_edit_contact
 
         self.assertTrue(can_edit_contact(self.owner, self.contact))
 
-    def test_managed_by_user_can_edit(self):
-        """managed_by 本人は編集可。"""
+    def test_acl_admin_can_edit(self):
+        """パーソンリストの ACL 管理者は編集範囲に関わらず編集可（§6.2）。"""
         from contacts.services.permissions import can_edit_contact
 
-        self.assertTrue(can_edit_contact(self.manager, self.contact))
+        self.assertTrue(can_edit_contact(self.acl_admin, self.contact))
 
-    def test_cross_cutting_permission_can_edit(self):
-        """横断権限 contacts.edit_all_contacts 保持者は編集可。"""
+    def test_managed_by_user_cannot_edit_without_acl(self):
+        """別表I：managed_by のみで ACL 権限・created_by がないユーザーは編集不可。"""
         from contacts.services.permissions import can_edit_contact
 
-        self.assertTrue(can_edit_contact(self.privileged, self.contact))
+        self.assertFalse(can_edit_contact(self.manager, self.contact))
 
-    def test_stranger_cannot_edit(self):
-        """所有者でも管理者でも横断権限保持者でもない他人は編集不可。"""
+    def test_cross_cutting_permission_cannot_edit(self):
+        """別表I：廃止された contacts.edit_all_contacts と閲覧者権限だけでは編集不可。"""
         from contacts.services.permissions import can_edit_contact
 
+        self.assertFalse(can_edit_contact(self.privileged, self.contact))
+
+    def test_stranger_and_non_creator_editor_cannot_edit_creator_only(self):
+        """creator_only リストでは未作成の編集者や他人は編集不可。"""
+        from contacts.services.permissions import can_edit_contact
+
+        self.assertFalse(can_edit_contact(self.editor_other, self.contact))
         self.assertFalse(can_edit_contact(self.stranger, self.contact))
 
 
 class ContactAjaxOwnerGuardTests(_ContactAjaxTestBase):
-    """AJAX 2 View の所有者ガード結合テスト（Phase 7 段2-B）。
+    """AJAX 2 View の ACL/所有者ガード結合テスト（ACL 3-2b）。
 
-    _ContactAjaxTestBase の contact_a は created_by=self.user。別ユーザーで
-    ログインした場合に編集・確認が 403 で弾かれること、本人なら通ることを実証する。
+    creator_only の限定リストで、created_by=self.user のみに編集・確認が許可され、
+    edit_all_contacts を持つ他ユーザーは 403 で弾かれることを実証する。
     """
 
     def setUp(self):
+        from django.contrib.auth.models import Permission
+
         super().setUp()
+        pl_restricted = create_restricted_person_list(
+            self.user,
+            edit_scope="creator_only",
+        )
+        self.person_a.person_list = pl_restricted
+        self.person_a.save(update_fields=["person_list", "updated_at"])
+
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.stranger = User.objects.create_user(
-            username="d3c_stranger", password="dummy"
+            username="d3c_stranger", password="dummy", role=viewer_role
+        )
+        self.stranger.user_permissions.add(
+            Permission.objects.get(
+                codename="change_contact", content_type__app_label="contacts"
+            ),
+            Permission.objects.get(
+                codename="edit_all_contacts", content_type__app_label="contacts"
+            ),
         )
         self.stranger_client = Client()
         self.stranger_client.force_login(self.stranger)
@@ -917,12 +981,13 @@ class ContactDetailViewTests(TestCase):
     """ContactDetailView の単体テスト（D-3b §8.1）。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="d3b_test_user", password="dummy"
+            username="d3b_test_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         # primary Contact のセットアップ
-        self.person_a = Person.objects.create()
+        self.person_a = create_test_person()
         self.contact_a = Contact.objects.create(
             person=self.person_a,
             status=Contact.Status.PRIMARY,
@@ -1044,7 +1109,7 @@ class ContactDetailViewTests(TestCase):
     def test_n3_inactive_contact(self):
         """N3: inactive Contact → 200、表示のみモード。"""
         # primary を別 Contact にして inactive を作る（partial unique constraint 回避）
-        inactive_person = Person.objects.create()
+        inactive_person = create_test_person()
         inactive_primary = Contact.objects.create(
             person=inactive_person,
             status=Contact.Status.PRIMARY,
@@ -1157,7 +1222,7 @@ class ContactDetailViewTests(TestCase):
 
     def test_n8_pending_duplicates(self):
         """N8: 重複候補がある → pending_duplicates に含まれる。"""
-        person_b = Person.objects.create()
+        person_b = create_test_person()
         Contact.objects.create(
             person=person_b,
             status=Contact.Status.PRIMARY,
@@ -1187,14 +1252,14 @@ class ContactDetailViewTests(TestCase):
         from django.utils import timezone
         from duplicates.models import PersonMergeLog
 
-        other_grouped = Person.objects.create()
+        other_grouped = create_test_person()
         other_grouped_c = Contact.objects.create(
             person=other_grouped, status=Contact.Status.PRIMARY, full_name="重複相手花子"
         )
         other_grouped.primary_contact = other_grouped_c
         other_grouped.save(update_fields=["primary_contact", "updated_at"])
 
-        other_ungrouped = Person.objects.create()
+        other_ungrouped = create_test_person()
         gid = uuid.uuid4()
         for other, grp in ((other_grouped, gid), (other_ungrouped, None)):
             pa, pb = (
@@ -1211,7 +1276,7 @@ class ContactDetailViewTests(TestCase):
                 review_status=DuplicateCandidate.ReviewStatus.PENDING,
                 review_result=[],
             )
-        merged_p = Person.objects.create(
+        merged_p = create_test_person(
             status=Person.Status.MERGED, merged_into=self.person_a
         )
         log = PersonMergeLog.objects.create(
@@ -1264,7 +1329,7 @@ class ContactDetailViewTests(TestCase):
 
     def test_n9_previous_person(self):
         """N9: previous_person がある → context に含まれる。"""
-        prev_person = Person.objects.create()
+        prev_person = create_test_person()
         self.contact_a.previous_person = prev_person
         self.contact_a.save(
             update_fields=["previous_person", "updated_at"]
@@ -1568,8 +1633,9 @@ class ContactDetailSelfLinkButtonTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="selflink_user", password="dummy", email="me@example.com"
+            username="selflink_user", password="dummy", email="me@example.com", role=viewer_role
         )
         _grant_contact_perms(self.user)
         # 紐付けユーザーセクションは人物詳細（PersonDetailView, additional_roles_mode）に集約された。
@@ -1584,7 +1650,7 @@ class ContactDetailSelfLinkButtonTests(TestCase):
 
     def _make_primary(self, email, person_status=Person.Status.ACTIVE,
                       full_name="対象", linked_user=None):
-        person = Person.objects.create(status=person_status)
+        person = create_test_person(status=person_status)
         c = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY,
             full_name=full_name, email=email,
@@ -1714,7 +1780,7 @@ class ConfidenceTagTests(TestCase):
         self.user = User.objects.create_user(
             username="tag_test_user", password="dummy"
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -1790,7 +1856,7 @@ class ContactConfidenceTagTests(TestCase):
         self.user = User.objects.create_user(
             username="cctag_test_user", password="dummy"
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -1854,11 +1920,12 @@ class ContactListViewTests(TestCase):
     """
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="contact_list_test_user", password="dummy"
+            username="contact_list_test_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
-        self.person_a = Person.objects.create()
+        self.person_a = create_test_person()
         self.contact_a = Contact.objects.create(
             person=self.person_a,
             status=Contact.Status.PRIMARY,
@@ -1879,7 +1946,7 @@ class ContactListViewTests(TestCase):
 
     def _make_primary(self, **kwargs):
         """別 Person 配下に primary Contact を作るヘルパー。"""
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, **kwargs
         )
@@ -1894,7 +1961,7 @@ class ContactListViewTests(TestCase):
         状態は業務語順の順序値（主=0/副=1/旧=2）、言語は lang 生値を出す。
         """
         # contact_a は primary（主=0）・lang 既定 "ja"。副（active=1）も別 Person で用意。
-        sub_person = Person.objects.create()
+        sub_person = create_test_person()
         Contact.objects.create(
             person=sub_person, status=Contact.Status.ACTIVE, full_name="Sub"
         )
@@ -1977,7 +2044,7 @@ class ContactListViewTests(TestCase):
             organization="Acme Corp",
         )
         # 別 Person の active コンタクト（person 絞り込みで除外されるべき）。
-        other_person = Person.objects.create()
+        other_person = create_test_person()
         other_active = Contact.objects.create(
             person=other_person,
             status=Contact.Status.ACTIVE,
@@ -2077,7 +2144,7 @@ class ContactListViewTests(TestCase):
 
     def test_merged_person_excluded_regardless_of_status(self):
         """merged Person 配下の Contact は status を何選んでも非表示（regression）。"""
-        merged_person = Person.objects.create(status=Person.Status.MERGED)
+        merged_person = create_test_person(status=Person.Status.MERGED)
         merged_primary = Contact.objects.create(
             person=merged_person,
             status=Contact.Status.PRIMARY,
@@ -2413,7 +2480,7 @@ class AppErrorListTests(TestCase):
 
     def test_contact_update_form_field_errors_use_app_form_error(self):
         """ContactUpdateForm の field エラー HTML に `app-form__error` クラスが付与される。"""
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -2438,7 +2505,7 @@ class _ContactUpdateFormTestBase(TestCase):
         self.user = User.objects.create_user(
             username="form_test_user", password="dummy"
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -2606,11 +2673,12 @@ class UpdateActiveContactViewTests(TestCase):
     """UpdateActiveContactView（13 番、仕様書 §11.6 / §11.7）の単体テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="update_active_user", password="dummy"
+            username="update_active_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -2663,7 +2731,7 @@ class UpdateActiveContactViewTests(TestCase):
 
     def test_get_inactive_returns_404(self):
         """inactive Contact → 404。"""
-        inactive_person = Person.objects.create()
+        inactive_person = create_test_person()
         inactive_primary = Contact.objects.create(
             person=inactive_person,
             status=Contact.Status.PRIMARY,
@@ -2749,11 +2817,12 @@ class UpdatePrimaryContactViewTests(TestCase):
     """UpdatePrimaryContactView（12 番、§11.3 / §11.4.1 / §11.4.2 / §10.5.2）の単体テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="update_primary_user", password="dummy"
+            username="update_primary_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -2858,7 +2927,7 @@ class UpdatePrimaryContactViewTests(TestCase):
 
     def test_get_active_returns_404(self):
         """active Contact → 404（このViewはprimary専用）。"""
-        active_person = Person.objects.create()
+        active_person = create_test_person()
         active_primary = Contact.objects.create(
             person=active_person,
             status=Contact.Status.PRIMARY,
@@ -2878,7 +2947,7 @@ class UpdatePrimaryContactViewTests(TestCase):
 
     def test_get_inactive_returns_404(self):
         """inactive Contact → 404。"""
-        inactive_person = Person.objects.create()
+        inactive_person = create_test_person()
         inactive_primary = Contact.objects.create(
             person=inactive_person,
             status=Contact.Status.PRIMARY,
@@ -2952,7 +3021,7 @@ class UpdatePrimaryContactViewTests(TestCase):
         for reason in ["transfer", "promotion", "job_change", "name_change"]:
             with self.subTest(reason=reason):
                 # 各反復ごとに独立 Person で primary 1 件をセットアップ
-                person = Person.objects.create()
+                person = create_test_person()
                 old_primary = Contact.objects.create(
                     person=person,
                     status=Contact.Status.PRIMARY,
@@ -3045,7 +3114,7 @@ class ContactAddAdditionalRoleFormTests(TestCase):
     """ContactAddAdditionalRoleForm（仕様書 §11.6.2、9 番）の単体テスト。"""
 
     def setUp(self):
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -3106,8 +3175,9 @@ class ContactCreateViewTests(TestCase):
     """ContactCreateView（10 番、仕様書 §11.4.4 / §11.6.5）の単体テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="contact_create_user", password="dummy"
+            username="contact_create_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
@@ -3116,6 +3186,7 @@ class ContactCreateViewTests(TestCase):
 
     def _base_post_data(self):
         data = {f: "" for f in Contact.UPDATABLE_FIELDS}
+        data["person_list"] = str(get_or_create_test_person_list().pk)
         data.update(_empty_sns_management_form())
         return data
 
@@ -3200,7 +3271,7 @@ class ContactCreateViewTests(TestCase):
         # full_name(40) + email(80) + mobile_phone(80) = 200 → POSSIBLE_HIGH 以上を狙う
         # 既存側は ORM 直作成で正規化を経ないため、POST 側の正規化後の値（full_name="既存太郎" /
         # mobile_phone="09012345678"）に揃えて重複判定が成立するようにする（§3.4 正規化との整合）。
-        existing_person = Person.objects.create()
+        existing_person = create_test_person()
         existing = Contact.objects.create(
             person=existing_person,
             status=Contact.Status.PRIMARY,
@@ -3242,7 +3313,7 @@ class ContactCreateViewTests(TestCase):
         """強制作成 POST → 重複候補があっても検出スキップ、Person + Contact 作成、詳細画面リダイレクト。"""
         # 既存 Contact（重複候補になる、full_name + email + mobile_phone 一致で possible_high 以上）
         # 既存側は ORM 直作成で正規化を経ないため、POST 側の正規化後 full_name（"既存太郎"）に揃える。
-        existing_person = Person.objects.create()
+        existing_person = create_test_person()
         existing = Contact.objects.create(
             person=existing_person,
             status=Contact.Status.PRIMARY,
@@ -3306,11 +3377,12 @@ class PreviewContactViewTests(TestCase):
     """PreviewContactView（14 番、仕様書 §11.3 / §11.4.4）の単体テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="preview_test_user", password="dummy"
+            username="preview_test_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -3343,7 +3415,7 @@ class PreviewContactViewTests(TestCase):
 
     def test_archived_person_inactive_contact_returns_200(self):
         """archived Person 配下の inactive Contact → 200（ガードなし、§3.5）。"""
-        archived_person = Person.objects.create(status=Person.Status.ARCHIVED)
+        archived_person = create_test_person(status=Person.Status.ARCHIVED)
         Contact.objects.create(
             person=archived_person,
             status=Contact.Status.PRIMARY,
@@ -3392,9 +3464,10 @@ class ContactDetailDebugUidTests(TestCase):
     """
 
     def setUp(self):
-        self.user = User.objects.create_user(username="debug_uid_user", password="dummy")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="debug_uid_user", password="dummy", role=viewer_role)
         _grant_contact_perms(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -3570,7 +3643,7 @@ class ContactSaveAddressComposeTests(TestCase):
     """Phase E §9.3：Contact.save() が住所構成要素変更時に address を自動 compose する。"""
 
     def _make(self, **kwargs):
-        person = Person.objects.create()
+        person = create_test_person()
         defaults = dict(
             status=Contact.Status.PRIMARY,
             full_name="住所太郎",
@@ -3672,7 +3745,7 @@ class UpdateFieldAddressRejectionTests(TestCase):
     """Phase E §9.4：Contact.update_field("address", ...) は ValueError（UPDATABLE_FIELDS 外）。"""
 
     def test_update_field_address_rejected(self):
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -3694,7 +3767,7 @@ class ContactSnsFormSetTests(TestCase):
     """ContactSnsFormSet（build_contact_sns_formset）の単体テスト（§11.6.7 / §1.8.1）。"""
 
     def setUp(self):
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -3822,9 +3895,10 @@ class UpdatePrimaryContactSnsTests(TestCase):
     """12 番 UpdatePrimaryContactView の ContactSns 連携（§11.6.7 / §1.8.2）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="up_sns_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="up_sns_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -3911,9 +3985,10 @@ class UpdateActiveContactSnsTests(TestCase):
     """13 番 UpdateActiveContactView の ContactSns 連携（§11.6.7 / §1.8.2）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="ua_sns_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="ua_sns_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person, status=Contact.Status.PRIMARY, full_name="P"
         )
@@ -3950,7 +4025,8 @@ class ContactCreateSnsTests(TestCase):
     """10 番 ContactCreateView の ContactSns 連携（§11.6.7 / §1.8.2）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="cc_sns_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="cc_sns_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
         self.client = Client()
         self.client.force_login(self.user)
@@ -3960,6 +4036,7 @@ class ContactCreateSnsTests(TestCase):
         data = {f: "" for f in Contact.UPDATABLE_FIELDS}
         data["full_name"] = "新規太郎"
         data["salutation_name"] = "新規太郎 様"
+        data["person_list"] = str(get_or_create_test_person_list().pk)
         data.update(_sns_management_form(1, initial=0))
         data["sns-0-sns_type"] = "youtube"
         data["sns-0-sns_id"] = "ch-1"
@@ -3980,9 +4057,10 @@ class ContactSnsTemplateRenderTests(TestCase):
     """ContactSns formset コンテナの描画確認（§1.8.3）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="render_sns_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="render_sns_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person, status=Contact.Status.PRIMARY, full_name="P"
         )
@@ -4018,9 +4096,10 @@ class CommentLeakRegressionTests(TestCase):
     """Phase F1 follow-up 不具合②：複数行 {# #} コメント本文の画面露出が無いこと。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="leak_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="leak_user", password="x", role=viewer_role)
         _grant_contact_perms(self.user)
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -4078,7 +4157,7 @@ class Phase7ContactsViewAuthTests(TestCase):
     """
 
     def setUp(self):
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.primary = Contact.objects.create(
             person=self.person, status=Contact.Status.PRIMARY, full_name="主名義"
         )
@@ -4093,8 +4172,9 @@ class Phase7ContactsViewAuthTests(TestCase):
 
         from django.contrib.auth.models import Permission
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         u = User.objects.create_user(
-            username=f"ct_auth_{_uuid.uuid4().hex[:8]}", password="x"
+            username=f"ct_auth_{_uuid.uuid4().hex[:8]}", password="x", role=viewer_role
         )
         for cn in codenames:
             u.user_permissions.add(
@@ -4142,16 +4222,9 @@ class Phase7ContactsViewAuthTests(TestCase):
             "contacts:contact_update_primary", kwargs={"pk": self.primary.pk}
         )
         self.assertEqual(self._client(self._user_with()).get(url).status_code, 403)
-        # 宿題F：所有者なし Contact のため change_contact 単独では owner ガードで 403。
-        # 横断権限を併せ持てば正常（権限ガード自体が効いていることの確認）。
+        # テスト用リストは ALL_EDITORS のため change_contact があれば通過する。
         self.assertEqual(
-            self._client(self._user_with("change_contact")).get(url).status_code, 403
-        )
-        self.assertEqual(
-            self._client(
-                self._user_with("change_contact", "edit_all_contacts")
-            ).get(url).status_code,
-            200,
+            self._client(self._user_with("change_contact")).get(url).status_code, 200
         )
 
     def test_update_active_requires_change_contact(self):
@@ -4159,27 +4232,13 @@ class Phase7ContactsViewAuthTests(TestCase):
             "contacts:contact_update_active", kwargs={"pk": self.active.pk}
         )
         self.assertEqual(self._client(self._user_with()).get(url).status_code, 403)
-        # 宿題F：所有者なし Contact のため change_contact 単独では owner ガードで 403。
         self.assertEqual(
-            self._client(self._user_with("change_contact")).get(url).status_code, 403
-        )
-        self.assertEqual(
-            self._client(
-                self._user_with("change_contact", "edit_all_contacts")
-            ).get(url).status_code,
-            200,
+            self._client(self._user_with("change_contact")).get(url).status_code, 200
         )
 
 
 class ContactFormOwnerGuardTests(TestCase):
-    """宿題F：UpdatePrimary/UpdateActiveContactView の owner ガード結合テスト。
-
-    AJAX 経路（ContactAjaxOwnerGuardTests）と同じ can_edit_contact 判定をフォーム経路にも
-    効かせたことを検証する。全ユーザーに change_contact を付与して PermissionRequiredMixin を
-    通過させ、owner ガード単独の効きを切り分ける。created_by 本人 / managed_by 本人 /
-    edit_all_contacts 保持者は GET/POST でき、いずれでもない他人は GET/POST とも 403
-    （PermissionDenied）になることを確認する。
-    """
+    """UpdatePrimary/UpdateActiveContactView の ACL・所有者ガード結合テスト（ACL 3-2b）。"""
 
     def setUp(self):
         from django.contrib.auth.models import Permission
@@ -4191,19 +4250,23 @@ class ContactFormOwnerGuardTests(TestCase):
             codename="edit_all_contacts", content_type__app_label="contacts"
         )
 
-        self.owner = User.objects.create_user(username="fog_owner", password="x")
-        self.manager = User.objects.create_user(username="fog_manager", password="x")
-        self.privileged = User.objects.create_user(username="fog_priv", password="x")
-        self.stranger = User.objects.create_user(username="fog_stranger", password="x")
-        # 全員に change_contact を付与（PermissionRequiredMixin は通過させ、403 が
-        # owner ガード由来であることを保証する）。
-        for u in (self.owner, self.manager, self.privileged, self.stranger):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.acl_admin = User.objects.create_user(username="fog_acl_admin", password="x", role=viewer_role)
+        self.owner = User.objects.create_user(username="fog_owner", password="x", role=viewer_role)
+        self.manager = User.objects.create_user(username="fog_manager", password="x", role=viewer_role)
+        self.privileged = User.objects.create_user(username="fog_priv", password="x", role=viewer_role)
+        self.stranger = User.objects.create_user(username="fog_stranger", password="x", role=viewer_role)
+        for u in (self.acl_admin, self.owner, self.manager, self.privileged, self.stranger):
             u.user_permissions.add(change_perm)
         self.privileged.user_permissions.add(edit_all_perm)
-        # has_perm のキャッシュを避けるため取り直す
         self.privileged = User.objects.get(pk=self.privileged.pk)
 
-        self.person = Person.objects.create()
+        creator_only_pl = create_restricted_person_list(
+            self.acl_admin,
+            edit_scope="creator_only",
+            extra_viewers=(self.privileged,),
+        )
+        self.person = create_test_person(person_list=creator_only_pl)
         self.primary = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -4251,7 +4314,7 @@ class ContactFormOwnerGuardTests(TestCase):
         data.update(_empty_sns_management_form())
         return data
 
-    # ---- 他人（change_contact のみ・非所有・非横断）は GET / POST とも 403 ----
+    # ---- ACL・所有者ガードにより非権限者（managed_by / edit_all_contacts 含む）は GET / POST とも 403 ----
 
     def test_stranger_get_primary_forbidden(self):
         resp = self._client(self.stranger).get(self._primary_url())
@@ -4273,32 +4336,38 @@ class ContactFormOwnerGuardTests(TestCase):
         )
         self.assertEqual(resp.status_code, 403)
 
-    # ---- created_by 本人 / managed_by 本人 / 横断権限保持者は編集できる ----
-    # GET 200 は owner ガードを通過し編集画面に到達したことを示す。owner ガードは
-    # get_object にあり GET/POST 共通経路のため、GET 通過は POST 通過も担保する。
+    def test_manager_get_primary_forbidden(self):
+        resp = self._client(self.manager).get(self._primary_url())
+        self.assertEqual(resp.status_code, 403)
+
+    def test_privileged_get_primary_forbidden(self):
+        resp = self._client(self.privileged).get(self._primary_url())
+        self.assertEqual(resp.status_code, 403)
+
+    def test_manager_get_active_forbidden(self):
+        resp = self._client(self.manager).get(self._active_url())
+        self.assertEqual(resp.status_code, 403)
+
+    def test_privileged_get_active_forbidden(self):
+        resp = self._client(self.privileged).get(self._active_url())
+        self.assertEqual(resp.status_code, 403)
+
+    # ---- created_by 本人 / ACL 管理者は編集できる ----
 
     def test_owner_get_primary_ok(self):
         resp = self._client(self.owner).get(self._primary_url())
         self.assertEqual(resp.status_code, 200)
 
-    def test_manager_get_primary_ok(self):
-        resp = self._client(self.manager).get(self._primary_url())
-        self.assertEqual(resp.status_code, 200)
-
-    def test_privileged_get_primary_ok(self):
-        resp = self._client(self.privileged).get(self._primary_url())
+    def test_acl_admin_get_primary_ok(self):
+        resp = self._client(self.acl_admin).get(self._primary_url())
         self.assertEqual(resp.status_code, 200)
 
     def test_owner_get_active_ok(self):
         resp = self._client(self.owner).get(self._active_url())
         self.assertEqual(resp.status_code, 200)
 
-    def test_manager_get_active_ok(self):
-        resp = self._client(self.manager).get(self._active_url())
-        self.assertEqual(resp.status_code, 200)
-
-    def test_privileged_get_active_ok(self):
-        resp = self._client(self.privileged).get(self._active_url())
+    def test_acl_admin_get_active_ok(self):
+        resp = self._client(self.acl_admin).get(self._active_url())
         self.assertEqual(resp.status_code, 200)
 
     # POST も owner ガードを通過し、実際に編集（リダイレクト）まで到達することを実証。

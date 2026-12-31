@@ -16,14 +16,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    <section class="app-card" style="max-width: 720px; margin-left: 0; margin-right: auto;">
-      {% for message in messages %}
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
-      {% endfor %}
-    </section>
-  {% endif %}
-
   <section class="app-card" style="max-width: 720px; margin-left: 0; margin-right: auto;">
     <form method="post" action="{% url 'mailings:new_list_meta' %}" class="app-form-grid-edit">
       {% csrf_token %}

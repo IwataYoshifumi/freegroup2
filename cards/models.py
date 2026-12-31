@@ -3,7 +3,53 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import models
+from django.urls import reverse
 from django.utils import timezone
+
+from attachments.models import get_protected_storage
+
+
+class OriginalImageQuerySet(models.QuerySet):
+    """元画像 QuerySet（ACL 設計方針 §8.3.3：アップロード者・owner・スーパーユーザー）。"""
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("cards.view_originalimage")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        return self.filter(models.Q(user=user) | models.Q(owner=user))
+
+
+class BusinessCardQuerySet(models.QuerySet):
+    """名刺 QuerySet（ACL 設計方針 §8.3.1 / §8.3.2 / §8.3.4）。
+
+    - Contact あり：Contact.person.person_list 経由で ACL 判定（一覧には created_by 特例なし）。
+    - Contact なし：元画像のアップロード者・owner（またはスーパーユーザー）。
+    """
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+            or not user.has_perm("cards.view_businesscard")
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        from permissions.services import AccessListService
+
+        accessible_ids = AccessListService.accessible_person_list_ids(user)
+        return self.filter(
+            models.Q(contact__isnull=False, contact__person__person_list_id__in=accessible_ids)
+            | models.Q(contact__isnull=True, original_image__user=user)
+            | models.Q(contact__isnull=True, original_image__owner=user)
+        )
 
 
 class OriginalImage(models.Model):
@@ -12,6 +58,8 @@ class OriginalImage(models.Model):
     ユーザーがアップロードした画像本体を保管する。OCR 結果 JSON 全体（cards 配列含む）
     も raw_json に集約して保存する（v1.2.0 で導入）。
     """
+
+    objects = OriginalImageQuerySet.as_manager()
 
     STATUS_PENDING = "pending"
     STATUS_OPENCV_PROCESSING = "opencv_processing"
@@ -35,7 +83,24 @@ class OriginalImage(models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
     )
-    image_file = models.ImageField(upload_to="originals/%Y/%m/%d/")
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_original_images",
+        verbose_name="担当者",
+    )
+    uploaded_person_list = models.ForeignKey(
+        "persons.PersonList",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="アップロード時指定パーソンリスト",
+    )
+    image_file = models.ImageField(
+        storage=get_protected_storage,
+        upload_to="originals/%Y/%m/%d/",
+    )
     status = models.CharField(
         max_length=20,
         choices=STATUS_CHOICES,
@@ -55,6 +120,11 @@ class OriginalImage(models.Model):
     exif_json = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        if self.owner_id is None and self.user_id is not None:
+            self.owner_id = self.user_id
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.id} ({self.status})"
@@ -105,28 +175,14 @@ class OriginalImage(models.Model):
     # ------------------------------------------------------------------
 
     def get_image_url(self):
-        """サムネイル用 URL を返す（仕様書 §10.10.2）。
-
-        [性質] 純関数（DB 操作なし、image_file の url プロパティを返すだけ）
-        [入力] なし
-        [出力] str（image_file.url、または image_file が空なら空文字列）
-
-        v1.4.2 ではサムネイル化は CSS 側で対応するため、`image_file.url` をそのまま返す
-        シンプル実装（指示書 §4.4）。get_image_url_full() と同じ URL を返す。サムネイル
-        生成方式を将来変更する余地を残すためにメソッドを2つに分けて維持する。
-        """
-        return self.image_file.url if self.image_file else ""
+        """権限チェック付き元画像配信 URL を返す（ACL 設計方針 §8.3.7）。"""
+        if not self.image_file:
+            return ""
+        return reverse("originals:original_image_file", kwargs={"pk": self.pk})
 
     def get_image_url_full(self):
-        """フルサイズ用 URL を返す（仕様書 §10.10.2）。
-
-        [性質] 純関数（DB 操作なし、image_file の url プロパティを返すだけ）
-        [入力] なし
-        [出力] str（image_file.url、または image_file が空なら空文字列）
-
-        指示書 §4.4 の通り、`image_file.url` をそのまま返す。get_image_url() と同じ URL。
-        """
-        return self.image_file.url if self.image_file else ""
+        """権限チェック付き元画像（フルサイズ）配信 URL を返す（ACL 設計方針 §8.3.7）。"""
+        return self.get_image_url()
 
 
 class BusinessCard(models.Model):
@@ -136,6 +192,8 @@ class BusinessCard(models.Model):
     持たず、OriginalImage.raw_json["cards"][card_index] の該当要素を参照する。
     切り抜き失敗時は card_image=null で作成する（v1.2.1）。
     """
+
+    objects = BusinessCardQuerySet.as_manager()
 
     ORIENTATION_NORMAL = "normal"
     ORIENTATION_90_CW = "rotate_90_cw"
@@ -177,6 +235,7 @@ class BusinessCard(models.Model):
         on_delete=models.CASCADE,
     )
     card_image = models.ImageField(
+        storage=get_protected_storage,
         upload_to="cards/%Y/%m/%d/",
         null=True,
         blank=True,
@@ -241,45 +300,22 @@ class BusinessCard(models.Model):
     # ------------------------------------------------------------------
 
     def get_card_image_url(self):
-        """サムネイル用 URL を返す（仕様書 §10.10.3）。
-
-        [性質] 純関数（DB 操作なし、card_image の url プロパティを返すだけ）
-        [入力] なし
-        [出力] str（card_image.url、または card_image が空なら空文字列）
-
-        v1.4.2 ではサムネイル化は CSS 側で対応するため、`card_image.url` をそのまま返す
-        シンプル実装（指示書 §4.4）。card_image は v1.2.1 で null 許容化されており、
-        切り抜き失敗時は空文字列を返す。
-        """
-        return self.card_image.url if self.card_image else ""
-
-    def get_card_image_url_full(self):
-        """フルサイズ用 URL を返す（仕様書 §10.10.3）。
-
-        [性質] 純関数（DB 操作なし、card_image の url プロパティを返すだけ）
-        [入力] なし
-        [出力] str（card_image.url、または card_image が空なら空文字列）
-
-        指示書 §4.4 の通り、`card_image.url` をそのまま返す。get_card_image_url() と
-        同じ URL。
-        """
-        return self.card_image.url if self.card_image else ""
-
-    def get_card_image_url_busted(self):
-        """キャッシュバスティング付き card_image URL を返す（v1.7 回転焼き直し用）。
-
-        [性質] 純関数（DB 操作なし、card_image.url に updated_at ベースのクエリを付すだけ）
-        [入力] なし
-        [出力] str（"<card_image.url>?v=<updated_at の epoch 秒>"、空なら空文字列）
-
-        回転焼き直し（CardRotateView）が card_image を同一パスへ上書きするため、ブラウザ／
-        プロキシのキャッシュで旧画像が残らないよう更新時刻ベースのクエリを付与する。テンプレートの
-        `card_image.url` 直貼り箇所はこれに置き換える。
-        """
+        """権限チェック付き名刺切り抜き画像配信 URL を返す（ACL 設計方針 §8.3.7）。"""
         if not self.card_image:
             return ""
+        return reverse("cards:card_image", kwargs={"pk": self.pk})
+
+    def get_card_image_url_full(self):
+        """権限チェック付き名刺切り抜き画像（フルサイズ）配信 URL を返す（ACL 設計方針 §8.3.7）。"""
+        return self.get_card_image_url()
+
+    def get_card_image_url_busted(self):
+        """キャッシュバスティング付き card_image 保護 URL を返す（v1.7 回転焼き直し用）。"""
+        url = self.get_card_image_url()
+        if not url:
+            return ""
         version = int(self.updated_at.timestamp()) if self.updated_at else 0
-        return f"{self.card_image.url}?v={version}"
+        return f"{url}?v={version}"
 
     # 削除可能な ocr_result（明確にゴミデータと判定されたもののみ）
     DELETABLE_OCR_RESULTS = (
@@ -343,9 +379,21 @@ class DebugMask(models.Model):
     )
     mask_type = models.CharField(max_length=16, choices=MaskType.choices)
     attempt_no = models.IntegerField(default=1)
-    mask_image = models.ImageField(upload_to=_debug_mask_upload_path)
+    mask_image = models.ImageField(
+        storage=get_protected_storage,
+        upload_to=_debug_mask_upload_path,
+    )
     metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def get_mask_image_url(self):
+        """権限チェック付き OpenCV マスク画像配信 URL を返す（ACL 設計方針 §8.3.7）。"""
+        if not self.mask_image:
+            return ""
+        return reverse(
+            "originals:debug_mask_image",
+            kwargs={"pk": self.original_image_id, "mask_id": self.pk},
+        )
 
     class Meta:
         constraints = [

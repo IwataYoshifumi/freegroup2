@@ -31,12 +31,19 @@ from quotations.services import (
     finalize_quotation,
     mark_quotation_submitted,
 )
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_restricted_quotation_list,
+    create_test_deal,
+    create_test_person,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
 
 def _make_active_person(full_name: str, *, company=None) -> Person:
-    person = Person.objects.create()
+    person = create_test_person()
     contact = Contact.objects.create(
         person=person,
         status=Contact.Status.PRIMARY,
@@ -79,7 +86,7 @@ class QuotationScreenTests(TestCase):
 
         # 4. 案件を見られない帳票管理者（deals の閲覧権限なし、document_admin + activity閲覧少し）
         cls.doc_admin_no_deal = User.objects.create_user(
-            username="qview_doc_admin_nodeal", password="pw"
+            username="qview_doc_admin_nodeal", password="pw", role=cls.viewer_role
         )
         cls.doc_admin_no_deal.groups.add(Group.objects.get(name="document_admin"))
         cls.doc_admin_no_deal.user_permissions.add(
@@ -89,7 +96,7 @@ class QuotationScreenTests(TestCase):
 
         # 5. 見積権限なしユーザー
         cls.no_perm_user = User.objects.create_user(
-            username="qview_noperm", password="pw"
+            username="qview_noperm", password="pw", role=cls.viewer_role
         )
 
         cls.company = Company.objects.create(organization="画面テスト株式会社")
@@ -101,8 +108,12 @@ class QuotationScreenTests(TestCase):
         cls.archived_person = _make_active_person("アーカイブ人物", company=cls.company)
         cls.archived_person.mark_as_archived()
 
-        cls.deal_a = Deal.objects.create(
-            name="案件A", company=cls.company, owner=cls.sales_a, stage=Stage.QUOTATION
+        cls.deal_a = create_test_deal(
+            name="案件A",
+            company=cls.company,
+            owner=cls.sales_a,
+            stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_a),
         )
         create_deal_with_primary_person(
             cls.deal_a, cls.person_a, cls.sales_a, role=PersonRole.CONTACT_WINDOW
@@ -110,16 +121,20 @@ class QuotationScreenTests(TestCase):
         # viewer_u に案件Aの閲覧のみ付与
         DealUser.objects.create(deal=cls.deal_a, user=cls.viewer_u, can_edit=False)
 
-        cls.deal_b = Deal.objects.create(
-            name="案件B", company=cls.company, owner=cls.sales_b, stage=Stage.QUOTATION
+        cls.deal_b = create_test_deal(
+            name="案件B",
+            company=cls.company,
+            owner=cls.sales_b,
+            stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_b),
         )
-        cls.deal_archived = Deal.objects.create(
+        cls.deal_archived = create_test_deal(
             name="アーカイブ案件",
             company=cls.company,
             owner=cls.sales_a,
             is_archived=True,
         )
-        cls.deal_won = Deal.objects.create(
+        cls.deal_won = create_test_deal(
             name="受注済み案件",
             company=cls.company,
             owner=cls.sales_a,
@@ -154,6 +169,7 @@ class QuotationScreenTests(TestCase):
         q_draft = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=self.company,
             person=self.person_a,
             title="デバッグ確認下書き",
@@ -245,6 +261,7 @@ class QuotationScreenTests(TestCase):
         q_a_no_deal = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=create_restricted_quotation_list(self.sales_a),
             company=None,
             person=self.person_a,
             title="個人向け案件なし",
@@ -266,7 +283,9 @@ class QuotationScreenTests(TestCase):
         self.assertContains(res, "確定（失効）")
         self.assertContains(res, "¥11,000")
         self.assertContains(
-            res, '<td style="text-align: right; white-space: nowrap;">—</td>', html=True
+            res,
+            '<td class="app-doc-list-table__nowrap" data-col-key="total" style="text-align: right;">—</td>',
+            html=True,
         )
         self.assertNotContains(res, q_a_no_deal.display_number)
         self.assertNotContains(res, q_b_secret.display_number)
@@ -374,14 +393,21 @@ class QuotationScreenTests(TestCase):
         self.assertNotContains(res_viewer, "関連する活動報告")
         self.assertNotContains(res_viewer, "活動報告を書く")
 
-        # 2. 案件を見られない帳票管理者：詳細・編集ボタン・原価は見えるが、案件リンクは外れる
+        # 2. 案件を見られない帳票管理者：ACL なしなら 403（4-2）、見積リストを共有された場合は案件リンクなしで見える
         self.client.force_login(self.doc_admin_no_deal)
+        res_admin_denied = self.client.get(detail_url)
+        self.assertEqual(res_admin_denied.status_code, 403)
+
+        q.quotation_list = create_restricted_quotation_list(self.doc_admin_no_deal)
+        q.save(update_fields=["quotation_list"])
         res_admin = self.client.get(detail_url)
         self.assertEqual(res_admin.status_code, 200)
         self.assertContains(res_admin, self.deal_a.name)
         self.assertNotContains(res_admin, reverse("deals:deal_detail", kwargs={"pk": self.deal_a.pk}))
         self.assertContains(res_admin, "基本情報を編集")
         self.assertNotContains(res_admin, "関連する活動報告")
+        q.quotation_list = None
+        q.save(update_fields=["quotation_list"])
 
         # 3. 添付アップロードが quotation_detail へリダイレクトして一覧に表示される
         self.client.force_login(self.sales_a)
@@ -403,6 +429,7 @@ class QuotationScreenTests(TestCase):
         q = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=create_restricted_quotation_list(self.sales_a),
             company=self.company,
             person=self.person_a,
             title="ライフサイクルテスト",
@@ -454,7 +481,7 @@ class QuotationScreenTests(TestCase):
         self.assertContains(link_get, "請求書側でも案件を紐づけてください")
         link_post = self.client.post(
             link_url,
-            {"deal": str(self.deal_won.pk)},
+            {"deal": str(self.deal_won.pk), "access_mode": "keep_list"},
             follow=True,
         )
         self.assertEqual(link_post.status_code, 200)
@@ -1031,7 +1058,11 @@ class QuotationScreenTests(TestCase):
         self.client.force_login(self.sales_a)
 
         # アーカイブ済み見積からも複製できること
-        copied_arch = copy_quotation(q_won_arch, self.sales_a)
+        copied_arch = copy_quotation(
+            q_won_arch,
+            self.sales_a,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
+        )
         self.assertFalse(copied_arch.is_archived)
 
         # 2. 見積一覧の初期表示：アーカイブ済み以外のすべてが出ること
@@ -1473,7 +1504,9 @@ class QuotationScreenTests(TestCase):
 
         # 3. 受注権限のみ（finalize_quotation なし）のユーザーには「失注」の選択肢が出ないこと
         User = get_user_model()
-        edit_only = User.objects.create_user(username="edit_only_order", password="pw")
+        edit_only = User.objects.create_user(
+            username="edit_only_order", password="pw", role=self.viewer_role
+        )
         edit_only.user_permissions.add(
             Permission.objects.get(codename="view_quotation"),
             Permission.objects.get(codename="add_quotation"),
@@ -1483,6 +1516,7 @@ class QuotationScreenTests(TestCase):
         q_other = create_quotation(
             edit_only,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=edit_only),
             company=self.company,
             person=self.person_a,
             title="受注のみ権限テスト",
@@ -1898,6 +1932,7 @@ class QuotationScreenTests(TestCase):
             title=src.title,
             issued_on=src.issued_on,
             status=QuotationStatus.FINALIZED,
+            owner=self.sales_a,
             created_by=self.sales_a,
             updated_by=self.sales_a,
         )
@@ -1938,15 +1973,19 @@ class QuotationScreenTests(TestCase):
         self.assertIn("アーカイブ済みのため、この操作はできません。", str(cm_copy.exception))
 
         # 案件なしの作成・複製は通る
+        ql = get_or_create_test_quotation_list(created_by=self.sales_a)
         q_no_deal = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=ql,
             company=self.company,
             person=self.person_a,
             title="案件なし作成",
         )
         self.assertIsNone(q_no_deal.deal)
-        q_copy_no_deal = copy_quotation(q_src, self.sales_a, target_deal=None)
+        q_copy_no_deal = copy_quotation(
+            q_src, self.sales_a, target_deal=None, quotation_list=ql
+        )
         self.assertIsNone(q_copy_no_deal.deal)
 
         # アーカイブされていない案件への作成・複製は通る
@@ -2353,6 +2392,7 @@ class QuotationScreenTests(TestCase):
             title=q1.title,
             issued_on=q1.issued_on,
             status=QuotationStatus.FINALIZED,
+            owner=self.sales_a,
             created_by=self.sales_a,
             updated_by=self.sales_a,
         )
@@ -2434,14 +2474,16 @@ class QuotationScreenTests(TestCase):
         self.assertIn("明細を編集", html)
         self.assertIn(q.display_number, html)
 
-        # 案件表示・非表示トグルと列クラスが存在すること
-        self.assertIn("quotationDealColumnToggle", html)
-        self.assertIn("案件を表示", html)
+        # 表示列選択（案件を含む切替UI）と列クラスが存在すること
+        self.assertIn("js-doc-column-toggle", html)
+        self.assertIn("quotation_list_visible_columns", html)
+        self.assertIn("表示列を選択", html)
+        self.assertIn('data-col-key="deal"', html)
         self.assertIn("qt-col-deal", html)
 
-        # 列ヘッダの並び順（操作 → 見積番号 → 宛先 → 件名 → 状態 → 金額 → 案件 → 見積日 → 有効期限）
+        # 列ヘッダの並び順（操作 → 見積番号 → 宛先 → 件名 → 状態 → 金額 → 案件 → リスト → 見積日 → 有効期限）
         thead_html = html.split("<thead>")[1].split("</thead>")[0]
-        labels = ["操作", "見積番号", "宛先", "件名", "状態", "金額", "案件", "見積日", "有効期限"]
+        labels = ["操作", "見積番号", "宛先", "件名", "状態", "金額", "案件", "リスト", "見積日", "有効期限"]
         positions = [thead_html.index(lbl) for lbl in labels]
         self.assertEqual(positions, sorted(positions))
 

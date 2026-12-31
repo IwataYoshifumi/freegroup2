@@ -1,10 +1,12 @@
 from django.contrib import admin
 
+from permissions.admin import AccessScopedAdminMixin
+
 from .models import DuplicateCandidate, PersonMergeLog
 
 
 @admin.register(DuplicateCandidate)
-class DuplicateCandidateAdmin(admin.ModelAdmin):
+class DuplicateCandidateAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = (
         "id",
         "person_a",
@@ -22,7 +24,7 @@ class DuplicateCandidateAdmin(admin.ModelAdmin):
 
 
 @admin.register(PersonMergeLog)
-class PersonMergeLogAdmin(admin.ModelAdmin):
+class PersonMergeLogAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = (
         "id",
         "surviving_person",

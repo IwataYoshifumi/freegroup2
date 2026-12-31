@@ -4,7 +4,7 @@
 {% block title %}{% if is_wizard %}活動報告参加者設定 (2/4) 相手方関係者 — {{ activity }} — FreeGroup2{% else %}社外関係者管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
-<div style="max-width: 1040px; margin-left: 0; margin-right: auto;">
+<div style="max-width: 800px; margin-left: 0; margin-right: auto;">
   <div class="app-page-header">
     <div>
       <div style="font-size:13px; color:var(--app-muted); margin-bottom:4px;">
@@ -262,14 +262,12 @@
   </section>
 
   {% if is_wizard %}
-    <div class="app-action-area" style="margin-top:24px; display:flex; justify-content:space-between; align-items:center;">
-      <div>
+    <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top:24px;">
+      <div class="app-detail-page__actions-right">
         {% url 'activities:activity_update' pk=activity.id as step1_url %}
-        <a href="{% append_back_url step1_url|add:'?wizard=1' back %}" class="app-btn app-btn--secondary" style="min-width:100px; text-align:center;">戻る</a>
-      </div>
-      <div>
+        <a href="{% append_back_url step1_url|add:'?wizard=1' back %}" class="app-btn app-btn--secondary">戻る</a>
         {% url 'activities:activity_users_manage' pk=activity.id as next_step_url %}
-        <a href="{% append_back_url next_step_url|add:'?wizard=1' back %}" class="app-btn app-btn--primary" style="min-width:120px; text-align:center;">次へ</a>
+        <a href="{% append_back_url next_step_url|add:'?wizard=1' back %}" class="app-btn app-btn--primary">次へ</a>
       </div>
     </div>
   {% endif %}

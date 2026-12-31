@@ -6,14 +6,6 @@
 {% block content %}
     {# 全体を最大幅 960px・左寄せに絞る（他画面の検索カードと同じ収まり：max-width 960px ＋ margin-inline:0）。 #}
     <div style="max-width: 960px; margin-inline: 0;">
-    {% if messages %}
-      {% for message in messages %}
-        <div class="app-alert app-alert--{% if message.tags == 'error' %}danger{% else %}info{% endif %}">
-          {{ message }}
-        </div>
-      {% endfor %}
-    {% endif %}
-
     <div class="app-section__header">
       <h1>ユーザーとパーソンの紐付け確認</h1>
       {# この画面は戻る系を「戻る」1系統に統一（back_all_link は出さない）。ラベルは固定。 #}

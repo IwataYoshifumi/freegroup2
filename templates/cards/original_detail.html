@@ -52,7 +52,7 @@
     </div>
     {% if original.image_file %}
       <div class="app-original-overlay">
-        <img class="app-original-overlay__img" src="{{ original.image_file.url }}" alt="元画像">
+        <img class="app-original-overlay__img" src="{{ original.get_image_url }}" alt="元画像">
         {% if debug_json and debug_json.image_size and overlay_polygons %}
           <svg class="app-original-overlay__svg"
                viewBox="0 0 {{ debug_json.image_size.width }} {{ debug_json.image_size.height }}"
@@ -99,22 +99,47 @@
         <div class="app-detail-label">ステータス</div>
         <div class="app-detail-value">
           {% if original.status == "pending" %}
-            <span class="app-status-badge app-status-badge--info">処理中</span>
+            <span class="app-status-badge app-status-badge--info">{{ original.get_status_display }}</span>
+          {% elif original.status == "opencv_processing" %}
+            <span class="app-status-badge app-status-badge--info">{{ original.get_status_display }}</span>
+          {% elif original.status == "cards_extracted" %}
+            <span class="app-status-badge app-status-badge--info">{{ original.get_status_display }}</span>
+          {% elif original.status == "processing" %}
+            <span class="app-status-badge app-status-badge--info">{{ original.get_status_display }}</span>
           {% elif original.status == "extracted" %}
-            <span class="app-status-badge app-status-badge--success">完了</span>
+            <span class="app-status-badge app-status-badge--success">{{ original.get_status_display }}</span>
           {% elif original.status == "garbage" %}
-            <span class="app-status-badge app-status-badge--muted">無効画像</span>
+            <span class="app-status-badge app-status-badge--muted">{{ original.get_status_display }}</span>
           {% elif original.status == "failed" %}
-            <span class="app-status-badge app-status-badge--error">処理失敗</span>
+            <span class="app-status-badge app-status-badge--error">{{ original.get_status_display }}</span>
           {% else %}
-            {# HIG v1.4 原則4：未知状態の生値は開発者向け。debug 時のみ表示。 #}
-            {% if debug %}<span class="app-status-badge">{{ original.status }}</span>{% endif %}
+            <span class="app-status-badge app-status-badge--muted">{{ original.get_status_display }}</span>
           {% endif %}
         </div>
       </div>
       <div class="app-detail-item">
         <div class="app-detail-label">検出した名刺の枚数</div>
         <div class="app-detail-value">{% if original.detected_count %}{{ original.detected_count }}{% else %}-{% endif %}</div>
+      </div>
+      <div class="app-detail-item">
+        <div class="app-detail-label">アップロード者</div>
+        <div class="app-detail-value">{{ original.user.display_name|default:"-" }}</div>
+      </div>
+      <div class="app-detail-item">
+        <div class="app-detail-label">担当者</div>
+        <div class="app-detail-value" style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span>{{ original.owner.display_name|default:"-" }}</span>
+          {% if can_reassign_owner %}
+            {% url 'originals:original_reassign_owner' pk=original.id as reassign_url %}
+            <a href="{% append_back_url reassign_url back %}"
+               class="app-icon-btn"
+               style="color: var(--app-text, #0f172a); text-decoration: none;"
+               title="担当者を変更"
+               aria-label="担当者を変更">
+              <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+            </a>
+          {% endif %}
+        </div>
       </div>
       <div class="app-detail-item">
         <div class="app-detail-label">アップロード日時</div>
@@ -468,12 +493,16 @@
       </div>
     {% elif original.status == "pending" %}
       <p class="app-muted">処理待ちです。</p>
+    {% elif original.status == "cards_extracted" %}
+      <p class="app-muted">OpenCVによる切り出しは完了しています（OCR処理待ち）。</p>
+    {% elif original.status == "extracted" %}
+      <p class="app-muted">表示できる名刺がありません。</p>
     {% elif original.status == "garbage" %}
       <p class="app-muted">名刺が検出されませんでした。</p>
     {% elif original.status == "failed" %}
       <p class="app-muted">処理に失敗しました。</p>
     {% else %}
-      <p class="app-muted">処理中です。</p>
+      <p class="app-muted">処理中です（{{ original.get_status_display }}）。</p>
     {% endif %}
   </section>
 

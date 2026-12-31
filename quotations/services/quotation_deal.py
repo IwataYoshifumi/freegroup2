@@ -15,7 +15,8 @@ from quotations.models import DocumentItemType, Quotation, QuotationStatus
 from quotations.permissions import (
     can_edit_quotation,
     can_finalize_quotation,
-    is_document_admin,
+    resolve_quotation_list_on_detach_deal,
+    visible_quotations_for,
 )
 from quotations.services.calculation import calc_cost_amount
 
@@ -58,6 +59,7 @@ class DealQuotationSummary:
     won_totals: list[DealCurrencyTotal]
     gross_profits: list[DealCurrencyGrossProfit]
     prospect_totals: list[DealCurrencyTotal] = field(default_factory=list)
+    hidden_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -69,9 +71,13 @@ class QuotationDealLinkResult:
 
 
 def reassign_quotation_deal(
-    quotation_or_id, user, *, new_deal: Deal | None = None
+    quotation_or_id,
+    user,
+    *,
+    new_deal: Deal | None = None,
+    quotation_list=None,
 ) -> Quotation:
-    """下書きの見積書の案件を付け替える、または案件なし（new_deal=None）にする（§6.7 / §14-32）。
+    """下書きの見積書の案件を付け替える、または案件なし（new_deal=None）にする（§6.7 / §14-32 / §4.12.4）。
 
     見積書．会社および相手先担当者は変更しない。
     """
@@ -94,16 +100,23 @@ def reassign_quotation_deal(
             raise ValidationError("すでに案件なしの見積書です。")
 
         if new_deal is not None:
-            if not (is_document_admin(user) or can_edit_deal(user, new_deal)):
+            if not can_edit_deal(user, new_deal):
                 raise PermissionDenied("付け替え先の案件を編集する権限がありません。")
             if new_deal.is_archived:
                 raise ValidationError("アーカイブ済みの案件には付け替えられません。")
+            update_fields = ["deal", "updated_by", "updated_at"]
+        else:
+            eff_ql = resolve_quotation_list_on_detach_deal(
+                user, quotation, quotation_list
+            )
+            quotation.quotation_list = eff_ql
+            update_fields = ["deal", "quotation_list", "updated_by", "updated_at"]
 
         old_deal_id = quotation.deal_id
 
         quotation.deal = new_deal
         quotation.updated_by = user
-        quotation.save(update_fields=["deal", "updated_by", "updated_at"])
+        quotation.save(update_fields=update_fields)
 
         action_name = (
             "quotation_deal_unlinked" if new_deal is None else "quotation_deal_reassigned"
@@ -116,15 +129,24 @@ def reassign_quotation_deal(
             data={
                 "from_deal_id": str(old_deal_id),
                 "to_deal_id": str(new_deal.id) if new_deal is not None else None,
+                "quotation_list_id": (
+                    str(quotation.quotation_list_id)
+                    if quotation.quotation_list_id is not None
+                    else None
+                ),
             },
         )
         return quotation
 
 
 def link_quotation_to_deal(
-    quotation_or_id, user, *, deal: Deal
+    quotation_or_id,
+    user,
+    *,
+    deal: Deal,
+    keep_quotation_list: bool = False,
 ) -> QuotationDealLinkResult:
-    """案件なしの見積書に後から案件を紐づける（下書き〜受注まで可、§6.7 / §12.1 / §14-32）。"""
+    """案件なしの見積書に後から案件を紐づける（下書き〜受注まで可、§6.7 / §12.1 / §4.12.4）。"""
     q_id = quotation_or_id.id if isinstance(quotation_or_id, Quotation) else quotation_or_id
 
     with transaction.atomic():
@@ -132,7 +154,7 @@ def link_quotation_to_deal(
         if not can_finalize_quotation(user, quotation):
             raise PermissionDenied("この見積書に案件を紐づける権限がありません。")
         ensure_not_archived(quotation)
-        if not (is_document_admin(user) or can_edit_deal(user, deal)):
+        if not can_edit_deal(user, deal):
             raise PermissionDenied("紐づけ先の案件を編集する権限がありません。")
 
         if quotation.deal_id is not None:
@@ -151,9 +173,15 @@ def link_quotation_to_deal(
         if deal.is_archived:
             raise ValidationError("アーカイブ済みの案件には紐づけられません。")
 
+        old_ql = quotation.quotation_list
+        update_fields = ["deal", "updated_by", "updated_at"]
+        if not keep_quotation_list and quotation.quotation_list_id is not None:
+            quotation.quotation_list = None
+            update_fields.append("quotation_list")
+
         quotation.deal = deal
         quotation.updated_by = user
-        quotation.save(update_fields=["deal", "updated_by", "updated_at"])
+        quotation.save(update_fields=update_fields)
 
         ActionLog.record(
             user=user,
@@ -163,8 +191,23 @@ def link_quotation_to_deal(
             data={
                 "deal_id": str(deal.id),
                 "deal_name": deal.name,
+                "keep_quotation_list": bool(keep_quotation_list),
+                "quotation_list_id": (
+                    str(quotation.quotation_list_id)
+                    if quotation.quotation_list_id is not None
+                    else None
+                ),
             },
         )
+        if not keep_quotation_list and old_ql is not None:
+            from quotations.services.access_right import record_quotation_list_changed_log
+
+            record_quotation_list_changed_log(
+                user=user,
+                document=quotation,
+                from_quotation_list=old_ql,
+                to_quotation_list=None,
+            )
 
         deal_closed_warning = deal.stage in (Stage.WON, Stage.LOST)
         return QuotationDealLinkResult(
@@ -259,11 +302,12 @@ def _aggregate_quotations_by_currency(
 
 
 def build_deal_quotation_summary(
-    deal: Deal, *, include_cost: bool
+    deal: Deal, *, include_cost: bool, user=None
 ) -> DealQuotationSummary:
     """案件に紐づく見積一覧・通貨別の受注合計／見込み合計・Python計算の見積粗利を返す。
 
     - 案件なしの見積は deal.quotations に含まれない。
+    - user が指定された場合は visible_quotations_for(user) のみ対象とし、見られない件数を hidden_count に返す（§8.5）。
     - 異なる通貨は合算せず通貨ごとに集計する。
     - 改訂済（revised）・失注（lost）・取消（cancelled）はどの合計にも含めない。
     - 受注の合計・見積粗利は受注（won）のみを対象とする。
@@ -272,11 +316,18 @@ def build_deal_quotation_summary(
     - 見積粗利は DB の SUM ではなく calc_cost_amount() を用いて Python で算出する。
       諸経費行（is_overhead）は原価未入力件数から除外する。
     """
+    total_count = deal.quotations.count() if user is not None else None
+    q_qs = (
+        visible_quotations_for(user).filter(deal=deal)
+        if user is not None
+        else deal.quotations.all()
+    )
     quotations = list(
-        deal.quotations.select_related("company", "person__primary_contact")
+        q_qs.select_related("company", "person__primary_contact", "quotation_list")
         .prefetch_related("items__tax_category")
         .order_by("-issued_on", "-created_at")
     )
+    hidden_count = max(0, total_count - len(quotations)) if total_count is not None else 0
     from quotations.services.calculation import get_document_list_total
 
     for q in quotations:
@@ -358,4 +409,5 @@ def build_deal_quotation_summary(
         won_totals=won_totals,
         gross_profits=gross_profits,
         prospect_totals=prospect_totals,
+        hidden_count=hidden_count,
     )

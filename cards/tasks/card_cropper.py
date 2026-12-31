@@ -45,5 +45,5 @@ def _build_save_path(original_image_uuid: str, card_index: int):
         f"cards/{now.strftime('%Y')}/{now.strftime('%m')}/"
         f"{now.strftime('%d')}/{original_image_uuid}-{card_index}.jpg"
     )
-    absolute_path = os.path.join(settings.MEDIA_ROOT, relative_path)
+    absolute_path = os.path.join(settings.PROTECTED_MEDIA_ROOT, relative_path)
     return relative_path, absolute_path

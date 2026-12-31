@@ -40,6 +40,9 @@ from quotations.services import (
     send_quotation_email,
     unfinalize_invoice,
 )
+from permissions.models import AclPermissionLevel
+from permissions.services import AccessListService
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -59,7 +62,10 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
             role=role_sales,
             is_staff=True,
         )
-        cls.admin_user.groups.add(Group.objects.get(name="document_admin"))
+        cls.admin_user.groups.add(
+            Group.objects.get(name="document_admin"),
+            *role_sales.default_groups.all(),
+        )
 
         cls.sales_user = User.objects.create_user(
             username="hist_sales",
@@ -81,7 +87,7 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
 
         cls.tax10 = TaxCategory.objects.get(is_default=True)
         cls.company = Company.objects.create(organization="履歴テスト株式会社")
-        cls.person = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person = create_test_person(status=Person.Status.ACTIVE)
         cls.contact = Contact.objects.create(
             person=cls.person,
             company=cls.company,
@@ -93,10 +99,21 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
         cls.person.primary_contact = cls.contact
         cls.person.save(update_fields=["primary_contact"])
 
-        cls.deal = Deal.objects.create(
+        dl_hist = create_restricted_deal_list(cls.sales_user)
+        AccessListService.save_access_list(
+            dl_hist.access_list,
+            entries=[
+                {"order": 1, "permission_level": AclPermissionLevel.ADMIN, "target": cls.sales_user},
+                {"order": 2, "permission_level": AclPermissionLevel.EDITOR, "target": cls.admin_user},
+            ],
+            operator=cls.sales_user,
+            enforce_permissions=False,
+        )
+        cls.deal = create_test_deal(
             name="履歴テスト案件",
             company=cls.company,
             owner=cls.sales_user,
+            deal_list=dl_hist,
         )
         profile = CompanyProfile.load()
         profile.company_name = "自社テスト株式会社"

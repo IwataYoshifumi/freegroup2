@@ -13,6 +13,7 @@ from cards.models import OriginalImage
 from cards.views import OriginalListView
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -167,7 +168,7 @@ class OriginalListUploaderDisplayTests(TestCase):
 
     def test_linked_user_shows_person_name(self):
         user = User.objects.create_superuser(username="alice_uploader", password="d")
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, full_name="山田太郎表示名"
         )

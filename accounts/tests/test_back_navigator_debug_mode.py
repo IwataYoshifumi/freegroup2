@@ -9,7 +9,7 @@ from django.utils import timezone
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from accounts.login_security.user_lookup import get_security_setting
-from accounts.models import AccountLock, CustomUser, SecuritySetting
+from accounts.models import AccountLock, CustomUser, Role, SecuritySetting
 
 
 def _grant_perms(user: CustomUser, *codenames: str) -> None:
@@ -31,15 +31,18 @@ class BackNavigatorDebugModeGetTests(TestCase):
     """DEBUG=True の状態で各画面の GET が 500 にならないことを確認する。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = CustomUser.objects.create_user(
             username="dbg_user",
             password="pw",
             email="dbg_user@example.com",
+            role=viewer_role,
         )
         self.admin = CustomUser.objects.create_user(
             username="dbg_admin",
             password="pw",
             email="dbg_admin@example.com",
+            role=viewer_role,
         )
         _grant_perms(
             self.admin,
@@ -152,10 +155,12 @@ class BackNavigatorDebugModePostErrorTests(TestCase):
     """DEBUG=True の状態で POST のエラー再表示経路が 500 にならないことを確認する。"""
 
     def setUp(self):
+        self.viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = CustomUser.objects.create_user(
             username="dbg_post_user",
             password="pw",
             email="dbg_post_user@example.com",
+            role=self.viewer_role,
         )
         TOTPDevice.objects.create(user=self.user, name="default", confirmed=True)
 
@@ -163,6 +168,7 @@ class BackNavigatorDebugModePostErrorTests(TestCase):
             username="dbg_post_admin",
             password="pw",
             email="dbg_post_admin@example.com",
+            role=self.viewer_role,
         )
         _grant_perms(self.admin, "retire_user", "reset_two_factor")
         self.target = CustomUser.objects.create_user(
@@ -244,6 +250,7 @@ class BackNavigatorDebugModePostErrorTests(TestCase):
             username="dbg_fresh",
             password="pw",
             email="dbg_fresh@example.com",
+            role=self.viewer_role,
         )
         pending_initial = TOTPDevice.objects.create(
             user=fresh_user, name="pending_init", confirmed=False

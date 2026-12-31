@@ -73,9 +73,14 @@ tags/_column_toggle.html と同型だが列を context で差し替えられる�
         function apply(cb) {
           var key = cb.dataset.colKey;
           var visible = cb.checked;
-          document.querySelectorAll('[data-col-key="' + key + '"]').forEach(function (el) {
+          document.querySelectorAll('table th[data-col-key="' + key + '"], table td[data-col-key="' + key + '"]').forEach(function (el) {
             el.style.display = visible ? '' : 'none';
           });
+          if (key === 'access_list') {
+            document.querySelectorAll('.js-doc-list-table').forEach(function (table) {
+              table.classList.toggle('is-col-access-list-hidden', !visible);
+            });
+          }
         }
         function save() {
           var state = {};

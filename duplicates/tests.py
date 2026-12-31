@@ -16,6 +16,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from contacts.models import Contact, ContactFieldConfidence, ContactSns
 from actionlogs.models import ActionLog
 from duplicates.forms import MergeForm, MergeUndoForm
@@ -25,6 +26,7 @@ from duplicates.services.duplicate_score import (
     get_matched_fields,
 )
 from persons.models import Person
+from permissions.test_helpers import create_test_activity, create_test_deal, create_test_person
 
 
 User = get_user_model()
@@ -34,11 +36,12 @@ class _DuplicatesTestBase(TestCase):
     """重複候補テスト共通のヘルパー（Person + Contact + DuplicateCandidate の作成）。"""
 
     def setUp(self):
+        self.viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="dup_test_user", password="dummy"
+            username="dup_test_user", password="dummy", role=self.viewer_role
         )
         self.other_user = User.objects.create_user(
-            username="dup_other_user", password="dummy"
+            username="dup_other_user", password="dummy", role=self.viewer_role
         )
         # Phase 7 段2-A：マージ系 View は persons.merge_person / undo_merge を要求する
         # （URL一覧表 rev20 No.15-17 / No.21 ★1）。既存テストの正常系は「認可済みの
@@ -59,7 +62,7 @@ class _DuplicatesTestBase(TestCase):
 
     def _make_person_with_primary(self, full_name, created_by=None):
         """active Person + primary Contact のセットを作る。"""
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -662,7 +665,7 @@ class GetMatchedFieldsTests(_DuplicatesTestBase):
     """get_matched_fields / build_high_fields_map の単体テスト（v1.7）。"""
 
     def _make_contact(self, **fields):
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, **fields
         )
@@ -1017,7 +1020,7 @@ class DuplicateCandidateGroupDetailViewTests(_DuplicatesTestBase):
     def test_resolve_display_name_cycle_exception_handled_safely(self):
         """循環参照などの例外が発生した場合も、_resolve_display_name は安全に例外をキャッチして空文字を返す。"""
         from duplicates.views import DuplicateCandidateGroupDetailView
-        cycle_person = Person.objects.create(status=Person.Status.MERGED)
+        cycle_person = create_test_person(status=Person.Status.MERGED)
         cycle_person.merged_into = cycle_person  # 自己参照の循環を作出
         cycle_person.save()
 
@@ -2697,8 +2700,9 @@ class DuplicateCandidateGroupUpdateViewContextTests(
             self._add_sns(merged_primary, "twitter", f"@b{i}")
             self._add_sns(surviving_primary, "facebook", f"fb_a_{i}")
 
-        # 強制誘導ミドルウェアによる SecuritySetting 取得 1 回を含む
-        with self.assertNumQueries(13):
+        # 強制誘導ミドルウェア（SecuritySetting 1 回）・acl_navigation（3 回）・
+        # DuplicateCandidate ACL 可視判定（2 回）・マージ可否 ACL 判定（1 回）を含む固定クエリ数。
+        with self.assertNumQueries(19):
             self.client.get(self._url())
 
 
@@ -2880,14 +2884,14 @@ class PersonMergeLogDetailViewTests(_PersonMergeLogViewTestBase):
         from activities.models import Activity, ActivityPerson, ActivityType
         from deals.models import Deal, DealPerson, PersonRole
 
-        deal = Deal.objects.create(name="詳細プレビュー案件", owner=self.user)
+        deal = create_test_deal(name="詳細プレビュー案件", owner=self.user)
         DealPerson.objects.create(
             deal=deal,
             person=self.surviving,
             previous_person=self.merged,
             role=PersonRole.TECHNICAL,
         )
-        act = Activity.objects.create(
+        act = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -3017,14 +3021,14 @@ class PersonMergeLogConfirmUndoViewTests(_PersonMergeLogViewTestBase):
         from activities.models import Activity, ActivityPerson, ActivityType
         from deals.models import Deal, DealPerson, PersonRole
 
-        deal = Deal.objects.create(name="メッセージ確認案件", owner=self.user)
+        deal = create_test_deal(name="メッセージ確認案件", owner=self.user)
         DealPerson.objects.create(
             deal=deal,
             person=self.surviving,
             previous_person=self.merged,
             role=PersonRole.CONTACT_WINDOW,
         )
-        act = Activity.objects.create(
+        act = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -3141,14 +3145,14 @@ class PersonMergeLogDetailUndoLinkTests(_PersonMergeLogViewTestBase):
         from activities.models import Activity, ActivityPerson, ActivityType
         from deals.models import Deal, DealPerson, PersonRole
 
-        deal = Deal.objects.create(name="詳細プレビュー案件", owner=self.user)
+        deal = create_test_deal(name="詳細プレビュー案件", owner=self.user)
         DealPerson.objects.create(
             deal=deal,
             person=self.surviving,
             previous_person=self.merged,
             role=PersonRole.TECHNICAL,
         )
-        act = Activity.objects.create(
+        act = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -3184,7 +3188,7 @@ class Phase7DuplicatesViewAuthTests(_PersonMergeLogViewTestBase):
         super().setUp()
         # 権限なしユーザー（merge_person も undo_merge も持たない）
         self.noperm = User.objects.create_user(
-            username="dup_noperm", password="dummy"
+            username="dup_noperm", password="dummy", role=self.viewer_role
         )
         self.noperm_client = Client()
         self.noperm_client.force_login(self.noperm)
@@ -3315,7 +3319,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         merged, _ = self._make_person_with_primary("統合元B", created_by=self.user)
 
         # 案件1: 統合元Bのみ（主担当・アーカイブ済み）
-        deal_b_only = Deal.objects.create(
+        deal_b_only = create_test_deal(
             name="Bのみアーカイブ案件",
             owner=self.user,
             is_archived=True,
@@ -3331,7 +3335,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         )
 
         # 案件2: A（主担当）と B（非主担当）が両方存在
-        deal_both = Deal.objects.create(
+        deal_both = create_test_deal(
             name="A・B共存案件",
             owner=self.user,
         )
@@ -3351,7 +3355,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         )
 
         # 活動1: A（ATTENDEE, ""）と B（DECISION_MAKER, "重要決裁"）が両方存在（アーカイブ済み）
-        act_both = Activity.objects.create(
+        act_both = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -3477,7 +3481,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
         x, _ = self._make_person_with_primary("初期X", created_by=self.user)
 
         # 案件・活動ともに B の行と X の行がある状態
-        deal = Deal.objects.create(name="2分岐検証案件", owner=self.user)
+        deal = create_test_deal(name="2分岐検証案件", owner=self.user)
         dp_b = DealPerson.objects.create(
             deal=deal, person=b, role=PersonRole.CONTACT_WINDOW
         )
@@ -3485,7 +3489,7 @@ class Phase3DealActivityMergeTransferAndUndoTests(_DuplicatesTestBase):
             deal=deal, person=x, role=PersonRole.ATTENDEE
         )
 
-        act = Activity.objects.create(
+        act = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.PHONE,
             user=self.user,

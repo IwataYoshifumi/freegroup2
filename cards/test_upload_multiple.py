@@ -15,6 +15,7 @@ from django.urls import reverse
 from PIL import Image
 
 from cards.models import OriginalImage
+from permissions.test_helpers import get_or_create_test_person_list
 
 User = get_user_model()
 
@@ -29,10 +30,11 @@ def _valid_jpeg(name="card.jpg"):
     return SimpleUploadedFile(name, _jpeg_bytes(), content_type="image/jpeg")
 
 
-@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="upload_multi_"))
+@override_settings(PROTECTED_MEDIA_ROOT=tempfile.mkdtemp(prefix="upload_multi_"))
 class MultiUploadTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_superuser(username="up_multi", password="d")
+        self.person_list = get_or_create_test_person_list(created_by=self.user)
         self.client = Client()
         self.client.force_login(self.user)
         self.url = reverse("cards:card_upload")
@@ -43,11 +45,14 @@ class MultiUploadTests(TestCase):
     # (1) 複数ファイル成功：各ファイルが独立 OriginalImage（pending）になる。
     def test_multiple_files_each_become_one_original(self):
         files = [_valid_jpeg("a.jpg"), _valid_jpeg("b.jpg"), _valid_jpeg("c.png")]
-        resp = self.client.post(self.url, {"images": files})
+        resp = self.client.post(
+            self.url, {"images": files, "person_list": str(self.person_list.pk)}
+        )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self._count(), 3)
         for o in OriginalImage.objects.filter(user=self.user):
             self.assertEqual(o.status, OriginalImage.STATUS_PENDING)
+            self.assertEqual(o.uploaded_person_list_id, self.person_list.pk)
             self.assertTrue(o.image_file)
         self.assertContains(resp, "3件を取り込みました")
 
@@ -61,7 +66,9 @@ class MultiUploadTests(TestCase):
             "fake.jpg", b"not really an image", content_type="image/jpeg"
         )
         files = [_valid_jpeg("ok.jpg"), big, gif, corrupt]
-        resp = self.client.post(self.url, {"images": files})
+        resp = self.client.post(
+            self.url, {"images": files, "person_list": str(self.person_list.pk)}
+        )
 
         self.assertEqual(resp.status_code, 200)
         # 正常 1 件のみ作成
@@ -78,14 +85,19 @@ class MultiUploadTests(TestCase):
     # (2b) 全件失敗でも巻き戻さず（成功 0・スキップ表示）。
     def test_all_invalid_creates_nothing(self):
         gif = SimpleUploadedFile("x.gif", _jpeg_bytes(), content_type="image/gif")
-        resp = self.client.post(self.url, {"images": [gif]})
+        resp = self.client.post(
+            self.url, {"images": [gif], "person_list": str(self.person_list.pk)}
+        )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self._count(), 0)
         self.assertContains(resp, "取り込めたファイルがありませんでした")
 
     # (3) 後方互換：単一ファイル（field 'image'）成功 → 302 redirect、1 件作成。
     def test_single_file_legacy_redirects(self):
-        resp = self.client.post(self.url, {"image": _valid_jpeg("solo.jpg")})
+        resp = self.client.post(
+            self.url,
+            {"image": _valid_jpeg("solo.jpg"), "person_list": str(self.person_list.pk)},
+        )
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(self._count(), 1)
         original = OriginalImage.objects.get(user=self.user)
@@ -94,13 +106,18 @@ class MultiUploadTests(TestCase):
 
     # (3b) 新フィールドでも 1 件成功・スキップ 0 なら従来どおり 302。
     def test_single_file_via_images_field_redirects(self):
-        resp = self.client.post(self.url, {"images": [_valid_jpeg("one.jpg")]})
+        resp = self.client.post(
+            self.url,
+            {"images": [_valid_jpeg("one.jpg")], "person_list": str(self.person_list.pk)},
+        )
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(self._count(), 1)
 
     # ファイル未選択 → 200 でエラー表示、作成 0。
     def test_no_file_shows_error(self):
-        resp = self.client.post(self.url, {})
+        resp = self.client.post(
+            self.url, {"person_list": str(self.person_list.pk)}
+        )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self._count(), 0)
         self.assertContains(resp, "ファイルが選択されていません")

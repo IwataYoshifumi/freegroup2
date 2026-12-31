@@ -23,6 +23,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      USE_X_ACCEL_REDIRECT: ${USE_X_ACCEL_REDIRECT:-True}
     command: >
       sh -c "python manage.py migrate --noinput &&
              python manage.py collectstatic --noinput &&
@@ -48,7 +50,7 @@ services:
       - ./nginx/extra.d:/etc/nginx/extra.d:ro
       - ./nginx/certs:/etc/nginx/certs:ro
       - static_data:/app/staticfiles:ro
-      - ./media:/app/media:ro
+      - ./protected_media:/app/protected_media:ro
     depends_on:
       - web
 

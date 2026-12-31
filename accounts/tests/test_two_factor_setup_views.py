@@ -14,7 +14,7 @@ from django_otp.oath import TOTP
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from accounts.constants import ActionLogAction
-from accounts.models import AccountLock, CustomUser, RecoveryCode, SecuritySetting
+from accounts.models import AccountLock, CustomUser, RecoveryCode, Role, SecuritySetting
 from actionlogs.models import ActionLog
 
 
@@ -39,10 +39,15 @@ class TwoFactorSetupAndRecoveryCodesViewTests(TestCase):
         self.login_url = reverse("accounts:login")
         self.home_url = reverse("home")
 
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer",
+            defaults={"name": "閲覧者"},
+        )
         self.user = CustomUser.objects.create_user(
             username="setup_user",
             password="pw",
             email="setup_user@example.com",
+            role=viewer_role,
         )
         self.staff_user = CustomUser.objects.create_user(
             username="setup_staff",

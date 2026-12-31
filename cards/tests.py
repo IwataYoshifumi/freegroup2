@@ -1,5 +1,6 @@
 """cards アプリの単体テスト。"""
 
+import io
 import json
 import tempfile
 from pathlib import Path
@@ -10,10 +11,13 @@ from django.http import QueryDict
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import ExifTags, Image
 
 from cards.models import BusinessCard, OriginalImage
+from cards.services.image_processor import _coerce_json_value
 from contacts.models import Contact, ContactFieldConfidence
 from persons.models import Person
+from permissions.test_helpers import create_test_person, get_or_create_test_person_list
 
 
 User = get_user_model()
@@ -38,7 +42,7 @@ class CardListViewConfidenceAnnotateTests(TestCase):
         self.bc = BusinessCard.objects.create(
             original_image=self.original, card_index=0
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -168,7 +172,7 @@ class CardDetailViewFieldConfidencesTests(TestCase):
         self.bc = BusinessCard.objects.create(
             original_image=self.original, card_index=0
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -259,7 +263,7 @@ class CardDetailViewEditableModeTests(TestCase):
         self.bc = BusinessCard.objects.create(
             original_image=self.original, card_index=0
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -497,7 +501,7 @@ class OriginalDetailDebugGatingTests(TestCase):
         self.assertContains(resp, "検出した名刺の枚数")
 
 
-@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="phase_g_exif_"))
+@override_settings(PROTECTED_MEDIA_ROOT=tempfile.mkdtemp(prefix="phase_g_exif_"))
 class PhaseGExifUploadTests(TestCase):
     """Phase G：UploadView 経由で OriginalImage.exif_json が正しく保存される
     （仕様書 v1.6.1 統合版 §7.2）。
@@ -511,6 +515,7 @@ class PhaseGExifUploadTests(TestCase):
         self.user = User.objects.create_superuser(
             username="phase_g_exif_user", password="dummy"
         )
+        self.person_list = get_or_create_test_person_list(created_by=self.user)
         self.client = Client()
         self.client.force_login(self.user)
         self.url = reverse("cards:card_upload")
@@ -522,7 +527,11 @@ class PhaseGExifUploadTests(TestCase):
         upload = SimpleUploadedFile(
             fixture_name, payload, content_type="image/jpeg"
         )
-        response = self.client.post(self.url, {"image": upload}, follow=False)
+        response = self.client.post(
+            self.url,
+            {"image": upload, "person_list": str(self.person_list.pk)},
+            follow=False,
+        )
         self.assertEqual(
             response.status_code,
             302,
@@ -559,6 +568,34 @@ class PhaseGExifUploadTests(TestCase):
         self.assertIsInstance(original.exif_json.get("ExposureTime"), float)
         # bytes が ASCII decode されて str になっていること
         self.assertIsInstance(original.exif_json.get("UserComment"), str)
+
+    def test_exif_json_removes_nul_characters(self):
+        """文字列の途中にある NUL も除去して保存する（PostgreSQL の jsonb は NUL を保存できない）。"""
+        exif = Image.Exif()
+        exif[ExifTags.Base.Make] = "Test\x00Camera"
+        exif[ExifTags.Base.UserComment] = b"ASCII\x00\x00\x00memo\x00"
+        buffer = io.BytesIO()
+        Image.new("RGB", (32, 32), "white").save(buffer, format="JPEG", exif=exif)
+        upload = SimpleUploadedFile(
+            "with_nul.jpg", buffer.getvalue(), content_type="image/jpeg"
+        )
+
+        response = self.client.post(
+            self.url,
+            {"image": upload, "person_list": str(self.person_list.pk)},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        original = OriginalImage.objects.filter(user=self.user).latest("created_at")
+        self.assertEqual(original.exif_json.get("Make"), "TestCamera")
+        self.assertEqual(original.exif_json.get("UserComment"), "ASCIImemo")
+
+    def test_coerce_json_value_removes_nul_recursively(self):
+        """入れ子のリスト・辞書（キーを含む）からも NUL を除去する。"""
+        self.assertEqual(
+            _coerce_json_value({"a\x00b": ["c\x00d", (b"\x00e\x00f",)]}),
+            {"ab": ["cd", ["ef"]]},
+        )
 
     def test_exif_json_contains_gps_info(self):
         """ケース 4：GPS 付き画像 → exif_json["GPSInfo"] から GPS が取れる（§4-4）。"""
@@ -651,8 +688,11 @@ class Phase7CardsViewAuthTests(TestCase):
 
         from django.contrib.auth.models import Permission
 
+        from accounts.models import Role
+
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         u = User.objects.create_user(
-            username=f"cards_auth_{_uuid.uuid4().hex[:8]}", password="x"
+            username=f"cards_auth_{_uuid.uuid4().hex[:8]}", password="x", role=viewer_role
         )
         for cn in codenames:
             u.user_permissions.add(

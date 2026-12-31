@@ -11,9 +11,11 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from contacts.models import Contact
 from persons.models import Person
 from tags.models import Tag, TagAssignment, TagCategory
+from permissions.test_helpers import create_test_person
 
 
 User = get_user_model()
@@ -49,7 +51,7 @@ class BulkTaggingViewTests(TestCase):
         )
 
     def _make_active_person(self, full_name):
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, full_name=full_name
         )
@@ -204,8 +206,9 @@ class TagListViewSortTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="tag_list_sort_test_user", password="dummy"
+            username="tag_list_sort_test_user", password="dummy", role=viewer_role
         )
         # Phase 7 ⑤：TagListView は tags.view_tag を要求する。
         self.user.user_permissions.add(Permission.objects.get(codename="view_tag"))
@@ -289,7 +292,8 @@ class Phase7TagCategoryViewAuthTests(TestCase):
     """
 
     def setUp(self):
-        self.creator = User.objects.create_user(username="tc_creator", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.creator = User.objects.create_user(username="tc_creator", password="x", role=viewer_role)
         self.category = TagCategory.objects.create(name="業種", sort_order=1)
 
     def _grant(self, user, *codenames):
@@ -307,8 +311,9 @@ class Phase7TagCategoryViewAuthTests(TestCase):
     def _user(self, *codenames):
         import uuid as _uuid
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         u = User.objects.create_user(
-            username=f"tc_{_uuid.uuid4().hex[:8]}", password="x"
+            username=f"tc_{_uuid.uuid4().hex[:8]}", password="x", role=viewer_role
         )
         if codenames:
             self._grant(u, *codenames)
@@ -399,8 +404,9 @@ class Phase7TagUnarchiveAuthTests(TestCase):
     def _user(self, *codenames):
         from django.contrib.auth.models import Permission
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         u = User.objects.create_user(
-            username=f"tu_{uuid.uuid4().hex[:8]}", password="x"
+            username=f"tu_{uuid.uuid4().hex[:8]}", password="x", role=viewer_role
         )
         for cn in codenames:
             u.user_permissions.add(Permission.objects.get(codename=cn))
@@ -435,7 +441,8 @@ class TagListFilterTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
-        self.user = User.objects.create_user(username="tag_filter_user", password="x")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="tag_filter_user", password="x", role=viewer_role)
         self.user.user_permissions.add(Permission.objects.get(codename="view_tag"))
         self.client = Client()
         self.client.force_login(self.user)
@@ -519,8 +526,9 @@ class TagCategoryCascadeArchiveTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="cascade_test_user", password="password"
+            username="cascade_test_user", password="password", role=viewer_role
         )
         self.user.user_permissions.add(
             Permission.objects.get(codename="delete_tagcategory"),
@@ -639,14 +647,16 @@ class TagBulkAssignViewTests(TestCase):
 
     def setUp(self):
         from django.contrib.auth.models import Permission
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.viewer_role = viewer_role
         self.user = get_user_model().objects.create_user(
-            username="tag_user", password="password"
+            username="tag_user", password="password", role=viewer_role
         )
         assign_perm = Permission.objects.get(codename="assign_tag")
         self.user.user_permissions.add(assign_perm)
         self.client.login(username="tag_user", password="password")
 
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.cat = TagCategory.objects.create(name="カテゴリ1", sort_order=1)
         self.tag1 = Tag.objects.create(name="タグ1", category=self.cat, created_by=self.user)
         self.tag2 = Tag.objects.create(name="タグ2", category=self.cat, created_by=self.user)
@@ -721,7 +731,9 @@ class TagBulkAssignViewTests(TestCase):
 
     def test_bulk_assign_requires_permission(self):
         """権限のないユーザーがブロックされること。"""
-        no_perm_user = get_user_model().objects.create_user(username="noperm", password="password")
+        no_perm_user = get_user_model().objects.create_user(
+            username="noperm", password="password", role=self.viewer_role
+        )
         self.client.login(username="noperm", password="password")
 
         payload = {

@@ -1,7 +1,5 @@
 """URL configuration for config project."""
 
-from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
@@ -19,6 +17,8 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("", HomeView.as_view(), name="home"),
     path("accounts/", include("accounts.urls")),
+    path("", include("accounts.user_group_urls", namespace="user_groups")),
+    path("", include("permissions.urls", namespace="permissions")),
     path("cards/", include("cards.urls", namespace="cards")),
     path("originals/", include("cards.originals_urls", namespace="originals")),
     path("contacts/", include("contacts.urls", namespace="contacts")),
@@ -36,6 +36,3 @@ urlpatterns = [
     # 明示する設計（Django の「同一 namespace で複数 URLconf 登録不可」制約の回避）。
     path("", include("mailings.urls", namespace="mailings")),
 ]
-
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

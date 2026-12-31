@@ -100,6 +100,13 @@ contact_list.html からインライン直書きを切り出したもの。検�
       </div>
     </div>
 
+    <div class="app-form__group" style="display:flex; align-items:flex-end;">
+      <label style="display:inline-flex; align-items:center; gap:6px; min-height:38px; font-weight:600; cursor:pointer;">
+        <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+        <span>非表示のリストも含める</span>
+      </label>
+    </div>
+
     {% include "persons/_sort_control.html" %}
   </div>
 

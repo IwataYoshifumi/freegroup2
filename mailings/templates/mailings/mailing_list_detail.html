@@ -42,14 +42,6 @@
     {% endif %}
   {% endif %}
 
-  {% if messages %}
-    <section class="app-card">
-      {% for message in messages %}
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
-      {% endfor %}
-    </section>
-  {% endif %}
-
   <section class="app-card">
     {% url 'mailings:mailing_list_update' pk=mailing_list.id as update_url %}
     {% url 'mailings:mailing_list_delete' pk=mailing_list.id as delete_url %}
@@ -117,7 +109,7 @@
       <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; padding:16px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
           <strong style="color:#0369a1; font-size:1.05em;">キャンペーン「{{ select_for_campaign.name }}」の宛先としてこのリストを設定しますか？</strong>
-          <div class="app-muted" style="margin-top:2px; font-size:0.9em;">対象メンバー数: {{ members|length }} 件</div>
+          <div class="app-muted" style="margin-top:2px; font-size:0.9em;">対象メンバー数: {{ total_member_count }} 件</div>
         </div>
         <form method="post" action="{% url 'mailings:mailing_list_detail' pk=mailing_list.pk %}?select_for_campaign={{ select_for_campaign.pk }}">
           {% csrf_token %}
@@ -164,7 +156,10 @@
     <div class="app-section__header" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <h2 style="margin:0;">{% if is_frozen %}凍結メンバー{% else %}メンバー{% endif %}</h2>
-        <span class="app-status-badge app-status-badge--info">全 {{ members|length }} 件</span>
+        <span class="app-status-badge app-status-badge--info">全 {{ total_member_count }} 件</span>
+        {% if hidden_member_count > 0 %}
+          <span class="app-status-badge app-status-badge--warning">あなたが見られない宛先が {{ hidden_member_count }} 件あります</span>
+        {% endif %}
         {% if members|length > 50 %}
           <span class="app-status-badge app-status-badge--muted">先頭 50 件を表示</span>
         {% endif %}
@@ -182,7 +177,7 @@
     {% if members %}
       <div class="js-limited-list" data-limit="50">
         <div class="app-table-wrapper">
-          <table class="app-table app-table--nowrap">
+          <table class="app-table app-doc-list-table">
             <thead>
               <tr>
                 {% include "mailings/_sortable_th.html" with key="name" label="氏名" %}
@@ -191,30 +186,30 @@
                 {% include "mailings/_sortable_th.html" with key="department" label="部署" %}
                 {% include "mailings/_sortable_th.html" with key="salutation_name" label="宛名" %}
                 {% include "mailings/_sortable_th.html" with key="address" label="住所" %}
-                {% include "mailings/_sortable_th.html" with key="email" label="メール" extra_style="min-width:240px;" %}
-                <th data-col-key="added_by">追加者</th>
-                <th data-col-key="created_at" class="app-table__col--date">追加日時</th>
+                {% include "mailings/_sortable_th.html" with key="email" label="メール" %}
+                <th style="width:1%;" data-col-key="added_by">追加者</th>
+                <th data-col-key="created_at" class="app-table__col--date" style="width:1%;">追加日時</th>
               </tr>
             </thead>
             <tbody>
               {% for m in members %}
                 {% with surviving=m.person.get_surviving_person %}
                   <tr>
-                    <td data-col-key="name">
+                    <td class="app-doc-list-table__wrap" data-col-key="name">
                       {{ surviving.primary_contact.full_name|default:"(氏名なし)" }}
                       {% if surviving.status == "archived" %}
                         <i class="bi bi-archive-fill" style="color:#d97706; font-size:0.9em; margin-left:2px;" title="アーカイブ済み" aria-label="アーカイブ済み"></i>
                       {% endif %}
                       {% include "mailings/_unsubscribed_badge.html" with person=m.person %}
                     </td>
-                    <td data-col-key="company">{{ surviving.primary_contact.organization|default:"-" }}</td>
-                    <td data-col-key="title">{{ surviving.primary_contact.title|default:"-" }}</td>
-                    <td data-col-key="department">{{ surviving.primary_contact.department|default:"-" }}</td>
-                    <td data-col-key="salutation_name">{{ surviving.primary_contact.salutation_name|default:"-" }}</td>
-                    <td data-col-key="address">{{ surviving.primary_contact.address|default:"-" }}</td>
-                    <td data-col-key="email" style="font-weight:bold;">{{ surviving.primary_contact.email|default:"-" }}</td>
-                    <td data-col-key="added_by">{{ m.added_by.username|default:"-" }}</td>
-                    <td data-col-key="created_at">{{ m.created_at|date:"Y/m/d H:i" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="company">{{ surviving.primary_contact.organization|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="title">{{ surviving.primary_contact.title|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="department">{{ surviving.primary_contact.department|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="salutation_name">{{ surviving.primary_contact.salutation_name|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="address">{{ surviving.primary_contact.address|default:"-" }}</td>
+                    <td class="app-doc-list-table__wrap" data-col-key="email" style="font-weight:bold;">{{ surviving.primary_contact.email|default:"-" }}</td>
+                    <td class="app-doc-list-table__nowrap" data-col-key="added_by">{{ m.added_by.username|default:"-" }}</td>
+                    <td class="app-doc-list-table__nowrap" data-col-key="created_at">{{ m.created_at|date:"Y/m/d H:i" }}</td>
                   </tr>
                 {% endwith %}
               {% endfor %}
@@ -230,7 +225,11 @@
       {% include "mailings/_limited_list_script.html" %}
       {% include "mailings/_sort_script.html" %}
     {% else %}
-      <p class="app-muted">{% if is_frozen %}メンバーがまだ凍結されていません。{% else %}メンバーがまだいません。{% endif %}</p>
+      {% if hidden_member_count > 0 %}
+        <p class="app-muted">あなたが見られるメンバーがいません（あなたが見られない宛先が {{ hidden_member_count }} 件あります）。</p>
+      {% else %}
+        <p class="app-muted">{% if is_frozen %}メンバーがまだ凍結されていません。{% else %}メンバーがまだいません。{% endif %}</p>
+      {% endif %}
     {% endif %}
   </section>
 

@@ -28,7 +28,9 @@ class AssignRoleViewTests(TestCase):
         cls.role_viewer = Role.objects.get(code="viewer")
 
     def setUp(self):
-        self.operator = User.objects.create_user("op_admin", password="x")
+        self.operator = User.objects.create_user(
+            "op_admin", password="x", role=self.role_viewer
+        )
         perm = Permission.objects.get(
             codename="assign_role_to_user", content_type__app_label="accounts"
         )
@@ -73,7 +75,9 @@ class AssignRoleViewTests(TestCase):
     # ---- 認可：非保持者は 403 ----
 
     def test_non_holder_forbidden(self):
-        stranger = User.objects.create_user("no_perm_u", password="x")
+        stranger = User.objects.create_user(
+            "no_perm_u", password="x", role=self.role_viewer
+        )
         c = Client()
         c.force_login(stranger)
         self.assertEqual(c.get(self._url()).status_code, 403)
@@ -90,7 +94,7 @@ class AssignRoleViewTests(TestCase):
         resp = self.client.get(url_self)
         self.assertEqual(resp.status_code, 302)  # user_detail へ redirect（変更画面は出さない）
         self.operator.refresh_from_db()
-        self.assertIsNone(self.operator.role_id)
+        self.assertEqual(self.operator.role_id, self.role_viewer.pk)
 
     def test_self_change_blocked_post(self):
         url_self = reverse(
@@ -100,7 +104,7 @@ class AssignRoleViewTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         self.operator.refresh_from_db()
         # 本人 POST は弾かれ role は変わらない（自爆防止）
-        self.assertIsNone(self.operator.role_id)
+        self.assertEqual(self.operator.role_id, self.role_viewer.pk)
 
     # ---- 同一 role：apply_role を走らせず手動 Group を保持・ActionLog も残さない ----
 

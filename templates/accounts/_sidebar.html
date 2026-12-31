@@ -1,18 +1,89 @@
-{# ユーザ管理（アクセス管理）サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
-<nav class="app-sidebar" aria-label="ユーザ管理メニュー">
-  <div class="app-sidebar__section-title">ユーザ管理</div>
-  {% if perms.accounts.retire_user %}
-    <a href="{% url 'accounts:user_list' %}" {% if active_menu == 'accounts:user_list' %}class="is-active"{% endif %}>ユーザ一覧</a>
+{# ユーザ管理（アクセス管理・ユーザーグループ統合）サイドバー部品（include 専用）。 #}
+<nav class="app-sidebar app-sidebar--grouped" aria-label="ユーザ管理メニュー">
+  {% if perms.accounts.retire_user or can_access_user_group_menu or perms.accounts.view_department or perms.accounts.add_department or perms.accounts.change_department or perms.accounts.delete_department %}
+    <div class="app-sidebar__section" data-sidebar-section="people">
+      <button type="button"
+              class="app-sidebar__group-toggle"
+              data-action="toggle-sidebar-section"
+              data-section-key="people"
+              aria-expanded="true">
+        <span class="app-collapsible__icon app-collapsible__icon--inline js-sidebar-toggle-icon" aria-hidden="true">▼</span>
+        <span>ユーザ管理</span>
+      </button>
+      <div class="app-sidebar__section-items">
+        {% if perms.accounts.retire_user %}
+          <a href="{% url 'accounts:user_list' %}" {% if active_menu == 'accounts:user_list' %}class="is-active"{% endif %}>ユーザ</a>
+        {% endif %}
+        {% if can_access_user_group_menu %}
+          <a href="{% url 'user_groups:user_group_list' %}" {% if active_menu == 'user_groups:user_group_list' %}class="is-active"{% endif %}>ユーザーグループ</a>
+        {% endif %}
+        {% if perms.accounts.view_department or perms.accounts.add_department or perms.accounts.change_department or perms.accounts.delete_department %}
+          <a href="{% url 'accounts:department_list' %}" {% if active_menu == 'accounts:department_list' %}class="is-active"{% endif %}>部署</a>
+        {% endif %}
+      </div>
+    </div>
   {% endif %}
+
+  {% if can_access_data_access_section %}
+    <div class="app-sidebar__section" data-sidebar-section="data_access">
+      <button type="button"
+              class="app-sidebar__group-toggle"
+              data-action="toggle-sidebar-section"
+              data-section-key="data_access"
+              aria-expanded="true">
+        <span class="app-collapsible__icon app-collapsible__icon--inline js-sidebar-toggle-icon" aria-hidden="true">▼</span>
+        <span>データアクセス範囲設定</span>
+      </button>
+      <div class="app-sidebar__section-items">
+        {% if can_access_acl_menu %}
+          <a href="{% url 'permissions:access_list_list' %}" {% if active_menu == 'permissions:access_list_list' %}class="is-active"{% endif %}>アクセスリスト</a>
+        {% endif %}
+        {% for item in list_nav_items %}
+          <a href="{% url item.url_name %}" {% if active_menu == item.url_name %}class="is-active"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+        {% if can_access_owner_migration_menu %}
+          <a href="{% url 'permissions:owner_migration_list' %}" {% if active_menu == 'permissions:owner_migration_list' %}class="is-active"{% endif %}>担当者移行確認</a>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
   {% if perms.accounts.manage_role %}
-    <a href="{% url 'accounts:role_list' %}" {% if active_menu == 'accounts:role_list' %}class="is-active"{% endif %}>ロール一覧</a>
-    <a href="{% url 'accounts:group_list' %}" {% if active_menu == 'accounts:group_list' %}class="is-active"{% endif %}>グループ一覧</a>
-    <a href="{% url 'accounts:permission_list' %}" {% if active_menu == 'accounts:permission_list' %}class="is-active"{% endif %}>パーミッション一覧</a>
+    <div class="app-sidebar__section" data-sidebar-section="features">
+      <button type="button"
+              class="app-sidebar__group-toggle"
+              data-action="toggle-sidebar-section"
+              data-section-key="features"
+              aria-expanded="true">
+        <span class="app-collapsible__icon app-collapsible__icon--inline js-sidebar-toggle-icon" aria-hidden="true">▼</span>
+        <span>権限設定</span>
+      </button>
+      <div class="app-sidebar__section-items">
+        <a href="{% url 'accounts:role_list' %}" {% if active_menu == 'accounts:role_list' %}class="is-active"{% endif %}>ロール</a>
+        <a href="{% url 'accounts:group_list' %}" {% if active_menu == 'accounts:group_list' %}class="is-active"{% endif %}>権限グループ</a>
+        <a href="{% url 'accounts:permission_list' %}" {% if active_menu == 'accounts:permission_list' %}class="is-active"{% endif %}>パーミッション</a>
+      </div>
+    </div>
   {% endif %}
-  {% if perms.accounts.manage_security_setting %}
-    <a href="{% url 'accounts:security_setting' %}" {% if active_menu == 'accounts:security_setting' %}class="is-active"{% endif %}>セキュリティ設定</a>
-  {% endif %}
-  {% if perms.accounts.view_loginattempt %}
-    <a href="{% url 'accounts:login_attempt_list' %}" {% if active_menu == 'accounts:login_attempt_list' %}class="is-active"{% endif %}>ログイン試行記録</a>
+
+  {% if perms.accounts.manage_security_setting or perms.accounts.view_loginattempt %}
+    <div class="app-sidebar__section" data-sidebar-section="security">
+      <button type="button"
+              class="app-sidebar__group-toggle"
+              data-action="toggle-sidebar-section"
+              data-section-key="security"
+              aria-expanded="true">
+        <span class="app-collapsible__icon app-collapsible__icon--inline js-sidebar-toggle-icon" aria-hidden="true">▼</span>
+        <span>セキュリティ</span>
+      </button>
+      <div class="app-sidebar__section-items">
+        {% if perms.accounts.manage_security_setting %}
+          <a href="{% url 'accounts:security_setting' %}" {% if active_menu == 'accounts:security_setting' %}class="is-active"{% endif %}>セキュリティ設定</a>
+        {% endif %}
+        {% if perms.accounts.view_loginattempt %}
+          <a href="{% url 'accounts:login_attempt_list' %}" {% if active_menu == 'accounts:login_attempt_list' %}class="is-active"{% endif %}>ログイン試行記録</a>
+        {% endif %}
+      </div>
+    </div>
   {% endif %}
 </nav>

@@ -12,7 +12,7 @@ from actionlogs.models import ActionLog
 from attachments.models import Attachment
 from common.archive import ARCHIVED_OPERATION_ERROR
 from companies.models import Company
-from deals.permissions import can_view_deal
+from deals.permissions import can_edit_deal
 from persons.models import Person
 from quotations.currencies import get_enabled_currency_codes
 from quotations.models import (
@@ -32,7 +32,8 @@ from quotations.permissions import (
     can_edit_invoice,
     can_finalize_invoice,
     can_view_quotation,
-    is_document_admin,
+    validate_editable_quotation_list,
+    validate_operator_editable_quotation_list,
 )
 from quotations.services.calculation import calc_item_amount, calculate_document_totals
 from quotations.services.numbering import issue_document_number
@@ -403,6 +404,8 @@ def create_invoice(
     company: Company | None = None,
     person: Person | None = None,
     deal=None,
+    quotation_list=None,
+    owner=None,
     issued_on: date | None = None,
     transaction_on: date | None = None,
     due_on: date | None = None,
@@ -411,13 +414,20 @@ def create_invoice(
     note: str | object = _UNSET,
     memo: str = "",
 ) -> Invoice:
-    """空の請求書を下書きで新規作成する（§10.2 / §14-1）。"""
+    """空の請求書を下書きで新規作成する（§10.2 / §14-1 / §4.12.4）。"""
     if not user or not user.is_authenticated or not user.has_perm("quotations.add_invoice"):
         raise PermissionDenied("請求書を作成する権限がありません。")
-    if deal is not None and not (is_document_admin(user) or can_view_deal(user, deal)):
-        raise PermissionDenied("指定された案件を閲覧する権限がありません。")
+    if deal is not None and not can_edit_deal(user, deal):
+        raise PermissionDenied("指定された案件を編集する権限がありません。")
     if deal is not None and deal.is_archived:
         raise ValidationError(ARCHIVED_OPERATION_ERROR)
+    eff_owner = owner or user
+    eff_quotation_list = validate_operator_editable_quotation_list(
+        user,
+        quotation_list,
+        owner_id=eff_owner.pk,
+        required=(deal is None),
+    )
     _validate_selected_company_and_person(company=company, person=person)
 
     eff_banks = (
@@ -441,6 +451,7 @@ def create_invoice(
         number = issue_document_number(DocumentType.INVOICE, target_date=eff_issued_on)
         invoice = Invoice(
             deal=deal,
+            quotation_list=eff_quotation_list,
             number=number,
             company=company,
             person=person,
@@ -458,6 +469,7 @@ def create_invoice(
             tax_rounding=profile.tax_rounding,
             note=profile.invoice_default_note if note is _UNSET else note,
             memo=memo,
+            owner=owner or user,
             created_by=user,
             updated_by=user,
         )
@@ -484,6 +496,8 @@ def create_invoice_from_quotation(
     user,
     *,
     copy_mode: str = INVOICE_COPY_MODE_ALL,
+    quotation_list=_UNSET,
+    owner=None,
     title: str | object = _UNSET,
     issued_on: date | None = None,
     transaction_on: date | None = None,
@@ -492,7 +506,7 @@ def create_invoice_from_quotation(
     note: str | object = _UNSET,
     memo: str = "",
 ) -> Invoice:
-    """受注済み見積書から請求書を下書きで作成する（同じ見積から2通目以降も作成可、§10.2）。"""
+    """受注済み見積書から請求書を下書きで作成する（同じ見積から2通目以降も作成可、§10.2 / §4.12.4）。"""
     if not user or not user.is_authenticated or not user.has_perm("quotations.add_invoice"):
         raise PermissionDenied("請求書を作成する権限がありません。")
     if copy_mode not in (
@@ -505,7 +519,7 @@ def create_invoice_from_quotation(
 
     with transaction.atomic():
         quotation = Quotation.objects.select_related(
-            "deal", "company", "person"
+            "deal", "quotation_list", "company", "person"
         ).get(pk=q_id)
         if not can_view_quotation(user, quotation):
             raise PermissionDenied("元の見積書を閲覧する権限がありません。")
@@ -515,6 +529,42 @@ def create_invoice_from_quotation(
             raise ValidationError(ARCHIVED_OPERATION_ERROR)
         if quotation.status != QuotationStatus.WON:
             raise ValidationError("請求書を作成できるのは受注済みの見積書だけです。")
+
+        eff_owner_id = (owner or user).pk
+        if quotation.deal_id is not None:
+            if quotation_list is _UNSET:
+                if quotation.quotation_list_id is None:
+                    if not can_edit_deal(user, quotation.deal):
+                        raise PermissionDenied("元の見積書の案件を編集する権限がありません。")
+                    eff_quotation_list = None
+                else:
+                    eff_quotation_list = validate_operator_editable_quotation_list(
+                        user,
+                        quotation.quotation_list,
+                        owner_id=eff_owner_id,
+                        required=True,
+                    )
+            else:
+                eff_quotation_list = validate_operator_editable_quotation_list(
+                    user,
+                    quotation_list,
+                    owner_id=eff_owner_id,
+                    required=False,
+                )
+                if eff_quotation_list is None and not can_edit_deal(
+                    user, quotation.deal
+                ):
+                    raise PermissionDenied("元の見積書の案件を編集する権限がありません。")
+        else:
+            candidate_ql = (
+                quotation.quotation_list if quotation_list is _UNSET else quotation_list
+            )
+            eff_quotation_list = validate_operator_editable_quotation_list(
+                user,
+                candidate_ql,
+                owner_id=eff_owner_id,
+                required=True,
+            )
 
         _validate_selected_company_and_person(
             company=quotation.company,
@@ -540,6 +590,7 @@ def create_invoice_from_quotation(
         number = issue_document_number(DocumentType.INVOICE, target_date=eff_issued_on)
         invoice = Invoice(
             deal=quotation.deal,
+            quotation_list=eff_quotation_list,
             number=number,
             company=quotation.company,
             person=quotation.person,
@@ -557,6 +608,7 @@ def create_invoice_from_quotation(
             tax_rounding=profile.tax_rounding,
             note=profile.invoice_default_note if note is _UNSET else note,
             memo=memo,
+            owner=owner or user,
             created_by=user,
             updated_by=user,
         )
@@ -1087,6 +1139,7 @@ def reissue_invoice(
 
         new_invoice = Invoice(
             deal=source.deal,
+            quotation_list=source.quotation_list,
             number=new_number,
             company=source.company,
             person=source.person,
@@ -1105,6 +1158,7 @@ def reissue_invoice(
             tax_rounding=source.tax_rounding,
             note=source.note,
             memo=source.memo,
+            owner=user,
             created_by=user,
             updated_by=user,
         )

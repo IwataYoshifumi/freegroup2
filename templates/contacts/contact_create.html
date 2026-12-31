@@ -23,8 +23,8 @@
     {% if business_card %}
       <input type="hidden" name="business_card" value="{{ business_card.id }}">
       <div class="app-section__header"><h2>名刺画像</h2></div>
-      {% if business_card.card_image %}
-        <img src="{{ business_card.card_image.url }}"
+      {% if business_card.card_image and can_view_card_image %}
+        <img src="{{ business_card.get_card_image_url_busted }}"
              alt="名刺画像"
              style="max-width:300px; width:100%; border-radius:8px; margin-bottom:var(--app-space-md);">
       {% else %}
@@ -32,9 +32,25 @@
       {% endif %}
     {% endif %}
 
+    {% if form.person_list and not form.has_editable_person_lists %}
+      <div class="app-alert app-alert--danger" role="alert" style="margin-bottom:16px;">
+        選択可能なパーソンリストがありません。管理者にパーソンリストへの編集権限の付与を依頼してください。
+      </div>
+    {% endif %}
+
     {% if form.non_field_errors %}
       <div class="app-alert app-alert--danger">
         {{ form.non_field_errors }}
+      </div>
+    {% endif %}
+
+    {% if form.person_list %}
+      <div class="app-form__group" style="margin-bottom:16px;">
+        <label class="app-form__label" for="{{ form.person_list.id_for_label }}">
+          {{ form.person_list.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span>
+        </label>
+        {{ form.person_list }}
+        {% if form.person_list.errors %}<div class="app-form__error">{{ form.person_list.errors }}</div>{% endif %}
       </div>
     {% endif %}
 
@@ -46,7 +62,9 @@
     <div class="app-action-area" style="margin-top:24px;">
       {% back_all_link back %}
       {% back_link back %}
-      <button type="submit" class="app-btn app-btn--primary">新規作成</button>
+      <button type="submit"
+              class="app-btn app-btn--primary"
+              {% if form.person_list and not form.has_editable_person_lists %}disabled aria-disabled="true"{% endif %}>新規作成</button>
     </div>
   </form>
 {% endblock %}

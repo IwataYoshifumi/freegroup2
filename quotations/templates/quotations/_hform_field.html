@@ -1,0 +1,11 @@
+<div class="app-hform__row{% if top_align %} app-hform__row--top{% endif %}">
+  <label class="app-hform__label" for="{{ field.id_for_label }}">
+    {{ field.label }}{% if field.field.required %} <span style="color: var(--app-color-danger, #ef4444);">*</span>{% endif %}
+  </label>
+  <div class="app-hform__control{% if short_control %} app-hform__control--short{% endif %}">
+    {{ field }}
+    {% if field.errors %}
+      <div class="app-field__error" style="color: #dc2626; margin-top: 4px;">{{ field.errors }}</div>
+    {% endif %}
+  </div>
+</div>

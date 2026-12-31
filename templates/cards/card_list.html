@@ -167,7 +167,7 @@
     <form method="post" action="{% url 'cards:card_bulk_delete' %}" class="js-card-bulk-delete-form">
       {% csrf_token %}
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
-        {% if perms.cards.delete_businesscard %}
+        {% if perms.cards.delete_businesscard and has_deletable_cards %}
         <div style="display:flex; align-items:center; gap:8px;">
           <button type="button" class="app-btn app-btn--secondary app-btn--sm js-bulk-delete-toggle" aria-expanded="false">
             <span class="js-bulk-delete-toggle-icon">▼</span> <span class="js-bulk-delete-toggle-text">削除</span>
@@ -202,7 +202,7 @@
               {% url 'cards:card_detail' pk=card.id as detail_url %}
               <tr>
                 <td class="js-bulk-delete-col" style="text-align:center; vertical-align:middle; display:none;">
-                  {% if card.can_delete %}
+                  {% if card.can_delete_by_user %}
                     <label class="app-check" style="justify-content:center; min-height:auto; margin:0;">
                       <input type="checkbox" name="card_ids" value="{{ card.id }}" class="js-bulk-card-cb" aria-label="選択" style="cursor:pointer;">
                     </label>

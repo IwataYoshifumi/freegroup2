@@ -44,6 +44,7 @@ from quotations.services import (
     unfinalize_quotation,
 )
 from quotations.views.quotation_views import QuotationSendMailView
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -75,7 +76,7 @@ class QuotationSendAndDealSectionTests(TestCase):
 
         # 案件は見られるが見積閲覧権限を持たないユーザー
         cls.deal_only_u = User.objects.create_user(
-            username="qsend_deal_only", password="pw"
+            username="qsend_deal_only", password="pw", role=role_viewer
         )
         cls.deal_only_u.user_permissions.add(
             Permission.objects.get(codename="view_deal", content_type__app_label="deals")
@@ -83,7 +84,7 @@ class QuotationSendAndDealSectionTests(TestCase):
 
         # 帳票管理者（案件編集権限なし）
         cls.doc_admin_no_deal = User.objects.create_user(
-            username="qsend_doc_admin", password="pw"
+            username="qsend_doc_admin", password="pw", role=role_viewer
         )
         cls.doc_admin_no_deal.groups.add(Group.objects.get(name="document_admin"))
 
@@ -91,7 +92,7 @@ class QuotationSendAndDealSectionTests(TestCase):
             organization="株式会社メールテスト顧客",
             address="東京都港区テスト1-1",
         )
-        cls.person = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person = create_test_person(status=Person.Status.ACTIVE)
         cls.contact = Contact.objects.create(
             person=cls.person,
             company=cls.company,
@@ -102,11 +103,15 @@ class QuotationSendAndDealSectionTests(TestCase):
         cls.person.primary_contact = cls.contact
         cls.person.save(update_fields=["primary_contact"])
 
-        cls.deal_early = Deal.objects.create(
+        cls.deal_early = create_test_deal(
             name="初期商談テスト案件",
             company=cls.company,
             owner=cls.sales_a,
             stage=Stage.INITIAL_MEETING,
+            deal_list=create_restricted_deal_list(
+                cls.sales_a,
+                extra_viewers=(cls.viewer_u, cls.deal_only_u, cls.sales_b),
+            ),
         )
         DealUser.objects.create(deal=cls.deal_early, user=cls.viewer_u, can_edit=False)
         DealUser.objects.create(deal=cls.deal_early, user=cls.deal_only_u, can_edit=False)
@@ -144,10 +149,17 @@ class QuotationSendAndDealSectionTests(TestCase):
         title="送付テスト見積",
         creator=None,
     ):
+        from permissions.test_helpers import get_or_create_test_quotation_list
+
         actor = creator or self.sales_a
         q = create_quotation(
             actor,
             deal=deal,
+            quotation_list=(
+                None
+                if deal is not None
+                else get_or_create_test_quotation_list(created_by=actor)
+            ),
             company=self.company,
             person=self.person,
             title=title,
@@ -447,7 +459,7 @@ class QuotationSendAndDealSectionTests(TestCase):
 
     def test_mark_submitted_without_email_and_deal_stage_suggestion_permissions(self):
         """メールなし「提出済にする」・案件ステージ変更提案の表示条件と権限制御（§6.5 / §11.1）。"""
-        deal_stage = Deal.objects.create(
+        deal_stage = create_test_deal(
             name="ステージ提案案件",
             company=self.company,
             owner=self.sales_a,
@@ -481,16 +493,22 @@ class QuotationSendAndDealSectionTests(TestCase):
         self.assertNotContains(res_mark, "「見積提示」に変更しますか")
         self.assertNotContains(res_mark, stage_url)
 
-        # 案件編集権限のない viewer_u / doc_admin_no_deal からの手動ステージ変更は 403
-        for no_deal_edit_user in (self.viewer_u, self.doc_admin_no_deal):
-            self.client.force_login(no_deal_edit_user)
-            res_other = self.client.get(detail_url)
-            self.assertEqual(res_other.status_code, 200)
-            self.assertNotContains(res_other, "「見積提示」に変更しますか")
-            self.assertEqual(
-                self.client.post(stage_url, {"stage": Stage.QUOTATION}).status_code,
-                403,
-            )
+        # 案件編集権限のない viewer_u からの手動ステージ変更は 403（詳細表示は可）
+        self.client.force_login(self.viewer_u)
+        res_other = self.client.get(detail_url)
+        self.assertEqual(res_other.status_code, 200)
+        self.assertNotContains(res_other, "「見積提示」に変更しますか")
+        self.assertEqual(
+            self.client.post(stage_url, {"stage": Stage.QUOTATION}).status_code,
+            403,
+        )
+        # ACL 権限のない doc_admin_no_deal は詳細もステージ変更も 403（4-2）
+        self.client.force_login(self.doc_admin_no_deal)
+        self.assertEqual(self.client.get(detail_url).status_code, 403)
+        self.assertEqual(
+            self.client.post(stage_url, {"stage": Stage.QUOTATION}).status_code,
+            403,
+        )
 
         # 案件側の手動操作（deals:deal_change_stage）で「見積提示」へ変更でき、操作ログが記録される
         self.client.force_login(self.sales_a)
@@ -519,7 +537,7 @@ class QuotationSendAndDealSectionTests(TestCase):
     @override_settings(DEBUG=True, ENABLED_CURRENCIES="JPY,USD")
     def test_deal_detail_quotation_section_multi_currency_gross_profit_and_permissions(self):
         """案件詳細「見積・請求」区画：一覧（失効・下書き—）、通貨別受注合計、Python粗利、権限、案件なし除外。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="集計確認案件",
             company=self.company,
             owner=self.sales_a,

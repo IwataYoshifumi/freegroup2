@@ -506,8 +506,14 @@ def _save_generated_contacts(items: List[GeneratedContact], user) -> None:
     ContactFieldConfidence は一切作成しない（指示書 §3.6、CFC 非作成で疑似 high 扱い）。
     トランザクションは件数が多くなり得るため呼び出し側で切る（atomic を都度切らない）。
     """
+    from permissions.list_services import resolve_default_person_list
+
+    default_pl = resolve_default_person_list()
     for item in items:
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = Person.objects.create(
+            status=Person.Status.ACTIVE,
+            person_list=default_pl,
+        )
         contact = Contact.objects.create(
             business_card=None,
             person=person,

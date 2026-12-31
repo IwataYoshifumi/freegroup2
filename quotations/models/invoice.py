@@ -8,6 +8,10 @@ from django.db import models
 
 from quotations.currencies import CURRENCIES, format_currency_amount
 from quotations.models.choices import InvoiceStatus, RoundingMethod
+from quotations.models.quotation_list import (
+    get_document_access_right_display,
+    get_document_effective_access_list,
+)
 
 
 class Invoice(models.Model):
@@ -21,6 +25,14 @@ class Invoice(models.Model):
         blank=True,
         related_name="invoices",
         verbose_name="案件",
+    )
+    quotation_list = models.ForeignKey(
+        "quotations.QuotationList",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="invoices",
+        verbose_name="見積リスト",
     )
     number = models.CharField("請求番号", max_length=30, unique=True)
     company = models.ForeignKey(
@@ -117,6 +129,12 @@ class Invoice(models.Model):
         verbose_name="確定者",
     )
     issued_at = models.DateTimeField("発行日時", null=True, blank=True)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_invoices",
+        verbose_name="担当者",
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -144,6 +162,10 @@ class Invoice(models.Model):
             models.CheckConstraint(
                 condition=models.Q(company__isnull=False) | models.Q(person__isnull=False),
                 name="invoice_require_company_or_person",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(deal__isnull=False) | models.Q(quotation_list__isnull=False),
+                name="invoice_require_deal_or_quotation_list",
             ),
         ]
         permissions = [
@@ -203,9 +225,21 @@ class Invoice(models.Model):
 
         return calculate_document_totals(self)
 
+    @property
+    def effective_access_list(self):
+        """この請求書の実効 AccessList を返す（§4.12.3）。"""
+        return get_document_effective_access_list(self)
+
+    @property
+    def access_right_display(self) -> str:
+        """詳細表示用のアクセス権表記（見積リスト名、または「案件に連動」）を返す。"""
+        return get_document_access_right_display(self)
+
     def clean(self):
         super().clean()
         errors = {}
+        if self.deal_id is None and self.quotation_list_id is None:
+            errors["quotation_list"] = "案件がない場合は見積リストを指定してください。"
         if self.company_id is None and self.person_id is None:
             errors["company"] = "会社または請求先担当者のどちらかを指定してください。"
         currency = (self.currency or "").strip().upper()

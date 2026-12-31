@@ -1,0 +1,101 @@
+{% extends "accounts/app_base.html" %}
+{% load back_tags %}
+{% block title %}部署変更 — {{ target_user.username }} — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-detail-page app-detail-page--narrow">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>部署変更</h1>
+        </div>
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'accounts:user_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <section class="app-card">
+      <form method="post" action="">
+        {% csrf_token %}
+        {% hidden_back_field back %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+        {% if form.non_field_errors %}
+          <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 12px;">
+            {% for error in form.non_field_errors %}
+              <div>{{ error }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        <div class="app-detail-list app-detail-list--stack">
+          <div class="app-detail-item app-detail-item--no-divider">
+            <div class="app-detail-label">対象ユーザ</div>
+            <div class="app-detail-value">
+              {{ target_user.username }}
+              {% if target_user.last_name or target_user.first_name %}
+                （{{ target_user.last_name }}{% if target_user.last_name and target_user.first_name %} {% endif %}{{ target_user.first_name }}）
+              {% endif %}
+            </div>
+          </div>
+          <div class="app-detail-item">
+            <div class="app-detail-label">メール</div>
+            <div class="app-detail-value">{{ target_user.email|default:"-" }}</div>
+          </div>
+          <div class="app-detail-item app-detail-item--current">
+            <div class="app-detail-label">現在の部署</div>
+            <div class="app-detail-value">
+              {% if target_user.department %}
+                {{ target_user.department }}
+              {% else %}
+                <span class="app-status-badge app-status-badge--unset">未設定</span>
+              {% endif %}
+            </div>
+          </div>
+          <div class="app-detail-item app-detail-item--arrow" aria-hidden="true">
+            <div class="app-detail-label"></div>
+            <div class="app-detail-value app-detail-arrow">↓</div>
+          </div>
+          <div class="app-detail-item app-detail-item--field">
+            <label class="app-detail-label" for="{{ form.department.id_for_label }}">新しい部署</label>
+            <div class="app-detail-value">
+              {{ form.department }}
+              {% if form.department.errors %}
+                <div class="app-alert app-alert--danger" style="margin-top: 8px;">
+                  {% for error in form.department.errors %}
+                    <div>{{ error }}</div>
+                  {% endfor %}
+                </div>
+              {% endif %}
+              <ul class="app-form__notes">
+                <li>有効な部署のみ選択できます。</li>
+                <li>「未設定」を選ぶと所属を外します。</li>
+                <li>アクセスリストの管理者が0人になる変更はできません。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="app-detail-page__footer">
+          <div class="app-detail-page__actions-left">
+            {% if back.back_exist %}
+              {% back_all_link back %}
+              {% back_link back %}
+            {% else %}
+              <a href="{% url 'accounts:user_list' %}" class="app-btn app-btn--secondary">戻る</a>
+            {% endif %}
+          </div>
+          <div class="app-detail-page__actions-right">
+            <button type="submit" class="app-btn app-btn--primary">部署を変更</button>
+          </div>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

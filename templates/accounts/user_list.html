@@ -17,9 +17,12 @@
 
     {# 検索フォームのカード（一覧表示カードとは分ける）。 #}
     <section class="app-card">
-      {% comment %}検索フォーム：show_retired は hidden で引き継ぐ。アクションボタンは左寄せ。{% endcomment %}
+      {% comment %}検索フォーム：退職者・未設定フィルタ・並び順は hidden で引き継ぐ。アクションボタンは左寄せ。{% endcomment %}
       <form method="get" class="app-form-grid" style="margin-bottom: var(--app-space-sm);">
         {% if request.GET.show_retired == '1' %}<input type="hidden" name="show_retired" value="1">{% endif %}
+        {% if no_role %}<input type="hidden" name="no_role" value="1">{% endif %}
+        {% if no_dept %}<input type="hidden" name="no_dept" value="1">{% endif %}
+        {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
         <div class="app-form__group">
           <label class="app-form__label" for="id_q">検索</label>
           <input type="text" id="id_q" name="q" value="{{ q }}" class="app-input"
@@ -28,18 +31,19 @@
         <div style="display: flex; gap: var(--app-space-sm); align-items: flex-end;">
           <button type="submit" class="app-btn app-btn--secondary app-btn--sm">検索</button>
           {% if q %}
-            <a href="{% url 'accounts:user_list' %}{% if request.GET.show_retired == '1' %}?show_retired=1{% endif %}"
+            <a href="{% querystring q=None %}"
                class="app-btn app-btn--secondary app-btn--sm">クリア</a>
           {% endif %}
         </div>
       </form>
 
       {% comment %}
-      「退職者も表示」トグルは検索インプットの下に配置（HIG v1.3 §3.6・§4.1：ON/OFF を視覚区別する
-      隠し input+label トグル。ON=primary/OFF=secondary）。検索キーワード（q）は hidden で引き継ぐ。
+      「退職者も表示」「ロール未設定」「部署未設定」トグルは検索欄の下に横並びで配置。
+      キーワード（q）・並び順（sort）は hidden で引き継ぐ。
       {% endcomment %}
-      <form method="get" style="margin:0;">
+      <form method="get" style="margin:0; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+        {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
         <label for="id_show_retired"
                class="app-btn app-btn--sm {% if request.GET.show_retired == '1' %}app-btn--primary{% else %}app-btn--secondary{% endif %}"
                style="cursor:pointer;">
@@ -49,45 +53,111 @@
                style="position:absolute; opacity:0; pointer-events:none;"
                onchange="this.form.submit();"
                {% if request.GET.show_retired == '1' %}checked{% endif %}>
+
+        <label for="id_no_role"
+               class="app-btn app-btn--sm {% if no_role %}app-btn--primary{% else %}app-btn--secondary{% endif %}"
+               style="cursor:pointer;">
+          {% if no_role %}✓ {% endif %}ロール未設定
+        </label>
+        <input type="checkbox" id="id_no_role" name="no_role" value="1"
+               style="position:absolute; opacity:0; pointer-events:none;"
+               onchange="this.form.submit();"
+               {% if no_role %}checked{% endif %}>
+
+        <label for="id_no_dept"
+               class="app-btn app-btn--sm {% if no_dept %}app-btn--primary{% else %}app-btn--secondary{% endif %}"
+               style="cursor:pointer;">
+          {% if no_dept %}✓ {% endif %}部署未設定
+        </label>
+        <input type="checkbox" id="id_no_dept" name="no_dept" value="1"
+               style="position:absolute; opacity:0; pointer-events:none;"
+               onchange="this.form.submit();"
+               {% if no_dept %}checked{% endif %}>
       </form>
     </section>
 
     {# 一覧表示のカード（検索カードと分離）。 #}
     <section class="app-card" style="margin-top: var(--app-space-md);">
       <div class="app-table-wrapper">
-        <table class="app-table app-table--nowrap">
+        <table class="app-table app-doc-list-table">
           <thead>
             <tr>
-              <th>ユーザ名</th>
-              <th>氏名</th>
-              <th>ロール</th>
-              <th>部署</th>
-              <th>認証</th>
-              <th>状態</th>
-              <th>セキュリティ</th>
-              <th>操作</th>
+              <th aria-sort="{{ sort_headers.username.aria_sort }}">
+                <a href="{% querystring sort=sort_headers.username.next_sort %}" class="app-sort-link">
+                  <span>ユーザ名</span>{% if sort_headers.username.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.username.indicator }}</span>{% endif %}
+                </a>
+              </th>
+              <th aria-sort="{{ sort_headers.name.aria_sort }}">
+                <a href="{% querystring sort=sort_headers.name.next_sort %}" class="app-sort-link">
+                  <span>氏名</span>{% if sort_headers.name.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.name.indicator }}</span>{% endif %}
+                </a>
+              </th>
+              <th aria-sort="{{ sort_headers.role.aria_sort }}">
+                <a href="{% querystring sort=sort_headers.role.next_sort %}" class="app-sort-link">
+                  <span>ロール</span>{% if sort_headers.role.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.role.indicator }}</span>{% endif %}
+                </a>
+              </th>
+              <th aria-sort="{{ sort_headers.department.aria_sort }}">
+                <a href="{% querystring sort=sort_headers.department.next_sort %}" class="app-sort-link">
+                  <span>部署</span>{% if sort_headers.department.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.department.indicator }}</span>{% endif %}
+                </a>
+              </th>
+              <th style="width:1%;" aria-sort="{{ sort_headers.auth_source.aria_sort }}">
+                <a href="{% querystring sort=sort_headers.auth_source.next_sort %}" class="app-sort-link">
+                  <span>認証</span>{% if sort_headers.auth_source.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.auth_source.indicator }}</span>{% endif %}
+                </a>
+              </th>
+              <th style="width:1%;" aria-sort="{{ sort_headers.status.aria_sort }}">
+                <a href="{% querystring sort=sort_headers.status.next_sort %}" class="app-sort-link">
+                  <span>状態</span>{% if sort_headers.status.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.status.indicator }}</span>{% endif %}
+                </a>
+              </th>
+              <th style="width:1%;" aria-sort="{{ sort_headers.security.aria_sort }}">
+                <a href="{% querystring sort=sort_headers.security.next_sort %}" class="app-sort-link">
+                  <span>セキュリティ</span>{% if sort_headers.security.indicator %}<span class="app-sort-indicator" aria-hidden="true">{{ sort_headers.security.indicator }}</span>{% endif %}
+                </a>
+              </th>
+              <th style="white-space: nowrap;">操作</th>
             </tr>
           </thead>
           <tbody>
             {% for user in users %}
               <tr>
-                <td>
+                <td class="app-doc-list-table__wrap">
                   {% url 'accounts:user_detail' user_id=user.id as user_detail_url %}
                   <a href="{% append_back_url user_detail_url back %}">{{ user.username }}</a>
                 </td>
-                <td>
+                <td class="app-doc-list-table__wrap">
                   {% if user.person %}
                     {% url 'persons:person_detail' pk=user.person.id as person_detail_url %}
                     <a href="{% append_back_url person_detail_url back %}">{{ user.display_name }}</a>
+                  {% elif user.last_name and user.first_name %}
+                    {{ user.last_name }} {{ user.first_name }}
+                  {% elif user.last_name %}
+                    {{ user.last_name }}
+                  {% elif user.first_name %}
+                    {{ user.first_name }}
                   {% else %}
-                    {{ user.get_full_name|default:"-" }}
+                    -
                   {% endif %}
                 </td>
-                <td>{{ user.role|default:"-" }}</td>
-                <td>{{ user.department|default:"-" }}</td>
-                <td>{{ user.auth_source }}</td>
-                <td>{% if user.is_active %}現職{% else %}退職済{% endif %}</td>
-                <td>
+                <td class="app-doc-list-table__wrap">
+                  {% if user.role %}
+                    {{ user.role }}
+                  {% else %}
+                    <span class="app-status-badge app-status-badge--unset" style="white-space:nowrap;">未設定</span>
+                  {% endif %}
+                </td>
+                <td class="app-doc-list-table__wrap">
+                  {% if user.department %}
+                    {{ user.department }}
+                  {% else %}
+                    <span class="app-status-badge app-status-badge--unset" style="white-space:nowrap;">未設定</span>
+                  {% endif %}
+                </td>
+                <td class="app-doc-list-table__nowrap">{{ user.get_auth_source_display }}</td>
+                <td class="app-doc-list-table__nowrap">{% if user.is_active %}現職{% else %}退職済{% endif %}</td>
+                <td class="app-doc-list-table__nowrap">
                   {% if user.has_confirmed_totp %}
                     <span class="app-status-badge app-status-badge--success">登録済み</span>
                   {% else %}
@@ -100,11 +170,23 @@
                     <span class="app-status-badge app-status-badge--warning">通知先なし</span>
                   {% endif %}
                 </td>
-                <td>
-                  {% if user.is_active and perms.accounts.assign_role_to_user and user.id != request.user.id and user.role.code != 'admin' %}
-                    {# ロール変更は編集系＝緑（HIG 3.6）。ユーザ詳細画面の同ボタンと色を統一。 #}
-                    <a href="{% url 'accounts:assign_role' user_id=user.id %}?next={{ request.get_full_path|urlencode }}"
-                       class="app-btn app-btn--success app-btn--sm">ロール変更</a>
+                <td class="app-doc-list-table__nowrap" style="white-space: nowrap;">
+                  {% if user.is_active and perms.accounts.assign_role_to_user and user.id != request.user.id and user.role.code != 'admin' or user.can_change_dept %}
+                    <div style="display: inline-flex; gap: 6px; align-items: center; flex-wrap: nowrap;">
+                      {% if user.is_active and perms.accounts.assign_role_to_user and user.id != request.user.id and user.role.code != 'admin' %}
+                        {# ロール変更は編集系＝緑（HIG 3.6）。ユーザ詳細画面の同ボタンと色を統一。 #}
+                        {% url 'accounts:assign_role' user_id=user.id as assign_role_url %}
+                        <a href="{% append_back_url assign_role_url back %}"
+                           class="app-btn app-btn--success app-btn--sm"
+                           style="white-space: nowrap;">ロール変更</a>
+                      {% endif %}
+                      {% if user.can_change_dept %}
+                        {% url 'accounts:change_user_department' user_id=user.id as change_dept_url %}
+                        <a href="{% append_back_url change_dept_url back %}"
+                           class="app-btn app-btn--success app-btn--sm"
+                           style="white-space: nowrap;">部署変更</a>
+                      {% endif %}
+                    </div>
                   {% else %}
                     -
                   {% endif %}

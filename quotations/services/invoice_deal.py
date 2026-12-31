@@ -15,7 +15,8 @@ from quotations.models import Invoice, InvoiceStatus
 from quotations.permissions import (
     can_edit_invoice,
     can_finalize_invoice,
-    is_document_admin,
+    resolve_quotation_list_on_detach_deal,
+    visible_invoices_for,
 )
 from quotations.services.quotation_deal import (
     DealCurrencyTotal,
@@ -43,18 +44,25 @@ class DealInvoiceComparisonRow:
     invoice_count: int
 
 
-def build_deal_invoice_comparison(deal: Deal | None) -> list[DealInvoiceComparisonRow]:
-    """同一案件の受注見積合計と有効請求書合計（取消除く）を通貨別比較用に集計する（§10.2）。"""
+def build_deal_invoice_comparison(
+    deal: Deal | None, *, user=None
+) -> list[DealInvoiceComparisonRow]:
+    """同一案件の受注見積合計と有効請求書合計（取消除く）を通貨別比較用に集計する（§10.2 / §8.5）。"""
     if deal is None:
         return []
 
-    q_summary = build_deal_quotation_summary(deal, include_cost=False)
+    q_summary = build_deal_quotation_summary(deal, include_cost=False, user=user)
     won_by_currency: dict[str, DealCurrencyTotal] = {
         wt.currency: wt for wt in q_summary.won_totals
     }
 
+    inv_base_qs = (
+        visible_invoices_for(user).filter(deal=deal)
+        if user is not None
+        else deal.invoices.all()
+    )
     active_invoices = list(
-        deal.invoices.exclude(status=InvoiceStatus.CANCELLED)
+        inv_base_qs.exclude(status=InvoiceStatus.CANCELLED)
         .prefetch_related("items__tax_category")
         .order_by("-issued_on", "-created_at")
     )
@@ -100,9 +108,13 @@ def build_deal_invoice_comparison(deal: Deal | None) -> list[DealInvoiceComparis
 
 
 def reassign_invoice_deal(
-    invoice_or_id, user, *, new_deal: Deal | None = None
+    invoice_or_id,
+    user,
+    *,
+    new_deal: Deal | None = None,
+    quotation_list=None,
 ) -> Invoice:
-    """下書きの請求書の案件を付け替える、または案件なし（new_deal=None）にする（§10.5 / §14-32）。
+    """下書きの請求書の案件を付け替える、または案件なし（new_deal=None）にする（§10.5 / §14-32 / §4.12.4）。
 
     請求書．会社および請求先担当者は変更しない。
     """
@@ -123,15 +135,22 @@ def reassign_invoice_deal(
             raise ValidationError("すでに案件なしの請求書です。")
 
         if new_deal is not None:
-            if not (is_document_admin(user) or can_edit_deal(user, new_deal)):
+            if not can_edit_deal(user, new_deal):
                 raise PermissionDenied("付け替え先の案件を編集する権限がありません。")
             if new_deal.is_archived:
                 raise ValidationError("アーカイブ済みの案件には付け替えられません。")
+            update_fields = ["deal", "updated_by", "updated_at"]
+        else:
+            eff_ql = resolve_quotation_list_on_detach_deal(
+                user, invoice, quotation_list
+            )
+            invoice.quotation_list = eff_ql
+            update_fields = ["deal", "quotation_list", "updated_by", "updated_at"]
 
         old_deal_id = invoice.deal_id
         invoice.deal = new_deal
         invoice.updated_by = user
-        invoice.save(update_fields=["deal", "updated_by", "updated_at"])
+        invoice.save(update_fields=update_fields)
 
         action_name = (
             "invoice_deal_unlinked" if new_deal is None else "invoice_deal_reassigned"
@@ -144,15 +163,24 @@ def reassign_invoice_deal(
             data={
                 "from_deal_id": str(old_deal_id),
                 "to_deal_id": str(new_deal.id) if new_deal is not None else None,
+                "quotation_list_id": (
+                    str(invoice.quotation_list_id)
+                    if invoice.quotation_list_id is not None
+                    else None
+                ),
             },
         )
         return invoice
 
 
 def link_invoice_to_deal(
-    invoice_or_id, user, *, deal: Deal
+    invoice_or_id,
+    user,
+    *,
+    deal: Deal,
+    keep_quotation_list: bool = False,
 ) -> InvoiceDealLinkResult:
-    """案件なしの請求書に後から案件を紐づける（取消以外の全状態で可、§10.5 / §14-32）。"""
+    """案件なしの請求書に後から案件を紐づける（取消以外の全状態で可、§10.5 / §14-32 / §4.12.4）。"""
     inv_id = invoice_or_id.id if isinstance(invoice_or_id, Invoice) else invoice_or_id
 
     with transaction.atomic():
@@ -160,7 +188,7 @@ def link_invoice_to_deal(
         if not can_finalize_invoice(user, invoice):
             raise PermissionDenied("この請求書に案件を紐づける権限がありません。")
         ensure_not_archived(invoice)
-        if not (is_document_admin(user) or can_edit_deal(user, deal)):
+        if not can_edit_deal(user, deal):
             raise PermissionDenied("紐づけ先の案件を編集する権限がありません。")
 
         if invoice.deal_id is not None:
@@ -170,9 +198,15 @@ def link_invoice_to_deal(
         if deal.is_archived:
             raise ValidationError("アーカイブ済みの案件には紐づけられません。")
 
+        old_ql = invoice.quotation_list
+        update_fields = ["deal", "updated_by", "updated_at"]
+        if not keep_quotation_list and invoice.quotation_list_id is not None:
+            invoice.quotation_list = None
+            update_fields.append("quotation_list")
+
         invoice.deal = deal
         invoice.updated_by = user
-        invoice.save(update_fields=["deal", "updated_by", "updated_at"])
+        invoice.save(update_fields=update_fields)
 
         ActionLog.record(
             user=user,
@@ -182,8 +216,23 @@ def link_invoice_to_deal(
             data={
                 "deal_id": str(deal.id),
                 "deal_name": deal.name,
+                "keep_quotation_list": bool(keep_quotation_list),
+                "quotation_list_id": (
+                    str(invoice.quotation_list_id)
+                    if invoice.quotation_list_id is not None
+                    else None
+                ),
             },
         )
+        if not keep_quotation_list and old_ql is not None:
+            from quotations.services.access_right import record_quotation_list_changed_log
+
+            record_quotation_list_changed_log(
+                user=user,
+                document=invoice,
+                from_quotation_list=old_ql,
+                to_quotation_list=None,
+            )
 
         deal_closed_warning = deal.stage in (Stage.WON, Stage.LOST)
         return InvoiceDealLinkResult(
@@ -222,20 +271,28 @@ class DealInvoiceSummary:
 
     invoices: list[Invoice]
     currency_totals: list[DealInvoiceCurrencyTotal]
+    hidden_count: int = 0
 
 
 def build_deal_invoice_summary(
-    deal: Deal | None, *, include_won_comparison: bool = True
+    deal: Deal | None, *, include_won_comparison: bool = True, user=None
 ) -> DealInvoiceSummary:
-    """案件に紐づく請求一覧と、下書き・取消を除いた通貨別請求・入金済・受注比較を返す（§11.4）。"""
+    """案件に紐づく請求一覧と、下書き・取消を除いた通貨別請求・入金済・受注比較を返す（§11.4 / §8.5）。"""
     if deal is None:
         return DealInvoiceSummary(invoices=[], currency_totals=[])
 
+    total_count = deal.invoices.count() if user is not None else None
+    inv_qs = (
+        visible_invoices_for(user).filter(deal=deal)
+        if user is not None
+        else deal.invoices.all()
+    )
     invoices = list(
-        deal.invoices.select_related("company", "person__primary_contact")
+        inv_qs.select_related("company", "person__primary_contact", "quotation_list")
         .prefetch_related("items__tax_category")
         .order_by("-issued_on", "-created_at")
     )
+    hidden_count = max(0, total_count - len(invoices)) if total_count is not None else 0
     from quotations.services.calculation import get_document_list_total
 
     for inv in invoices:
@@ -245,7 +302,7 @@ def build_deal_invoice_summary(
 
     won_by_currency: dict[str, DealCurrencyTotal] = {}
     if include_won_comparison:
-        q_summary = build_deal_quotation_summary(deal, include_cost=False)
+        q_summary = build_deal_quotation_summary(deal, include_cost=False, user=user)
         won_by_currency = {wt.currency: wt for wt in q_summary.won_totals}
 
     active_statuses = {
@@ -321,4 +378,5 @@ def build_deal_invoice_summary(
     return DealInvoiceSummary(
         invoices=invoices,
         currency_totals=currency_totals,
+        hidden_count=hidden_count,
     )

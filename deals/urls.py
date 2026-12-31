@@ -16,6 +16,7 @@ from deals.views import (
     DealListView,
     DealMembersView,
     DealPersonManageView,
+    DealReassignListView,
     DealReassignOwnerView,
     DealReassignPrimaryPersonView,
     DealUpdateView,
@@ -39,6 +40,7 @@ urlpatterns = [
         name="deal_apply_quotation_amount",
     ),
     path("<uuid:pk>/reassign-owner/", DealReassignOwnerView.as_view(), name="deal_reassign_owner"),
+    path("<uuid:pk>/reassign-list/", DealReassignListView.as_view(), name="deal_reassign_list"),
     path(
         "<uuid:pk>/reassign-primary-person/",
         DealReassignPrimaryPersonView.as_view(),

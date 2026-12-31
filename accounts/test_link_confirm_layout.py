@@ -9,10 +9,12 @@ from django.template import Context, Template
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from back_navigator.back_navigator import BackNavigator
 
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -60,7 +62,7 @@ class BackLinkLabelTagTests(TestCase):
 
 class LinkConfirmLayoutRenderTests(TestCase):
     def _person_with_email(self, email):
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         contact = Contact.objects.create(
             person=person, status=Contact.Status.PRIMARY, email=email, full_name="対象人物"
         )
@@ -88,12 +90,17 @@ class LinkConfirmLayoutRenderTests(TestCase):
         self.assertContains(resp, "あなたのユーザーはまだパーソンに紐付けられていません。このパーソンと紐付けますか")
         # ユーザ管理サイドバーが組み込まれている。
         self.assertContains(resp, "ユーザ管理メニュー")
-        self.assertContains(resp, "ユーザ一覧")
+        self.assertContains(resp, ">ユーザ<")
         # 対象人物カードに携帯番号欄が追加されている。
         self.assertContains(resp, "携帯番号")
 
     def test_mismatch_pattern_danger(self):
-        user = User.objects.create_user(username="u_mis", password="d", email="a@example.com")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        user = User.objects.create_user(
+            username="u_mis", password="d", email="a@example.com", role=viewer_role
+        )
         person = self._person_with_email("b@example.com")
         resp = self._get(user, person)
         self.assertEqual(resp.status_code, 200)
@@ -104,7 +111,12 @@ class LinkConfirmLayoutRenderTests(TestCase):
         self.assertNotContains(resp, "紐付ける")
 
     def test_self_linked_unlink_pattern(self):
-        user = User.objects.create_user(username="u_self", password="d", email="s@example.com")
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        user = User.objects.create_user(
+            username="u_self", password="d", email="s@example.com", role=viewer_role
+        )
         person = self._person_with_email("s@example.com")
         user.person = person
         user.save(update_fields=["person"])
@@ -154,11 +166,16 @@ class LinkConfirmLayoutRenderTests(TestCase):
         self.assertContains(resp, 'href="/c/x/?')
 
     def test_other_user_linked_warning_pattern(self):
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         owner = User.objects.create_user(username="u_owner", password="d", email="o@example.com")
         person = self._person_with_email("o@example.com")
         owner.person = person
         owner.save(update_fields=["person"])
-        viewer = User.objects.create_user(username="u_viewer", password="d", email="v@example.com")
+        viewer = User.objects.create_user(
+            username="u_viewer", password="d", email="v@example.com", role=viewer_role
+        )
         resp = self._get(viewer, person)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "max-width: 960px")

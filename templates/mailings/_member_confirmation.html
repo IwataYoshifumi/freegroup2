@@ -26,14 +26,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    <section class="app-card">
-      {% for message in messages %}
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% endif %}">{{ message }}</div>
-      {% endfor %}
-    </section>
-  {% endif %}
-
   {% if mode == "add_by_tag" %}
     {% comment %} add_by_tag 専用：重複除外の説明 + Before/After 件数バナー（§4.6.2 / §4.6.5.4-6） {% endcomment %}
     <section class="app-card">

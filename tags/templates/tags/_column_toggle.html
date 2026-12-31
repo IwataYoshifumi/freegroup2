@@ -90,7 +90,7 @@ localStorage に保存済みのキーは保存値を優先、未保存キーは 
       function apply(cb) {
         var key = cb.dataset.colKey;
         var visible = cb.checked;
-        document.querySelectorAll('[data-col-key="' + key + '"]').forEach(function (el) {
+        document.querySelectorAll('table th[data-col-key="' + key + '"], table td[data-col-key="' + key + '"]').forEach(function (el) {
           el.style.display = visible ? '' : 'none';
         });
       }

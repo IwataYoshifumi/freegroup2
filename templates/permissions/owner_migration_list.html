@@ -1,0 +1,207 @@
+{% extends "permissions/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}担当者移行確認（問題レコード一覧） — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-detail-page app-detail-page--wide">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>担当者移行確認（問題レコード一覧）</h1>
+        </div>
+        {% if back.back_exist %}
+          <div class="app-detail-page__actions-right">
+            {% back_all_link back %}
+            {% back_link back %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if can_view_roleless %}
+      <section class="app-card" style="margin-bottom: 16px;">
+        <h2 style="margin-top:0; font-size:16px;">ロール未設定の有効ユーザー（承認待ちになる対象）</h2>
+        {% if roleless_users %}
+          <div class="app-alert app-alert--warning" role="status" style="margin-bottom: 12px;">
+            ロールが設定されていない有効な一般ユーザーが <strong>{{ roleless_users|length }} 名</strong> います。一般公開前にユーザー管理画面からロールを割り当ててください。
+          </div>
+          <div class="app-table-wrapper">
+            <table class="app-table">
+              <thead>
+                <tr>
+                  <th>ユーザー名</th>
+                  <th>氏名</th>
+                  <th>メール</th>
+                  <th>部署</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for u in roleless_users %}
+                  <tr>
+                    <td>
+                      {% if perms.accounts.retire_user or perms.accounts.assign_role_to_user %}
+                        {% url 'accounts:user_detail' user_id=u.user_id as udetail_url %}
+                        <a href="{% append_back_url udetail_url back %}">@{{ u.username }}</a>
+                      {% else %}
+                        @{{ u.username }}
+                      {% endif %}
+                    </td>
+                    <td>{{ u.display_name }}</td>
+                    <td>{{ u.email|default:"-" }}</td>
+                    <td>{{ u.department_name }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="app-alert app-alert--info" style="margin-bottom:0;">
+            ロール未設定の有効な一般ユーザーはいません（0 名）。
+          </div>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    <section class="app-card" style="margin-bottom: 16px;">
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <span class="app-status-badge app-status-badge--muted">操作可能な要確認レコード合計: {{ total_problematic_count }} 件</span>
+        {% for k, label, cnt in counts_by_kind %}
+          <span class="app-status-badge {% if cnt > 0 %}app-status-badge--warning{% else %}app-status-badge--muted{% endif %}">
+            {{ label }}: {{ cnt }} 件
+          </span>
+        {% endfor %}
+      </div>
+
+      <form method="get" class="app-form-grid" style="align-items:flex-end;">
+        <div class="app-form__group" style="margin-bottom:0;">
+          <label class="app-form__label" for="id_kind">種別</label>
+          <select id="id_kind" name="kind" class="app-input">
+            <option value="">すべて</option>
+            {% for k, label in kind_choices %}
+              <option value="{{ k }}" {% if kind_filter == k %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="app-form__group" style="margin-bottom:0;">
+          <label class="app-form__label" for="id_issue">問題区分</label>
+          <select id="id_issue" name="issue" class="app-input">
+            <option value="">すべて</option>
+            {% for code, label in issue_choices %}
+              <option value="{{ code }}" {% if issue_filter == code %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="app-form__group" style="margin-bottom:0;">
+          <label class="app-form__label" for="id_archive">アーカイブ状態</label>
+          <select id="id_archive" name="archive" class="app-input">
+            <option value="">アーカイブ含む（すべて）</option>
+            <option value="active" {% if archive_filter == 'active' %}selected{% endif %}>非アーカイブのみ</option>
+            <option value="archived" {% if archive_filter == 'archived' %}selected{% endif %}>アーカイブ済みのみ</option>
+          </select>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="app-btn app-btn--secondary app-btn--sm">絞り込み</button>
+          {% if can_clear_filters %}
+            <a href="{% url 'permissions:owner_migration_list' %}" class="app-btn app-btn--secondary app-btn--sm">クリア</a>
+          {% endif %}
+        </div>
+      </form>
+    </section>
+
+    <section class="app-card">
+      {% if error_message %}
+        <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 12px;">
+          {{ error_message }}
+        </div>
+      {% endif %}
+
+      {% url 'permissions:owner_migration_confirm' as confirm_url %}
+      <form method="post" action="{% append_back_url confirm_url back %}">
+        {% csrf_token %}
+
+        {% if items %}
+          <div style="max-width: 700px; margin-bottom: 16px;">
+            <div class="app-hform__row">
+              <label class="app-hform__label" for="{{ form.new_owner.id_for_label }}">{{ form.new_owner.label }}（必須）</label>
+              <div class="app-hform__control">
+                {{ form.new_owner }}
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; margin-top: 10px; align-items:center;">
+              <button type="submit" class="app-btn app-btn--primary">選択したレコードの付け替え確認へ</button>
+            </div>
+          </div>
+
+          <div class="app-table-wrapper">
+            <table class="app-table">
+              <thead>
+                <tr>
+                  <th style="width:44px; text-align:center;">
+                    <input type="checkbox" id="js-owner-mig-select-all" aria-label="表示中の行をすべて選択">
+                  </th>
+                  <th>種別</th>
+                  <th>対象</th>
+                  <th>状態</th>
+                  <th>現在の担当者</th>
+                  <th>問題理由</th>
+                  <th>実効リスト（ACL）</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in items %}
+                  <tr>
+                    <td style="text-align:center;">
+                      <input type="checkbox"
+                             name="selected_tokens"
+                             value="{{ item.token }}"
+                             class="js-owner-mig-row-cb"
+                             {% if item.token in selected_tokens %}checked{% endif %}
+                             aria-label="{{ item.title }} を選択">
+                    </td>
+                    <td style="white-space:nowrap;">{{ item.kind_label }}</td>
+                    <td>
+                      <a href="{% append_back_url item.detail_url back %}">{{ item.title }}</a>
+                    </td>
+                    <td style="white-space:nowrap;">
+                      <span class="app-status-badge {% if item.is_archived %}app-status-badge--muted{% else %}app-status-badge--info{% endif %}">
+                        {{ item.status_label }}
+                      </span>
+                    </td>
+                    <td>{{ item.current_owner_label }}</td>
+                    <td style="white-space:nowrap;">
+                      <span class="app-status-badge app-status-badge--warning">{{ item.issue_label }}</span>
+                    </td>
+                    <td>
+                      <div>{{ item.effective_list_name }}</div>
+                      {% if item.effective_editor_count == 0 %}
+                        <span class="app-status-badge app-status-badge--danger">編集者0人（要ACL追加）</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="app-alert app-alert--info" style="margin-bottom:0;">
+            付け替えが必要な問題レコードはありません。
+          </div>
+        {% endif %}
+      </form>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      var selectAll = document.getElementById("js-owner-mig-select-all");
+      if (!selectAll) return;
+      selectAll.addEventListener("change", function () {
+        var boxes = document.querySelectorAll(".js-owner-mig-row-cb");
+        for (var i = 0; i < boxes.length; i++) {
+          boxes[i].checked = selectAll.checked;
+        }
+      });
+    })();
+  </script>
+{% endblock %}

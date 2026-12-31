@@ -22,7 +22,7 @@ from accounts.login_security.login_service import (
     USED_CODE_ERROR_MESSAGE,
 )
 from accounts.login_security.recovery_codes import issue_recovery_codes
-from accounts.models import AccountLock, CustomUser, LoginAttempt, SecuritySetting
+from accounts.models import AccountLock, CustomUser, LoginAttempt, Role, SecuritySetting
 
 
 def _totp_code(device: TOTPDevice) -> str:
@@ -43,10 +43,12 @@ class LoginAndVerifyViewTests(TestCase):
         mail.outbox.clear()
         self.login_url = reverse("accounts:login")
         self.verify_url = reverse("accounts:login_verify")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = CustomUser.objects.create_user(
             username="taro",
             password="secret",
             email="taro@example.com",
+            role=viewer_role,
         )
 
     def test_login_get_returns_200_without_authentication_form_fixed_text(self):

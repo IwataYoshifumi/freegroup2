@@ -15,6 +15,34 @@ from django.utils.translation import gettext_lazy as _
 from config.constants import DuplicateMergeReason
 
 
+class DuplicateCandidateQuerySet(models.QuerySet):
+    """重複候補 QuerySet（ACL 設計方針 §10.2：person_a / person_b 両方の PersonList 閲覧可のみ）。"""
+
+    def visible_for(self, user):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+        ):
+            return self.none()
+        if getattr(user, "is_superuser", False):
+            return self
+        if not (
+            user.has_perm("persons.view_person")
+            or user.has_perm("persons.merge_person")
+        ):
+            return self.none()
+        from permissions.services import AccessListService
+
+        accessible_ids = set(AccessListService.accessible_person_list_ids(user))
+        if not accessible_ids:
+            return self.none()
+        return self.filter(
+            person_a__person_list_id__in=accessible_ids,
+            person_b__person_list_id__in=accessible_ids,
+        )
+
+
 class DuplicateCandidate(models.Model):
     """重複候補DB（仕様書 v1.4.2 §4.7）。
 
@@ -22,6 +50,8 @@ class DuplicateCandidate(models.Model):
     review_status='pending' の場合のみ partial unique constraint が効く（再マージ可能のため）。
     match_reason / matched_fields は v1.4.2 で削除（A-1c 指示書 §7.1）。
     """
+
+    objects = DuplicateCandidateQuerySet.as_manager()
 
     class Rank(models.TextChoices):
         """ランク（仕様書 §14.4 / 別表 C.4）。"""

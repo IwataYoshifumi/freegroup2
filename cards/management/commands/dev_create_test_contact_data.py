@@ -915,7 +915,12 @@ def _create_contact_from_snapshot(
     ContactFieldConfidence は §10.6.4 ケース 1（高 = レコード作らない）方針で、
     confidence='high' のフィールドはレコードを作成しない。
     """
-    person = Person.objects.create(status=Person.Status.ACTIVE)
+    from permissions.list_services import resolve_default_person_list
+
+    person = Person.objects.create(
+        status=Person.Status.ACTIVE,
+        person_list=resolve_default_person_list(),
+    )
 
     contact = Contact.objects.create(
         business_card=None,

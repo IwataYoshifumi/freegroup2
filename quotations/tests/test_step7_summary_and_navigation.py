@@ -19,6 +19,7 @@ from quotations.models import (
     BankAccountType,
     CompanyProfile,
     DocumentItemType,
+    Quotation,
     TaxCategory,
     TaxCategoryKind,
 )
@@ -40,6 +41,7 @@ from quotations.services import (
     register_internal_quotation_order,
     revise_quotation,
 )
+from permissions.test_helpers import create_test_deal, get_or_create_test_quotation_list
 
 User = get_user_model()
 
@@ -61,7 +63,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         viewer_role = Role.objects.get(code="viewer")
 
         self.doc_admin = User.objects.create_user(
-            username="s7_doc_admin", password="pw"
+            username="s7_doc_admin", password="pw", role=viewer_role
         )
         self.doc_admin.groups.add(Group.objects.get(name="document_admin"))
 
@@ -76,7 +78,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         self.viewer_user.groups.add(*viewer_role.default_groups.all())
 
         self.company = Company.objects.create(organization="Step7テスト株式会社")
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="Step7集計テスト案件",
             company=self.company,
             owner=self.sales_user,
@@ -226,7 +228,12 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
 
         # 案件なしの受注見積（集計から除外）
         q_dealless = create_quotation(
-            self.sales_user, company=self.company, deal=None, title="案件なし見積", issued_on=date(2026, 12, 6)
+            self.sales_user,
+            company=self.company,
+            deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_user),
+            title="案件なし見積",
+            issued_on=date(2026, 12, 6),
         )
         add_quotation_item(
             q_dealless, self.sales_user, item_type=DocumentItemType.DETAIL, name="無関係品", quantity=Decimal("1"), unit_price=Decimal("111111"), tax_category=self.tax10
@@ -336,7 +343,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
             deal=self.deal, number=q_s1.number, branch_no=3, company=self.company,
             title="番号A-3", issued_on=q_s1.issued_on, status=QuotationStatus.SUBMITTED,
             subtotal=Decimal("30000"), tax_amount=Decimal("3000"), total=Decimal("33000"),
-            created_by=self.sales_user, updated_by=self.sales_user,
+            owner=self.sales_user, created_by=self.sales_user, updated_by=self.sales_user,
         )
         s2 = build_deal_quotation_summary(self.deal, include_cost=False)
         self.assertEqual(next(p for p in s2.prospect_totals if p.currency == "JPY").subtotal, Decimal("30000"))
@@ -346,7 +353,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
             deal=self.deal, number=q_s1.number, branch_no=4, company=self.company,
             title="番号A-4", issued_on=q_s1.issued_on, status=QuotationStatus.WON,
             subtotal=Decimal("5000"), tax_amount=Decimal("500"), total=Decimal("5500"),
-            created_by=self.sales_user, updated_by=self.sales_user,
+            owner=self.sales_user, created_by=self.sales_user, updated_by=self.sales_user,
         )
         s3 = build_deal_quotation_summary(self.deal, include_cost=False)
         self.assertEqual(next(p for p in s3.prospect_totals if p.currency == "JPY").subtotal, Decimal("5000"))
@@ -357,7 +364,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         q_d2 = Quotation.objects.create(
             deal=self.deal, number=q_d1.number, branch_no=2, company=self.company,
             title="番号B-2", issued_on=q_d1.issued_on, status=QuotationStatus.DRAFT,
-            created_by=self.sales_user, updated_by=self.sales_user,
+            owner=self.sales_user, created_by=self.sales_user, updated_by=self.sales_user,
         )
         add_quotation_item(q_d2, self.sales_user, item_type=DocumentItemType.DETAIL, name="D2", quantity=Decimal("1"), unit_price=Decimal("7000"), tax_category=self.tax10)
         s4 = build_deal_quotation_summary(self.deal, include_cost=False)
@@ -382,7 +389,7 @@ class Step7DealSummaryAndCostPermissionTests(TestCase):
         register_internal_quotation_order(q.pk, self.sales_user, order_channel="email")
 
         inv_only_user = User.objects.create_user(
-            username="s7_inv_only", password="pw"
+            username="s7_inv_only", password="pw", role=Role.objects.get(code="viewer")
         )
         inv_only_user.user_permissions.add(
             Permission.objects.get(content_type__app_label="deals", codename="view_deal"),
@@ -420,7 +427,9 @@ class Step7SidebarAndAppSwitcherPermissionTests(TestCase):
         sales_role = Role.objects.get(code="sales")
         viewer_role = Role.objects.get(code="viewer")
 
-        self.doc_admin = User.objects.create_user(username="s7_nav_admin", password="pw")
+        self.doc_admin = User.objects.create_user(
+            username="s7_nav_admin", password="pw", role=viewer_role
+        )
         self.doc_admin.groups.add(Group.objects.get(name="document_admin"))
 
         self.sales_user = User.objects.create_user(
@@ -433,21 +442,27 @@ class Step7SidebarAndAppSwitcherPermissionTests(TestCase):
         )
         self.viewer_user.groups.add(*viewer_role.default_groups.all())
 
-        self.company_mgr = User.objects.create_user(username="s7_nav_comp", password="pw")
+        self.company_mgr = User.objects.create_user(
+            username="s7_nav_comp", password="pw", role=viewer_role
+        )
         self.company_mgr.user_permissions.add(
             Permission.objects.get(
                 content_type__app_label="quotations", codename="manage_company_profile"
             )
         )
 
-        self.inv_only = User.objects.create_user(username="s7_nav_inv", password="pw")
+        self.inv_only = User.objects.create_user(
+            username="s7_nav_inv", password="pw", role=viewer_role
+        )
         self.inv_only.user_permissions.add(
             Permission.objects.get(
                 content_type__app_label="quotations", codename="view_invoice"
             )
         )
 
-        self.no_perm_user = User.objects.create_user(username="s7_nav_none", password="pw")
+        self.no_perm_user = User.objects.create_user(
+            username="s7_nav_none", password="pw", role=viewer_role
+        )
 
     def test_sidebar_items_by_role_and_permission(self):
         # 帳票管理者：すべて表示

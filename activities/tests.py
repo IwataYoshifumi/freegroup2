@@ -19,6 +19,15 @@ from persons.models import Person
 from accounts.models import Role
 from accounts.services import apply_role
 from back_navigator.back_navigator import BackNavigator
+from permissions.test_helpers import (
+    create_restricted_activity_list,
+    create_restricted_deal_list,
+    create_test_activity,
+    create_test_campaign,
+    create_test_deal,
+    create_test_person,
+    get_or_create_test_activity_list,
+)
 
 User = get_user_model()
 
@@ -29,9 +38,9 @@ class ActivityModelValidationTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="act_user", password="password")
         self.user2 = User.objects.create_user(username="act_user2", password="password")
-        self.person = Person.objects.create()
-        self.person2 = Person.objects.create()
-        self.deal = Deal.objects.create(
+        self.person = create_test_person()
+        self.person2 = create_test_person()
+        self.deal = create_test_deal(
             name="Activity Test Deal",
             owner=self.user,
         )
@@ -49,6 +58,7 @@ class ActivityModelValidationTests(TestCase):
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=future_time,
             user=self.user,
+            owner=self.user,
         )
         with self.assertRaises(ValidationError) as ctx:
             activity.full_clean()
@@ -61,12 +71,13 @@ class ActivityModelValidationTests(TestCase):
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=past_time,
             user=self.user,
+            owner=self.user,
         )
         activity.full_clean()  # should not raise
         activity.save()
 
     def test_activity_user_cannot_be_activity_user(self):
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -84,7 +95,7 @@ class ActivityModelValidationTests(TestCase):
         )
 
     def test_activity_user_other_user_succeeds(self):
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -99,7 +110,7 @@ class ActivityModelValidationTests(TestCase):
         activity_user.save()
 
     def test_activity_user_unique_constraint(self):
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -110,7 +121,7 @@ class ActivityModelValidationTests(TestCase):
             ActivityUser.objects.create(activity=activity, user=self.user2, role=UserRole.APPROVER)
 
     def test_activity_person_unique_constraint(self):
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -122,14 +133,14 @@ class ActivityModelValidationTests(TestCase):
 
     def test_activity_person_allows_coexistence_when_previous_person_is_set(self):
         """previous_person が設定されている行は同じ (activity, person) でも並存できること。"""
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
             user=self.user,
         )
-        old_person1 = Person.objects.create()
-        old_person2 = Person.objects.create()
+        old_person1 = create_test_person()
+        old_person2 = create_test_person()
 
         ActivityPerson.objects.create(
             activity=activity,
@@ -165,8 +176,8 @@ class ActivityAdminTests(TestCase):
         self.activity_person_admin = ActivityPersonAdmin(ActivityPerson, self.site)
         self.activity_user_admin = ActivityUserAdmin(ActivityUser, self.site)
         self.user = User.objects.create_user(username="admin_user", is_staff=True)
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(
+        self.person = create_test_person()
+        self.deal = create_test_deal(
             name="Admin Test Deal",
             owner=self.user,
         )
@@ -176,7 +187,7 @@ class ActivityAdminTests(TestCase):
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             deal=self.deal,
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -211,23 +222,23 @@ class ActivityServiceTests(TestCase):
         from mailings.models import Campaign, ClickLog, EmailTemplate, TrackingLink
 
         template = EmailTemplate.objects.create(name="Webinar Template", subject="案内", body="本文", created_by=self.user)
-        campaign = Campaign.objects.create(name="新商品ウェビナー案内", template=template, created_by=self.user)
+        campaign = create_test_campaign(name="新商品ウェビナー案内", template=template, created_by=self.user)
 
         # 1. クリック済み・有効・活動なし -> 未フォロー
-        p1 = Person.objects.create()
+        p1 = create_test_person()
         tl1 = TrackingLink.objects.create(campaign=campaign, person=p1, original_url="https://example.com/1", token="tok1")
         ClickLog.objects.create(tracking_link=tl1, http_method="GET", is_valid_click=True)
 
         # 2. クリックしたが無効（ボット等、is_valid_click=False） -> 対象外
-        p2 = Person.objects.create()
+        p2 = create_test_person()
         tl2 = TrackingLink.objects.create(campaign=campaign, person=p2, original_url="https://example.com/2", token="tok2")
         ClickLog.objects.create(tracking_link=tl2, http_method="GET", is_valid_click=False)
 
         # 3. クリック済み・有効・活動あり（ActivityPersonに登録） -> フォロー済み（対象外）
-        p3 = Person.objects.create()
+        p3 = create_test_person()
         tl3 = TrackingLink.objects.create(campaign=campaign, person=p3, original_url="https://example.com/3", token="tok3")
         ClickLog.objects.create(tracking_link=tl3, http_method="GET", is_valid_click=True)
-        act3 = Activity.objects.create(
+        act3 = create_test_activity(
             campaign=campaign,
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -236,13 +247,13 @@ class ActivityServiceTests(TestCase):
         ActivityPerson.objects.create(activity=act3, person=p3, role=PersonRole.ATTENDEE)
 
         # 4. Personマージ：旧Person p4_old がクリックし、p4_surviving にマージされた場合 -> 生存側 p4_surviving が返る
-        p4_surviving = Person.objects.create()
-        p4_old = Person.objects.create(merged_into=p4_surviving, status=Person.Status.MERGED)
+        p4_surviving = create_test_person()
+        p4_old = create_test_person(merged_into=p4_surviving, status=Person.Status.MERGED)
         tl4 = TrackingLink.objects.create(campaign=campaign, person=p4_old, original_url="https://example.com/4", token="tok4")
         ClickLog.objects.create(tracking_link=tl4, http_method="GET", is_valid_click=True)
 
         # 5. 退職・アーカイブ済み Person（status='retired'）も後任フォローが必要なため対象に含まれる
-        p5_retired = Person.objects.create(status="retired")
+        p5_retired = create_test_person(status="retired")
         tl5 = TrackingLink.objects.create(campaign=campaign, person=p5_retired, original_url="https://example.com/5", token="tok5")
         ClickLog.objects.create(tracking_link=tl5, http_method="GET", is_valid_click=True)
 
@@ -260,8 +271,8 @@ class ActivityServiceTests(TestCase):
         from actionlogs.models import ActionLog
         from activities.services import archive_activity
 
-        person = Person.objects.create()
-        activity = Activity.objects.create(
+        person = create_test_person()
+        activity = create_test_activity(
             activity_type=Activity.ActivityType.WEB_MEETING,
             occurred_at=timezone.now(),
             user=self.user,
@@ -274,36 +285,64 @@ class ActivityServiceTests(TestCase):
 
 
 class ActivityPermissionTests(TestCase):
-    """activities/permissions.py の認可述語検証（仕様書 §7.3）。"""
+    """activities/permissions.py の認可述語検証（ACL 5-2 §4.13.3 / §6.2.1 / §8.2）。"""
 
     def setUp(self):
         from django.contrib.auth.models import Permission
+        from deals.models import DealList
+        from permissions.models import AclPermissionLevel
+        from permissions.services import AccessListService
+
         self.user = User.objects.create_user(username="act_owner", password="password")
         self.attendee = User.objects.create_user(username="act_attendee", password="password")
         self.outsider = User.objects.create_user(username="outsider", password="password")
-        self.privileged_user = User.objects.create_user(username="privileged", password="password")
+        self.superuser = User.objects.create_superuser(username="act_su", email="", password="password")
+        self.legacy_priv_user = User.objects.create_user(username="privileged", password="password")
 
+        view_act_perm = Permission.objects.get(codename="view_activity")
         change_act_perm = Permission.objects.get(codename="change_activity")
         view_all_perm = Permission.objects.get(codename="view_all_activities")
         edit_all_perm = Permission.objects.get(codename="edit_all_activities")
+        view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
 
-        self.user.user_permissions.add(change_act_perm)
-        self.attendee.user_permissions.add(change_act_perm)
-        self.privileged_user.user_permissions.add(change_act_perm, view_all_perm, edit_all_perm)
+        for u in (self.user, self.attendee, self.outsider, self.legacy_priv_user):
+            u.user_permissions.add(view_act_perm, change_act_perm, view_deal_perm)
+        self.legacy_priv_user.user_permissions.add(view_all_perm, edit_all_perm)
 
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="紐付き案件", owner=self.user)
+        self.person = create_test_person()
+        acl_res = AccessListService.create_access_list(
+            name="活動権限テストACL",
+            created_by=self.user,
+            entries=[
+                {"order": 1, "permission_level": AclPermissionLevel.ADMIN, "target": self.user},
+                {"order": 2, "permission_level": AclPermissionLevel.EDITOR, "target": self.attendee},
+            ],
+            enforce_permissions=False,
+        )
+        self.restricted_deal_list = DealList.objects.create(
+            name="活動テスト限定案件リスト",
+            access_list=acl_res.access_list,
+            edit_scope=DealList.EditScope.ALL_EDITORS,
+            created_by=self.user,
+        )
+        self.deal = create_test_deal(
+            name="紐付き案件",
+            owner=self.user,
+            deal_list=self.restricted_deal_list,
+        )
         DealPerson.objects.create(
             deal=self.deal,
             person=self.person,
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             deal=self.deal,
             activity_type=Activity.ActivityType.VISIT,
             occurred_at=timezone.now(),
             user=self.user,
+            owner=self.user,
+            created_by=self.user,
         )
         ActivityUser.objects.create(activity=self.activity, user=self.attendee, role=UserRole.SUPPORT)
 
@@ -312,7 +351,8 @@ class ActivityPermissionTests(TestCase):
 
         self.assertTrue(can_view_activity(self.user, self.activity))
         self.assertTrue(can_view_activity(self.attendee, self.activity))
-        self.assertTrue(can_view_activity(self.privileged_user, self.activity))
+        self.assertTrue(can_view_activity(self.superuser, self.activity))
+        self.assertFalse(can_view_activity(self.legacy_priv_user, self.activity))
         self.assertFalse(can_view_activity(self.outsider, self.activity))
 
     def test_can_edit_activity(self):
@@ -320,10 +360,11 @@ class ActivityPermissionTests(TestCase):
 
         self.assertTrue(can_edit_activity(self.user, self.activity))
         self.assertTrue(can_edit_activity(self.attendee, self.activity))
-        self.assertTrue(can_edit_activity(self.privileged_user, self.activity))
+        self.assertTrue(can_edit_activity(self.superuser, self.activity))
+        self.assertFalse(can_edit_activity(self.legacy_priv_user, self.activity))
         self.assertFalse(can_edit_activity(self.outsider, self.activity))
 
-        # change_activity 権限を失った場合は実施者でも不可（仕様書 §7.3 の AND 条件厳守）
+        # change_activity 権限を失った場合は実施者でも不可（AND 条件厳守）
         from django.contrib.auth.models import Permission
         self.user.user_permissions.remove(Permission.objects.get(codename="change_activity"))
         self.user = User.objects.get(pk=self.user.pk)
@@ -332,30 +373,34 @@ class ActivityPermissionTests(TestCase):
     def test_can_archive_activity(self):
         from activities.permissions import can_archive_activity
 
-        # 実施者・特権保持者は可、ActivityUser（同席者）は不可
+        # 実施者(owner)・ACL管理者・スーパーユーザーは可、ActivityUser（同席者）や旧特権のみは不可
         self.assertTrue(can_archive_activity(self.user, self.activity))
-        self.assertTrue(can_archive_activity(self.privileged_user, self.activity))
+        self.assertTrue(can_archive_activity(self.superuser, self.activity))
         self.assertFalse(can_archive_activity(self.attendee, self.activity))
+        self.assertFalse(can_archive_activity(self.legacy_priv_user, self.activity))
         self.assertFalse(can_archive_activity(self.outsider, self.activity))
 
     def test_visible_activities_for(self):
         from activities.permissions import visible_activities_for
 
-        act2 = Activity.objects.create(
+        act2 = create_test_activity(
             activity_type=Activity.ActivityType.PHONE,
             occurred_at=timezone.now(),
             user=self.outsider,
+            owner=self.outsider,
+            created_by=self.outsider,
+            activity_list=create_restricted_activity_list(self.outsider),
         )
 
-        # privileged は全件（2件）
-        self.assertEqual(visible_activities_for(self.privileged_user).count(), 2)
+        # スーパーユーザーのみ全件（2件）
+        self.assertEqual(visible_activities_for(self.superuser).count(), 2)
 
         # user は自身の活動（1件）
         qs_user = visible_activities_for(self.user)
         self.assertEqual(qs_user.count(), 1)
         self.assertEqual(qs_user.first(), self.activity)
 
-        # attendee は参加者となっている活動（1件）
+        # attendee は参加者/ACL対象となっている活動（1件）
         qs_attendee = visible_activities_for(self.attendee)
         self.assertEqual(qs_attendee.count(), 1)
         self.assertEqual(qs_attendee.first(), self.activity)
@@ -370,25 +415,34 @@ class ActivityViewTests(TestCase):
     """activities View層の認可・表示・画面遷移の検証（仕様書 第3章, §7.3）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="act_owner", password="password")
-        self.attendee = User.objects.create_user(username="act_attendee", password="password")
-        self.outsider = User.objects.create_user(username="act_outsider", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="act_owner", password="password", role=viewer_role)
+        self.attendee = User.objects.create_user(username="act_attendee", password="password", role=viewer_role)
+        self.outsider = User.objects.create_user(username="act_outsider", password="password", role=viewer_role)
 
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
+        view_perm = Permission.objects.get(codename="view_activity")
         add_att_perm = Permission.objects.get(codename="add_attachment")
-        self.user.user_permissions.add(add_perm, change_perm, add_att_perm)
-        self.attendee.user_permissions.add(add_perm, change_perm)
+        view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        change_deal_perm = Permission.objects.get(codename="change_deal", content_type__app_label="deals")
+        view_person_perm = Permission.objects.get(codename="view_person", content_type__app_label="persons")
+        self.user.user_permissions.add(
+            add_perm, change_perm, view_perm, add_att_perm, view_deal_perm, change_deal_perm, view_person_perm
+        )
+        self.attendee.user_permissions.add(
+            add_perm, change_perm, view_perm, view_deal_perm, view_person_perm
+        )
 
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(name="提案中案件", owner=self.user)
+        self.person = create_test_person()
+        self.deal = create_test_deal(name="提案中案件", owner=self.user)
         DealPerson.objects.create(
             deal=self.deal,
             person=self.person,
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.VISIT,
             direction=Direction.OUTGOING,
@@ -446,7 +500,7 @@ class ActivityViewTests(TestCase):
         url = reverse("activities:activity_list")
 
         base_time = timezone.localtime()
-        act_past = Activity.objects.create(
+        act_past = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.PHONE,
             direction=Direction.INCOMING,
@@ -454,7 +508,7 @@ class ActivityViewTests(TestCase):
             user=self.user,
             memo="10日前の電話",
         )
-        act_mid = Activity.objects.create(
+        act_mid = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.EMAIL,
             direction=Direction.OUTGOING,
@@ -494,7 +548,7 @@ class ActivityViewTests(TestCase):
 
         # 別のユーザーによる活動を作成
         other_user = self.attendee
-        act_other = Activity.objects.create(
+        act_other = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.WEB_MEETING,
             direction=Direction.INCOMING,
@@ -525,7 +579,7 @@ class ActivityViewTests(TestCase):
         self.assertEqual(res_other.context["current_user_id"], str(other_user.id))
 
         # 4. ソート順: date_asc vs date_desc
-        past_act = Activity.objects.create(
+        past_act = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.PHONE,
             direction=Direction.OUTGOING,
@@ -547,7 +601,7 @@ class ActivityViewTests(TestCase):
 
         # 5. 表示件数 (per_page) の動的切り替え
         for i in range(23):
-            Activity.objects.create(
+            create_test_activity(
                 deal=self.deal,
                 activity_type=ActivityType.OTHER,
                 occurred_at=timezone.now() - timezone.timedelta(minutes=i + 1),
@@ -564,6 +618,42 @@ class ActivityViewTests(TestCase):
         self.assertEqual(len(res_p50.context["activities"]), 26)
         self.assertFalse(res_p50.context["is_paginated"])
 
+    def test_activity_list_initial_open_matches_default_search_submit(self):
+        """メニューURL（条件なし）での初回表示と、そのまま「検索」を押した結果が一致すること。"""
+        self.client.login(username="act_owner", password="password")
+        url = reverse("activities:activity_list")
+        yesterday_act = create_test_activity(
+            title="昨日の活動表示一致テスト",
+            deal=self.deal,
+            activity_type=ActivityType.VISIT,
+            direction=Direction.OUTGOING,
+            occurred_at=timezone.now() - timezone.timedelta(days=1),
+            user=self.user,
+        )
+        res_initial = self.client.get(url)
+        res_search_submit = self.client.get(
+            url,
+            {
+                "occurred_after": "",
+                "occurred_before": "",
+                "q": "",
+                "user_ids": str(self.user.id),
+                "user_id": str(self.user.id),
+                "attendee_user_ids": "",
+                "activity_type": "",
+                "direction": "",
+                "status": "active",
+                "per_page": "20",
+            },
+        )
+        self.assertEqual(res_initial.status_code, 200)
+        self.assertEqual(res_search_submit.status_code, 200)
+        self.assertContains(res_initial, yesterday_act.title)
+        self.assertEqual(
+            [a.pk for a in res_initial.context["activities"]],
+            [a.pk for a in res_search_submit.context["activities"]],
+        )
+
     def test_activity_list_keyword_search(self):
         """会社名（案件・パーソン）、実施者名、同席者名によるキーワード検索（?q=...&user_id=）の検証。"""
         self.client.login(username="act_owner", password="password")
@@ -571,7 +661,7 @@ class ActivityViewTests(TestCase):
 
         # 1. 案件の取引先会社名
         deal_company = Company.objects.create(organization="株式会社テスト商事")
-        deal_with_company = Deal.objects.create(
+        deal_with_company = create_test_deal(
             name="商事案件",
             company=deal_company,
             owner=self.user,
@@ -582,7 +672,7 @@ class ActivityViewTests(TestCase):
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
-        act_deal_company = Activity.objects.create(
+        act_deal_company = create_test_activity(
             deal=deal_with_company,
             activity_type=ActivityType.VISIT,
             occurred_at=timezone.now(),
@@ -592,7 +682,7 @@ class ActivityViewTests(TestCase):
 
         # 2. 相手方パーソンの所属会社名
         person_company = Company.objects.create(organization="未来テクノロジー合同会社")
-        person_with_company = Person.objects.create()
+        person_with_company = create_test_person()
         contact_person = Contact.objects.create(
             person=person_with_company,
             company=person_company,
@@ -601,7 +691,7 @@ class ActivityViewTests(TestCase):
         )
         person_with_company.primary_contact = contact_person
         person_with_company.save(update_fields=["primary_contact"])
-        act_person_company = Activity.objects.create(
+        act_person_company = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.EMAIL,
             occurred_at=timezone.now(),
@@ -621,7 +711,7 @@ class ActivityViewTests(TestCase):
             last_name="田中",
             password="password",
         )
-        act_user_search = Activity.objects.create(
+        act_user_search = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -636,7 +726,7 @@ class ActivityViewTests(TestCase):
             last_name="山本",
             password="password",
         )
-        act_supporter_search = Activity.objects.create(
+        act_supporter_search = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.WEB_MEETING,
             occurred_at=timezone.now(),
@@ -705,14 +795,14 @@ class ActivityViewTests(TestCase):
         user_c = User.objects.create_user(username="user_c", password="password")
 
         act_a = self.activity  # user_a
-        act_b = Activity.objects.create(
+        act_b = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.WEB_MEETING,
             occurred_at=timezone.now(),
             user=user_b,
             memo="Bさんの活動",
         )
-        act_c = Activity.objects.create(
+        act_c = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -740,7 +830,7 @@ class ActivityViewTests(TestCase):
         url = reverse("activities:activity_list")
 
         attendee_x = User.objects.create_user(username="attendee_x", password="password")
-        act_with_x = Activity.objects.create(
+        act_with_x = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.VISIT,
             occurred_at=timezone.now(),
@@ -761,7 +851,7 @@ class ActivityViewTests(TestCase):
         self.client.login(username="act_owner", password="password")
         url = reverse("activities:activity_list")
 
-        act_archived = Activity.objects.create(
+        act_archived = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -794,21 +884,21 @@ class ActivityViewTests(TestCase):
         url = reverse("activities:activity_list")
 
         base_time = timezone.localtime()
-        act_email_old = Activity.objects.create(
+        act_email_old = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.EMAIL,
             occurred_at=base_time - timezone.timedelta(days=2),
             user=self.user,
             memo="メール古い",
         )
-        act_email_new = Activity.objects.create(
+        act_email_new = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.EMAIL,
             occurred_at=base_time - timezone.timedelta(days=1),
             user=self.user,
             memo="メール新しい",
         )
-        act_phone = Activity.objects.create(
+        act_phone = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.PHONE,
             occurred_at=base_time,
@@ -948,7 +1038,7 @@ class ActivityViewTests(TestCase):
 
     def test_activity_persons_manage_crud_and_permissions(self):
         """activity_persons_manage でパーソンの検索、追加（デフォルト attendee）、更新、解除、および権限チェック。"""
-        p_new = Person.objects.create()
+        p_new = create_test_person()
         contact = Contact.objects.create(person=p_new, last_name="鈴木", first_name="一郎", full_name="鈴木 一郎")
         p_new.primary_contact = contact
         p_new.save(update_fields=["primary_contact"])
@@ -1012,7 +1102,8 @@ class ActivityViewTests(TestCase):
 
     def test_activity_users_manage_crud_and_permissions(self):
         """activity_users_manage で社内ユーザーの検索、追加（デフォルト support）、更新、解除、および権限チェック。"""
-        colleague = User.objects.create_user(username="act_colleague", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        colleague = User.objects.create_user(username="act_colleague", password="password", role=viewer_role)
 
         # 権限なしユーザーは 403
         self.client.login(username="act_outsider", password="password")
@@ -1120,6 +1211,7 @@ class ActivityViewTests(TestCase):
             "activity_type": ActivityType.WEB_MEETING,
             "direction": Direction.OUTGOING,
             "occurred_at": timezone.localtime(self.activity.occurred_at).strftime("%Y-%m-%dT%H:%M"),
+            "deal": str(self.activity.deal_id),
             "memo": "訪問からWeb会議に変更",
         })
         self.assertEqual(response.status_code, 302)
@@ -1183,6 +1275,7 @@ class ActivityViewTests(TestCase):
             "activity_type": ActivityType.VISIT,
             "direction": Direction.OUTGOING,
             "occurred_at": timezone.localtime(self.activity.occurred_at).strftime("%Y-%m-%dT%H:%M"),
+            "deal": str(self.activity.deal_id),
             "memo": "変更テスト",
         }
         res_block = self.client.post(update_url, payload, follow=True)
@@ -1203,8 +1296,9 @@ class ActivityViewTests(TestCase):
         from activities.services import archive_activity, unarchive_activity
         from deals.models import UserRole
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         other_user = get_user_model().objects.create_user(
-            username="act_extra_user", password="password"
+            username="act_extra_user", password="password", role=viewer_role
         )
         self.client.login(username="act_owner", password="password")
         add_url = reverse("activities:activity_add_user", kwargs={"pk": self.activity.pk})
@@ -1230,7 +1324,7 @@ class ActivityViewTests(TestCase):
         # アーカイブ後は追加・削除どちらも拒否（500 にならずメッセージ表示、['...'] なし）
         archive_activity(self.activity, user=self.user)
         other_user2 = get_user_model().objects.create_user(
-            username="act_extra_user2", password="password"
+            username="act_extra_user2", password="password", role=viewer_role
         )
         res_add_blk = self.client.post(
             add_url,
@@ -1256,9 +1350,13 @@ class ActivityViewTests(TestCase):
         self.assertFalse(ActivityUser.objects.filter(pk=rel.pk).exists())
 
     def test_campaign_unfollowed_list_view(self):
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings"),
+            Permission.objects.get(codename="change_campaign", content_type__app_label="mailings"),
+        )
         self.client.login(username="act_owner", password="password")
         template = EmailTemplate.objects.create(name="Template", subject="Sub", body="Body", created_by=self.user)
-        campaign = Campaign.objects.create(name="夏期プロモーション", template=template, created_by=self.user)
+        campaign = create_test_campaign(name="夏期プロモーション", template=template, created_by=self.user)
         link = TrackingLink.objects.create(campaign=campaign, person=self.person, original_url="https://example.com/promo", token="tok_unfollowed")
 
         contact = Contact.objects.create(person=self.person, last_name="山田", first_name="花子")
@@ -1282,9 +1380,17 @@ class ActivityViewTests(TestCase):
         from back_navigator.back_navigator import BackNavigator
         from mailings.models import Campaign, EmailTemplate
 
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                codename="view_campaign", content_type__app_label="mailings"
+            ),
+            Permission.objects.get(
+                codename="change_campaign", content_type__app_label="mailings"
+            ),
+        )
         self.client.login(username="act_owner", password="password")
         template = EmailTemplate.objects.create(name="T", subject="S", body="B", created_by=self.user)
-        campaign = Campaign.objects.create(name="テストCP", template=template, created_by=self.user)
+        campaign = create_test_campaign(name="テストCP", template=template, created_by=self.user)
 
         nav = BackNavigator(self.client.get("/").wsgi_request)
         back_stack = nav._calc_encode_stack([{"url": f"/mailings/campaigns/{campaign.pk}/report/clicked/", "title": "クリック受信者"}])
@@ -1325,16 +1431,23 @@ class ActivityCreateInitialParamTests(TestCase):
     """ActivityCreateView の ?company= および ?person= パラメータ連携テスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="test_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="test_act_user", password="password", role=viewer_role)
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
-        self.user.user_permissions.add(add_perm, change_perm)
+        view_act_perm = Permission.objects.get(codename="view_activity")
+        view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        change_deal_perm = Permission.objects.get(codename="change_deal", content_type__app_label="deals")
+        view_person_perm = Permission.objects.get(codename="view_person", content_type__app_label="persons")
+        self.user.user_permissions.add(
+            add_perm, change_perm, view_act_perm, view_deal_perm, change_deal_perm, view_person_perm
+        )
         self.client.login(username="test_act_user", password="password")
 
         self.company1 = Company.objects.create(organization="株式会社テスト商事")
         self.company2 = Company.objects.create(organization="別会社")
 
-        self.person1 = Person.objects.create()
+        self.person1 = create_test_person()
         self.contact1 = Contact.objects.create(
             person=self.person1,
             company=self.company1,
@@ -1344,7 +1457,7 @@ class ActivityCreateInitialParamTests(TestCase):
         self.person1.primary_contact = self.contact1
         self.person1.save(update_fields=["primary_contact"])
 
-        self.deal1 = Deal.objects.create(
+        self.deal1 = create_test_deal(
             name="商事向け案件",
             company=self.company1,
             owner=self.user,
@@ -1355,7 +1468,7 @@ class ActivityCreateInitialParamTests(TestCase):
             role=PersonRole.CONTACT_WINDOW,
             is_primary=True,
         )
-        self.deal2 = Deal.objects.create(
+        self.deal2 = create_test_deal(
             name="別会社向け案件",
             company=self.company2,
             owner=self.user,
@@ -1412,14 +1525,20 @@ class ActivityWizardTests(TestCase):
     """活動新規作成ウィザード（基本情報 ➔ 参加者設定フロー）のテスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="wizard_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="wizard_act_user", password="password", role=viewer_role)
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
         view_perm = Permission.objects.get(codename="view_activity")
         att_perm = Permission.objects.get(codename="add_attachment")
-        self.user.user_permissions.add(add_perm, change_perm, view_perm, att_perm)
+        view_deal_perm = Permission.objects.get(codename="view_deal", content_type__app_label="deals")
+        change_deal_perm = Permission.objects.get(codename="change_deal", content_type__app_label="deals")
+        view_person_perm = Permission.objects.get(codename="view_person", content_type__app_label="persons")
+        self.user.user_permissions.add(
+            add_perm, change_perm, view_perm, att_perm, view_deal_perm, change_deal_perm, view_person_perm
+        )
         self.company = Company.objects.create(organization="活動ウィザード社")
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         Contact.objects.create(
             person=self.person,
             company=self.company,
@@ -1452,6 +1571,7 @@ class ActivityWizardTests(TestCase):
             "activity_type": ActivityType.PHONE,
             "direction": Direction.OUTGOING,
             "occurred_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
+            "activity_list": str(get_or_create_test_activity_list().pk),
             "memo": "ウィザード4ステップ活動",
             "back_stack": back_stack,
         }
@@ -1516,7 +1636,7 @@ class ActivityWizardTests(TestCase):
         deal_member = User.objects.create_user(username="deal_member_user", password="password")
 
         person1 = self.person
-        person2 = Person.objects.create()
+        person2 = create_test_person()
         Contact.objects.create(
             person=person2,
             company=self.company,
@@ -1524,7 +1644,7 @@ class ActivityWizardTests(TestCase):
             last_name="山田",
         )
 
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="メンバー引き継ぎ元案件",
             company=self.company,
             owner=deal_owner,
@@ -1592,7 +1712,7 @@ class ActivityWizardTests(TestCase):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from attachments.models import Attachment
 
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             activity_type=ActivityType.PHONE,
             direction=Direction.OUTGOING,
             occurred_at=timezone.now(),
@@ -1626,7 +1746,7 @@ class ActivityWizardTests(TestCase):
 
     def test_activity_wizard_from_deal_detail_back_navigator(self):
         """案件詳細起点の活動ウィザード完了時、活動詳細の戻り先（back.back_url）が当該案件詳細画面を正しく指していること。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="活動起点の案件",
             company=self.company,
             owner=self.user,
@@ -1715,7 +1835,8 @@ class ActivityPersonMergeTests(TestCase):
     """Personマージ時のActivity / ActivityPerson付け替え・重複解消および表示安全化テスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="merge_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="merge_act_user", password="password", role=viewer_role)
         add_perm = Permission.objects.get(codename="add_activity")
         change_perm = Permission.objects.get(codename="change_activity")
         view_perm = Permission.objects.get(codename="view_activity")
@@ -1725,7 +1846,7 @@ class ActivityPersonMergeTests(TestCase):
         self.company = Company.objects.create(organization="活動テスト商事")
 
         # マージ元（source）
-        self.source_person = Person.objects.create()
+        self.source_person = create_test_person()
         self.source_contact = Contact.objects.create(
             person=self.source_person,
             company=self.company,
@@ -1738,7 +1859,7 @@ class ActivityPersonMergeTests(TestCase):
         self.source_person.save(update_fields=["primary_contact"])
 
         # マージ先（target / surviving）
-        self.target_person = Person.objects.create()
+        self.target_person = create_test_person()
         self.target_contact = Contact.objects.create(
             person=self.target_person,
             company=self.company,
@@ -1753,7 +1874,7 @@ class ActivityPersonMergeTests(TestCase):
     def test_activity_person_merge_transfer_and_role_merge(self):
         """マージ時に ActivityPerson が削除・role/memo混合されず target へ 2 行並び、previous_person が記録されること（フェーズ3）。"""
         # act1: source (DECISION_MAKER, "重要決裁者") と target (ATTENDEE, "") が存在
-        act1 = Activity.objects.create(
+        act1 = create_test_activity(
             activity_type=ActivityType.VISIT,
             direction=Direction.OUTGOING,
             occurred_at=timezone.now(),
@@ -1774,7 +1895,7 @@ class ActivityPersonMergeTests(TestCase):
         )
 
         # act2: source のみ存在（通常移行ケース）
-        act2 = Activity.objects.create(
+        act2 = create_test_activity(
             activity_type=ActivityType.PHONE,
             direction=Direction.OUTGOING,
             occurred_at=timezone.now(),
@@ -1840,7 +1961,7 @@ class ActivityPersonMergeTests(TestCase):
 
     def test_activity_detail_completely_excludes_merged_person_records(self):
         """中間テーブルに merged Person が残存している場合でも、ActivityDetailView がクエリセットから除外し、「マージ済み」文字列が表示されないこと。"""
-        act = Activity.objects.create(
+        act = create_test_activity(
             activity_type=ActivityType.PHONE,
             direction=Direction.OUTGOING,
             occurred_at=timezone.now(),
@@ -1852,7 +1973,7 @@ class ActivityPersonMergeTests(TestCase):
             person=self.target_person,
             role=PersonRole.CONTACT_WINDOW,
         )
-        merged_person = Person.objects.create(status=Person.Status.MERGED, merged_into=self.target_person)
+        merged_person = create_test_person(status=Person.Status.MERGED, merged_into=self.target_person)
         ActivityPerson.objects.create(
             activity=act,
             person=merged_person,
@@ -1868,11 +1989,15 @@ class ActivityPersonMergeTests(TestCase):
 
 class ActivityDetailAttachmentModalTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username="att_act_user", password="password", first_name="添付", last_name="活動")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(
+            username="att_act_user", password="password", first_name="添付", last_name="活動", role=viewer_role
+        )
+        perm_view_activity = Permission.objects.get(codename="view_activity")
         perm_change_activity = Permission.objects.get(codename="change_activity")
         perm_add_att = Permission.objects.get(codename="add_attachment")
-        self.user.user_permissions.add(perm_change_activity, perm_add_att)
-        self.activity = Activity.objects.create(
+        self.user.user_permissions.add(perm_view_activity, perm_change_activity, perm_add_att)
+        self.activity = create_test_activity(
             activity_type=ActivityType.PHONE,
             direction=Direction.OUTGOING,
             occurred_at=timezone.now(),
@@ -1945,6 +2070,7 @@ class SalesRoleActivityCreatePermissionTests(TestCase):
             "activity_type": ActivityType.VISIT,
             "direction": Direction.OUTGOING,
             "company_id": str(self.company.pk),
+            "activity_list": str(get_or_create_test_activity_list().pk),
             "memo": "営業担当起票の活動メモ",
         }
         response = self.client.post(url, data=post_data)
@@ -1960,11 +2086,15 @@ class ActivityWizardBackNavigationTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
-        self.user = User.objects.create_user(username="wizard_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="wizard_act_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.client.login(username="wizard_act_user", password="password")
         self.company = Company.objects.create(organization="ウィザードテスト会社")
@@ -1981,6 +2111,7 @@ class ActivityWizardBackNavigationTests(TestCase):
             "activity_type": ActivityType.VISIT,
             "direction": Direction.OUTGOING,
             "company_id": str(self.company.pk),
+            "activity_list": str(get_or_create_test_activity_list().pk),
             "memo": "ウィザードテスト活動",
             BackNavigator.PARAM_NAME: back._encode_stack(),
         }
@@ -2006,7 +2137,7 @@ class ActivityWizardBackNavigationTests(TestCase):
 
     def test_step2_back_to_step1_and_proceed_again(self):
         """Step 2 から Step 1 編集画面へ引き返し、再度「次へ」を押して Step 2 に進んだ場合も戻り先が Step 1 を維持すること。"""
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             direction=Direction.OUTGOING,
@@ -2024,6 +2155,7 @@ class ActivityWizardBackNavigationTests(TestCase):
             "occurred_at": timezone.now().strftime("%Y-%m-%d %H:%M"),
             "activity_type": ActivityType.VISIT,
             "direction": Direction.OUTGOING,
+            "activity_list": str(activity.activity_list_id),
             "memo": "再進行テスト活動（更新後）",
             "wizard": "1",
             BackNavigator.PARAM_NAME: back._encode_stack(),
@@ -2059,11 +2191,15 @@ class ActivityTitleFieldTests(TestCase):
     """活動記録のタイトル（件名）フィールドに関する単体テスト。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="title_test_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="title_test_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.client.login(username="title_test_user", password="password")
         self.company = Company.objects.create(organization="タイトルテスト株式会社")
@@ -2074,7 +2210,7 @@ class ActivityTitleFieldTests(TestCase):
         date_str = timezone.localtime(now).strftime("%Y-%m-%d")
 
         # タイトルなし
-        act_no_title = Activity.objects.create(
+        act_no_title = create_test_activity(
             occurred_at=now,
             activity_type=ActivityType.PHONE,
             user=self.user,
@@ -2082,7 +2218,7 @@ class ActivityTitleFieldTests(TestCase):
         self.assertEqual(str(act_no_title), f"{date_str} 電話")
 
         # タイトルあり
-        act_with_title = Activity.objects.create(
+        act_with_title = create_test_activity(
             title="初回ヒアリング会議",
             occurred_at=now,
             activity_type=ActivityType.VISIT,
@@ -2099,6 +2235,7 @@ class ActivityTitleFieldTests(TestCase):
             "activity_type": ActivityType.VISIT,
             "direction": Direction.OUTGOING,
             "company_id": str(self.company.pk),
+            "activity_list": str(get_or_create_test_activity_list().pk),
             "memo": "タイトルテスト用メモ",
         }
         res = self.client.post(url, data=post_data)
@@ -2117,14 +2254,14 @@ class ActivityTitleFieldTests(TestCase):
 
     def test_activity_list_search_by_title(self):
         """一覧画面のキーワード検索（qパラメータ）でタイトルによる絞り込みができること。"""
-        Activity.objects.create(
+        create_test_activity(
             title="ターゲット件名ABC",
             occurred_at=timezone.now(),
             activity_type=ActivityType.EMAIL,
             user=self.user,
             memo="別の内容",
         )
-        Activity.objects.create(
+        create_test_activity(
             title="別件タイトルXYZ",
             occurred_at=timezone.now(),
             activity_type=ActivityType.EMAIL,
@@ -2139,7 +2276,7 @@ class ActivityTitleFieldTests(TestCase):
 
     def test_activity_list_and_detail_display_title(self):
         """一覧画面および詳細画面でタイトルが正しく表示されること。"""
-        act = Activity.objects.create(
+        act = create_test_activity(
             title="UI表示確認用タイトル",
             occurred_at=timezone.now(),
             activity_type=ActivityType.WEB_MEETING,
@@ -2164,14 +2301,18 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
     """フェーズ2：活動側サービス層・重複チェック・active 限定・案件からの複数行引き継ぎ検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="p2_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="p2_act_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.company = Company.objects.create(organization="フェーズ2活動会社")
-        self.p_active1 = Person.objects.create()
+        self.p_active1 = create_test_person()
         Contact.objects.create(
             person=self.p_active1,
             company=self.company,
@@ -2182,8 +2323,8 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
         self.p_active1.primary_contact = Contact.objects.get(person=self.p_active1)
         self.p_active1.save(update_fields=["primary_contact"])
 
-        self.p_old = Person.objects.create()
-        self.p_archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        self.p_old = create_test_person()
+        self.p_archived = create_test_person(status=Person.Status.ARCHIVED)
         Contact.objects.create(
             person=self.p_archived,
             company=self.company,
@@ -2199,7 +2340,7 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
         from actionlogs.models import ActionLog
         from activities.services import delete_activity_person, get_activity_person_row
 
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -2226,7 +2367,7 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
 
     def test_activity_create_does_not_crash_when_deal_has_two_rows_for_same_person(self):
         """マージで同じ人が 2 行並んでいる案件から活動を作成しても MultipleObjectsReturned 等で落ちないこと。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="2行並存元案件",
             company=self.company,
             owner=self.user,
@@ -2270,7 +2411,7 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
         from activities.forms import ActivityPersonForm
         from activities.services import add_activity_person, group_persons_for_display
 
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             occurred_at=timezone.now(),
             activity_type=ActivityType.VISIT,
             user=self.user,
@@ -2324,18 +2465,22 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
     """フェーズ4b：活動側の1人まとめ表示・「外す」一括削除・admin 保護の検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="p4b_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="p4b_act_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_activity"),
             Permission.objects.get(codename="change_activity"),
             Permission.objects.get(codename="view_activity"),
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.superuser = User.objects.create_superuser(
             username="p4b_act_admin", email="p4b_act@example.com", password="password"
         )
         self.company = Company.objects.create(organization="活動4b株式会社")
 
-        self.p1 = Person.objects.create(status=Person.Status.ACTIVE)
+        self.p1 = create_test_person(status=Person.Status.ACTIVE)
         c1 = Contact.objects.create(
             person=self.p1,
             company=self.company,
@@ -2346,7 +2491,7 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
         self.p1.primary_contact = c1
         self.p1.save(update_fields=["primary_contact"])
 
-        self.p2 = Person.objects.create(status=Person.Status.ACTIVE)
+        self.p2 = create_test_person(status=Person.Status.ACTIVE)
         c2 = Contact.objects.create(
             person=self.p2,
             company=self.company,
@@ -2357,9 +2502,9 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
         self.p2.primary_contact = c2
         self.p2.save(update_fields=["primary_contact"])
 
-        self.p_merged = Person.objects.create(status=Person.Status.MERGED, merged_into=self.p1)
+        self.p_merged = create_test_person(status=Person.Status.MERGED, merged_into=self.p1)
 
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             title="フェーズ4b活動",
             activity_type=ActivityType.VISIT,
             direction=Direction.OUTGOING,

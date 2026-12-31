@@ -49,7 +49,9 @@
   <section class="app-card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
       <h2 style="margin:0;">集計値</h2>
-      <a class="app-btn app-btn--primary app-btn--sm" href="{% url 'mailings:campaign_report_csv' pk=campaign.pk %}">CSV 項目選択へ</a>
+      {% if can_export_report %}
+        <a class="app-btn app-btn--primary app-btn--sm" href="{% url 'mailings:campaign_report_csv' pk=campaign.pk %}">CSV 項目選択へ</a>
+      {% endif %}
     </div>
     <div class="app-table-wrapper">
       <table class="app-table">

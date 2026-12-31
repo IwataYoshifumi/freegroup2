@@ -13,6 +13,7 @@ from django.template.loader import render_to_string
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from contacts.forms import (
     ContactAddAdditionalRoleForm,
     ContactCreateForm,
@@ -22,6 +23,11 @@ from contacts.forms import (
 )
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import (
+    _get_or_create_helper_admin,
+    create_test_person,
+    get_or_create_test_person_list,
+)
 
 User = get_user_model()
 
@@ -67,32 +73,46 @@ class ContactFormNormalizationTests(TestCase):
         data["salutation_name"] = "山田 様"  # §3.5 必須化を満たす
         data["full_name"] = "山田太郎"  # v1.7 full_name 必須化を満たす（各テストで override 可）
         data["country"] = "JP"  # Phase D2：postal/rest は country 別正規化。JP として検証
+        data["person_list"] = str(get_or_create_test_person_list().pk)
         data.update(overrides)
         return data
 
     def test_create_form_normalizes_phone(self):
-        form = ContactCreateForm(data=self._create_data(mobile_phone="０９０-1234-5678"))
+        form = ContactCreateForm(
+            data=self._create_data(mobile_phone="０９０-1234-5678"),
+            user=_get_or_create_helper_admin(),
+        )
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["mobile_phone"], "09012345678")
 
     def test_create_form_normalizes_postal_code(self):
-        form = ContactCreateForm(data=self._create_data(postal_code="123-4567"))
+        form = ContactCreateForm(
+            data=self._create_data(postal_code="123-4567"),
+            user=_get_or_create_helper_admin(),
+        )
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["postal_code"], "1234567")
 
     def test_create_form_normalizes_organization_abbrev(self):
-        form = ContactCreateForm(data=self._create_data(organization="㈱テスト"))
+        form = ContactCreateForm(
+            data=self._create_data(organization="㈱テスト"),
+            user=_get_or_create_helper_admin(),
+        )
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["organization"], "株式会社テスト")
 
     def test_create_form_normalizes_email_lowercase(self):
-        form = ContactCreateForm(data=self._create_data(email="  TARO@Example.COM "))
+        form = ContactCreateForm(
+            data=self._create_data(email="  TARO@Example.COM "),
+            user=_get_or_create_helper_admin(),
+        )
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["email"], "taro@example.com")
 
     def test_create_form_normalizes_department_and_title(self):
         form = ContactCreateForm(
-            data=self._create_data(department="営 業 部", title="部　長")
+            data=self._create_data(department="営 業 部", title="部　長"),
+            user=_get_or_create_helper_admin(),
         )
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["department"], "営業部")
@@ -100,19 +120,25 @@ class ContactFormNormalizationTests(TestCase):
 
     def test_create_form_normalizes_full_name_removes_space(self):
         # normalize_full_name は空白を除去する（§11.9.5.1・既存 Phase B 挙動）。
-        form = ContactCreateForm(data=self._create_data(full_name="山田 太郎"))
+        form = ContactCreateForm(
+            data=self._create_data(full_name="山田 太郎"),
+            user=_get_or_create_helper_admin(),
+        )
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["full_name"], "山田太郎")
 
     def test_create_form_whitespace_only_full_name_rejected(self):
         # v1.7：full_name 必須化により、空白のみ（CharField strip で空になる）は
         # ContactCreateForm で弾く（旧挙動の「空のまま valid」は空保存バグだったため変更）。
-        form = ContactCreateForm(data=self._create_data(full_name="　 "))
+        form = ContactCreateForm(
+            data=self._create_data(full_name="　 "),
+            user=_get_or_create_helper_admin(),
+        )
         self.assertFalse(form.is_valid())
         self.assertIn("full_name", form.errors)
 
     def test_add_additional_role_form_normalizes(self):
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         data = {f: "" for f in Contact.UPDATABLE_FIELDS}
         data["full_name"] = "別肩書 次郎"
         data["salutation_name"] = "次郎 様"  # Phase F1 で 9 番も salutation 必須化
@@ -130,7 +156,7 @@ class ContactFormSalutationRequiredTests(TestCase):
         self.user = User.objects.create_user(
             username="salutation_req_user", password="dummy"
         )
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,
@@ -148,7 +174,8 @@ class ContactFormSalutationRequiredTests(TestCase):
         data = {f: "" for f in Contact.UPDATABLE_FIELDS}
         data["full_name"] = "新規太郎"
         data["salutation_name"] = "   "  # 空白のみ
-        form = ContactCreateForm(data=data)
+        data["person_list"] = str(get_or_create_test_person_list().pk)
+        form = ContactCreateForm(data=data, user=_get_or_create_helper_admin())
         self.assertFalse(form.is_valid())
         self.assertIn("salutation_name", form.errors)
 
@@ -156,7 +183,8 @@ class ContactFormSalutationRequiredTests(TestCase):
         data = {f: "" for f in Contact.UPDATABLE_FIELDS}
         data["full_name"] = "新規太郎"
         data["salutation_name"] = "新規 様"
-        form = ContactCreateForm(data=data)
+        data["person_list"] = str(get_or_create_test_person_list().pk)
+        form = ContactCreateForm(data=data, user=_get_or_create_helper_admin())
         self.assertTrue(form.is_valid(), form.errors)
 
     def test_update_form_blank_salutation_invalid(self):
@@ -175,7 +203,7 @@ class ContactFormSalutationRequiredTests(TestCase):
 
     def test_add_additional_role_form_blank_salutation_invalid(self):
         """ContactAddAdditionalRoleForm も salutation 必須（Phase F1 で 9 番も対象化）。"""
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         data = {f: "" for f in Contact.UPDATABLE_FIELDS}
         data["full_name"] = "別肩書太郎"
         data["salutation_name"] = "   "  # 空白のみ → 必須エラー
@@ -185,7 +213,7 @@ class ContactFormSalutationRequiredTests(TestCase):
 
     def test_add_additional_role_form_with_salutation_valid(self):
         """salutation を埋めれば valid（Phase F1）。"""
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         data = {f: "" for f in Contact.UPDATABLE_FIELDS}
         data["full_name"] = "別肩書太郎"
         data["salutation_name"] = "別肩書 様"
@@ -197,8 +225,9 @@ class SalutationIsManualViewTests(TestCase):
     """§3.6：salutation_name_is_manual の View 層自動セット（Form 経路）。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="is_manual_user", password="dummy"
+            username="is_manual_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
@@ -214,6 +243,7 @@ class SalutationIsManualViewTests(TestCase):
         data["full_name"] = "手動太郎"
         data["salutation_name"] = "手動 会長"  # 自動生成（手動太郎 様）と異なる明示値
         data["salutation_name_is_manual"] = "true"  # 鉛筆 UI 相当（手動化フラグ）
+        data["person_list"] = str(get_or_create_test_person_list().pk)
         data.update(_empty_sns_management_form())
         resp = self.client.post(reverse("contacts:contact_create"), data=data)
         self.assertEqual(resp.status_code, 302)
@@ -223,7 +253,7 @@ class SalutationIsManualViewTests(TestCase):
 
     def test_update_active_edit_salutation_sets_manual_true(self):
         """active Contact 修正で宛名を手動化（hidden フラグ=true）→ is_manual=True、値が保持される。"""
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.ACTIVE,
@@ -247,7 +277,7 @@ class SalutationIsManualViewTests(TestCase):
 
     def test_update_active_change_last_name_recomputes_when_not_manual(self):
         """宛名を触らず姓だけ変更 → is_manual=False のまま、宛名は自動再計算される。"""
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.ACTIVE,
@@ -276,8 +306,9 @@ class ContactCreateTemplateRenderTests(TestCase):
     """§4.6 補助：create 画面に追加 8 フィールド・js- フック・address readonly が出ること。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="tmpl_render_user", password="dummy"
+            username="tmpl_render_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
@@ -344,13 +375,14 @@ class UpdatePreservesRenderedFieldsTests(TestCase):
     RENDERED_FIELDS = tuple(Contact.UPDATABLE_FIELDS)
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="preserve_user", password="dummy"
+            username="preserve_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
         self.client.force_login(self.user)
-        self.person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.person = create_test_person(status=Person.Status.ACTIVE)
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.ACTIVE,
@@ -424,11 +456,14 @@ class AddedFiveFieldsFormTests(TestCase):
         data = {f: "" for f in Contact.UPDATABLE_FIELDS}
         data["salutation_name"] = "宛名 様"
         data["full_name"] = "氏名太郎"  # v1.7 full_name 必須化を満たす（各テストで override 可）
+        data["person_list"] = str(get_or_create_test_person_list().pk)
         data.update(overrides)
         return data
 
     def test_blank_five_fields_valid(self):
-        form = ContactCreateForm(data=self._create_data())
+        form = ContactCreateForm(
+            data=self._create_data(), user=_get_or_create_helper_admin()
+        )
         self.assertTrue(form.is_valid(), form.errors)
         for field in self._FIVE:
             self.assertEqual(form.cleaned_data[field], "")
@@ -441,7 +476,8 @@ class AddedFiveFieldsFormTests(TestCase):
                 alias_name="旧姓田中",
                 legal_entity_type="医療法人",
                 legal_entity_type_position="Post",
-            )
+            ),
+            user=_get_or_create_helper_admin(),
         )
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["display_name"], "表示名")
@@ -466,7 +502,7 @@ class ContactCountryInitialSettingTests(TestCase):
         form_create = ContactCreateForm()
         self.assertEqual(form_create.fields["country"].initial, "JP")
 
-        person = Person.objects.create()
+        person = create_test_person()
         form_role = ContactAddAdditionalRoleForm(person=person)
         self.assertEqual(form_role.fields["country"].initial, "JP")
 
@@ -475,7 +511,7 @@ class ContactCountryInitialSettingTests(TestCase):
             form_create = ContactCreateForm()
             self.assertEqual(form_create.fields["country"].initial, "US")
 
-            person = Person.objects.create()
+            person = create_test_person()
             form_role = ContactAddAdditionalRoleForm(person=person)
             self.assertEqual(form_role.fields["country"].initial, "US")
 
@@ -485,15 +521,16 @@ class PostalDisplayContactDetailTests(TestCase):
     """Phase D2 話2：contact_detail で postal_code が国別整形表示される（DB は raw 維持）。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="postal_disp_user", password="dummy"
+            username="postal_disp_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
         self.client.force_login(self.user)
 
     def test_jp_postal_displayed_with_hyphen_db_stays_raw(self):
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -520,7 +557,7 @@ class EffectiveLangAndNameOrderTests(TestCase):
     """v1.7 コミット3/3 要素1・2：effective_lang の算出と name_order の hidden 確定値。"""
 
     def _contact(self, lang):
-        p = Person.objects.create(status=Person.Status.ACTIVE)
+        p = create_test_person(status=Person.Status.ACTIVE)
         return Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -581,7 +618,7 @@ class NamePartOrderRenderTests(TestCase):
     """
 
     def _contact(self, lang):
-        p = Person.objects.create(status=Person.Status.ACTIVE)
+        p = create_test_person(status=Person.Status.ACTIVE)
         return Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -633,7 +670,7 @@ class LegalEntityTypeEnHiddenTests(TestCase):
     """
 
     def _contact(self, lang, legal="Inc."):
-        p = Person.objects.create(status=Person.Status.ACTIVE)
+        p = create_test_person(status=Person.Status.ACTIVE)
         return Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -694,7 +731,7 @@ class OtherNamePartsJaHiddenTests(TestCase):
     """
 
     def _contact(self, lang, other="ビン"):
-        p = Person.objects.create(status=Person.Status.ACTIVE)
+        p = create_test_person(status=Person.Status.ACTIVE)
         return Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -751,7 +788,7 @@ class LangSelectPreservesExistingValueTests(TestCase):
     """
 
     def _contact(self, lang):
-        p = Person.objects.create(status=Person.Status.ACTIVE)
+        p = create_test_person(status=Person.Status.ACTIVE)
         return Contact.objects.create(
             person=p,
             status=Contact.Status.PRIMARY,
@@ -830,15 +867,16 @@ class ManualFlagToggleViewTests(TestCase):
     """v1.7 コミット3/3 要素3：hidden フラグによる手動/自動/自動戻しの送信反映。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(
-            username="manual_flag_user", password="dummy"
+            username="manual_flag_user", password="dummy", role=viewer_role
         )
         _grant_contact_perms(self.user)
         self.client = Client()
         self.client.force_login(self.user)
 
     def _active_contact(self, **kw):
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         defaults = dict(
             status=Contact.Status.ACTIVE,
             last_name="山田",

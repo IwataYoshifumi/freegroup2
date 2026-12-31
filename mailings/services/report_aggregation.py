@@ -175,13 +175,14 @@ def get_link_aggregates(campaign: Campaign) -> List[Dict[str, Any]]:
 # ----------------------------------------------------------------------
 
 
-def get_clicked_persons(campaign: Campaign, url: str = None):
+def get_clicked_persons(campaign: Campaign, url: str = None, *, user=None):
     """有効クリックした受信者一覧（§6.2.3、Person 単位、重複排除）。
 
     [性質] 準関数
     [入力] campaign: Campaign
            url: str | None — 指定すると TrackingLink.original_url で絞り込む。
                               None（既定）は全 URL が対象（従来動作）。
+           user: CustomUser | None — 指定時は開いた人が閲覧できる Person のみに絞る（ACL §8.7 / §8.8）。
     [出力] List[dict]（person / last_action_at で並ぶ、last_action_at 降順）
       - person: Person（select_related primary_contact 済み）
       - last_action_at: 該当 campaign で当該 person の有効クリックの最終日時
@@ -203,11 +204,14 @@ def get_clicked_persons(campaign: Campaign, url: str = None):
         .order_by("-last_action_at")
     )
     return _hydrate_person_rows(
-        rows, "last_action_at", extra_keys=("click_count", "total_access_count")
+        rows,
+        "last_action_at",
+        extra_keys=("click_count", "total_access_count"),
+        user=user,
     )
 
 
-def get_bounced_persons(campaign: Campaign):
+def get_bounced_persons(campaign: Campaign, *, user=None):
     """バウンスした受信者一覧（§6.2.3、Person 単位）。
 
     [性質] 準関数
@@ -225,10 +229,10 @@ def get_bounced_persons(campaign: Campaign):
         .annotate(last_action_at=Max("created_at"))
         .order_by("-last_action_at")
     )
-    return _hydrate_person_rows(rows, "last_action_at")
+    return _hydrate_person_rows(rows, "last_action_at", user=user)
 
 
-def get_unsubscribed_persons(campaign: Campaign):
+def get_unsubscribed_persons(campaign: Campaign, *, user=None):
     """配信停止した受信者一覧（§6.2.3、UnsubscribeLink 経由、Person 単位）。
 
     [性質] 準関数
@@ -243,11 +247,11 @@ def get_unsubscribed_persons(campaign: Campaign):
         .annotate(last_action_at=Max("unsubscribed_at"))
         .order_by("-last_action_at")
     )
-    return _hydrate_person_rows(rows, "last_action_at")
+    return _hydrate_person_rows(rows, "last_action_at", user=user)
 
 
 def _hydrate_person_rows(
-    rows, action_key: str, extra_keys: Sequence[str] = ()
+    rows, action_key: str, extra_keys: Sequence[str] = (), *, user=None
 ) -> List[Dict[str, Any]]:
     """person ID + last_action_at の組を Person オブジェクトに膨らませる（N+1 対策）。
 
@@ -259,9 +263,12 @@ def _hydrate_person_rows(
     if not person_ids:
         return []
 
+    base_qs = (
+        Person.objects.visible_for(user) if user is not None else Person.objects.all()
+    )
     person_map = {
         p.pk: p
-        for p in Person.objects.filter(pk__in=person_ids).select_related(
+        for p in base_qs.filter(pk__in=person_ids).select_related(
             "primary_contact", "primary_contact__company"
         )
     }
@@ -283,21 +290,10 @@ def _hydrate_person_rows(
 # ----------------------------------------------------------------------
 
 
-def csv_rows(campaign: Campaign, selected_fields: Iterable[str]):
-    """CSV ヘッダ行 + データ行を順に yield する（§13.2）。
+def csv_rows(campaign: Campaign, selected_fields: Iterable[str], *, user=None):
+    """CSV ヘッダ行 + データ行を順に yield する（§13.2、ACL §8.7 / §8.8）。
 
-    [性質] 準関数（DB 読み取り、yield ベースで大規模配信もメモリ抑制）
-    [入力] campaign: Campaign
-           selected_fields: ユーザー選択した CSV_AVAILABLE_KEYS の部分集合
-    [出力] ジェネレータ：tuple(str, ...) の行列
-
-    値の出所（指示書 §2-D / §13.2）：
-      - スナップショット（配信時点固定）：会社名・氏名・宛名・メアド・配信ステータス・
-        バウンス理由は DeliveryHistory 由来
-      - 現在状態（意図的混在）：配信停止有無は Person.is_unsubscribed、バウンス有無は
-        DeliveryHistory.status='bounced'（仕様書混在を維持）
-      - 集計値（campaign × person で都度集計）：有効クリック回数 / 総アクセス回数 /
-        最終クリック日時は TrackingLink から
+    user が指定された場合は開いた人が閲覧できる Person の行のみ出力する。
     """
     # 未知のキーは黙って弾く（UI の改変で誤キーが来た場合の防御）
     selected = [k for k, _ in CSV_AVAILABLE_FIELDS if k in set(selected_fields)]
@@ -310,11 +306,14 @@ def csv_rows(campaign: Campaign, selected_fields: Iterable[str]):
     yield tuple(label_map[k] for k in selected)
 
     # DeliveryHistory を起点に person 単位で出力。同 campaign 内 (campaign, person) 一意。
-    histories = (
-        DeliveryHistory.objects.filter(campaign=campaign)
-        .select_related("person", "contact")
-        .order_by("created_at")
-    )
+    histories = DeliveryHistory.objects.filter(campaign=campaign)
+    if user is not None:
+        from persons.models import Person
+
+        histories = histories.filter(
+            person_id__in=Person.objects.visible_for(user).values("pk")
+        )
+    histories = histories.select_related("person", "contact").order_by("created_at")
 
     # person 単位の集計値を 1 クエリで先取り（N+1 回避）
     tl_aggregates = {

@@ -1,10 +1,11 @@
 {% extends "quotations/app_base.html" %}
 {% load back_tags %}
+{% load list_pref_tags %}
 
 {% block title %}請求書一覧 — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="max-width: 1120px; margin-left: 0; margin-right: auto; width: 100%;">
+<div style="max-width: 100%; margin-left: 0; margin-right: auto; width: 100%;">
   <div class="app-page-header" style="margin-bottom: 16px;">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">請求書一覧</h1>
@@ -19,7 +20,7 @@
     </div>
   </div>
 
-  <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
+  <section class="app-card" style="max-width: 1120px; margin-left: 0; margin-right: auto; padding: 16px; margin-bottom: 16px;">
     <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
       <input type="hidden" name="filter_submitted" value="1">
       <div>
@@ -82,48 +83,66 @@
           <option value="number" {% if current_sort == 'number' %}selected{% endif %}>請求番号の昇順</option>
         </select>
       </div>
+      <div style="display: flex; align-items: center; min-height: 38px;">
+        <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; white-space: nowrap;">
+          <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+          <span>非表示のリストも含める</span>
+        </label>
+      </div>
       <button type="submit" class="app-btn app-btn--primary">絞り込む</button>
     </form>
   </section>
 
   <section class="app-card" style="padding: 16px;">
+    <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
+      {% include "quotations/_column_toggle.html" with doc_kind="invoice" %}
+    </div>
     <div class="app-table-wrapper">
-      <table class="app-table" style="width: 100%;">
+      <table class="app-table app-doc-list-table js-doc-list-table">
         <thead>
           <tr>
-            <th style="width: 72px; text-align: left;">操作</th>
+            <th style="width: 48px; text-align: left;">操作</th>
             <th>請求番号</th>
             <th>状態</th>
-            <th>件名</th>
-            <th>宛先</th>
-            <th>案件</th>
-            <th>請求日</th>
-            <th>支払期限</th>
-            <th style="text-align: right;">税込合計</th>
+            <th data-col-key="title">件名</th>
+            <th data-col-key="recipient">宛先</th>
+            <th data-col-key="deal">案件</th>
+            <th data-col-key="access_list">リスト</th>
+            <th data-col-key="issued_on">請求日</th>
+            <th data-col-key="due_date">支払期限</th>
+            <th data-col-key="total" style="text-align: right;">税込合計</th>
           </tr>
         </thead>
         <tbody>
           {% for inv in invoices %}
             <tr>
-              <td style="text-align: left; white-space: nowrap;">
+              <td class="app-doc-list-table__nowrap" style="text-align: left;">
                 {% include "quotations/_invoice_row_menu.html" with invoice=inv back=back %}
               </td>
-              <td style="white-space: nowrap;">
+              <td class="app-doc-list-table__nowrap">
                 {% url 'quotations:invoice_detail' pk=inv.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}" style="font-weight: 600;">{{ inv.number }}</a>
+                {% if inv.quotation_list_id and inv.deal_id %}
+                  <div class="app-doc-list-table__hidden-list-mark">
+                    <span class="app-status-badge app-status-badge--warning app-doc-list-table__nowrap" title="案件と別のアクセス権（見積リスト）">
+                      <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                      <span>案件と別</span>
+                    </span>
+                  </div>
+                {% endif %}
               </td>
-              <td style="white-space: nowrap;">
+              <td class="app-doc-list-table__nowrap">
                 <span class="app-badge" style="{{ inv.status_badge_style }}">{{ inv.display_status }}</span>
                 {% if inv.is_archived %}
                   <span class="app-badge" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; padding: 2px 7px; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px;"><i class="bi bi-archive-fill" aria-hidden="true"></i><span>アーカイブ</span></span>
                 {% endif %}
               </td>
-              <td>
+              <td class="app-doc-list-table__wrap" data-col-key="title">
                 {% url 'quotations:invoice_detail' pk=inv.pk as detail_url %}
                 <a href="{% append_back_url detail_url back %}">{{ inv.title }}</a>
               </td>
-              <td>{{ inv.display_recipient|default:"-" }}</td>
-              <td>
+              <td class="app-doc-list-table__wrap" data-col-key="recipient">{{ inv.display_recipient|default:"-" }}</td>
+              <td class="app-doc-list-table__wrap" data-col-key="deal">
                 {% if inv.deal_id %}
                   {% if inv.deal_id in visible_deal_ids %}
                     {% url 'deals:deal_detail' pk=inv.deal_id as deal_url %}
@@ -132,12 +151,29 @@
                     {{ inv.deal.name }}
                   {% endif %}
                 {% else %}
-                  <span style="color: var(--app-muted, #64748b);">案件なし</span>
+                  <span class="app-doc-list-table__nowrap" style="color: var(--app-muted, #64748b);">案件なし</span>
                 {% endif %}
               </td>
-              <td style="white-space: nowrap;">{{ inv.issued_on|date:"Y-m-d" }}</td>
-              <td style="white-space: nowrap;">{{ inv.due_on|date:"Y-m-d"|default:"-" }}</td>
-              <td style="text-align: right; white-space: nowrap;">
+              <td class="app-doc-list-table__wrap" data-col-key="access_list">
+                {% if inv.quotation_list_id %}
+                  <div class="app-doc-list-table__list-stack">
+                    {% list_badge inv.quotation_list ql_pref_map %}
+                    {% if inv.deal_id %}
+                      <span class="app-status-badge app-status-badge--warning app-doc-list-table__nowrap" title="案件と別のアクセス権（見積リスト）">
+                        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                        <span>案件と別</span>
+                      </span>
+                    {% endif %}
+                  </div>
+                {% elif inv.deal_id and inv.deal.deal_list_id %}
+                  {% list_badge inv.deal.deal_list dl_pref_map %}
+                {% else %}
+                  -
+                {% endif %}
+              </td>
+              <td class="app-doc-list-table__nowrap" data-col-key="issued_on">{{ inv.issued_on|date:"Y-m-d" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="due_date">{{ inv.due_on|date:"Y-m-d"|default:"-" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="total" style="text-align: right;">
                 {% if inv.list_total_info.is_reference %}
                   <span style="color: var(--app-muted, #64748b);">{{ inv.list_total_info.text }}</span>
                 {% else %}
@@ -147,7 +183,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="9" style="text-align: center; color: var(--app-muted, #64748b);">
+              <td colspan="10" style="text-align: center; color: var(--app-muted, #64748b);">
                 該当する請求書はありません。
               </td>
             </tr>

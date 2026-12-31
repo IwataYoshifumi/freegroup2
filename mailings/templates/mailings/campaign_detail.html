@@ -1,6 +1,7 @@
 {% extends "mailings/app_base.html" %}
 {% load back_tags %}
 {% load badge_tags %}
+{% load list_pref_tags %}
 
 {% block title %}キャンペーン詳細 — {{ campaign.name }}{% endblock %}
 
@@ -24,15 +25,15 @@
   </div>
 
   {% if campaign.is_archived %}
-    {% include "_archive_banner.html" with banner_message="このキャンペーンはアーカイブ済みです。一覧の初期表示には出ません。" banner_style="max-width: 1100px; margin-left: 0; margin-right: auto;" modal_id="campaignUnarchiveModal" can_unarchive=True %}
+    {% include "_archive_banner.html" with banner_message="このキャンペーンはアーカイブ済みです。一覧の初期表示には出ません。" banner_style="max-width: 1100px; margin-left: 0; margin-right: auto;" modal_id="campaignUnarchiveModal" can_unarchive=can_archive %}
   {% endif %}
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
-        <div class="app-message">{{ message }}</div>
-      </section>
-    {% endfor %}
+  {% if returned_to_draft_reason %}
+    <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
+      <div class="app-message app-message--warning">
+        前回予約した配信は、送信せずに下書きへ戻されました：{{ returned_to_draft_reason.message }}
+      </div>
+    </section>
   {% endif %}
 
   {# ====== キャンペーン概要（§3-3） ====== #}
@@ -43,7 +44,7 @@
         <h2 style="margin:0 0 6px 0; font-size:1.1em; color:var(--app-muted, #64748b);">キャンペーン概要</h2>
         <div style="font-size:1.4em; font-weight:bold; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
           {{ campaign.name }}
-          {% if not campaign.is_archived and campaign.status == 'draft' %}
+          {% if not campaign.is_archived and campaign.status == 'draft' and can_edit %}
             {% url 'mailings:campaign_update' pk=campaign.pk as edit_url %}
             <a href="{% append_back_url edit_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="編集" aria-label="編集">
               <i class="bi bi-pencil-fill"></i>
@@ -56,14 +57,11 @@
         </div>
       </div>
       <div style="display:flex; align-items:center; gap:8px;">
-        {% if not campaign.is_archived %}
-          <form method="post" action="{% url 'mailings:campaign_duplicate' pk=campaign.pk %}" style="margin:0;" onsubmit="return confirm('「{{ campaign.name }}」を複製します。よろしいですか？');">
-            {% csrf_token %}
-            {% hidden_back_field back %}
-            <button type="submit" class="app-icon-btn" style="color:var(--app-text);" title="複製" aria-label="複製"><i class="bi bi-copy"></i></button>
-          </form>
+        {% if not campaign.is_archived and perms.mailings.add_campaign %}
+          {% url 'mailings:campaign_duplicate' pk=campaign.pk as dup_url %}
+          <a href="{% append_back_url dup_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="複製" aria-label="複製"><i class="bi bi-copy"></i></a>
         {% endif %}
-        {% if not campaign.is_archived and campaign.status != 'sending' %}
+        {% if not campaign.is_archived and campaign.status != 'sending' and can_archive %}
           <button type="button"
                   class="app-icon-btn"
                   style="color:var(--app-text);"
@@ -81,6 +79,26 @@
         <span class="app-detail-value">{{ recipient_count }} 件</span>
       </div>
       <div class="app-detail-item">
+        <span class="app-detail-label">アクセス権</span>
+        <span class="app-detail-value" style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          {% if campaign.campaign_list_id %}
+            {% list_badge campaign.campaign_list campaign_list_pref_map %}
+          {% else %}
+            {{ campaign.access_right_display }}
+          {% endif %}
+          {% if can_change_access_right %}
+            {% url 'mailings:campaign_access_right' pk=campaign.pk as access_right_url %}
+            <a href="{% append_back_url access_right_url back %}"
+               class="app-icon-btn"
+               style="color:var(--app-text);"
+               title="アクセス権を変更"
+               aria-label="アクセス権を変更">
+              <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+            </a>
+          {% endif %}
+        </span>
+      </div>
+      <div class="app-detail-item">
         <span class="app-detail-label">作成者 / 作成日時</span>
         <span class="app-detail-value">{{ campaign.created_by.get_full_name|default:campaign.created_by.username }} / {{ campaign.created_at|date:"Y-m-d H:i" }}</span>
       </div>
@@ -95,8 +113,10 @@
       {% if campaign.is_archived %}
         {% include "_archive_badge.html" %}
       {% elif campaign.status == 'draft' %}
-        {% if campaign.is_ready_to_schedule %}
+        {% if can_schedule_now %}
           <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 予約可能</span>
+        {% elif schedule_block_reason %}
+          <span class="app-status-badge app-status-badge--error"><i class="bi bi-exclamation-square-fill" aria-hidden="true"></i> 予約不可</span>
         {% else %}
           <span class="app-status-badge app-status-badge--warning"><i class="bi bi-dash-square-fill" aria-hidden="true"></i> 作成途中</span>
         {% endif %}
@@ -120,7 +140,7 @@
             <td><span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 完了</span></td>
             <td>{{ campaign.get_sender_mode_display }}{% if campaign.sender_mode == 'newsletter' %}（{{ campaign.sender_name }} &lt;{{ campaign.sender_email }}&gt;）{% endif %}</td>
             <td class="app-table__col--action" style="text-align: left;">
-              {% if not campaign.is_archived and campaign.status == 'draft' %}
+              {% if not campaign.is_archived and campaign.status == 'draft' and can_edit %}
                 <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-start;">
                   <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--success app-btn--sm">編集</a>
                 </div>
@@ -149,16 +169,23 @@
               {% endif %}
             </td>
             <td class="app-table__col--action" style="text-align: left;">
-              {% if not campaign.is_archived and campaign.status == 'draft' %}
+              {% if not campaign.is_archived and campaign.status == 'draft' and can_edit %}
                 <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-start;">
-                  {% url 'mailings:mailing_list_list' as list_select_base_url %}
-                  {% append_back_url list_select_base_url back as list_select_back_url %}
-                  {% if "?" in list_select_back_url %}
-                    <a href="{{ list_select_back_url }}&select_for_campaign={{ campaign.pk }}" class="app-btn app-btn--success app-btn--sm">既存から選ぶ</a>
-                  {% else %}
-                    <a href="{{ list_select_back_url }}?select_for_campaign={{ campaign.pk }}" class="app-btn app-btn--success app-btn--sm">既存から選ぶ</a>
+                  {% if perms.mailings.view_mailinglist %}
+                    {% url 'mailings:mailing_list_list' as list_select_base_url %}
+                    {% append_back_url list_select_base_url back as list_select_back_url %}
+                    {% if "?" in list_select_back_url %}
+                      <a href="{{ list_select_back_url }}&select_for_campaign={{ campaign.pk }}" class="app-btn app-btn--success app-btn--sm">既存から選ぶ</a>
+                    {% else %}
+                      <a href="{{ list_select_back_url }}?select_for_campaign={{ campaign.pk }}" class="app-btn app-btn--success app-btn--sm">既存から選ぶ</a>
+                    {% endif %}
                   {% endif %}
-                  <a href="{% url 'mailings:new_list_meta' %}?campaign={{ campaign.pk }}" class="app-btn app-btn--primary app-btn--sm">新規作成</a>
+                  {% if perms.mailings.add_mailinglist %}
+                    <a href="{% url 'mailings:new_list_meta' %}?campaign={{ campaign.pk }}" class="app-btn app-btn--primary app-btn--sm">新規作成</a>
+                  {% endif %}
+                  {% if not perms.mailings.view_mailinglist and not perms.mailings.add_mailinglist %}
+                    <span class="app-muted">—</span>
+                  {% endif %}
                 </div>
               {% else %}
                 <span class="app-muted">—</span>
@@ -184,7 +211,7 @@
               {% endif %}
             </td>
             <td class="app-table__col--action" style="text-align: left;">
-              {% if not campaign.is_archived and campaign.status == 'draft' %}
+              {% if not campaign.is_archived and campaign.status == 'draft' and can_edit_template %}
                 {% url 'mailings:template_update' pk=template.pk as template_update_url %}
                 <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-start;">
                   <a href="{% append_back_url template_update_url back %}" class="app-btn app-btn--success app-btn--sm">件名・本文を編集</a>
@@ -213,7 +240,7 @@
               {% endif %}
             </td>
             <td class="app-table__col--action" style="text-align: left;">
-              {% if not campaign.is_archived and campaign.status == 'draft' %}
+              {% if not campaign.is_archived and campaign.status == 'draft' and can_edit %}
                 <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-start;">
                   <button type="button" class="app-btn app-btn--success app-btn--sm" data-action="open-modal" data-target="scheduleDatetimeModal">日時を設定</button>
                 </div>
@@ -232,9 +259,13 @@
               {% if campaign.is_archived %}
                 <span class="app-muted">—</span>
               {% elif campaign.status == 'draft' or campaign.status == 'scheduled' %}
-                <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-start;">
-                  <button type="button" class="app-btn app-btn--warning app-btn--sm" data-action="open-modal" data-target="testSendConfirmModal">テスト送信</button>
-                </div>
+                {% if can_send %}
+                  <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-start;">
+                    <button type="button" class="app-btn app-btn--warning app-btn--sm" data-action="open-modal" data-target="testSendConfirmModal">テスト送信</button>
+                  </div>
+                {% else %}
+                  <span class="app-muted">—</span>
+                {% endif %}
               {% else %}
                 <span class="app-muted">—</span>
               {% endif %}
@@ -246,8 +277,10 @@
             <td><strong>6. メール配信予約</strong></td>
             <td>
               {% if campaign.status == 'draft' %}
-                {% if campaign.is_ready_to_schedule %}
+                {% if can_schedule_now %}
                   <span class="app-status-badge app-status-badge--success"><i class="bi bi-check-square-fill" aria-hidden="true"></i> 完了</span>
+                {% elif schedule_block_reason %}
+                  <span class="app-status-badge app-status-badge--error"><i class="bi bi-exclamation-square-fill" aria-hidden="true"></i> 予約不可</span>
                 {% else %}
                   <span class="app-status-badge app-status-badge--muted"><i class="bi bi-dash-square-fill" aria-hidden="true"></i> 未完了</span>
                 {% endif %}
@@ -259,11 +292,14 @@
             </td>
             <td>
               {% if campaign.status == 'draft' %}
-                {% if campaign.is_ready_to_schedule %}
+                {% if can_schedule_now %}
                   <span class="app-muted">予約可能です</span>
+                {% elif campaign.is_ready_to_schedule and schedule_block_reason %}
+                  <span style="color: #991b1b;">{{ schedule_block_reason }}</span>
                 {% else %}
                   <span class="app-muted">
                     （あと{% for m in campaign.missing_required_steps %}『{{ m }}』{% endfor %}が未です）
+                    {% if schedule_block_reason %}／ {{ schedule_block_reason }}{% endif %}
                   </span>
                 {% endif %}
               {% elif campaign.status == 'scheduled' %}
@@ -279,14 +315,27 @@
                 {% if campaign.is_archived %}
                   <span class="app-muted">—</span>
                 {% elif campaign.status == 'draft' %}
-                  {% if campaign.is_ready_to_schedule %}
-                    <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="scheduleConfirmModal">予約する</button>
+                  {% if can_edit %}
+                    {% if can_schedule_now %}
+                      <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="scheduleConfirmModal">予約する</button>
+                    {% elif schedule_block_reason %}
+                      <button type="button" class="app-btn app-btn--primary app-btn--sm" disabled title="{{ schedule_block_reason }}">予約する</button>
+                    {% else %}
+                      <button type="button" class="app-btn app-btn--primary app-btn--sm" disabled title="必須項目が未完了のため予約できません">予約する</button>
+                    {% endif %}
                   {% else %}
-                    <button type="button" class="app-btn app-btn--primary app-btn--sm" disabled title="必須項目が未完了のため予約できません">予約する</button>
+                    <span class="app-muted">—</span>
                   {% endif %}
                 {% elif campaign.status == 'scheduled' %}
-                  <button type="button" class="app-btn app-btn--warning app-btn--sm" data-action="open-modal" data-target="testSendConfirmModal">テスト送信</button>
-                  <button type="button" class="app-btn app-btn--warning app-btn--sm" data-action="open-modal" data-target="cancelScheduleConfirmModal">予約を取り消す</button>
+                  {% if can_send %}
+                    <button type="button" class="app-btn app-btn--warning app-btn--sm" data-action="open-modal" data-target="testSendConfirmModal">テスト送信</button>
+                  {% endif %}
+                  {% if can_edit %}
+                    <button type="button" class="app-btn app-btn--warning app-btn--sm" data-action="open-modal" data-target="cancelScheduleConfirmModal">予約を取り消す</button>
+                  {% endif %}
+                  {% if not can_send and not can_edit %}
+                    <span class="app-muted">—</span>
+                  {% endif %}
                 {% elif campaign.status == 'done' or campaign.status == 'failed' %}
                   <a class="app-btn app-btn--outline-secondary app-btn--sm" href="{% url 'mailings:campaign_report' pk=campaign.pk %}">配信レポートを見る</a>
                 {% else %}
@@ -354,7 +403,7 @@
   <section class="app-card" style="max-width: 1100px; margin-left: 0; margin-right: auto;">
     <div style="display:flex; justify-content:space-between; align-items:center;">
       <h2>メール内容</h2>
-      {% if not campaign.is_archived and campaign.status == 'draft' %}
+      {% if not campaign.is_archived and campaign.status == 'draft' and can_edit_template %}
         {% url 'mailings:template_update' pk=template.pk as template_update_url %}
         <a class="app-btn app-btn--success" href="{% append_back_url template_update_url back %}">件名・本文を編集</a>
       {% endif %}
@@ -420,8 +469,10 @@
           </tbody>
         </table>
         {% if recipient_count > sample_recipients|length %}
-          <p class="app-muted" style="margin-top:6px;">先頭 {{ sample_recipients|length }} 件のみ表示（全 {{ recipient_count }} 件）。</p>
+          <p class="app-muted" style="margin-top:6px;">表示できる先頭 {{ sample_recipients|length }} 件のみ表示（全体対象件数：{{ recipient_count }} 件）。</p>
         {% endif %}
+      {% elif recipient_count > 0 %}
+        <p class="app-muted">あなたが見られる配信対象 Person がいません（全体の対象件数：{{ recipient_count }} 件）。</p>
       {% else %}
         <p class="app-muted">配信対象 Person がいません。</p>
       {% endif %}
@@ -433,7 +484,7 @@
   </section>
 
   {# ====== inline モーダル：schedule_datetime / schedule / cancel_schedule / test_send ====== #}
-  {% if not campaign.is_archived and campaign.status == 'draft' %}
+  {% if not campaign.is_archived and campaign.status == 'draft' and can_edit %}
     <div id="scheduleDatetimeModal" class="app-modal" hidden role="dialog" aria-modal="true" aria-labelledby="scheduleDatetimeModalTitle">
       <div class="app-modal__panel">
         <header class="app-modal__header">
@@ -519,6 +570,11 @@
         </header>
         <div class="app-modal__body">
           <p>{{ campaign.scheduled_at|date:"Y-m-d H:i"|default:"（基本情報で予約日時を設定してください）" }} に配信を予約します。よろしいですか？</p>
+          {% if owner_hidden_recipient_count > 0 %}
+            <p class="app-message app-message--warning" style="margin-top:8px;">
+              担当者が見られない宛先が {{ owner_hidden_recipient_count }} 件あります（送信対象から除外されます）。
+            </p>
+          {% endif %}
           <form method="post" action="{% url 'mailings:campaign_schedule' pk=campaign.pk %}" style="margin-top:16px;">
             {% csrf_token %}
             <div class="app-action-area">
@@ -530,7 +586,7 @@
       </div>
     </div>
   {% endif %}
-  {% if not campaign.is_archived and campaign.status == 'scheduled' %}
+  {% if not campaign.is_archived and campaign.status == 'scheduled' and can_edit %}
     <div id="cancelScheduleConfirmModal" class="app-modal" hidden role="dialog" aria-modal="true" aria-labelledby="cancelScheduleConfirmModalTitle">
       <div class="app-modal__panel">
         <header class="app-modal__header">
@@ -550,8 +606,8 @@
       </div>
     </div>
   {% endif %}
-  {% if campaign.is_archived %}
-    {# アーカイブ済みの場合はモーダル不整合防止のためレンダリングしない #}
+  {% if campaign.is_archived or not can_send %}
+    {# アーカイブ済みまたは送信権限なしの場合はモーダル不整合防止のためレンダリングしない #}
   {% elif campaign.status == 'draft' or campaign.status == 'scheduled' %}
     <div id="testSendConfirmModal" class="app-modal" hidden role="dialog" aria-modal="true" aria-labelledby="testSendConfirmModalTitle">
       <div class="app-modal__panel">
@@ -583,10 +639,10 @@
       };
     }
   </script>
-  {% if campaign.is_archived %}
+  {% if campaign.is_archived and can_archive %}
     {% url 'mailings:campaign_unarchive' pk=campaign.pk as unarchive_url %}
     {% include "_unarchive_confirm_modal.html" with modal_id="campaignUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="キャンペーン「"|add:campaign.name|add:"」のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=unarchive_url confirm_label="解除する" back=back back_mode="raw" %}
-  {% elif campaign.status != 'sending' %}
+  {% elif not campaign.is_archived and campaign.status != 'sending' and can_archive %}
     {% url 'mailings:campaign_archive' pk=campaign.pk as archive_url %}
     {% include "_unarchive_confirm_modal.html" with modal_id="campaignArchiveModal" modal_title="アーカイブしますか？" modal_body="キャンペーン「"|add:campaign.name|add:"」をアーカイブします。一覧の初期表示には出なくなります。あとで解除できます。" form_action=archive_url confirm_label="アーカイブする" back=back %}
   {% endif %}

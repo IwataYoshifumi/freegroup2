@@ -44,3 +44,51 @@ class TwoFactorEnforcementMiddleware:
             return redirect("accounts:two_factor_setup")
 
         return self.get_response(request)
+
+
+class PendingApprovalMiddleware:
+    """ログイン中でロールがなく、スーパーユーザーでもない人を承認待ち画面だけへ誘導する。"""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def _is_exempt_path(self, path: str) -> bool:
+        static_url = getattr(settings, "STATIC_URL", "") or ""
+        if static_url and path.startswith(static_url):
+            return True
+
+        exact_paths = (
+            reverse("accounts:pending_approval"),
+            reverse("accounts:logout"),
+            reverse("admin:logout"),
+            reverse("accounts:two_factor_setup"),
+            reverse("accounts:two_factor_recovery_codes"),
+            reverse("accounts:password_change"),
+            reverse("accounts:password_change_done"),
+            "/admin/password_change/",
+            "/admin/password_change/done/",
+            reverse("mailings:bounce_webhook"),
+        )
+        if path in exact_paths:
+            return True
+
+        prefix_paths = (
+            reverse("accounts:password_reset"),
+            "/q/",
+            "/u/",
+            "/t/",
+        )
+        return any(path.startswith(prefix) for prefix in prefix_paths)
+
+    def __call__(self, request):
+        user = getattr(request, "user", None)
+        if user is None or not user.is_authenticated:
+            return self.get_response(request)
+
+        if getattr(user, "is_superuser", False) or getattr(user, "role_id", None) is not None:
+            return self.get_response(request)
+
+        if self._is_exempt_path(request.path):
+            return self.get_response(request)
+
+        return redirect("accounts:pending_approval")

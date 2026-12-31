@@ -18,14 +18,6 @@
     </div>
   </div>
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card">
-        <div class="app-message{% if message.tags %} app-message--{{ message.tags }}{% else %} app-message--error{% endif %}">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   <section class="app-card">
     <p class="app-muted" style="margin-top:0; margin-bottom:16px;">
       出力したい項目を選択してください（UTF-8 BOM 付き、Excel 対応）。

@@ -24,6 +24,7 @@ from cards.tasks.ocr_pipeline import process_cardimage_with_ocr
 from cards.tasks.ocr_service import OcrService
 from contacts.models import Contact
 from contacts.test_phone_validation import _build_card
+from permissions.test_helpers import get_or_create_test_person_list
 
 User = get_user_model()
 
@@ -52,14 +53,17 @@ class _FileBackendBase(TestCase):
     def setUp(self):
         # media を一時ディレクトリに隔離（実 media/ocr_json を汚さない）。
         self.tmp_media = tempfile.mkdtemp()
-        ov = override_settings(MEDIA_ROOT=self.tmp_media)
+        ov = override_settings(PROTECTED_MEDIA_ROOT=self.tmp_media)
         ov.enable()
         self.addCleanup(ov.disable)
         self.addCleanup(lambda: shutil.rmtree(self.tmp_media, ignore_errors=True))
 
         self.user = User.objects.create_superuser(username="fb_user", password="d")
+        self.person_list = get_or_create_test_person_list(created_by=self.user)
         self.original = OriginalImage.objects.create(
-            user=self.user, status=OriginalImage.STATUS_CARDS_EXTRACTED
+            user=self.user,
+            uploaded_person_list=self.person_list,
+            status=OriginalImage.STATUS_CARDS_EXTRACTED,
         )
         self.bc = BusinessCard.objects.create(
             original_image=self.original,

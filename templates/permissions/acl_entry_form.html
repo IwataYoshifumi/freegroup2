@@ -1,0 +1,144 @@
+{% extends "permissions/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}{% if mode == 'edit' %}アクセスリスト行を編集{% else %}アクセスリスト行を追加{% endif %} — {{ acl.name }} — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-detail-page app-detail-page--narrow">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>{% if mode == 'edit' %}アクセスリスト行を編集{% else %}アクセスリスト行を追加{% endif %}（{{ acl.name }}）</h1>
+        </div>
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'permissions:access_list_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <section class="app-card">
+    {% if acl_usage and acl_usage.total_count > 0 %}
+      <div class="app-alert app-alert--warning" role="status" style="margin-bottom:14px;">
+        <div><strong>使用先一覧（このアクセスリストを参照中のリスト: {{ acl_usage.total_count }} 件）</strong></div>
+        <ul style="margin:6px 0 0 18px; padding:0;">
+          {% for item in acl_usage.visible_items %}
+            <li>{{ item.kind_label }}：{{ item.name }}{% if item.is_default %}（デフォルト）{% endif %}{% if item.is_disabled %}（無効）{% endif %}</li>
+          {% endfor %}
+          {% if acl_usage.hidden_count > 0 %}
+            <li>閲覧権限のないリスト {{ acl_usage.hidden_count }} 件</li>
+          {% endif %}
+        </ul>
+      </div>
+    {% endif %}
+    {% if form.non_field_errors %}
+      <div class="app-alert app-alert--danger" role="alert">
+        {% for err in form.non_field_errors %}
+          <div>{{ err }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <form method="post" action="">
+      {% csrf_token %}
+      {% hidden_back_field back %}
+
+      <div class="app-form__group">
+        <label class="app-form__label">{{ form.target_type.label }}</label>
+        <div class="app-radio-toggle" id="aclTargetTypeToggle">
+          {{ form.target_type }}
+        </div>
+        {% if form.target_type.errors %}<div class="app-alert app-alert--danger">{{ form.target_type.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-form__group" id="targetUserFieldGroup">
+        <label class="app-form__label" for="{{ form.target_user.id_for_label }}">{{ form.target_user.label }}</label>
+        {{ form.target_user }}
+        {% if form.target_user.errors %}<div class="app-alert app-alert--danger">{{ form.target_user.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-form__group" id="targetDepartmentFieldGroup">
+        <label class="app-form__label" for="{{ form.target_department.id_for_label }}">{{ form.target_department.label }}</label>
+        {{ form.target_department }}
+        {% if form.target_department.errors %}<div class="app-alert app-alert--danger">{{ form.target_department.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-form__group" id="targetUserGroupFieldGroup">
+        <label class="app-form__label" for="{{ form.target_user_group.id_for_label }}">{{ form.target_user_group.label }}</label>
+        {{ form.target_user_group }}
+        {% if target_user_group_url %}
+          <div style="margin-top:6px;">
+            <a href="{% append_back_url target_user_group_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">「{{ target_user_group_obj.name }}」の詳細を見る</a>
+          </div>
+        {% elif can_access_user_group_menu %}
+          <div style="margin-top:6px;">
+            {% url 'user_groups:user_group_list' as ug_list_url %}
+            <a href="{% append_back_url ug_list_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">ユーザーグループ一覧へ</a>
+          </div>
+        {% endif %}
+        {% if form.target_user_group.errors %}<div class="app-alert app-alert--danger">{{ form.target_user_group.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-alert app-alert--info" id="targetAllUsersNote" hidden>
+        有効な全ユーザー（退職者除く）を対象にします。全ユーザーに管理者は設定できません。
+      </div>
+
+      <div class="app-form__group">
+        <label class="app-form__label">
+          {{ form.permission_level.label }}
+          <span class="app-help-icon" data-tooltip="管理者の行は先頭にまとめてください。「未設定」は上位で権限を打ち消すときに使います。">?</span>
+        </label>
+        <div class="app-radio-toggle">
+          {{ form.permission_level }}
+        </div>
+        {% if form.permission_level.errors %}<div class="app-alert app-alert--danger">{{ form.permission_level.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.order.id_for_label }}">{{ form.order.label }}</label>
+        {{ form.order }}
+        {% if form.order.errors %}<div class="app-alert app-alert--danger">{{ form.order.errors }}</div>{% endif %}
+      </div>
+
+      <div class="app-detail-page__footer">
+        <div class="app-detail-page__actions-left">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{% url 'permissions:access_list_list' %}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+        <div class="app-detail-page__actions-right">
+          <button type="submit" class="app-btn app-btn--primary">{% if mode == 'edit' %}修正{% else %}保存{% endif %}</button>
+        </div>
+      </div>
+    </form>
+  </section>
+  </div>
+
+  <script>
+    (function () {
+      var userGroup = document.getElementById('targetUserFieldGroup');
+      var deptGroup = document.getElementById('targetDepartmentFieldGroup');
+      var ugGroup = document.getElementById('targetUserGroupFieldGroup');
+      var allNote = document.getElementById('targetAllUsersNote');
+      var radios = document.querySelectorAll('#aclTargetTypeToggle input[type="radio"]');
+      if (!radios.length) return;
+      function syncTargetFields() {
+        var checked = document.querySelector('#aclTargetTypeToggle input[type="radio"]:checked');
+        var val = checked ? checked.value : 'user';
+        userGroup.style.display = (val === 'user') ? '' : 'none';
+        deptGroup.style.display = (val === 'department') ? '' : 'none';
+        ugGroup.style.display = (val === 'user_group') ? '' : 'none';
+        if (allNote) allNote.hidden = (val !== 'all_users');
+      }
+      radios.forEach(function (r) { r.addEventListener('change', syncTargetFields); });
+      syncTargetFields();
+    })();
+  </script>
+{% endblock %}

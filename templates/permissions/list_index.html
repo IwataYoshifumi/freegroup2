@@ -1,0 +1,182 @@
+{% extends "permissions/app_base.html" %}
+{% load back_tags %}
+{% load list_pref_tags %}
+
+{% block title %}{{ spec.kind_label }}一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-detail-page app-detail-page--wide">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>{{ spec.kind_label }}一覧</h1>
+        </div>
+        {% if back.back_exist %}
+          <div class="app-detail-page__actions-right">
+            {% back_all_link back %}
+            {% back_link back %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if can_create or supports_preferences %}
+      <div class="app-action-area" style="justify-content:flex-start; margin-bottom:12px; gap:8px;">
+        {% if can_create %}
+          {% url spec.create_url_name as create_url %}
+          <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規作成</a>
+        {% endif %}
+        {% if supports_preferences %}
+          {% url 'permissions:list_pref_index' as list_pref_url %}
+          <a href="{% append_back_url list_pref_url back %}" class="app-btn app-btn--secondary">表示設定</a>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <section class="app-card">
+      <form method="get" class="app-form-grid" style="align-items:flex-end;">
+        <div class="app-form__group" style="margin-bottom:0;">
+          <label class="app-form__label" for="id_q">キーワード検索</label>
+          <input type="text" id="id_q" name="q" value="{{ q }}" class="app-input" placeholder="名前・説明・アクセスリスト名">
+        </div>
+        <div class="app-form__group" style="margin-bottom:0;">
+          <label style="display:inline-flex; align-items:center; gap:6px; min-height:38px; font-weight:600; cursor:pointer;">
+            <input type="checkbox" name="include_disabled" value="1" {% if include_disabled %}checked{% endif %} onchange="this.form.submit();">
+            <span>無効も含める</span>
+          </label>
+        </div>
+        {% if supports_preferences %}
+          <div class="app-form__group" style="margin-bottom:0;">
+            <label style="display:inline-flex; align-items:center; gap:6px; min-height:38px; font-weight:600; cursor:pointer;">
+              <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+              <span>非表示のリストも含める</span>
+            </label>
+          </div>
+        {% endif %}
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="app-btn app-btn--secondary app-btn--sm">検索</button>
+          {% if can_clear_filters %}
+            <a href="{% url spec.list_url_name %}" class="app-btn app-btn--secondary app-btn--sm">クリア</a>
+          {% endif %}
+        </div>
+      </form>
+    </section>
+
+    <section class="app-card">
+      <div class="app-table-wrapper">
+        <table class="app-table app-list-mgmt-table">
+          <thead>
+            <tr>
+              <th class="app-table__col--action">操作</th>
+              <th>名前</th>
+              <th>説明</th>
+              <th>アクセスリスト</th>
+              <th>編集範囲</th>
+              <th>状態</th>
+              <th>更新日時</th>
+              <th class="app-table__col--action" style="width:48px;"><span class="visually-hidden">削除</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in items %}
+              <tr class="{% if row.obj.is_disabled %}app-row--inactive{% endif %}">
+                <td class="app-table__col--action" style="white-space:nowrap;">
+                  <div style="display:inline-flex; gap:6px; align-items:center;">
+                    {% if row.can_edit %}
+                      {% url spec.update_url_name pk=row.obj.pk as edit_url %}
+                      <a href="{% append_back_url edit_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="変更" aria-label="変更">
+                        <i class="bi bi-pencil-fill"></i>
+                      </a>
+                      {% if not row.obj.is_default %}
+                        {% if row.obj.is_disabled %}
+                          {% url spec.enable_url_name pk=row.obj.pk as enable_url %}
+                          <a href="{% append_back_url enable_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">有効化</a>
+                        {% else %}
+                          {% url spec.disable_url_name pk=row.obj.pk as disable_url %}
+                          <a href="{% append_back_url disable_url back %}" class="app-btn app-btn--outline-secondary app-btn--sm">無効化</a>
+                        {% endif %}
+                      {% endif %}
+                    {% else %}
+                      -
+                    {% endif %}
+                  </div>
+                </td>
+                <td>
+                  {% if supports_preferences %}
+                    {% list_badge row.obj list_pref_map %}
+                  {% else %}
+                    <span style="font-weight:600;">{{ row.obj.name }}</span>
+                  {% endif %}
+                  {% if row.obj.is_default %}
+                    <span class="app-status-badge app-status-badge--info" style="margin-left:4px;">デフォルト</span>
+                  {% endif %}
+                  {% if row.obj.is_disabled %}
+                    <span class="app-status-badge app-status-badge--muted" style="margin-left:4px;">無効</span>
+                  {% endif %}
+                  {% if row.is_hidden %}
+                    <span class="app-status-badge app-status-badge--warning" style="margin-left:4px;">非表示</span>
+                  {% endif %}
+                </td>
+                <td class="app-list-mgmt-table__desc-col">
+                  {% if row.obj.description %}
+                    {{ row.obj.description }}
+                  {% else %}
+                    <span class="app-muted">-</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if row.can_view_acl %}
+                    {% url 'permissions:access_list_detail' pk=row.obj.access_list_id as acl_url %}
+                    <a href="{% append_back_url acl_url back %}">{{ row.obj.access_list.name }}</a>
+                  {% else %}
+                    {{ row.obj.access_list.name }}
+                  {% endif %}
+                </td>
+                <td>{{ row.obj.get_edit_scope_display }}</td>
+                <td>
+                  {% if row.obj.is_disabled %}
+                    <span class="app-status-badge app-status-badge--muted">無効</span>
+                  {% else %}
+                    <span class="app-status-badge app-status-badge--success">有効</span>
+                  {% endif %}
+                </td>
+                <td>{{ row.obj.updated_at|date:"Y-m-d H:i" }}</td>
+                <td class="app-table__col--action" style="width:48px; text-align:center;">
+                  {% if row.can_delete and not row.obj.is_default %}
+                    {% url spec.delete_url_name pk=row.obj.pk as delete_url %}
+                    <a href="{% append_back_url delete_url back %}" class="app-btn-trash" title="削除" aria-label="削除">
+                      <i class="bi bi-trash-fill"></i>
+                    </a>
+                  {% endif %}
+                </td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="8">
+                  {% if q or include_disabled or include_hidden %}
+                    条件に一致する{{ spec.kind_label }}がありません。
+                  {% else %}
+                    表示できる{{ spec.kind_label }}がありません。
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if is_paginated %}
+        {% include "persons/_pagination.html" %}
+      {% endif %}
+    </section>
+
+    {% if back.back_exist %}
+      <div class="app-detail-page__footer">
+        <div class="app-detail-page__actions-left">
+          {% back_all_link back %}
+          {% back_link back %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

@@ -13,7 +13,10 @@ from companies.models import Company
 from deals.permissions import can_edit_deal, visible_deals_for
 from persons.models import Person
 from quotations.forms.quotations import get_selectable_deals_queryset
-from quotations.permissions import is_document_admin, visible_quotations_for
+from quotations.permissions import (
+    can_create_invoice_from_quotation,
+    visible_quotations_for,
+)
 
 
 from common.urls import resolve_safe_next_url as _resolve_safe_next_url
@@ -97,8 +100,7 @@ class CompanyPickerView(_BasePickerSearchView):
     def test_func(self):
         u = self.request.user
         return (
-            is_document_admin(u)
-            or u.has_perm("companies.view_company")
+            u.has_perm("companies.view_company")
             or u.has_perm("quotations.view_quotation")
             or u.has_perm("quotations.add_quotation")
             or u.has_perm("quotations.change_quotation")
@@ -137,8 +139,7 @@ class PersonPickerView(_BasePickerSearchView):
     def test_func(self):
         u = self.request.user
         return (
-            is_document_admin(u)
-            or u.has_perm("persons.view_person")
+            u.has_perm("persons.view_person")
             or u.has_perm("quotations.view_quotation")
             or u.has_perm("quotations.add_quotation")
             or u.has_perm("quotations.change_quotation")
@@ -176,8 +177,10 @@ class PersonPickerView(_BasePickerSearchView):
         return list(ids)
 
     def get_queryset(self):
-        qs = Person.objects.filter(status=Person.Status.ACTIVE).select_related(
-            "primary_contact__company"
+        qs = (
+            Person.objects.visible_for(self.request.user)
+            .filter(status=Person.Status.ACTIVE)
+            .select_related("primary_contact__company")
         )
         filter_company = self._get_filter_company()
         if filter_company is not None:
@@ -235,7 +238,7 @@ class PersonPickerView(_BasePickerSearchView):
 
 
 class DealPickerView(_BasePickerSearchView):
-    """案件検索画面（visible_deals_for または帳票管理者、アーカイブ除外）。"""
+    """案件検索画面（visible_deals_for 準拠、アーカイブ除外）。"""
 
     page_title = "案件を検索して選択"
     search_placeholder = "案件名・会社名で検索"
@@ -246,8 +249,7 @@ class DealPickerView(_BasePickerSearchView):
     def test_func(self):
         u = self.request.user
         return (
-            is_document_admin(u)
-            or u.has_perm("deals.view_deal")
+            u.has_perm("deals.view_deal")
             or u.has_perm("quotations.view_quotation")
             or u.has_perm("quotations.add_quotation")
             or u.has_perm("quotations.change_quotation")
@@ -291,19 +293,18 @@ class QuotationPickerView(_BasePickerSearchView):
     search_placeholder = "見積番号・件名・会社名・案件名で検索"
     default_param_name = "quotation_id"
     table_headers = ("見積番号", "状態", "件名", "宛先", "案件")
-    back_keys = ["q", "next", "param", "deal_id", "deal_none", "status", "page"]
+    back_keys = ["q", "next", "param", "deal_id", "deal_none", "status", "for_invoice", "page"]
 
     def test_func(self):
         u = self.request.user
         return (
-            is_document_admin(u)
-            or u.has_perm("quotations.view_quotation")
+            u.has_perm("quotations.view_quotation")
             or u.has_perm("quotations.add_invoice")
         )
 
     def get_queryset(self):
         qs = visible_quotations_for(self.request.user).select_related(
-            "deal", "company", "person__primary_contact"
+            "deal", "deal__deal_list", "quotation_list", "company", "person__primary_contact"
         )
         status_filter = (self.request.GET.get("status") or "").strip()
         if status_filter:
@@ -323,7 +324,12 @@ class QuotationPickerView(_BasePickerSearchView):
                 | Q(deal__name__icontains=q)
                 | Q(recipient_name__icontains=q)
             )
-        return qs.order_by("-issued_on", "-created_at")
+        ordered = qs.order_by("-issued_on", "-created_at")
+        if self.request.GET.get("for_invoice") == "1":
+            return [
+                obj for obj in ordered if can_create_invoice_from_quotation(self.request.user, obj)
+            ]
+        return ordered
 
     def build_row_dict(self, obj, next_url: str, param_name: str) -> dict:
         return {

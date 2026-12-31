@@ -16,7 +16,9 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from reportlab.pdfbase.ttfonts import TTFont
 
+from accounts.models import Role
 from actionlogs.models import ActionLog
+from permissions.test_helpers import close_response
 from quotations.models import CompanyProfile, Item, ItemCategory
 from quotations.services.masters import (
     delete_item_category,
@@ -47,10 +49,11 @@ class BundledAssetsTests(TestCase):
 class MasterViewsTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.no_perm_user = User.objects.create_user(username="no_perm", password="pw")
-        cls.invoice_viewer = User.objects.create_user(username="inv_viewer", password="pw")
-        cls.quote_viewer = User.objects.create_user(username="q_viewer", password="pw")
-        cls.manager = User.objects.create_user(username="master_mgr", password="pw")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        cls.no_perm_user = User.objects.create_user(username="no_perm", password="pw", role=viewer_role)
+        cls.invoice_viewer = User.objects.create_user(username="inv_viewer", password="pw", role=viewer_role)
+        cls.quote_viewer = User.objects.create_user(username="q_viewer", password="pw", role=viewer_role)
+        cls.manager = User.objects.create_user(username="master_mgr", password="pw", role=viewer_role)
 
         cls.invoice_viewer.user_permissions.add(
             Permission.objects.get(codename="view_invoice", content_type__app_label="quotations")
@@ -155,10 +158,10 @@ class MasterViewsTests(TestCase):
                 # 配信エンドポイントで画像が取得できる
                 logo_resp = self.client.get(logo_img_url)
                 self.assertEqual(logo_resp.status_code, 200)
-                logo_resp.close()
+                close_response(logo_resp)
                 seal_resp = self.client.get(seal_img_url)
                 self.assertEqual(seal_resp.status_code, 200)
-                seal_resp.close()
+                close_response(seal_resp)
 
                 # 「画像を削除する」チェックでクリアできる
                 res_clear = self.client.post(

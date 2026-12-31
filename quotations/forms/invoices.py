@@ -10,20 +10,28 @@ from django.utils.dateparse import parse_date
 
 from companies.models import Company
 from deals.models import Deal
+from deals.permissions import can_edit_deal
 from persons.models import Person
 from quotations.currencies import get_currency_spec, get_enabled_currency_choices
 from quotations.forms.quotations import (
     QuotationSendMailForm,
     _DealWithStageLabelField,
+    configure_quotation_list_field,
     get_selectable_deals_queryset,
 )
-from quotations.models import BankAccount, CompanyProfile, Invoice, InvoiceStatus
+from quotations.models import BankAccount, CompanyProfile, Invoice, InvoiceStatus, QuotationList
 from quotations.services.invoice_status import end_of_next_month
 
 
 class InvoiceWizardContentForm(forms.Form):
-    """請求書作成ウィザード ステップ 2「内容と確認」フォーム（§10.2 / §20-4）。"""
+    """請求書作成ウィザード ステップ 2「内容と確認」フォーム（§10.2 / §4.12.4 / §20-4）。"""
 
+    quotation_list = forms.ModelChoiceField(
+        label="見積リスト",
+        queryset=QuotationList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
     title = forms.CharField(
         label="件名",
         max_length=255,
@@ -64,9 +72,40 @@ class InvoiceWizardContentForm(forms.Form):
         widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
     )
 
-    def __init__(self, *args, fixed_currency: str | None = None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        fixed_currency: str | None = None,
+        user=None,
+        deal=None,
+        source_quotation=None,
+        **kwargs,
+    ):
         self.fixed_currency = fixed_currency
         super().__init__(*args, **kwargs)
+
+        has_deal = deal is not None
+        can_link_deal = bool(has_deal and user is not None and can_edit_deal(user, deal))
+        initial_ql = (
+            source_quotation.quotation_list
+            if (
+                source_quotation is not None
+                and source_quotation.quotation_list_id is not None
+            )
+            else None
+        )
+        configure_quotation_list_field(
+            self,
+            user=user,
+            show_field=True,
+            required=(not has_deal or not can_link_deal),
+            empty_label=(
+                "案件と同じアクセス権（案件に連動）"
+                if can_link_deal
+                else "--- 選択してください ---"
+            ),
+            initial_list=initial_ql,
+        )
 
         active_accounts = BankAccount.objects.filter(is_active=True).order_by(
             "sort_order", "id"
@@ -174,7 +213,7 @@ class InvoiceHeaderForm(forms.Form):
         widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 3}),
     )
 
-    def __init__(self, *args, invoice: Invoice, **kwargs):
+    def __init__(self, *args, invoice: Invoice, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.invoice = invoice
 
@@ -185,7 +224,14 @@ class InvoiceHeaderForm(forms.Form):
             "organization"
         )
 
-        person_q = Q(status=Person.Status.ACTIVE)
+        visible_person_qs = (
+            Person.objects.visible_for(user)
+            if user is not None
+            else Person.objects.all()
+        )
+        person_q = Q(
+            pk__in=visible_person_qs.filter(status=Person.Status.ACTIVE).values("pk")
+        )
         if invoice.person_id and invoice.person.status != Person.Status.MERGED:
             person_q |= Q(pk=invoice.person_id)
         self.fields["person"].queryset = Person.objects.filter(person_q).select_related(
@@ -301,7 +347,7 @@ class InvoiceReissueForm(forms.Form):
 
 
 class InvoiceReassignDealForm(forms.Form):
-    """下書き請求書の案件を付け替え・案件なしにするフォーム（§10.5）。"""
+    """下書き請求書の案件を付け替え・案件なしにするフォーム（§10.5 / §4.12.4）。"""
 
     new_deal = forms.ModelChoiceField(
         label="新しい案件（未選択で「案件なしにする」）",
@@ -309,18 +355,49 @@ class InvoiceReassignDealForm(forms.Form):
         required=False,
         widget=forms.HiddenInput,
     )
+    quotation_list = forms.ModelChoiceField(
+        label="見積リスト",
+        queryset=QuotationList.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
 
     def __init__(self, *args, user, invoice: Invoice, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
+        self.invoice = invoice
         self.fields["new_deal"].queryset = get_selectable_deals_queryset(
             user,
             require_edit=True,
             exclude_deal_id=invoice.deal_id,
         )
+        if self.is_bound:
+            has_new_deal = bool((self.data.get("new_deal") or "").strip())
+        else:
+            has_new_deal = bool(self.initial.get("new_deal"))
+        needs_ql = (not has_new_deal) and (invoice.quotation_list_id is None)
+        configure_quotation_list_field(
+            self,
+            user=user,
+            show_field=needs_ql,
+            required=needs_ql,
+            initial_list=None,
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        if (
+            cleaned.get("new_deal") is None
+            and self.invoice.quotation_list_id is None
+            and "quotation_list" in self.fields
+            and cleaned.get("quotation_list") is None
+        ):
+            self.add_error("quotation_list", "見積リストを選択してください。")
+        return cleaned
 
 
 class InvoiceLinkDealForm(forms.Form):
-    """案件なしの請求書に後から案件を紐づけるフォーム（§10.5）。"""
+    """案件なしの請求書に後から案件を紐づけるフォーム（§10.5 / §4.12.4）。"""
 
     deal = _DealWithStageLabelField(
         label="紐づけ先の案件",
@@ -328,6 +405,12 @@ class InvoiceLinkDealForm(forms.Form):
         required=True,
         error_messages={"required": "紐づける案件を検索画面から選択してください。"},
         widget=forms.HiddenInput,
+    )
+    access_mode = forms.ChoiceField(
+        label="紐づけ後のアクセス権",
+        choices=(),
+        required=True,
+        widget=forms.RadioSelect,
     )
 
     def __init__(self, *args, user, invoice: Invoice, **kwargs):
@@ -338,6 +421,13 @@ class InvoiceLinkDealForm(forms.Form):
             user,
             require_edit=True,
         )
+        ql_name = invoice.quotation_list.name if invoice.quotation_list_id else "-"
+        self.fields["access_mode"].choices = [
+            ("link_deal", "案件に連動する"),
+            ("keep_list", f"今の見積リストのまま（{ql_name}）"),
+        ]
+        if not self.is_bound:
+            self.initial.setdefault("access_mode", "link_deal")
 
 
 class InvoiceSendMailForm(QuotationSendMailForm):

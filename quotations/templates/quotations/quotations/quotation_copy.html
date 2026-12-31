@@ -4,51 +4,84 @@
 {% block title %}同じ内容で見積書を作成 — {{ quotation.display_number }} — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="max-width: 680px; margin-left: 0; margin-right: auto; width: 100%;">
-  <div class="app-page-header" style="margin-bottom: 16px;">
+<div style="width: 100%;">
+  <div class="app-page-header" style="margin-bottom: 12px;">
     <div>
       <h1 style="font-size: 20px; font-weight: 700; margin: 0;">同じ内容で見積書を作成</h1>
     </div>
     <div style="display: flex; align-items: center; gap: 8px;">
-      {% back_link back %}
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}
+        <a href="{{ back_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
     </div>
   </div>
 
-  <section class="app-card" style="padding: 20px;">
-    <p style="margin: 0 0 12px;">作成元：<strong>{{ quotation.display_number }} {{ quotation.title }}</strong></p>
-    <p style="font-size: 13px; color: var(--app-muted, #64748b); margin: 0 0 16px;">
+  <section class="app-card" style="padding: 14px 18px;">
+    <p style="margin: 0 0 6px;">作成元：<strong>{{ quotation.display_number }} {{ quotation.title }}</strong></p>
+    <p style="color: var(--app-muted, #64748b); margin: 0 0 12px;">
       同じ内容で新しい見積番号の下書き見積書を作成します。明細の品目参照や原価・粗利率も引き継がれます。
     </p>
+
+    {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}
+      <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+        選択可能な見積リストがありません。管理者に編集できる見積リストの権限付与を依頼してください。
+      </div>
+    {% endif %}
+
     <form method="post">
       {% csrf_token %}{% hidden_back_field back %}
       {{ form.target_deal }}
       {% if form.non_field_errors %}
         <div class="app-alert app-alert--danger" style="margin-bottom: 16px;">{{ form.non_field_errors }}</div>
       {% endif %}
-      <div class="app-field">
-        <label class="app-field__label">{{ form.target_deal.label }}</label>
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px;">
-          <span>
-            {% if selected_deal %}
-              <strong>{{ selected_deal.name }}</strong>（{{ selected_deal.company.organization|default:"会社未設定" }}）
-            {% else %}
-              <span style="color: var(--app-muted, #64748b);">案件なし</span>
-            {% endif %}
-          </span>
-          <div style="display: flex; gap: 8px;">
-            <a href="{{ search_deal_url }}" class="app-btn app-btn--secondary app-btn--sm">案件を検索して選ぶ</a>
-            {% if selected_deal %}
-              <a href="{% url 'quotations:quotation_copy' pk=quotation.pk %}?clear=1" class="app-btn app-btn--sm">案件なしにする</a>
+      <div class="app-hform__row">
+        <span class="app-hform__label">{{ form.target_deal.label }}</span>
+        <div class="app-hform__control">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; background: #f8fafc; border: 1px solid var(--app-border, #cbd5e1); border-radius: 6px; min-height: 38px;">
+            <span>
+              {% if selected_deal %}
+                <strong>{{ selected_deal.name }}</strong>（{{ selected_deal.company.organization|default:"会社未設定" }}）
+              {% else %}
+                <span style="color: var(--app-muted, #64748b);">案件なし</span>
+              {% endif %}
+            </span>
+            <div style="display: flex; gap: 8px;">
+              <a href="{{ search_deal_url }}" class="app-btn app-btn--secondary app-btn--sm">案件を検索して選ぶ</a>
+              {% if selected_deal %}
+                <a href="{{ clear_deal_url }}" class="app-btn app-btn--sm">案件なしにする</a>
+              {% endif %}
+            </div>
+          </div>
+          {% if form.target_deal.errors %}
+            <div style="color: #dc2626; margin-top: 4px;">{{ form.target_deal.errors }}</div>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if form.quotation_list %}
+        <div class="app-hform__row">
+          <label class="app-hform__label" for="{{ form.quotation_list.id_for_label }}">
+            {{ form.quotation_list.label }} <span style="color: var(--app-color-danger, #ef4444);">*</span>
+          </label>
+          <div class="app-hform__control">
+            {{ form.quotation_list }}
+            {% if form.quotation_list.errors %}
+              <div style="color: #dc2626; margin-top: 4px;">{{ form.quotation_list.errors }}</div>
             {% endif %}
           </div>
         </div>
-        {% if form.target_deal.errors %}
-          <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ form.target_deal.errors }}</div>
-        {% endif %}
-      </div>
-      <div style="display: flex; gap: 10px; margin-top: 20px;">
-        <button type="submit" class="app-btn app-btn--primary">同じ内容で見積書を作成</button>
-        {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}<a href="{% append_back_url back_detail_url back %}" class="app-btn">詳細に戻る</a>
+      {% endif %}
+
+      <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top: 20px;">
+        <div class="app-detail-page__actions-right">
+          {% url 'quotations:quotation_detail' pk=quotation.pk as back_detail_url %}
+          <a href="{% append_back_url back_detail_url back %}" class="app-btn app-btn--secondary">戻る</a>
+          <button type="submit" class="app-btn app-btn--primary" {% if form.show_quotation_list_field and not form.has_editable_quotation_lists %}disabled{% endif %}>同じ内容で見積書を作成</button>
+        </div>
       </div>
     </form>
   </section>

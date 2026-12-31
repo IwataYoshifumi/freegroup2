@@ -64,6 +64,72 @@
     if (icon) icon.textContent = isOpen ? '▾' : '▸';
   }
 
+  const SIDEBAR_COLLAPSED_STORAGE_KEY = 'fg2_accounts_sidebar_collapsed_v1';
+
+  function readCollapsedSidebarKeys() {
+    try {
+      const raw = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function writeCollapsedSidebarKeys(keys) {
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_COLLAPSED_STORAGE_KEY,
+        JSON.stringify(Array.from(keys))
+      );
+    } catch (e) {
+      /* ignore storage errors */
+    }
+  }
+
+  function applySidebarSectionState(sectionKey, isCollapsed) {
+    const sections = document.querySelectorAll(
+      '[data-sidebar-section="' + sectionKey + '"]'
+    );
+    sections.forEach(function (sec) {
+      sec.classList.toggle('is-collapsed', isCollapsed);
+      const btn = sec.querySelector('[data-action="toggle-sidebar-section"]');
+      if (btn) btn.setAttribute('aria-expanded', String(!isCollapsed));
+      const icon = sec.querySelector('.js-sidebar-toggle-icon');
+      if (icon) icon.textContent = isCollapsed ? '▶' : '▼';
+    });
+  }
+
+  function initGroupedSidebarSections() {
+    const sections = document.querySelectorAll('[data-sidebar-section]');
+    if (!sections.length) return;
+    const collapsed = readCollapsedSidebarKeys();
+    sections.forEach(function (sec) {
+      const key = sec.getAttribute('data-sidebar-section');
+      if (key) {
+        applySidebarSectionState(key, collapsed.has(key));
+      }
+    });
+  }
+
+  function toggleSidebarSection(event, trigger) {
+    const key = trigger.getAttribute('data-section-key');
+    if (!key) return;
+    const section = trigger.closest('[data-sidebar-section]');
+    const nextCollapsed = section ? !section.classList.contains('is-collapsed') : false;
+    const collapsed = readCollapsedSidebarKeys();
+    if (nextCollapsed) {
+      collapsed.add(key);
+    } else {
+      collapsed.delete(key);
+    }
+    writeCollapsedSidebarKeys(collapsed);
+    applySidebarSectionState(key, nextCollapsed);
+  }
+
+  initGroupedSidebarSections();
+
   // モーダルウィンドウ自体の移動（ヘッダードラッグ）およびモーダル画像パン＆ズーム（内容ドラッグ・ホイール／ピンチ拡大縮小）制御
   let modalPanX = 0;
   let modalPanY = 0;
@@ -255,6 +321,7 @@
     'toggle-app-menu': toggleAppMenu,
     'toggle-collapsible': toggleCollapsible,
     'toggle-drawer-section': toggleDrawerSection,
+    'toggle-sidebar-section': toggleSidebarSection,
     'open-modal': openModal,
     'close-modal': closeModal,
     'open-preview-modal': openPreviewModal,

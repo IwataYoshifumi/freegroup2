@@ -18,6 +18,16 @@ from deals.admin import DealAdmin, DealPersonAdmin, DealUserAdmin
 from deals.models import Deal, DealPerson, DealType, DealUser, PersonRole, Stage, UserRole
 from persons.models import Person
 from back_navigator.back_navigator import BackNavigator
+from permissions.test_helpers import (
+    _get_or_create_helper_admin,
+    create_restricted_deal_list,
+    create_test_activity,
+    create_test_campaign,
+    create_test_deal,
+    create_test_person,
+    get_or_create_test_deal_list,
+    get_or_create_test_person_list,
+)
 
 User = get_user_model()
 
@@ -28,8 +38,8 @@ class DealModelValidationTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="owner", password="password")
         self.user2 = User.objects.create_user(username="user2", password="password")
-        self.person1 = Person.objects.create()
-        self.person2 = Person.objects.create()
+        self.person1 = create_test_person()
+        self.person2 = create_test_person()
 
     def test_deal_model_does_not_have_primary_person_field(self):
         """Deal モデルから primary_person フィールドが削除されていること（フェーズ1b）。"""
@@ -42,6 +52,7 @@ class DealModelValidationTests(TestCase):
         deal = Deal(
             name="Future Closed Deal",
             owner=self.owner,
+            deal_list=get_or_create_test_deal_list(),
             closed_at=tomorrow,
         )
         with self.assertRaises(ValidationError) as ctx:
@@ -53,6 +64,7 @@ class DealModelValidationTests(TestCase):
         deal = Deal(
             name="Today Closed Deal",
             owner=self.owner,
+            deal_list=get_or_create_test_deal_list(),
             closed_at=today,
         )
         deal.full_clean()  # should not raise
@@ -63,7 +75,7 @@ class DealModelValidationTests(TestCase):
 
     def test_deal_person_allows_primary_role_assignment(self):
         """DealPerson.clean() が同一 Person の主担当登録を許容すること。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="Test Deal",
             owner=self.owner,
         )
@@ -77,7 +89,7 @@ class DealModelValidationTests(TestCase):
         deal_person.save()
 
     def test_deal_person_other_person_succeeds(self):
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="Test Deal",
             owner=self.owner,
         )
@@ -96,7 +108,7 @@ class DealModelValidationTests(TestCase):
         deal_person.save()
 
     def test_deal_person_unique_constraint(self):
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="Test Deal",
             owner=self.owner,
         )
@@ -106,7 +118,7 @@ class DealModelValidationTests(TestCase):
 
     def test_deal_user_can_be_owner(self):
         """案件オーナー自身も DealUser として登録できることを検証（独自制限撤去）。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="Test Deal",
             owner=self.owner,
         )
@@ -118,7 +130,7 @@ class DealModelValidationTests(TestCase):
         deal_user.full_clean()  # should not raise
 
     def test_deal_user_other_user_succeeds(self):
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="Test Deal",
             owner=self.owner,
         )
@@ -131,7 +143,7 @@ class DealModelValidationTests(TestCase):
         deal_user.save()
 
     def test_deal_user_unique_constraint(self):
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="Test Deal",
             owner=self.owner,
         )
@@ -140,7 +152,7 @@ class DealModelValidationTests(TestCase):
             DealUser.objects.create(deal=deal, user=self.user2, role=UserRole.APPROVER)
 
     def test_deal_person_roles(self):
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="Test Deal",
             owner=self.owner,
         )
@@ -153,7 +165,7 @@ class DealModelValidationTests(TestCase):
         self.assertEqual(dp.role, PersonRole.DECISION_MAKER)
 
     def test_deal_user_can_edit_and_roles(self):
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="Test Deal",
             owner=self.owner,
         )
@@ -178,8 +190,8 @@ class DealAdminTests(TestCase):
         self.deal_person_admin = DealPersonAdmin(DealPerson, self.site)
         self.deal_user_admin = DealUserAdmin(DealUser, self.site)
         self.user = User.objects.create_user(username="admin_user", is_staff=True)
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(
+        self.person = create_test_person()
+        self.deal = create_test_deal(
             name="Admin Test Deal",
             owner=self.user,
         )
@@ -220,12 +232,13 @@ class DealServiceTests(TestCase):
     """deals/services.py のコアロジック検証（仕様書 §2.5, §2.6）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="operator", password="password")
-        self.owner = User.objects.create_user(username="owner", password="password")
-        self.new_owner = User.objects.create_user(username="new_owner", password="password")
-        self.old_person = Person.objects.create()
-        self.new_person = Person.objects.create()
-        self.deal = Deal.objects.create(
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="operator", password="password", role=viewer_role)
+        self.owner = User.objects.create_user(username="owner", password="password", role=viewer_role)
+        self.new_owner = User.objects.create_user(username="new_owner", password="password", role=viewer_role)
+        self.old_person = create_test_person()
+        self.new_person = create_test_person()
+        self.deal = create_test_deal(
             name="大型システム更改案件",
             stage=Deal.Stage.QUOTATION,
             owner=self.owner,
@@ -332,18 +345,40 @@ class DealPermissionTests(TestCase):
         self.privileged_user = User.objects.create_user(username="privileged", password="password")
 
         # 権限の付与
+        view_deal_perm = Permission.objects.get(codename="view_deal")
         change_deal_perm = Permission.objects.get(codename="change_deal")
         view_all_perm = Permission.objects.get(codename="view_all_deals")
         edit_all_perm = Permission.objects.get(codename="edit_all_deals")
 
-        self.owner.user_permissions.add(change_deal_perm)
-        self.member.user_permissions.add(change_deal_perm)
-        self.privileged_user.user_permissions.add(change_deal_perm, view_all_perm, edit_all_perm)
+        self.owner.user_permissions.add(view_deal_perm, change_deal_perm)
+        self.member.user_permissions.add(view_deal_perm, change_deal_perm)
+        self.outsider.user_permissions.add(view_deal_perm)
+        self.privileged_user.user_permissions.add(
+            view_deal_perm, change_deal_perm, view_all_perm, edit_all_perm
+        )
 
-        self.person = Person.objects.create()
-        self.deal = Deal.objects.create(
+        self.person = create_test_person()
+        restricted_dl = create_restricted_deal_list(
+            self.owner,
+            edit_scope="creator_and_participants",
+            extra_viewers=(self.privileged_user,),
+        )
+        from django.contrib.contenttypes.models import ContentType
+        from permissions.models import ACLEntry, AclPermissionLevel
+        from permissions.services import AccessListService
+
+        ACLEntry.objects.create(
+            access_list=restricted_dl.access_list,
+            order=50,
+            permission_level=AclPermissionLevel.EDITOR,
+            target_content_type=ContentType.objects.get_for_model(User),
+            target_object_id=str(self.member.pk),
+        )
+        AccessListService.rebuild_for_access_list(restricted_dl.access_list)
+        self.deal = create_test_deal(
             name="認可テスト案件",
             owner=self.owner,
+            deal_list=restricted_dl,
         )
         DealPerson.objects.create(
             deal=self.deal,
@@ -364,10 +399,10 @@ class DealPermissionTests(TestCase):
     def test_can_edit_deal(self):
         from deals.permissions import can_edit_deal
 
-        # change_deal 権限を持つ owner, member, privileged は可
+        # change_deal 権限を持ち ACL 編集範囲内の owner, member は可、edit_all_deals のみの privileged_user は不可
         self.assertTrue(can_edit_deal(self.owner, self.deal))
         self.assertTrue(can_edit_deal(self.member, self.deal))
-        self.assertTrue(can_edit_deal(self.privileged_user, self.deal))
+        self.assertFalse(can_edit_deal(self.privileged_user, self.deal))
         self.assertFalse(can_edit_deal(self.outsider, self.deal))
 
         # DealUser の can_edit が False の場合、change_deal 権限があっても編集不可
@@ -388,8 +423,9 @@ class DealPermissionTests(TestCase):
     def test_can_approve_deal(self):
         from deals.permissions import can_approve_deal
 
-        # privileged_user は edit_all_deals を持つため承認可能
-        self.assertTrue(can_approve_deal(self.privileged_user, self.deal))
+        # ACL 管理者の owner は承認可能、旧特権 edit_all_deals だけの privileged_user は不可
+        self.assertTrue(can_approve_deal(self.owner, self.deal))
+        self.assertFalse(can_approve_deal(self.privileged_user, self.deal))
 
         # member は role=SUPPORT のため承認不可
         self.assertFalse(can_approve_deal(self.member, self.deal))
@@ -410,24 +446,30 @@ class DealPermissionTests(TestCase):
     def test_can_archive_deal(self):
         from deals.permissions import can_archive_deal
 
-        # owner と edit_all_deals 保持者は可、DealUser（member）は不可
+        # ACL 3-2b: 案件を直せる人（owner, 編集可 member）はアーカイブ可、閲覧者のみの privileged_user や部外者は不可
         self.assertTrue(can_archive_deal(self.owner, self.deal))
-        self.assertTrue(can_archive_deal(self.privileged_user, self.deal))
-        self.assertFalse(can_archive_deal(self.member, self.deal))
+        self.assertTrue(can_archive_deal(self.member, self.deal))
+        self.assertFalse(can_archive_deal(self.privileged_user, self.deal))
         self.assertFalse(can_archive_deal(self.outsider, self.deal))
 
     def test_can_reassign_deal_owner(self):
         from deals.permissions import can_reassign_deal_owner
 
+        # ACL §4.14.1: 現在の担当者（編集者以上）/ ACL 管理者のみ可、一般参加者(member)や edit_all_deals のみは不可
         self.assertTrue(can_reassign_deal_owner(self.owner, self.deal))
-        self.assertTrue(can_reassign_deal_owner(self.privileged_user, self.deal))
+        self.assertFalse(can_reassign_deal_owner(self.privileged_user, self.deal))
         self.assertFalse(can_reassign_deal_owner(self.member, self.deal))
         self.assertFalse(can_reassign_deal_owner(self.outsider, self.deal))
 
     def test_visible_deals_for(self):
         from deals.permissions import visible_deals_for
 
-        deal2 = Deal.objects.create(name="部外者案件", owner=self.outsider)
+        su = User.objects.create_superuser(username="su_deals_vis", email="", password="pw")
+        deal2 = create_test_deal(
+            name="部外者案件",
+            owner=self.outsider,
+            deal_list=create_restricted_deal_list(self.outsider),
+        )
         DealPerson.objects.create(
             deal=deal2,
             person=self.person,
@@ -435,8 +477,9 @@ class DealPermissionTests(TestCase):
             is_primary=True,
         )
 
-        # privileged_user は全件（2件）
-        self.assertEqual(visible_deals_for(self.privileged_user).count(), 2)
+        # スーパーユーザーのみ全件（view_all_deals では限定リスト外は見えない）
+        self.assertEqual(set(visible_deals_for(su)), {self.deal, deal2})
+        self.assertEqual(set(visible_deals_for(self.privileged_user)), {self.deal})
 
         # owner は担当案件のみ（1件）
         qs_owner = visible_deals_for(self.owner)
@@ -458,24 +501,33 @@ class DealViewTests(TestCase):
     """deals View層の認可・表示・画面遷移の検証（仕様書 §2.1, §2.5, §2.6, §7.1）。"""
 
     def setUp(self):
-        self.owner = User.objects.create_user(username="deal_owner", password="password")
-        self.editor = User.objects.create_user(username="deal_editor", password="password")
-        self.outsider = User.objects.create_user(username="deal_outsider", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.owner = User.objects.create_user(username="deal_owner", password="password", role=viewer_role)
+        self.editor = User.objects.create_user(username="deal_editor", password="password", role=viewer_role)
+        self.outsider = User.objects.create_user(username="deal_outsider", password="password", role=viewer_role)
+        self.perm_view = Permission.objects.get(codename="view_deal")
         self.perm_add = Permission.objects.get(codename="add_deal")
         self.perm_change = Permission.objects.get(codename="change_deal")
         self.perm_view_all = Permission.objects.get(codename="view_all_deals")
         self.perm_edit_all = Permission.objects.get(codename="edit_all_deals")
+        self.perm_view_person = Permission.objects.get(
+            codename="view_person", content_type__app_label="persons"
+        )
 
-        self.owner.user_permissions.add(self.perm_add, self.perm_change)
-        self.editor.user_permissions.add(self.perm_add, self.perm_change)
+        self.owner.user_permissions.add(
+            self.perm_view, self.perm_add, self.perm_change, self.perm_view_person
+        )
+        self.editor.user_permissions.add(
+            self.perm_view, self.perm_add, self.perm_change, self.perm_view_person
+        )
 
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.company = Company.objects.create(organization="テスト株式会社")
         self.contact = Contact.objects.create(person=self.person, company=self.company, last_name="田中", first_name="太郎")
         self.person.primary_contact = self.contact
         self.person.save(update_fields=["primary_contact"])
 
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="基幹システム導入",
             company=self.company,
             owner=self.owner,
@@ -537,6 +589,7 @@ class DealViewTests(TestCase):
 
         post_data = {
             "name": "新規クラウド移行案件",
+            "deal_list": str(get_or_create_test_deal_list().pk),
             "company": str(self.company.id),
             "stage": Stage.INITIAL_MEETING,
             "probability": 50,
@@ -555,10 +608,13 @@ class DealViewTests(TestCase):
         from mailings.models import Campaign, EmailTemplate, MailingList
         from back_navigator.back_navigator import BackNavigator
 
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings")
+        )
         self.client.login(username="deal_owner", password="password")
         template = EmailTemplate.objects.create(name="T", subject="S", body="B", created_by=self.owner)
         ml = MailingList.objects.create(name="ML", created_by=self.owner)
-        campaign = Campaign.objects.create(name="テストCP", template=template, mailing_list=ml, created_by=self.owner)
+        campaign = create_test_campaign(name="テストCP", template=template, mailing_list=ml, created_by=self.owner)
 
         nav = BackNavigator(self.client.get("/").wsgi_request)
         back_stack = nav._calc_encode_stack([{"url": f"/mailings/campaigns/{campaign.pk}/report/", "title": "配信レポート"}])
@@ -576,6 +632,7 @@ class DealViewTests(TestCase):
 
         post_data = {
             "name": "キャンペーン経由案件",
+            "deal_list": str(get_or_create_test_deal_list().pk),
             "company": str(self.company.id),
             "stage": Stage.INITIAL_MEETING,
             "probability": 40,
@@ -599,10 +656,13 @@ class DealViewTests(TestCase):
         from mailings.models import Campaign, EmailTemplate, MailingList
         from back_navigator.back_navigator import BackNavigator
 
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings")
+        )
         self.client.login(username="deal_owner", password="password")
         template = EmailTemplate.objects.create(name="T", subject="S", body="B", created_by=self.owner)
         ml = MailingList.objects.create(name="ML", created_by=self.owner)
-        campaign = Campaign.objects.create(name="クリックCP", template=template, mailing_list=ml, created_by=self.owner)
+        campaign = create_test_campaign(name="クリックCP", template=template, mailing_list=ml, created_by=self.owner)
 
         clicked_list_url = f"/mailings/campaigns/{campaign.pk}/report/clicked/"
         nav = BackNavigator(self.client.get("/").wsgi_request)
@@ -620,6 +680,7 @@ class DealViewTests(TestCase):
 
         post_data = {
             "name": "クリック受信者からの案件",
+            "deal_list": str(get_or_create_test_deal_list().pk),
             "company": str(self.company.id),
             "stage": Stage.INITIAL_MEETING,
             "probability": 50,
@@ -1019,7 +1080,8 @@ class DealViewTests(TestCase):
 
         # 150件以上のパーソンを作成（一部は deal.company に所属、残りは他社または会社なし）
         other_company = Company.objects.create(organization="別会社")
-        bulk_persons = [Person() for _ in range(160)]
+        bulk_person_list = get_or_create_test_person_list()
+        bulk_persons = [Person(person_list=bulk_person_list) for _ in range(160)]
         Person.objects.bulk_create(bulk_persons)
 
         created_persons = list(Person.objects.filter(id__in=[p.id for p in bulk_persons]))
@@ -1049,7 +1111,7 @@ class DealViewTests(TestCase):
         self.assertGreater(len(candidates), 0)
 
         # 会社未設定の案件での検証
-        deal_no_company = Deal.objects.create(
+        deal_no_company = create_test_deal(
             name="会社未設定案件",
             company=None,
             owner=self.owner,
@@ -1091,7 +1153,7 @@ class DealViewTests(TestCase):
         self.assertEqual(list(response.context["candidate_persons"]), [])
 
         # 2. 検索機能（検索実行時は結果テーブルと「追加」が表示されること）
-        target_p = Person.objects.create()
+        target_p = create_test_person()
         Contact.objects.create(person=target_p, last_name="特異名字テスト", first_name="太郎")
         target_p.primary_contact = Contact.objects.get(person=target_p)
         target_p.save()
@@ -1137,14 +1199,15 @@ class DealViewTests(TestCase):
         self.assertEqual(list(response.context["candidate_users"]), [])
 
         # 2. 検索機能（ユーザー自身のフィールドおよび紐づくPersonの氏名検索）
-        target_u = User.objects.create_user(username="unique_test_user", password="password", first_name="特異太郎")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        target_u = User.objects.create_user(username="unique_test_user", password="password", first_name="特異太郎", role=viewer_role)
         search_res = self.client.get(f"{manage_url}?q=unique_test_user")
         self.assertEqual(search_res.status_code, 200)
         self.assertIn(target_u, search_res.context["candidate_users"])
 
         # 紐づくPersonの漢字氏名による検索
-        person_linked_user = User.objects.create_user(username="iwata_test_user", password="password", first_name="", last_name="")
-        p = Person.objects.create()
+        person_linked_user = User.objects.create_user(username="iwata_test_user", password="password", first_name="", last_name="", role=viewer_role)
+        p = create_test_person()
         Contact.objects.create(person=p, last_name="岩田", first_name="太郎", full_name="岩田 太郎")
         p.primary_contact = Contact.objects.get(person=p)
         p.save()
@@ -1195,12 +1258,12 @@ class DealViewTests(TestCase):
         manage_url = reverse("deals:deal_persons_manage", kwargs={"pk": self.deal.pk})
 
         # 1. 2名のパーソンを作成
-        p1 = Person.objects.create()
+        p1 = create_test_person()
         Contact.objects.create(person=p1, last_name="田中", first_name="一郎")
         p1.primary_contact = Contact.objects.get(person=p1)
         p1.save()
 
-        p2 = Person.objects.create()
+        p2 = create_test_person()
         Contact.objects.create(person=p2, last_name="佐藤", first_name="二郎")
         p2.primary_contact = Contact.objects.get(person=p2)
         p2.save()
@@ -1259,8 +1322,9 @@ class DealViewTests(TestCase):
         self.client.login(username="deal_owner", password="password")
         manage_url = reverse("deals:deal_users_manage", kwargs={"pk": self.deal.pk})
 
-        u1 = User.objects.create_user(username="batch_u1", password="password")
-        u2 = User.objects.create_user(username="batch_u2", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        u1 = User.objects.create_user(username="batch_u1", password="password", role=viewer_role)
+        u2 = User.objects.create_user(username="batch_u2", password="password", role=viewer_role)
 
         # ワンクリック追加 (u1: role=support, can_edit=on, memo="")
         add_url = reverse("deals:deal_add_user", kwargs={"pk": self.deal.pk})
@@ -1325,6 +1389,7 @@ class DealViewTests(TestCase):
         url = reverse("deals:deal_create")
         post_data = {
             "name": "カンマ付き金額案件",
+            "deal_list": str(get_or_create_test_deal_list().pk),
             "company": str(self.company.id),
             "stage": Stage.INITIAL_MEETING,
             "probability": 50,
@@ -1359,12 +1424,16 @@ class DealViewTests(TestCase):
         from deals.forms import DealCreateForm, DealUpdateForm
 
         # DealCreateForm
-        create_form = DealCreateForm(data={
-            "name": "フォームテスト案件",
-            "company": str(self.company.id),
-            "stage": Stage.INITIAL_MEETING,
-            "amount": "99,999,999",
-        })
+        create_form = DealCreateForm(
+            data={
+                "name": "フォームテスト案件",
+                "deal_list": str(get_or_create_test_deal_list().pk),
+                "company": str(self.company.id),
+                "stage": Stage.INITIAL_MEETING,
+                "amount": "99,999,999",
+            },
+            user=_get_or_create_helper_admin(),
+        )
         self.assertTrue(create_form.is_valid(), create_form.errors)
         self.assertEqual(create_form.cleaned_data["amount"], Decimal("99999999"))
 
@@ -1395,7 +1464,7 @@ class DealViewTests(TestCase):
     def test_custom_user_display_name_property(self):
         """CustomUser.display_name プロパティの動作検証（Person紐付き、get_full_name、username）。"""
         # 1. Person紐付き時 -> Personの表示名（姓・名）
-        person = Person.objects.create()
+        person = create_test_person()
         Contact.objects.create(person=person, last_name="山田", first_name="花子")
         user_with_person = User.objects.create_user(
             username="user_p", password="x", person=person
@@ -1415,7 +1484,7 @@ class DealViewTests(TestCase):
     def test_deal_detail_layout_and_styles(self):
         """案件詳細画面のレイアウト・スタイル（max-width, 案件名通常色, カンマ表示, 管理情報見出し等）を検証。"""
         # owner に Person を紐づけて表示名を検証できるようにする
-        owner_person = Person.objects.create()
+        owner_person = create_test_person()
         Contact.objects.create(person=owner_person, last_name="鈴木", first_name="一郎")
         self.owner.person = owner_person
         self.owner.save(update_fields=["person"])
@@ -1523,7 +1592,7 @@ class DealViewTests(TestCase):
         self.assertIn("担当者は登録されていません。", html_empty)
 
         # 2. 関係者・担当者を登録して取得
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(person=person, last_name="佐藤", first_name="次郎", organization="テスト株式会社", department="営業推進部")
         person.primary_contact = contact
         person.save()
@@ -1562,14 +1631,15 @@ class DealViewTests(TestCase):
     def test_deal_user_manage_search_and_add_owner(self):
         """社内担当者管理画面で q=iwata や漢字氏名で検索し、案件オーナー自身も DealUser として追加できることを検証。"""
         # iwata ユーザー作成、Person（岩田 好史）を紐付けて案件オーナーに設定
-        person = Person.objects.create()
+        person = create_test_person()
         contact = Contact.objects.create(person=person, last_name="岩田", first_name="好史")
         person.primary_contact = contact
         person.save(update_fields=["primary_contact"])
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         user_iwata = User.objects.create_user(
-            username="iwata", email="iwata@example.com", password="password", person=person
+            username="iwata", email="iwata@example.com", password="password", person=person, role=viewer_role
         )
-        user_iwata.user_permissions.add(self.perm_change)
+        user_iwata.user_permissions.add(self.perm_view, self.perm_change)
         self.deal.owner = user_iwata
         self.deal.save(update_fields=["owner"])
 
@@ -1619,7 +1689,7 @@ class DealViewTests(TestCase):
         user_sub = User.objects.create_user(username="sub_user", password="password")
         du = DealUser.objects.create(deal=self.deal, user=user_sub, role=UserRole.SUPPORT, memo="初期メモ")
 
-        person = Person.objects.create()
+        person = create_test_person()
         Contact.objects.create(person=person, last_name="山田", first_name="太郎")
         dp = DealPerson.objects.create(deal=self.deal, person=person, role=PersonRole.CONTACT_WINDOW, memo="初期関係メモ")
 
@@ -1713,14 +1783,14 @@ class DealViewTests(TestCase):
         # 戻るボタンが1つだけ存在すること（フォールバック時）
         self.assertEqual(html_persons.count(">戻る</a>"), 1)
 
-        # 3. 案件詳細画面（コンテナ幅1040px・ラベル幅96px・テーブル列幅固定・ellipsis）
+        # 3. 案件詳細画面（コンテナ幅1040px・ラベル幅118px・テーブル列幅固定・ellipsis）
         detail_url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
         res_detail = self.client.get(detail_url)
         self.assertEqual(res_detail.status_code, 200)
         html_detail = res_detail.content.decode("utf-8")
         self.assertIn("deal-detail-container", html_detail)
         self.assertIn("max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;", html_detail)
-        self.assertIn("min-width:96px; width:96px;", html_detail)
+        self.assertIn("min-width:118px; width:118px;", html_detail)
         self.assertIn('table-layout: fixed; width: 100%;', html_detail)
         self.assertIn('width: 30%;', html_detail)
         self.assertIn('width: 25%;', html_detail)
@@ -1764,6 +1834,10 @@ class DealViewTests(TestCase):
         from activities.models import Activity, ActivityType
         from mailings.models import Campaign, EmailTemplate, MailingList
 
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
+        )
         self.client.login(username="deal_owner", password="password")
 
         # 関連データ作成（発生源キャンペーン、活動、社外関係者）
@@ -1771,21 +1845,21 @@ class DealViewTests(TestCase):
         template = EmailTemplate.objects.create(
             name="テンプレート", subject="件名", body="本文", created_by=self.owner
         )
-        campaign = Campaign.objects.create(
+        campaign = create_test_campaign(
             name="春のプロモ", template=template, mailing_list=ml, created_by=self.owner
         )
         self.deal.source_campaign = campaign
         self.deal.lead_source = Deal.LeadSource.CAMPAIGN
         self.deal.save(update_fields=["source_campaign", "lead_source"])
 
-        person2 = Person.objects.create()
+        person2 = create_test_person()
         company2 = Company.objects.create(organization="関係先株式会社")
         contact2 = Contact.objects.create(person=person2, company=company2, last_name="佐藤", first_name="健")
         person2.primary_contact = contact2
         person2.save(update_fields=["primary_contact"])
         DealPerson.objects.create(deal=self.deal, person=person2, role=PersonRole.DECISION_MAKER)
 
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.PHONE,
             occurred_at=timezone.now(),
@@ -1844,17 +1918,21 @@ class DealViewTests(TestCase):
         from activities.models import Activity, ActivityPerson, ActivityType
         from mailings.models import Campaign, EmailTemplate, MailingList
 
+        self.owner.user_permissions.add(
+            Permission.objects.get(codename="view_campaign", content_type__app_label="mailings"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
+        )
         self.client.login(username="deal_owner", password="password")
 
         ml = MailingList.objects.create(name="テストリスト2", created_by=self.owner)
         template = EmailTemplate.objects.create(
             name="テンプレート2", subject="件名2", body="本文2", created_by=self.owner
         )
-        campaign = Campaign.objects.create(
+        campaign = create_test_campaign(
             name="夏キャンペーン", template=template, mailing_list=ml, created_by=self.owner
         )
 
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.VISIT,
             occurred_at=timezone.now(),
@@ -1862,7 +1940,7 @@ class DealViewTests(TestCase):
             memo="訪問商談",
         )
 
-        activity_camp = Activity.objects.create(
+        activity_camp = create_test_activity(
             campaign=campaign,
             activity_type=ActivityType.EMAIL,
             occurred_at=timezone.now(),
@@ -1870,7 +1948,7 @@ class DealViewTests(TestCase):
             memo="メール送信",
         )
 
-        person3 = Person.objects.create()
+        person3 = create_test_person()
         comp3 = Company.objects.create(organization="関係社3")
         c3 = Contact.objects.create(person=person3, company=comp3, last_name="高橋", first_name="修")
         person3.primary_contact = c3
@@ -1917,14 +1995,19 @@ class DealCreateInitialParamTests(TestCase):
     """DealCreateView の ?company= および ?person= パラメータ連携テスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="test_deal_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="test_deal_user", password="password", role=viewer_role)
+        perm_view = Permission.objects.get(codename="view_deal")
         perm_add = Permission.objects.get(codename="add_deal")
         perm_change = Permission.objects.get(codename="change_deal")
-        self.user.user_permissions.add(perm_add, perm_change)
+        perm_view_person = Permission.objects.get(
+            codename="view_person", content_type__app_label="persons"
+        )
+        self.user.user_permissions.add(perm_view, perm_add, perm_change, perm_view_person)
         self.client.login(username="test_deal_user", password="password")
 
         self.company = Company.objects.create(organization="株式会社テスト商事")
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             company=self.company,
@@ -1962,6 +2045,7 @@ class DealCreateInitialParamTests(TestCase):
         url = f"{reverse('deals:deal_create')}?person={self.person.id}"
         post_data = {
             "name": "パーソン起点案件",
+            "deal_list": str(get_or_create_test_deal_list().pk),
             "company": str(self.company.id),
             "stage": Stage.INITIAL_MEETING,
             "probability": 50,
@@ -1983,14 +2067,15 @@ class DealWizardTests(TestCase):
     """案件新規作成ウィザード（基本情報 ➔ 関係者設定フロー）のテスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="wizard_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="wizard_user", password="password", role=viewer_role)
         perm_add = Permission.objects.get(codename="add_deal")
         perm_change = Permission.objects.get(codename="change_deal")
         perm_view = Permission.objects.get(codename="view_deal")
         perm_att = Permission.objects.get(codename="add_attachment")
         self.user.user_permissions.add(perm_add, perm_change, perm_view, perm_att)
         self.company = Company.objects.create(organization="ウィザード社")
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         Contact.objects.create(
             person=self.person,
             company=self.company,
@@ -2024,6 +2109,7 @@ class DealWizardTests(TestCase):
         # Step 1 POST -> Step 2 へリダイレクト
         post_data = {
             "name": "ウィザード3ステップ案件",
+            "deal_list": str(get_or_create_test_deal_list().pk),
             "company": str(self.company.id),
             "stage": Stage.INITIAL_MEETING,
             "probability": 50,
@@ -2082,13 +2168,14 @@ class DealWizardTests(TestCase):
 
     def test_deal_wizard_step3_add_and_delete_user(self):
         """Step 3（社内担当者設定）においてユーザーの追加・削除が正常に動作し、wizard=1 が維持されること。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="Step3担当者検証案件",
             company=self.company,
             owner=self.user,
             created_by=self.user,
         )
-        target_user = User.objects.create_user(username="team_member_1", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        target_user = User.objects.create_user(username="team_member_1", password="password", role=viewer_role)
 
         step3_url = reverse("deals:deal_users_manage", kwargs={"pk": deal.pk}) + "?wizard=1"
 
@@ -2121,7 +2208,7 @@ class DealWizardTests(TestCase):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from attachments.models import Attachment
 
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="作成直後添付検証案件",
             company=self.company,
             owner=self.user,
@@ -2166,7 +2253,8 @@ class DealPersonMergeTests(TestCase):
     """Personマージ時のDeal / DealPerson付け替え・重複解消および表示安全化テスト"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="merge_deal_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="merge_deal_user", password="password", role=viewer_role)
         perm_add = Permission.objects.get(codename="add_deal")
         perm_change = Permission.objects.get(codename="change_deal")
         perm_view = Permission.objects.get(codename="view_deal")
@@ -2176,7 +2264,7 @@ class DealPersonMergeTests(TestCase):
         self.company = Company.objects.create(organization="テスト商事")
 
         # マージ元（source）
-        self.source_person = Person.objects.create()
+        self.source_person = create_test_person()
         self.source_contact = Contact.objects.create(
             person=self.source_person,
             company=self.company,
@@ -2189,7 +2277,7 @@ class DealPersonMergeTests(TestCase):
         self.source_person.save(update_fields=["primary_contact"])
 
         # マージ先（target / surviving）
-        self.target_person = Person.objects.create()
+        self.target_person = create_test_person()
         self.target_contact = Contact.objects.create(
             person=self.target_person,
             company=self.company,
@@ -2204,7 +2292,7 @@ class DealPersonMergeTests(TestCase):
     def test_deal_person_merge_transfer_and_deduplication(self):
         """マージ時に主担当フラグを含む DealPerson がマージ先へ移行し、2行並存で詳細画面が正常表示されること。"""
         # deal1: source が主担当（is_primary=True）で、target の非主担当 DealPerson が既に存在
-        deal1 = Deal.objects.create(
+        deal1 = create_test_deal(
             name="マージ案件1",
             company=self.company,
             owner=self.user,
@@ -2224,7 +2312,7 @@ class DealPersonMergeTests(TestCase):
         )
 
         # deal2: source と target 両方の DealPerson が存在（重複ケース）
-        deal2 = Deal.objects.create(
+        deal2 = create_test_deal(
             name="マージ案件2",
             company=self.company,
             owner=self.user,
@@ -2242,7 +2330,7 @@ class DealPersonMergeTests(TestCase):
         )
 
         # deal3: source の DealPerson のみ（通常移行ケース）
-        deal3 = Deal.objects.create(
+        deal3 = create_test_deal(
             name="マージ案件3",
             company=self.company,
             owner=self.user,
@@ -2303,7 +2391,7 @@ class DealPersonMergeTests(TestCase):
 
     def test_deal_detail_completely_excludes_merged_person_records(self):
         """中間テーブルに merged Person が残存している場合でも、DealDetailView がクエリセットから除外し、「マージ済み」文字列が表示されないこと。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="不整合残存案件",
             company=self.company,
             owner=self.user,
@@ -2314,7 +2402,7 @@ class DealPersonMergeTests(TestCase):
             person=self.target_person,
             role=PersonRole.CONTACT_WINDOW,
         )
-        merged_person = Person.objects.create(status=Person.Status.MERGED, merged_into=self.target_person)
+        merged_person = create_test_person(status=Person.Status.MERGED, merged_into=self.target_person)
         DealPerson.objects.create(
             deal=deal,
             person=merged_person,
@@ -2330,12 +2418,16 @@ class DealPersonMergeTests(TestCase):
 
 class DealDetailAttachmentModalTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username="att_deal_user", password="password", first_name="添付", last_name="テスト")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(
+            username="att_deal_user", password="password", first_name="添付", last_name="テスト", role=viewer_role
+        )
+        perm_view_deal = Permission.objects.get(codename="view_deal")
         perm_change_deal = Permission.objects.get(codename="change_deal")
         perm_add_att = Permission.objects.get(codename="add_attachment")
-        self.user.user_permissions.add(perm_change_deal, perm_add_att)
+        self.user.user_permissions.add(perm_view_deal, perm_change_deal, perm_add_att)
         self.company = Company.objects.create(organization="添付テスト企業", created_by=self.user)
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="添付テスト案件",
             company=self.company,
             owner=self.user,
@@ -2384,13 +2476,15 @@ class DealKanbanViewTests(TestCase):
     """案件一覧画面のパイプライン（カンバン）表示およびステージ別集計の検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="kanban_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="kanban_user", password="password", role=viewer_role)
+        self.user.user_permissions.add(Permission.objects.get(codename="view_deal"))
         self.client.login(username="kanban_user", password="password")
         self.company = Company.objects.create(organization="テスト株式会社", created_by=self.user)
 
         # 各ステージの案件を作成
         # 1. 初回商談: 2件 (¥1,000,000 + ¥2,500,000 = ¥3,500,000)
-        self.d1 = Deal.objects.create(
+        self.d1 = create_test_deal(
             name="商談A",
             company=self.company,
             owner=self.user,
@@ -2400,7 +2494,7 @@ class DealKanbanViewTests(TestCase):
             probability=20,
             expected_close_date=timezone.localdate() + timedelta(days=10),
         )
-        self.d2 = Deal.objects.create(
+        self.d2 = create_test_deal(
             name="商談B",
             company=self.company,
             owner=self.user,
@@ -2411,7 +2505,7 @@ class DealKanbanViewTests(TestCase):
             expected_close_date=timezone.localdate() - timedelta(days=1),  # 期限超過
         )
         # 2. ヒアリング・課題整理: 1件 (¥1,500,000)
-        self.d_needs = Deal.objects.create(
+        self.d_needs = create_test_deal(
             name="ヒアリングX",
             company=self.company,
             owner=self.user,
@@ -2421,7 +2515,7 @@ class DealKanbanViewTests(TestCase):
             probability=40,
         )
         # 3. 提案・見積提示: 1件 (amount is None -> ¥0)
-        self.d3 = Deal.objects.create(
+        self.d3 = create_test_deal(
             name="見積C",
             company=self.company,
             owner=self.user,
@@ -2431,7 +2525,7 @@ class DealKanbanViewTests(TestCase):
             probability=50,
         )
         # 4. 社内稟議・検討中: 2件 (UNDER_REVIEW: ¥3,000,000 + INTERNAL_APPROVAL: ¥2,000,000 = ¥5,000,000)
-        self.d4 = Deal.objects.create(
+        self.d4 = create_test_deal(
             name="稟議D",
             company=self.company,
             owner=self.user,
@@ -2440,7 +2534,7 @@ class DealKanbanViewTests(TestCase):
             amount=Decimal("3000000"),
             probability=70,
         )
-        self.d5 = Deal.objects.create(
+        self.d5 = create_test_deal(
             name="検討E",
             company=self.company,
             owner=self.user,
@@ -2560,13 +2654,15 @@ class DealUpdateBackNavigatorTests(TestCase):
     """案件編集および操作ViewにおけるBackNavigator（back_stack）引き継ぎ検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="deal_edit_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="deal_edit_user", password="password", role=viewer_role)
+        perm_view_deal = Permission.objects.get(codename="view_deal")
         perm_change_deal = Permission.objects.get(codename="change_deal")
-        self.user.user_permissions.add(perm_change_deal)
+        self.user.user_permissions.add(perm_view_deal, perm_change_deal)
         self.client.login(username="deal_edit_user", password="password")
 
         self.company = Company.objects.create(organization="テスト企業", created_by=self.user)
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="編集対象案件",
             company=self.company,
             owner=self.user,
@@ -2622,7 +2718,8 @@ class DealUpdateBackNavigatorTests(TestCase):
 
     def test_deal_reassign_owner_preserves_back_stack_on_post(self):
         """DealReassignOwnerView への POST 完了時、リダイレクト先に back_stack が引き継がれること。"""
-        new_user = User.objects.create_user(username="new_owner_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        new_user = User.objects.create_user(username="new_owner_user", password="password", role=viewer_role)
         detail_url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
         res_detail = self.client.get(detail_url)
         encoded_stack = res_detail.context["back"]._encode_stack()
@@ -2641,13 +2738,15 @@ class DealFormStageValidationTests(TestCase):
     """DealCreateForm / DealUpdateForm のステージ選択肢適正化およびエラーハンドリングの検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="stage_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="stage_user", password="password", role=viewer_role)
+        perm_view_deal = Permission.objects.get(codename="view_deal")
         perm_change_deal = Permission.objects.get(codename="change_deal")
         perm_add_deal = Permission.objects.get(codename="add_deal")
-        self.user.user_permissions.add(perm_change_deal, perm_add_deal)
+        self.user.user_permissions.add(perm_view_deal, perm_change_deal, perm_add_deal)
         self.client.login(username="stage_user", password="password")
         self.company = Company.objects.create(organization="ステージテスト企業", created_by=self.user)
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="アクティブ案件",
             company=self.company,
             owner=self.user,
@@ -2682,7 +2781,7 @@ class DealFormStageValidationTests(TestCase):
     def test_deal_update_form_stage_choices_includes_won_for_closed_deal(self):
         """既に受注クローズ済みの案件では DealUpdateForm の stage 選択肢に won が残ること。"""
         from deals.forms import DealUpdateForm
-        closed_deal = Deal.objects.create(
+        closed_deal = create_test_deal(
             name="受注済み案件",
             company=self.company,
             owner=self.user,
@@ -2730,9 +2829,11 @@ class DealStageBadgeStyleTests(TestCase):
     """案件ステージごとのバッジスタイルおよび表示テスト。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = get_user_model().objects.create_user(
             username="badge_test_user",
             password="password",
+            role=viewer_role,
         )
         perm_view = Permission.objects.get(codename="view_deal")
         perm_view_all = Permission.objects.get(codename="view_all_deals")
@@ -2770,7 +2871,7 @@ class DealStageBadgeStyleTests(TestCase):
 
     def test_stage_badge_rendered_in_list_and_detail(self):
         """一覧画面および詳細画面でステージバッジが正しく描画されること。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="商談中案件",
             company=self.company,
             owner=self.user,
@@ -2794,7 +2895,32 @@ class DealStageBadgeStyleTests(TestCase):
         detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         res_detail = self.client.get(detail_url)
         self.assertEqual(res_detail.status_code, 200)
-        self.assertContains(res_detail, expected_badge_html)
+        expected_detail_badge_html = (
+            f'<span class="app-badge" style="{deal.stage_badge_style} '
+            'font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">交渉</span>'
+        )
+        self.assertContains(res_detail, expected_detail_badge_html)
+
+    def test_deal_list_displays_owner_display_name(self):
+        """案件一覧の社内担当列にユーザー名ではなく氏名（姓 名）が表示されること。"""
+        owner_user = get_user_model().objects.create_user(
+            username="list_owner_user",
+            password="password",
+            first_name="健一",
+            last_name="高橋",
+        )
+        create_test_deal(
+            name="担当表示確認案件",
+            company=self.company,
+            owner=owner_user,
+            created_by=self.user,
+        )
+        self.client.login(username="badge_test_user", password="password")
+        res = self.client.get(reverse("deals:deal_list"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        self.assertIn("高橋 健一", html)
+        self.assertNotIn("list_owner_user", html)
 
 
 class SalesRoleDealCreatePermissionTests(TestCase):
@@ -2820,6 +2946,7 @@ class SalesRoleDealCreatePermissionTests(TestCase):
         url = reverse("deals:deal_create")
         post_data = {
             "name": "営業担当起票案件",
+            "deal_list": str(get_or_create_test_deal_list().pk),
             "company": str(self.company.pk),
             "stage": Stage.INITIAL_MEETING,
             "probability": 20,
@@ -2839,7 +2966,8 @@ class DealWizardBackNavigationTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Permission
 
-        self.user = User.objects.create_user(username="wizard_deal_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="wizard_deal_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),
@@ -2857,6 +2985,7 @@ class DealWizardBackNavigationTests(TestCase):
 
         post_data = {
             "name": "ウィザードテスト案件",
+            "deal_list": str(get_or_create_test_deal_list().pk),
             "company": str(self.company.pk),
             "stage": Stage.INITIAL_MEETING,
             "probability": 20,
@@ -2885,7 +3014,7 @@ class DealWizardBackNavigationTests(TestCase):
 
     def test_step2_back_to_step1_and_proceed_again(self):
         """Step 2 から Step 1 編集画面へ引き返し、再度「次へ」を押して Step 2 に進んだ場合も戻り先が Step 1 を維持すること。"""
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="再進行テスト案件",
             company=self.company,
             stage=Stage.INITIAL_MEETING,
@@ -2939,15 +3068,20 @@ class DealDetailActivityTitleTests(TestCase):
 
     def setUp(self):
         from activities.models import Activity, ActivityType
-        self.user = User.objects.create_user(username="deal_act_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="deal_act_user", password="password", role=viewer_role)
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_deal"),
+            Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
+        )
         self.client.login(username="deal_act_user", password="password")
         self.company = Company.objects.create(organization="案件活動会社")
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="活動タイトルテスト案件",
             company=self.company,
             owner=self.user,
         )
-        self.activity = Activity.objects.create(
+        self.activity = create_test_activity(
             deal=self.deal,
             title="案件紐づけ活動タイトル",
             occurred_at=timezone.now(),
@@ -2970,7 +3104,7 @@ class SafeDealModelFormMixinTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="deal_mixin_user", password="password")
         self.company = Company.objects.create(organization="防護ネットテスト会社")
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="防護ネット検証案件",
             company=self.company,
             owner=self.user,
@@ -3010,14 +3144,14 @@ class DealPersonPhase1aConstraintsAndMigrationTests(TestCase):
 
     def setUp(self):
         self.owner = User.objects.create_user(username="p1a_deal_owner", password="password")
-        self.p1 = Person.objects.create()
-        self.p2 = Person.objects.create()
-        self.p_old1 = Person.objects.create()
-        self.p_old2 = Person.objects.create()
+        self.p1 = create_test_person()
+        self.p2 = create_test_person()
+        self.p_old1 = create_test_person()
+        self.p_old2 = create_test_person()
 
     def test_unique_deal_person_when_previous_person_is_null_and_allows_coexistence_when_set(self):
         """previous_person が空の行は重複不可、previous_person がある行は同じ人が並存できること。"""
-        deal = Deal.objects.create(name="制約テスト案件", owner=self.owner)
+        deal = create_test_deal(name="制約テスト案件", owner=self.owner)
 
         # previous_person=None の通常行
         DealPerson.objects.create(
@@ -3054,8 +3188,8 @@ class DealPersonPhase1aConstraintsAndMigrationTests(TestCase):
 
     def test_unique_deal_primary_person_at_most_one_per_deal(self):
         """is_primary=True は案件ごとに1件まで（is_primary=False は複数可、別案件ではそれぞれ1件可）。"""
-        deal1 = Deal.objects.create(name="主担当制約案件1", owner=self.owner)
-        deal2 = Deal.objects.create(name="主担当制約案件2", owner=self.owner)
+        deal1 = create_test_deal(name="主担当制約案件1", owner=self.owner)
+        deal2 = create_test_deal(name="主担当制約案件2", owner=self.owner)
 
         DealPerson.objects.create(
             deal=deal1,
@@ -3095,8 +3229,8 @@ class DealMigration0006RunPythonTests(TransactionTestCase):
 
     def setUp(self):
         self.owner = User.objects.create_user(username="p1a_mig_owner", password="password")
-        self.p1 = Person.objects.create()
-        self.p2 = Person.objects.create()
+        self.p1 = create_test_person()
+        self.p2 = create_test_person()
 
     def test_migrate_primary_person_to_deal_person_runpython(self):
         """0005→0006 マイグレーションで primary_person ありの案件から行が作られ・既存行へ付与され、null の案件は何も作られないこと。"""
@@ -3105,9 +3239,8 @@ class DealMigration0006RunPythonTests(TransactionTestCase):
 
         executor = MigrationExecutor(connection)
         all_leaves = executor.loader.graph.leaf_nodes()
-        other_leaves = [node for node in all_leaves if node[0] != "deals"]
-        migrate_from = other_leaves + [("deals", "0005_cleanup_merged_deal_persons")]
-        migrate_to = other_leaves + [("deals", "0006_remove_dealperson_unique_deal_person_and_more")]
+        migrate_from = [("deals", "0005_cleanup_merged_deal_persons")]
+        migrate_to = [("deals", "0006_remove_dealperson_unique_deal_person_and_more")]
 
         try:
             executor.migrate(migrate_from)
@@ -3158,18 +3291,50 @@ class DealMigration0006RunPythonTests(TransactionTestCase):
         finally:
             MigrationExecutor(connection).migrate(all_leaves)
 
+    def test_migrate_to_latest_when_primary_person_has_no_deal_person(self):
+        """主担当はいるが DealPerson の行がない案件がある DB でも、0005 から最新まで migrate できること。
+
+        PostgreSQL では、0006 の RunPython が追加した行の外部キー検査が保留のままだと、
+        後続の DDL が "pending trigger events" で失敗する。その再発を防ぐ。
+        """
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        executor = MigrationExecutor(connection)
+        all_leaves = executor.loader.graph.leaf_nodes()
+        migrate_from = [("deals", "0005_cleanup_merged_deal_persons")]
+
+        try:
+            executor.migrate(migrate_from)
+            old_apps = executor.loader.project_state(migrate_from).apps
+            deal = old_apps.get_model("deals", "Deal").objects.create(
+                name="移行対象案件",
+                primary_person_id=self.p1.id,
+                owner_id=self.owner.id,
+            )
+
+            MigrationExecutor(connection).migrate(all_leaves)
+
+            deal_person = DealPerson.objects.get(deal_id=deal.id)
+            self.assertEqual(deal_person.person_id, self.p1.id)
+            self.assertTrue(deal_person.is_primary)
+            self.assertEqual(deal_person.role, PersonRole.CONTACT_WINDOW)
+        finally:
+            MigrationExecutor(connection).migrate(all_leaves)
+
 
 class DealPhase2ServicesAndFormsTests(TestCase):
     """フェーズ2：サービス層・group_persons_for_display・重複チェック・active 限定の検証。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="p2_deal_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="p2_deal_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),
             Permission.objects.get(codename="view_deal"),
         )
-        self.p_active1 = Person.objects.create()
+        self.p_active1 = create_test_person()
         Contact.objects.create(
             person=self.p_active1,
             last_name="佐藤",
@@ -3179,9 +3344,9 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         self.p_active1.primary_contact = Contact.objects.get(person=self.p_active1)
         self.p_active1.save(update_fields=["primary_contact"])
 
-        self.p_active2 = Person.objects.create()
-        self.p_old = Person.objects.create()
-        self.p_archived = Person.objects.create(status=Person.Status.ARCHIVED)
+        self.p_active2 = create_test_person()
+        self.p_old = create_test_person()
+        self.p_archived = create_test_person(status=Person.Status.ARCHIVED)
         Contact.objects.create(
             person=self.p_archived,
             last_name="退会検索テスト",
@@ -3190,7 +3355,7 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         )
         self.p_archived.primary_contact = Contact.objects.get(person=self.p_archived)
         self.p_archived.save(update_fields=["primary_contact"])
-        self.p_merged = Person.objects.create(
+        self.p_merged = create_test_person(
             status=Person.Status.MERGED,
             merged_into=self.p_active1,
         )
@@ -3199,7 +3364,11 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         """create_deal_with_primary_person が案件・is_primary=True（初期役割=窓口）を作成し、非activeを拒否すること。"""
         from deals.services import create_deal_with_primary_person
 
-        deal = Deal(name="サービス起票案件", owner=self.user)
+        deal = Deal(
+            name="サービス起票案件",
+            owner=self.user,
+            deal_list=get_or_create_test_deal_list(),
+        )
         created = create_deal_with_primary_person(deal, self.p_active1, self.user)
         self.assertEqual(created.primary_partner, self.p_active1)
         self.assertEqual(created.created_by, self.user)
@@ -3209,7 +3378,11 @@ class DealPhase2ServicesAndFormsTests(TestCase):
 
         with self.assertRaises(ValidationError):
             create_deal_with_primary_person(
-                Deal(name="無効パーソン案件", owner=self.user),
+                Deal(
+                    name="無効パーソン案件",
+                    owner=self.user,
+                    deal_list=get_or_create_test_deal_list(),
+                ),
                 self.p_archived,
                 self.user,
             )
@@ -3218,7 +3391,7 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         """主担当の行を含む人は 1 行も消さずに拒否し、主担当が含まれない 2 行は両方消えること。"""
         from deals.services import delete_deal_person
 
-        deal = Deal.objects.create(name="削除テスト案件", owner=self.user)
+        deal = create_test_deal(name="削除テスト案件", owner=self.user)
         # 同じ人 p_active1 に通常行（非主担当）とマージ由来行（主担当）が並んでいる状態
         dp_non_primary = DealPerson.objects.create(
             deal=deal,
@@ -3268,7 +3441,7 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         from actionlogs.models import ActionLog
         from deals.services import get_deal_person_row, reassign_deal_primary_person
 
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="付け替え同期案件",
             owner=self.user,
         )
@@ -3317,7 +3490,7 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         """group_persons_for_display が同一人物の複数行を 1 人に束ねること。"""
         from deals.services import group_persons_for_display
 
-        deal = Deal.objects.create(name="表示まとめ案件", owner=self.user)
+        deal = create_test_deal(name="表示まとめ案件", owner=self.user)
         DealPerson.objects.create(
             deal=deal,
             person=self.p_active1,
@@ -3369,7 +3542,7 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         from deals.forms import DealPersonForm
         from deals.services import add_deal_person
 
-        deal = Deal.objects.create(name="重複・非active検証案件", owner=self.user)
+        deal = create_test_deal(name="重複・非active検証案件", owner=self.user)
         DealPerson.objects.create(
             deal=deal,
             person=self.p_active1,
@@ -3424,15 +3597,17 @@ class DealPhase4aIsPrimaryViewTests(TestCase):
     """フェーズ4a：DealPerson.is_primary に基づく一覧・詳細・主担当付け替え・検索・重複防止の検証。"""
 
     def setUp(self):
-        self.owner = User.objects.create_user(username="p4a_owner", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.owner = User.objects.create_user(username="p4a_owner", password="password", role=viewer_role)
         self.owner.user_permissions.add(
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),
             Permission.objects.get(codename="view_deal"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.company = Company.objects.create(organization="フェーズ4a商事")
 
-        self.p_primary = Person.objects.create(status=Person.Status.ACTIVE)
+        self.p_primary = create_test_person(status=Person.Status.ACTIVE)
         c_primary = Contact.objects.create(
             person=self.p_primary,
             company=self.company,
@@ -3443,7 +3618,7 @@ class DealPhase4aIsPrimaryViewTests(TestCase):
         self.p_primary.primary_contact = c_primary
         self.p_primary.save(update_fields=["primary_contact"])
 
-        self.p_sub = Person.objects.create(status=Person.Status.ACTIVE)
+        self.p_sub = create_test_person(status=Person.Status.ACTIVE)
         c_sub = Contact.objects.create(
             person=self.p_sub,
             company=self.company,
@@ -3454,9 +3629,9 @@ class DealPhase4aIsPrimaryViewTests(TestCase):
         self.p_sub.primary_contact = c_sub
         self.p_sub.save(update_fields=["primary_contact"])
 
-        self.p_old = Person.objects.create(status=Person.Status.MERGED, merged_into=self.p_primary)
+        self.p_old = create_test_person(status=Person.Status.MERGED, merged_into=self.p_primary)
 
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="フェーズ4a対象案件",
             company=self.company,
             owner=self.owner,
@@ -3530,18 +3705,20 @@ class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
     """フェーズ4b：1人まとめ表示・「外す」一括削除・admin 保護の検証。"""
 
     def setUp(self):
-        self.owner = User.objects.create_user(username="p4b_owner", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.owner = User.objects.create_user(username="p4b_owner", password="password", role=viewer_role)
         self.owner.user_permissions.add(
             Permission.objects.get(codename="add_deal"),
             Permission.objects.get(codename="change_deal"),
             Permission.objects.get(codename="view_deal"),
+            Permission.objects.get(codename="view_person", content_type__app_label="persons"),
         )
         self.superuser = User.objects.create_superuser(
             username="p4b_admin", email="p4b@example.com", password="password"
         )
         self.company = Company.objects.create(organization="フェーズ4b商事")
 
-        self.p_primary = Person.objects.create(status=Person.Status.ACTIVE)
+        self.p_primary = create_test_person(status=Person.Status.ACTIVE)
         c_primary = Contact.objects.create(
             person=self.p_primary,
             company=self.company,
@@ -3552,7 +3729,7 @@ class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
         self.p_primary.primary_contact = c_primary
         self.p_primary.save(update_fields=["primary_contact"])
 
-        self.p_sub = Person.objects.create(status=Person.Status.ACTIVE)
+        self.p_sub = create_test_person(status=Person.Status.ACTIVE)
         c_sub = Contact.objects.create(
             person=self.p_sub,
             company=self.company,
@@ -3563,11 +3740,11 @@ class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
         self.p_sub.primary_contact = c_sub
         self.p_sub.save(update_fields=["primary_contact"])
 
-        self.p_merged = Person.objects.create(
+        self.p_merged = create_test_person(
             status=Person.Status.MERGED, merged_into=self.p_primary
         )
 
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="フェーズ4b案件",
             company=self.company,
             owner=self.owner,
@@ -3607,7 +3784,7 @@ class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
     def test_deal_views_group_same_person_rows_and_show_grouped_count(self):
         from activities.models import Activity, ActivityPerson, ActivityType
 
-        activity = Activity.objects.create(
+        activity = create_test_activity(
             deal=self.deal,
             activity_type=ActivityType.VISIT,
             occurred_at=timezone.now(),

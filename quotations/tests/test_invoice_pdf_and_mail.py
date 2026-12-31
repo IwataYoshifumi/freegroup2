@@ -7,7 +7,7 @@ import tempfile
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.core import mail
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase, override_settings
@@ -22,6 +22,7 @@ from companies.models import Company
 from contacts.models import Contact
 from deals.models import Deal, Stage
 from persons.models import Person
+from permissions.test_helpers import get_or_create_test_quotation_list
 from quotations.models import (
     BankAccount,
     BankAccountType,
@@ -56,6 +57,7 @@ from quotations.services import (
     unfinalize_invoice,
 )
 from quotations.tests.test_quotation_pdf import extract_pdf_text_per_page
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -79,8 +81,13 @@ class _InvoiceStep6bMixin:
             username="inv6b_admin",
             password="pass1234",
             is_staff=True,
+            role=viewer_role,
         )
         self.admin_user.groups.add(Group.objects.get(name="document_admin"))
+        self.admin_user.user_permissions.add(
+            Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
+            Permission.objects.get(codename="change_deal", content_type__app_label="deals"),
+        )
 
         self.sales_user = User.objects.create_user(
             username="inv6b_sales",
@@ -119,7 +126,7 @@ class _InvoiceStep6bMixin:
             organization="テスト請求先株式会社",
             address="大阪府大阪市北区1-2-3",
         )
-        self.person = Person.objects.create(status=Person.Status.ACTIVE)
+        self.person = create_test_person(status=Person.Status.ACTIVE)
         self.contact = Contact.objects.create(
             person=self.person,
             company=self.company,
@@ -131,7 +138,7 @@ class _InvoiceStep6bMixin:
         self.person.primary_contact = self.contact
         self.person.save(update_fields=["primary_contact"])
 
-        self.deal = Deal.objects.create(
+        self.deal = create_test_deal(
             name="請求テスト案件",
             company=self.company,
             owner=self.admin_user,
@@ -180,6 +187,11 @@ class _InvoiceStep6bMixin:
             company=self.company,
             person=self.person,
             deal=deal,
+            quotation_list=(
+                None
+                if deal is not None
+                else get_or_create_test_quotation_list(created_by=self.admin_user)
+            ),
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 10),
             due_on=date(2027, 1, 31),
@@ -462,7 +474,16 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
         )
 
     def test_send_invoice_email_transitions_to_issued_records_activity_and_resends(self):
-        inv = self._create_sample_invoice(with_reduced=False, deal=self.deal)
+        restricted_deal = create_test_deal(
+            name="限定請求テスト案件",
+            company=self.company,
+            owner=self.admin_user,
+            stage=Stage.WON,
+            deal_list=create_restricted_deal_list(
+                self.admin_user, extra_viewers=(self.sales_user,)
+            ),
+        )
+        inv = self._create_sample_invoice(with_reduced=False, deal=restricted_deal)
         inv = finalize_invoice(inv.pk, self.admin_user)
 
         defaults = build_invoice_email_defaults(inv)
@@ -472,7 +493,7 @@ class InvoiceIssuedAndMailTests(_InvoiceStep6bMixin, TestCase):
 
         self.client.force_login(self.sales_user)
         send_url = reverse("quotations:invoice_send", kwargs={"pk": inv.pk})
-        # 帳票作成者は finalize_invoice 権限がない（sales のデフォルト権限で拒否）
+        # 限定案件リストでは閲覧者のみの sales_user は送付不可（403）
         self.assertEqual(self.client.get(send_url).status_code, 403)
 
         self.client.force_login(self.admin_user)
@@ -779,6 +800,7 @@ class DealDetailInvoiceSectionTests(_InvoiceStep6bMixin, TestCase):
             company=self.company,
             person=self.person,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.admin_user),
             issued_on=date(2026, 12, 15),
             transaction_on=date(2026, 12, 15),
             due_on=date(2027, 1, 31),

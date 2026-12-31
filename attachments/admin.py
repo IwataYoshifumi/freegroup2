@@ -1,10 +1,12 @@
 from django.contrib import admin
 
+from permissions.admin import AccessScopedAdminMixin
+
 from .models import Attachment
 
 
 @admin.register(Attachment)
-class AttachmentAdmin(admin.ModelAdmin):
+class AttachmentAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_display = (
         "original_filename",
         "deal",
@@ -27,6 +29,3 @@ class AttachmentAdmin(admin.ModelAdmin):
     )
     raw_id_fields = ("quotation_item",)
     readonly_fields = ("auto_generated_kind",)
-
-    def has_delete_permission(self, request, obj=None):
-        return False

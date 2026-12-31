@@ -38,6 +38,11 @@ from quotations.services import (
     create_quotation,
     finalize_quotation,
 )
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_restricted_quotation_list,
+    create_test_deal,
+)
 
 User = get_user_model()
 
@@ -70,17 +75,19 @@ class QuotationGroupsAndPermissionsTests(TestCase):
         cls.superuser = User.objects.create_superuser(username="su_perm", password="pw")
 
         cls.company = Company.objects.create(organization="株式会社権限テスト")
-        cls.deal_a = Deal.objects.create(
+        cls.deal_a = create_test_deal(
             name="Aの案件",
             company=cls.company,
             owner=cls.sales_a,
             stage=Stage.INITIAL_MEETING,
+            deal_list=create_restricted_deal_list(cls.sales_a),
         )
         # viewer_u には deal_a を閲覧のみ許可
         DealUser.objects.create(deal=cls.deal_a, user=cls.viewer_u, can_edit=False)
 
         cls.tax_10 = TaxCategory.objects.get(is_default=True)
 
+        cls.quotation_list = create_restricted_quotation_list(cls.sales_a)
         cls.q_deal_a = Quotation.objects.create(
             deal=cls.deal_a,
             number="Q-2026-8001",
@@ -88,15 +95,18 @@ class QuotationGroupsAndPermissionsTests(TestCase):
             company=cls.company,
             title="A案件の見積",
             issued_on=date(2026, 12, 13),
+            owner=cls.sales_a,
             created_by=cls.sales_a,
         )
         cls.q_no_deal_a = Quotation.objects.create(
             deal=None,
+            quotation_list=cls.quotation_list,
             number="Q-2026-8002",
             branch_no=1,
             company=cls.company,
             title="A案件なし見積",
             issued_on=date(2026, 12, 13),
+            owner=cls.sales_a,
             created_by=cls.sales_a,
         )
         cls.inv_deal_a = Invoice.objects.create(
@@ -107,16 +117,19 @@ class QuotationGroupsAndPermissionsTests(TestCase):
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
+            owner=cls.sales_a,
             created_by=cls.sales_a,
         )
         cls.inv_no_deal_a = Invoice.objects.create(
             deal=None,
+            quotation_list=cls.quotation_list,
             number="INV-2026-8002",
             company=cls.company,
             title="A案件なし請求",
             issued_on=date(2026, 12, 13),
             transaction_on=date(2026, 12, 13),
             due_on=date(2027, 1, 31),
+            owner=cls.sales_a,
             created_by=cls.sales_a,
         )
 
@@ -168,22 +181,25 @@ class QuotationGroupsAndPermissionsTests(TestCase):
         self.assertEqual(set(visible_quotations_for(self.viewer_u)), {self.q_deal_a})
         self.assertEqual(set(visible_invoices_for(self.viewer_u)), {self.inv_deal_a})
 
-    def test_document_admin_without_deal_permission_and_superuser(self):
-        """案件を見られない帳票管理者でも全見積・全請求・原価を見られ編集できるが、案件詳細の見積粗利は見えない（§13.3）。"""
+    def test_document_admin_without_acl_cannot_bypass_and_superuser_can(self):
+        """4-2：帳票管理者（document_admin）の全件バイパスは廃止され、特権バイパスはスーパーユーザーのみ。"""
         self.assertTrue(is_document_admin(self.doc_admin))
         self.assertTrue(is_document_admin(self.superuser))
 
-        self.assertTrue(can_view_quotation(self.doc_admin, self.q_deal_a))
-        self.assertTrue(can_edit_quotation(self.doc_admin, self.q_deal_a))
-        self.assertTrue(can_finalize_quotation(self.doc_admin, self.q_deal_a))
-        self.assertTrue(can_view_quotation(self.doc_admin, self.q_no_deal_a))
-        self.assertTrue(can_edit_quotation(self.doc_admin, self.q_no_deal_a))
-        self.assertTrue(can_view_invoice(self.doc_admin, self.inv_deal_a))
-        self.assertTrue(can_edit_invoice(self.doc_admin, self.inv_no_deal_a))
-        self.assertTrue(can_view_cost(self.doc_admin, self.q_deal_a))
-
-        # 案件を見られないので案件詳細の見積粗利は False（§13.3）
+        self.assertFalse(can_view_quotation(self.doc_admin, self.q_deal_a))
+        self.assertFalse(can_edit_quotation(self.doc_admin, self.q_deal_a))
+        self.assertFalse(can_finalize_quotation(self.doc_admin, self.q_deal_a))
+        self.assertFalse(can_view_quotation(self.doc_admin, self.q_no_deal_a))
+        self.assertFalse(can_edit_quotation(self.doc_admin, self.q_no_deal_a))
+        self.assertFalse(can_view_invoice(self.doc_admin, self.inv_deal_a))
+        self.assertFalse(can_edit_invoice(self.doc_admin, self.inv_no_deal_a))
+        self.assertFalse(can_view_cost(self.doc_admin, self.q_deal_a))
         self.assertFalse(can_view_deal_cost(self.doc_admin, self.deal_a))
+
+        self.assertTrue(can_view_quotation(self.superuser, self.q_deal_a))
+        self.assertTrue(can_edit_quotation(self.superuser, self.q_deal_a))
+        self.assertTrue(can_view_quotation(self.superuser, self.q_no_deal_a))
+        self.assertTrue(can_edit_invoice(self.superuser, self.inv_no_deal_a))
         self.assertTrue(can_view_deal_cost(self.superuser, self.deal_a))
 
     def test_permission_functions_ignore_status_and_services_enforce_permissions(self):

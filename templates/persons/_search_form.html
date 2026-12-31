@@ -111,6 +111,15 @@ v1.4.2 既存 7 項目（name/organization/department/title/email/tel/address）
       </div>
     {% endif %}
 
+    {% if show_include_hidden %}
+      <div class="app-form__group" style="display:flex; align-items:flex-end;">
+        <label style="display:inline-flex; align-items:center; gap:6px; min-height:38px; font-weight:600; cursor:pointer;">
+          <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+          <span>非表示のリストも含める</span>
+        </label>
+      </div>
+    {% endif %}
+
     {% if show_sort_control %}
       {% include "persons/_sort_control.html" %}
     {% endif %}

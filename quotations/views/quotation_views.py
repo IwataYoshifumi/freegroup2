@@ -26,6 +26,7 @@ from back_navigator.back_navigator import BackNavigator
 from companies.models import Company
 from deals.models import Deal, Stage
 from deals.permissions import can_edit_deal, can_view_deal, visible_deals_for
+from permissions.list_pref_services import get_list_pref_map, hidden_list_ids
 from persons.models import Person
 from quotations.currencies import format_currency_amount
 from quotations.forms import (
@@ -48,12 +49,13 @@ from quotations.models import (
     QuotationStatus,
 )
 from quotations.permissions import (
+    can_change_quotation_access_right,
+    can_create_invoice_from_quotation,
     can_edit_quotation,
     can_finalize_quotation,
     can_view_cost,
     can_view_quotation,
     editable_document_ids_for,
-    is_document_admin,
     visible_quotations_for,
 )
 from quotations.services import (
@@ -66,6 +68,7 @@ from quotations.services import (
     cancel_quotation,
     cancel_quotation_order,
     set_quotation_archived,
+    compute_document_access_diff,
     copy_quotation,
     create_quotation,
     finalize_quotation,
@@ -88,6 +91,7 @@ from quotations.services import (
 from quotations.services.calculation import get_document_list_total
 from quotations.services.quotation_items import get_overhead_meta_display
 from quotations.services.quotation_mail import resolve_quotation_public_base_url
+from quotations.views.access_right_views import paginate_document_access_diff
 
 logger = logging.getLogger(__name__)
 QUOTATION_WIZARD_SESSION_KEY = "quotation_create_wizard"
@@ -113,6 +117,7 @@ def _new_wizard_state() -> dict:
         "deal_id": "",
         "locked_from_deal": False,
         "content_saved": False,
+        "quotation_list": "",
         "title": "",
         "issued_on": "",
         "valid_until": "",
@@ -143,7 +148,8 @@ def _resolve_wizard_entities(state: dict, user):
     person_id = (state.get("person_id") or "").strip()
     if person_id:
         person = (
-            Person.objects.filter(pk=person_id, status=Person.Status.ACTIVE)
+            Person.objects.visible_for(user)
+            .filter(pk=person_id, status=Person.Status.ACTIVE)
             .select_related("primary_contact__company")
             .first()
         )
@@ -152,7 +158,7 @@ def _resolve_wizard_entities(state: dict, user):
     deal_id = (state.get("deal_id") or "").strip()
     if deal_id:
         deal = (
-            get_selectable_deals_queryset(user)
+            get_selectable_deals_queryset(user, require_edit=True)
             .filter(pk=deal_id)
             .select_related("company")
             .first()
@@ -170,6 +176,7 @@ class _QuotationObjectMixin(LoginRequiredMixin):
             Quotation.objects.select_related(
                 "deal",
                 "deal__owner",
+                "quotation_list",
                 "revised_from",
                 "company",
                 "person__primary_contact",
@@ -265,14 +272,14 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
     paginate_by = 30
 
     def test_func(self):
-        return self.request.user.has_perm("quotations.view_quotation") or is_document_admin(
-            self.request.user
-        )
+        return self.request.user.has_perm("quotations.view_quotation")
 
     def get_queryset(self):
         qs = visible_quotations_for(self.request.user).select_related(
             "deal",
+            "deal__deal_list",
             "deal__owner",
+            "quotation_list",
             "company",
             "person__primary_contact",
             "created_by",
@@ -321,6 +328,20 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
             d_to = parse_date(date_to_raw)
             if d_to is not None:
                 qs = qs.filter(issued_on__lte=d_to)
+
+        if self.request.GET.get("include_hidden") != "1":
+            hidden_ql_ids = hidden_list_ids(self.request.user, "quotation_list")
+            hidden_dl_ids = hidden_list_ids(self.request.user, "deal_list")
+            hidden_q = Q()
+            if hidden_ql_ids:
+                hidden_q |= Q(quotation_list_id__in=hidden_ql_ids)
+            if hidden_dl_ids:
+                hidden_q |= Q(
+                    quotation_list__isnull=True,
+                    deal__deal_list_id__in=hidden_dl_ids,
+                )
+            if hidden_q:
+                qs = qs.exclude(hidden_q)
 
         sort_key = _resolve_quotation_sort_key(
             self.request.GET.get("sort"),
@@ -392,6 +413,9 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
                 and q.status == QuotationStatus.DRAFT
                 and q.pk in editable_ids
             )
+            q.can_create_invoice_row = can_create_invoice_from_quotation(
+                self.request.user, q
+            )
         context["quotations"] = page_quotations
 
         back = BackNavigator(self.request)
@@ -405,18 +429,17 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
                 "deal_filter",
                 "date_from",
                 "date_to",
+                "include_hidden",
                 "sort",
                 "page",
             ],
         )
         context["back"] = back
         context["active_menu"] = "quotations:quotation_list"
-        context["can_create"] = self.request.user.has_perm(
-            "quotations.add_quotation"
-        ) or is_document_admin(self.request.user)
+        context["can_create"] = self.request.user.has_perm("quotations.add_quotation")
         context["can_create_invoice"] = self.request.user.has_perm(
             "quotations.add_invoice"
-        ) or is_document_admin(self.request.user)
+        )
         context["status_choices"] = list(QuotationStatus.choices)
         filter_submitted = self.request.GET.get("filter_submitted") == "1"
         raw_statuses = self.request.GET.getlist("status")
@@ -430,6 +453,13 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         context["checked_statuses"] = checked_statuses
         context["selected_status_count"] = len(checked_statuses)
         context["include_archived"] = self.request.GET.get("include_archived") == "1"
+        context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
+        context["ql_pref_map"] = get_list_pref_map(
+            self.request.user, "quotation_list"
+        )
+        context["dl_pref_map"] = get_list_pref_map(
+            self.request.user, "deal_list"
+        )
         context["current_q"] = self.request.GET.get("q", "")
         context["current_deal_filter"] = self.request.GET.get("deal_filter", "")
         context["current_date_from"] = self.request.GET.get("date_from", "")
@@ -443,6 +473,8 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
             filter_hidden_params.append(("status", s))
         if context["include_archived"]:
             filter_hidden_params.append(("include_archived", "1"))
+        if context["include_hidden"]:
+            filter_hidden_params.append(("include_hidden", "1"))
         if context["current_deal_filter"]:
             filter_hidden_params.append(("deal_filter", context["current_deal_filter"]))
         if context["current_date_from"]:
@@ -466,9 +498,7 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
 
 class _WizardPermissionMixin(LoginRequiredMixin, UserPassesTestMixin):
     def test_func(self):
-        return self.request.user.has_perm("quotations.add_quotation") or is_document_admin(
-            self.request.user
-        )
+        return self.request.user.has_perm("quotations.add_quotation")
 
 
 class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
@@ -476,8 +506,10 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
 
     template_name = "quotations/quotations/quotation_wizard_step1.html"
 
-    def _build_picker_urls(self, company=None):
+    def _build_picker_urls(self, company=None, back: BackNavigator | None = None):
         return_url = reverse("quotations:quotation_create") + "?keep=1"
+        if back is not None:
+            return_url = back.append_url(return_url)
         search_company_url = (
             reverse("quotations:search_companies")
             + "?"
@@ -501,7 +533,7 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
             state = _new_wizard_state()
             if deal_param:
                 deal = (
-                    get_selectable_deals_queryset(request.user)
+                    get_selectable_deals_queryset(request.user, require_edit=True)
                     .filter(pk=deal_param)
                     .select_related("company")
                     .prefetch_related(Deal.primary_partner_prefetch())
@@ -541,7 +573,8 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
 
         if person_param:
             person_obj = (
-                Person.objects.filter(pk=person_param, status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(pk=person_param, status=Person.Status.ACTIVE)
                 .select_related("primary_contact__company")
                 .first()
             )
@@ -565,10 +598,11 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
                         state["company_id"] = new_company_id
 
         request.session[QUOTATION_WIZARD_SESSION_KEY] = state
-        company, person, deal = _resolve_wizard_entities(state, request.user)
-        search_company_url, search_person_url = self._build_picker_urls(company=company)
-
         back = BackNavigator(request)
+        company, person, deal = _resolve_wizard_entities(state, request.user)
+        search_company_url, search_person_url = self._build_picker_urls(
+            company=company, back=back
+        )
         return render(
             request,
             self.template_name,
@@ -588,24 +622,30 @@ class QuotationCreateWizardStep1View(_WizardPermissionMixin, View):
 
     def post(self, request):
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
+        back = BackNavigator(request)
         action = request.POST.get("wizard_action", "next")
 
         if action == "clear_company":
             state["company_id"] = ""
             _reset_wizard_deal_selection(state)
             request.session[QUOTATION_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:quotation_create") + "?keep=1")
+            return redirect(
+                back.append_url(reverse("quotations:quotation_create") + "?keep=1")
+            )
 
         if action == "clear_person":
             state["person_id"] = ""
             _reset_wizard_deal_selection(state)
             request.session[QUOTATION_WIZARD_SESSION_KEY] = state
-            return redirect(reverse("quotations:quotation_create") + "?keep=1")
+            return redirect(
+                back.append_url(reverse("quotations:quotation_create") + "?keep=1")
+            )
 
-        back = BackNavigator(request)
         company, person, deal = _resolve_wizard_entities(state, request.user)
         if company is None and person is None:
-            search_company_url, search_person_url = self._build_picker_urls(company=company)
+            search_company_url, search_person_url = self._build_picker_urls(
+                company=company, back=back
+            )
             return render(
                 request,
                 self.template_name,
@@ -637,7 +677,7 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
     template_name = "quotations/quotations/quotation_wizard_step2.html"
 
     def _get_related_deals(self, user, company, person):
-        base_qs = get_selectable_deals_queryset(user)
+        base_qs = get_selectable_deals_queryset(user, require_edit=True)
         rel_q = Q()
         if company is not None:
             rel_q |= Q(company=company)
@@ -654,18 +694,18 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
     def get(self, request):
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
         company, person, deal = _resolve_wizard_entities(state, request.user)
+        back = BackNavigator(request)
         if company is None and person is None:
             messages.warning(request, "先にステップ 1 で宛先（会社または担当者）を選択してください。")
-            return redirect(reverse("quotations:quotation_create"))
+            return redirect(back.append_url(reverse("quotations:quotation_create")))
         if state.get("locked_from_deal") and deal is not None:
-            back = BackNavigator(request)
             step3_url = reverse("quotations:quotation_create_step3")
             return redirect(back.append_url(step3_url) if back.back_exist else step3_url)
 
         picked_deal_id = (request.GET.get("deal_id") or "").strip()
         if picked_deal_id:
             picked = (
-                get_selectable_deals_queryset(request.user)
+                get_selectable_deals_queryset(request.user, require_edit=True)
                 .filter(pk=picked_deal_id)
                 .first()
             )
@@ -682,13 +722,17 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
             else None
         )
 
+        step2_return_url = back.append_url(
+            reverse("quotations:quotation_create_step2") + "?keep=1"
+        )
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
             + urlencode(
                 {
-                    "next": reverse("quotations:quotation_create_step2") + "?keep=1",
+                    "next": step2_return_url,
                     "param": "deal_id",
+                    "require_edit": "1",
                 }
             )
         )
@@ -704,16 +748,17 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
                 "related_deals": related_deals,
                 "search_deal_url": search_deal_url,
                 "locked_from_deal": bool(state.get("locked_from_deal")),
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:quotation_list",
             },
         )
 
     def post(self, request):
+        back = BackNavigator(request)
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
         company, person, _ = _resolve_wizard_entities(state, request.user)
         if company is None and person is None:
-            return redirect(reverse("quotations:quotation_create"))
+            return redirect(back.append_url(reverse("quotations:quotation_create")))
 
         if "deal_choice" in request.POST:
             choice = (request.POST.get("deal_choice") or "").strip()
@@ -723,7 +768,9 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
                 state["locked_from_deal"] = False
             else:
                 picked = (
-                    get_selectable_deals_queryset(request.user).filter(pk=choice).first()
+                    get_selectable_deals_queryset(request.user, require_edit=True)
+                    .filter(pk=choice)
+                    .first()
                 )
                 if picked is not None:
                     state["deal_id"] = str(picked.pk)
@@ -732,8 +779,10 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
         request.session[QUOTATION_WIZARD_SESSION_KEY] = state
 
         if request.POST.get("wizard_action") == "back":
-            return redirect(reverse("quotations:quotation_create") + "?keep=1")
-        return redirect(reverse("quotations:quotation_create_step3"))
+            return redirect(
+                back.append_url(reverse("quotations:quotation_create") + "?keep=1")
+            )
+        return redirect(back.append_url(reverse("quotations:quotation_create_step3")))
 
 
 class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
@@ -745,6 +794,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
         if not state.get("content_saved"):
             return {}
         return {
+            "quotation_list": state.get("quotation_list") or None,
             "title": state.get("title", ""),
             "issued_on": parse_date(state.get("issued_on", "")) or state.get("issued_on", ""),
             "valid_until": parse_date(state.get("valid_until", "")) or None,
@@ -758,6 +808,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
     def _save_post_to_state(self, state: dict, post_data) -> dict:
         state["content_saved"] = True
         for key in (
+            "quotation_list",
             "title",
             "issued_on",
             "valid_until",
@@ -789,14 +840,76 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
             )
         return ""
 
+    def _state_to_post_data(self, state: dict) -> dict:
+        return {
+            key: state.get(key, "")
+            for key in (
+                "quotation_list",
+                "title",
+                "issued_on",
+                "valid_until",
+                "delivery_term",
+                "payment_terms",
+                "currency",
+                "note",
+                "memo",
+            )
+        }
+
     def get(self, request):
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
         company, person, deal = _resolve_wizard_entities(state, request.user)
+        back = BackNavigator(request)
         if company is None and person is None:
             messages.warning(request, "先にステップ 1 で宛先（会社または担当者）を選択してください。")
-            return redirect(reverse("quotations:quotation_create"))
+            return redirect(back.append_url(reverse("quotations:quotation_create")))
 
-        form = QuotationWizardContentForm(initial=self._build_initial_from_state(state))
+        if (
+            request.GET.get("confirm") == "1"
+            and state.get("content_saved")
+            and deal is not None
+        ):
+            confirm_form = QuotationWizardContentForm(
+                self._state_to_post_data(state),
+                user=request.user,
+                deal=deal,
+            )
+            if confirm_form.is_valid():
+                selected_ql = confirm_form.cleaned_data.get("quotation_list")
+                if selected_ql is not None:
+                    diff = compute_document_access_diff(
+                        deal=deal,
+                        current_quotation_list=None,
+                        target_quotation_list=selected_ql,
+                        created_by_id=request.user.pk,
+                    )
+                    step3_url = reverse("quotations:quotation_create_step3")
+                    cancel_url = (
+                        back.append_url(step3_url) if back.back_exist else step3_url
+                    )
+                    return render(
+                        request,
+                        "quotations/access_right_confirm.html",
+                        {
+                            "mode": "create",
+                            "doc_label": "見積書",
+                            "doc_title": confirm_form.cleaned_data["title"],
+                            "deal": deal,
+                            "form_action_url": step3_url,
+                            "submit_label": "この内容で見積書を作成する",
+                            "cancel_url": cancel_url,
+                            "cancel_label": "戻る（入力へ）",
+                            "back": back,
+                            "active_menu": "quotations:quotation_list",
+                            **paginate_document_access_diff(request, diff),
+                        },
+                    )
+
+        form = QuotationWizardContentForm(
+            initial=self._build_initial_from_state(state),
+            user=request.user,
+            deal=deal,
+        )
         skip_deal_step = bool(state.get("locked_from_deal") and deal is not None)
         return render(
             request,
@@ -816,24 +929,79 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
     def post(self, request):
         state = dict(request.session.get(QUOTATION_WIZARD_SESSION_KEY) or _new_wizard_state())
         company, person, deal = _resolve_wizard_entities(state, request.user)
+        back = BackNavigator(request)
         if company is None and person is None:
-            return redirect(reverse("quotations:quotation_create"))
+            return redirect(back.append_url(reverse("quotations:quotation_create")))
+
+        skip_deal_step = bool(state.get("locked_from_deal") and deal is not None)
+        wizard_action = request.POST.get("wizard_action")
+
+        if wizard_action == "confirm_create":
+            form = QuotationWizardContentForm(
+                self._state_to_post_data(state), user=request.user, deal=deal
+            )
+            if form.is_valid():
+                cd = form.cleaned_data
+                try:
+                    quotation = create_quotation(
+                        request.user,
+                        title=cd["title"],
+                        company=company,
+                        person=person,
+                        deal=deal,
+                        quotation_list=cd.get("quotation_list"),
+                        issued_on=cd["issued_on"],
+                        valid_until=cd["valid_until"],
+                        delivery_term=cd["delivery_term"],
+                        payment_terms=cd["payment_terms"],
+                        currency=cd["currency"],
+                        note=cd["note"],
+                        memo=cd["memo"],
+                    )
+                    request.session.pop(QUOTATION_WIZARD_SESSION_KEY, None)
+                    messages.success(
+                        request, f"見積書「{quotation.display_number}」を作成しました。"
+                    )
+                    return _redirect_to_quotation_detail(request, quotation.pk)
+                except ValidationError as exc:
+                    _apply_validation_error_to_form(form, exc)
+                except PermissionDenied as exc:
+                    form.add_error(None, str(exc) or "この操作を行う権限がありません。")
+            return render(
+                request,
+                self.template_name,
+                {
+                    "form": form,
+                    "company": company,
+                    "person": person,
+                    "deal": deal,
+                    "skip_deal_step": skip_deal_step,
+                    "company_mismatch_warning": self._get_company_mismatch_warning(
+                        company, deal
+                    ),
+                    "back": back,
+                    "active_menu": "quotations:quotation_list",
+                },
+            )
 
         state = self._save_post_to_state(state, request.POST)
         request.session[QUOTATION_WIZARD_SESSION_KEY] = state
-        back = BackNavigator(request)
-        skip_deal_step = bool(state.get("locked_from_deal") and deal is not None)
 
-        if request.POST.get("wizard_action") == "back":
+        if wizard_action == "back":
             if skip_deal_step:
                 back_target = reverse("quotations:quotation_create") + "?keep=1"
             else:
                 back_target = reverse("quotations:quotation_create_step2")
             return redirect(back.append_url(back_target) if back.back_exist else back_target)
 
-        form = QuotationWizardContentForm(request.POST)
+        form = QuotationWizardContentForm(request.POST, user=request.user, deal=deal)
         if form.is_valid():
             cd = form.cleaned_data
+            if deal is not None and cd.get("quotation_list") is not None:
+                confirm_url = reverse("quotations:quotation_create_step3") + "?confirm=1"
+                return redirect(
+                    back.append_url(confirm_url) if back.back_exist else confirm_url
+                )
             try:
                 quotation = create_quotation(
                     request.user,
@@ -841,6 +1009,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
                     company=company,
                     person=person,
                     deal=deal,
+                    quotation_list=cd.get("quotation_list"),
                     issued_on=cd["issued_on"],
                     valid_until=cd["valid_until"],
                     delivery_term=cd["delivery_term"],
@@ -889,7 +1058,7 @@ class QuotationDetailView(_QuotationObjectMixin, View):
 
         can_edit = can_edit_quotation(user, quotation)
         can_finalize = can_finalize_quotation(user, quotation)
-        can_copy = user.has_perm("quotations.add_quotation") or is_document_admin(user)
+        can_copy = user.has_perm("quotations.add_quotation")
         can_view_cost_flag = can_view_cost(user, quotation)
         can_view_deal_flag = bool(quotation.deal_id and can_view_deal(user, quotation.deal))
         can_view_source = bool(
@@ -1133,8 +1302,8 @@ class QuotationDetailView(_QuotationObjectMixin, View):
             and st in (QuotationStatus.FINALIZED, QuotationStatus.SUBMITTED)
             and not has_won_sibling,
             "cancel_order": can_edit and st == QuotationStatus.WON,
-            "create_invoice": st == QuotationStatus.WON
-            and (user.has_perm("quotations.add_invoice") or is_document_admin(user)),
+            "create_invoice": can_create_invoice_from_quotation(user, quotation),
+            "change_access_right": can_change_quotation_access_right(user, quotation),
         }
         finalize_blocker = (
             get_quotation_finalize_blocker(quotation)
@@ -1244,7 +1413,9 @@ class QuotationUpdateView(_QuotationObjectMixin, View):
             if person_param:
                 draft["person"] = person_param
             request.session[draft_key] = draft
-            form = QuotationHeaderForm(quotation=quotation, initial=draft)
+            form = QuotationHeaderForm(
+                quotation=quotation, initial=draft, user=request.user
+            )
         elif company_param or person_param:
             request.session.pop(draft_key, None)
             initial = {
@@ -1258,10 +1429,12 @@ class QuotationUpdateView(_QuotationObjectMixin, View):
                 "note": quotation.note,
                 "memo": quotation.memo,
             }
-            form = QuotationHeaderForm(quotation=quotation, initial=initial)
+            form = QuotationHeaderForm(
+                quotation=quotation, initial=initial, user=request.user
+            )
         else:
             request.session.pop(draft_key, None)
-            form = QuotationHeaderForm(quotation=quotation)
+            form = QuotationHeaderForm(quotation=quotation, user=request.user)
 
         return self._render_edit(request, quotation, form)
 
@@ -1307,7 +1480,7 @@ class QuotationUpdateView(_QuotationObjectMixin, View):
                 )
             return redirect(edit_keep_url)
 
-        form = QuotationHeaderForm(request.POST, quotation=quotation)
+        form = QuotationHeaderForm(request.POST, quotation=quotation, user=request.user)
         if form.is_valid():
             cd = form.cleaned_data
             try:
@@ -1652,24 +1825,29 @@ class QuotationCopyView(_QuotationObjectMixin, View):
     template_name = "quotations/quotations/quotation_copy.html"
 
     def _has_copy_perm(self, user, quotation) -> bool:
-        return can_view_quotation(user, quotation) and (
-            user.has_perm("quotations.add_quotation") or is_document_admin(user)
+        return can_view_quotation(user, quotation) and user.has_perm(
+            "quotations.add_quotation"
         )
 
     def _render_copy(self, request, quotation: Quotation, form: QuotationCopyForm):
+        back = BackNavigator(request)
         deal_id = form["target_deal"].value()
         selected_deal = (
             Deal.objects.select_related("company").filter(pk=deal_id).first()
             if deal_id
             else None
         )
+        base_copy_url = reverse("quotations:quotation_copy", kwargs={"pk": quotation.pk})
+        next_copy_url = back.append_url(base_copy_url)
+        clear_deal_url = back.append_url(base_copy_url + "?clear=1")
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
             + urlencode(
                 {
-                    "next": reverse("quotations:quotation_copy", kwargs={"pk": quotation.pk}),
+                    "next": next_copy_url,
                     "param": "deal_id",
+                    "require_edit": "1",
                 }
             )
         )
@@ -1680,8 +1858,9 @@ class QuotationCopyView(_QuotationObjectMixin, View):
                 "quotation": quotation,
                 "form": form,
                 "selected_deal": selected_deal,
+                "clear_deal_url": clear_deal_url,
                 "search_deal_url": search_deal_url,
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:quotation_list",
             },
         )
@@ -1715,6 +1894,7 @@ class QuotationCopyView(_QuotationObjectMixin, View):
                     quotation,
                     request.user,
                     target_deal=form.cleaned_data["target_deal"],
+                    quotation_list=form.cleaned_data.get("quotation_list"),
                 )
                 messages.success(
                     request, f"同じ内容で見積書「{copied.display_number}」を作成しました。"
@@ -1737,20 +1917,23 @@ class QuotationReassignDealView(_QuotationObjectMixin, View):
     def _render_reassign(
         self, request, quotation: Quotation, form: QuotationReassignDealForm
     ):
+        back = BackNavigator(request)
         deal_id = form["new_deal"].value()
         selected_deal = (
             Deal.objects.select_related("company").filter(pk=deal_id).first()
             if deal_id
             else None
         )
+        base_reassign_url = reverse(
+            "quotations:quotation_reassign_deal", kwargs={"pk": quotation.pk}
+        )
+        clear_deal_url = back.append_url(base_reassign_url)
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
             + urlencode(
                 {
-                    "next": reverse(
-                        "quotations:quotation_reassign_deal", kwargs={"pk": quotation.pk}
-                    ),
+                    "next": clear_deal_url,
                     "param": "deal_id",
                     "require_edit": "1",
                     "exclude": str(quotation.deal_id or ""),
@@ -1764,8 +1947,9 @@ class QuotationReassignDealView(_QuotationObjectMixin, View):
                 "quotation": quotation,
                 "form": form,
                 "selected_deal": selected_deal,
+                "clear_deal_url": clear_deal_url,
                 "search_deal_url": search_deal_url,
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:quotation_list",
             },
         )
@@ -1795,7 +1979,10 @@ class QuotationReassignDealView(_QuotationObjectMixin, View):
             new_deal = form.cleaned_data["new_deal"]
             try:
                 updated = reassign_quotation_deal(
-                    quotation, request.user, new_deal=new_deal
+                    quotation,
+                    request.user,
+                    new_deal=new_deal,
+                    quotation_list=form.cleaned_data.get("quotation_list"),
                 )
                 if new_deal is None:
                     messages.success(
@@ -1823,20 +2010,24 @@ class QuotationLinkDealView(_QuotationObjectMixin, View):
     template_name = "quotations/quotations/quotation_link_deal.html"
 
     def _render_link(self, request, quotation: Quotation, form: QuotationLinkDealForm):
+        back = BackNavigator(request)
         deal_id = form["deal"].value()
         selected_deal = (
             Deal.objects.select_related("company").filter(pk=deal_id).first()
             if deal_id
             else None
         )
+        link_next_url = reverse(
+            "quotations:quotation_link_deal", kwargs={"pk": quotation.pk}
+        )
+        if back.back_exist:
+            link_next_url = back.append_url(link_next_url)
         search_deal_url = (
             reverse("quotations:search_deals")
             + "?"
             + urlencode(
                 {
-                    "next": reverse(
-                        "quotations:quotation_link_deal", kwargs={"pk": quotation.pk}
-                    ),
+                    "next": link_next_url,
                     "param": "deal_id",
                     "require_edit": "1",
                 }
@@ -1853,7 +2044,7 @@ class QuotationLinkDealView(_QuotationObjectMixin, View):
                     selected_deal and selected_deal.stage in (Stage.WON, Stage.LOST)
                 ),
                 "search_deal_url": search_deal_url,
-                "back": BackNavigator(request),
+                "back": back,
                 "active_menu": "quotations:quotation_list",
             },
         )
@@ -1886,7 +2077,10 @@ class QuotationLinkDealView(_QuotationObjectMixin, View):
             cd = form.cleaned_data
             try:
                 result = link_quotation_to_deal(
-                    quotation, request.user, deal=cd["deal"]
+                    quotation,
+                    request.user,
+                    deal=cd["deal"],
+                    keep_quotation_list=(cd["access_mode"] == "keep_list"),
                 )
                 messages.success(
                     request,

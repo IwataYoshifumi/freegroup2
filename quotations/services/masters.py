@@ -223,11 +223,7 @@ def build_item_category_tree_rows(*, active_only: bool = False) -> list[dict]:
 def delete_item_category(category_or_id, user) -> str:
     """未使用（品目 0 件かつ子 0 件）の品目カテゴリーを排他取得して物理削除し、操作ログに記録する。"""
     from quotations.models import Item, ItemCategory
-    from quotations.permissions import is_document_admin
-
-    if not user or not user.is_authenticated or not (
-        user.has_perm("quotations.manage_item") or is_document_admin(user)
-    ):
+    if not user or not user.is_authenticated or not user.has_perm("quotations.manage_item"):
         raise PermissionDenied("品目カテゴリーを削除する権限がありません。")
 
     cat_id = getattr(category_or_id, "pk", category_or_id)
@@ -335,11 +331,8 @@ def reorder_item_categories(
 ) -> list:
     """同じ親カテゴリー配下（または階層変更を伴う移動先）の並び順を一括更新し操作ログに記録する。"""
     from quotations.models import ItemCategory
-    from quotations.permissions import is_document_admin
 
-    if not user or not user.is_authenticated or not (
-        user.has_perm("quotations.manage_item") or is_document_admin(user)
-    ):
+    if not user or not user.is_authenticated or not user.has_perm("quotations.manage_item"):
         raise PermissionDenied("品目カテゴリーを並べ替える権限がありません。")
 
     norm_parent_id = parent_id or None
@@ -427,11 +420,8 @@ def reorder_item_categories(
 def move_item_category(category_or_id, user, *, direction: str):
     """同じ親の中でカテゴリーを 1 つ上または下へ移動する。"""
     from quotations.models import ItemCategory
-    from quotations.permissions import is_document_admin
 
-    if not user or not user.is_authenticated or not (
-        user.has_perm("quotations.manage_item") or is_document_admin(user)
-    ):
+    if not user or not user.is_authenticated or not user.has_perm("quotations.manage_item"):
         raise PermissionDenied("品目カテゴリーを並べ替える権限がありません。")
 
     cat_id = category_or_id.id if isinstance(category_or_id, ItemCategory) else category_or_id
@@ -560,11 +550,7 @@ def toggle_bank_account_active(account_or_id, user) -> BankAccount:
 
 def reorder_bank_accounts(user, *, ordered_ids: list) -> list[BankAccount]:
     """自社口座の並び順を一括更新し操作ログに記録する。"""
-    from quotations.permissions import is_document_admin
-
-    if not user or not user.is_authenticated or not (
-        user.has_perm("quotations.manage_company_profile") or is_document_admin(user)
-    ):
+    if not user or not user.is_authenticated or not user.has_perm("quotations.manage_company_profile"):
         raise PermissionDenied("自社口座を並べ替える権限がありません。")
 
     with transaction.atomic():

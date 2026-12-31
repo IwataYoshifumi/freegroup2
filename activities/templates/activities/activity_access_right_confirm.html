@@ -1,0 +1,152 @@
+{% extends "activities/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}アクセス権変更の確認 — {{ activity.title|default:"活動報告" }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div class="app-wizard-page">
+  <div class="app-page-header">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 700; margin: 0;">アクセス権変更の確認</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        <a href="{{ cancel_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if error_message %}
+    <div class="app-alert app-alert--danger" role="alert">{{ error_message }}</div>
+  {% endif %}
+
+  <section class="app-card">
+    <h2 style="font-size: 16px; margin: 0 0 8px;">変更内容の確認</h2>
+    <div class="app-hform__row">
+      <span class="app-hform__label">対象活動</span>
+      <div class="app-hform__control" style="font-weight: 600;">{{ activity.title|default:"（タイトルなし）" }}</div>
+    </div>
+    {% if related_label %}
+      <div class="app-hform__row">
+        <span class="app-hform__label">関連{{ related_label }}</span>
+        <div class="app-hform__control">
+          {% if activity.deal_id %}{{ activity.deal.name }}{% else %}{{ activity.campaign.name }}{% endif %}
+        </div>
+      </div>
+    {% endif %}
+    <div class="app-hform__row">
+      <span class="app-hform__label">変更前</span>
+      <div class="app-hform__control">{{ diff.before_label }}</div>
+    </div>
+    <div class="app-hform__row">
+      <span class="app-hform__label">変更後</span>
+      <div class="app-hform__control" style="font-weight: 600;">{{ diff.after_label }}</div>
+    </div>
+  </section>
+
+  <div class="app-alert app-alert--info" role="status">
+    ※当事者特例（実施者・作成者・同席者はリストの権限を失っても活動内容と添付を閲覧できます）により見え続ける人は、一覧から除いています。スーパーユーザーは一覧に含めません。
+  </div>
+
+  <section class="app-card">
+    <h2 style="font-size: 16px; margin: 0 0 8px;">
+      この活動を見られなくなる人（{{ lost_count }}名）
+    </h2>
+    {% if lost_count > 0 %}
+      <div class="app-table-wrapper">
+        <table class="app-table" style="width: 100%;">
+          <thead>
+            <tr>
+              <th>氏名</th>
+              <th>ログイン名</th>
+              <th>部署</th>
+              <th>元の権限レベル</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in lost_page %}
+              <tr>
+                <td>{{ row.display_name }}</td>
+                <td>{{ row.username }}</td>
+                <td>{{ row.department_name }}</td>
+                <td>{{ row.role_label }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if lost_page.has_other_pages %}
+        <div class="app-pagination" style="display:flex; justify-content:center; gap:8px; margin-top:10px;">
+          {% if lost_page.has_previous %}
+            <a href="{% querystring page_lost=lost_page.previous_page_number %}" class="app-btn app-btn--secondary app-btn--sm">前へ</a>
+          {% endif %}
+          <span style="align-self:center; font-size:14px;">{{ lost_page.number }} / {{ lost_page.paginator.num_pages }}</span>
+          {% if lost_page.has_next %}
+            <a href="{% querystring page_lost=lost_page.next_page_number %}" class="app-btn app-btn--secondary app-btn--sm">次へ</a>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% else %}
+      <p style="margin: 0; color: var(--app-muted, #64748b);">見られなくなる人はいません（0名）。</p>
+    {% endif %}
+  </section>
+
+  <section class="app-card">
+    <h2 style="font-size: 16px; margin: 0 0 8px;">
+      この活動を新たに見られるようになる人（{{ gained_count }}名）
+    </h2>
+    {% if gained_count > 0 %}
+      <div class="app-table-wrapper">
+        <table class="app-table" style="width: 100%;">
+          <thead>
+            <tr>
+              <th>氏名</th>
+              <th>ログイン名</th>
+              <th>部署</th>
+              <th>新しい権限レベル</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in gained_page %}
+              <tr>
+                <td>{{ row.display_name }}</td>
+                <td>{{ row.username }}</td>
+                <td>{{ row.department_name }}</td>
+                <td>{{ row.role_label }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if gained_page.has_other_pages %}
+        <div class="app-pagination" style="display:flex; justify-content:center; gap:8px; margin-top:10px;">
+          {% if gained_page.has_previous %}
+            <a href="{% querystring page_gained=gained_page.previous_page_number %}" class="app-btn app-btn--secondary app-btn--sm">前へ</a>
+          {% endif %}
+          <span style="align-self:center; font-size:14px;">{{ gained_page.number }} / {{ gained_page.paginator.num_pages }}</span>
+          {% if gained_page.has_next %}
+            <a href="{% querystring page_gained=gained_page.next_page_number %}" class="app-btn app-btn--secondary app-btn--sm">次へ</a>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% else %}
+      <p style="margin: 0; color: var(--app-muted, #64748b);">新たに見られるようになる人はいません（0名）。</p>
+    {% endif %}
+  </section>
+
+  <form method="post" action="{{ form_action_url }}">
+    {% csrf_token %}{% hidden_back_field back %}
+    <input type="hidden" name="step" value="execute">
+    <input type="hidden" name="target" value="{{ target_raw }}">
+    <div class="app-detail-page__footer app-detail-page__footer--end">
+      <div class="app-detail-page__actions-right">
+        <a href="{{ cancel_url }}" class="app-btn app-btn--secondary">戻る</a>
+        <button type="submit" class="app-btn app-btn--primary">アクセス権を変更する</button>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

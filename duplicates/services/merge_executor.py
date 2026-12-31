@@ -566,6 +566,14 @@ def _check_merge_permission(user, surviving_person, merged_person):
             "両方が User に紐付いている Person 同士はマージできません"
         )
 
+    if not getattr(user, "has_perm", lambda _perm: False)("persons.merge_person"):
+        raise PermissionDenied("パーソンマージ権限がありません")
+
+    from permissions.services import AccessListService
+
+    if not AccessListService.can_merge_person_acl(user, surviving_person, merged_person):
+        raise PermissionDenied("両方のパーソンリストに対する編集者以上の権限がありません")
+
     from accounts.services import can_merge_person
 
     if not can_merge_person(user, surviving_person):
@@ -575,17 +583,30 @@ def _check_merge_permission(user, surviving_person, merged_person):
 
 
 def _can_undo_merge(user, merge_log):
-    """[性質] 準関数（DB 読み取り）／マージ復元権限の判定（仕様書 §13.3、Permission ベース）。
+    """[性質] 準関数（DB 読み取り）／マージ復元権限の判定（ACL §10.1 / 仕様書 §13.3）。
 
-    superuser / 実行者本人 / persons.undo_merge Permission 持ちのいずれかで True。
+    superuser の場合は常に True。
+    それ以外は（実行者本人 or persons.undo_merge Permission 持ち）かつ
+    surviving / merged 両方の PersonList で編集者以上（can_merge_person_acl）が必要。
     """
-    if user.is_superuser:
+    if (
+        user is None
+        or not getattr(user, "is_authenticated", False)
+        or not getattr(user, "is_active", False)
+    ):
+        return False
+    if getattr(user, "is_superuser", False):
         return True
-    if merge_log.executed_by_id == user.id:
-        return True
-    if user.has_perm("persons.undo_merge"):
-        return True
-    return False
+    if not (
+        merge_log.executed_by_id == user.id or user.has_perm("persons.undo_merge")
+    ):
+        return False
+
+    from permissions.services import AccessListService
+
+    return AccessListService.can_merge_person_acl(
+        user, merge_log.surviving_person, merge_log.merged_person
+    )
 
 
 def _check_different_person_permission(user, person_a, person_b):
@@ -595,6 +616,14 @@ def _check_different_person_permission(user, person_a, person_b):
     別人マークは「紐付けない」操作なので、両方 User 紐付きの ValidationError は不要
     （§13.5 のガードで両方紐付きペアは DC に上がらない前提）。
     """
+    if not getattr(user, "has_perm", lambda _perm: False)("persons.merge_person"):
+        raise PermissionDenied("パーソンマージ権限がありません")
+
+    from permissions.services import AccessListService
+
+    if not AccessListService.can_merge_person_acl(user, person_a, person_b):
+        raise PermissionDenied("両方のパーソンリストに対する編集者以上の権限がありません")
+
     from accounts.services import can_merge_person
 
     if not can_merge_person(user, person_a):

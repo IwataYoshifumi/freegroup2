@@ -28,11 +28,14 @@ class SidebarActiveMenuTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.role_sales = Role.objects.get(code="sales")
+        cls.role_viewer, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
 
     def setUp(self):
         self.client = Client()
         self.op = _grant(
-            User.objects.create_user("side_op", password="x"),
+            User.objects.create_user("side_op", password="x", role=self.role_viewer),
             "retire_user", "manage_role", "assign_role_to_user",
         )
         self.client.force_login(self.op)
@@ -128,7 +131,13 @@ class SidebarPermissionGateTests(TestCase):
         self.client = Client()
 
     def test_retire_user_only_sees_user_item_not_role_group(self):
-        op = _grant(User.objects.create_user("ru_only", password="x"), "retire_user")
+        role_viewer, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        op = _grant(
+            User.objects.create_user("ru_only", password="x", role=role_viewer),
+            "retire_user",
+        )
         self.client.force_login(op)
         resp = self.client.get(reverse("accounts:user_list"))
         self.assertEqual(resp.status_code, 200)
@@ -137,7 +146,13 @@ class SidebarPermissionGateTests(TestCase):
         self.assertNotContains(resp, reverse("accounts:group_list"))
 
     def test_manage_role_only_sees_role_group_not_user(self):
-        op = _grant(User.objects.create_user("mr_only", password="x"), "manage_role")
+        role_viewer, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
+        op = _grant(
+            User.objects.create_user("mr_only", password="x", role=role_viewer),
+            "manage_role",
+        )
         self.client.force_login(op)
         # manage_role だけでは user_list に入れない（retire_user 必須）→ role_list で確認
         resp = self.client.get(reverse("accounts:role_list"))

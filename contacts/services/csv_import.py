@@ -193,12 +193,19 @@ def build_contact_dict(row: dict) -> dict:
     return contact_dict
 
 
-def create_person_and_contact_from_row(contact_dict: dict, user) -> Contact:
-    """CSVインポート1行から Person・Contact を新規作成する（仕様書 §4.6）。
+def create_person_and_contact_from_row(contact_dict: dict, user, *, person_list) -> Contact:
+    """CSVインポート1行から Person・Contact を新規作成する（仕様書 §4.6 / ACL §8.3.6）。
 
     既存の contacts/views.py _create_person_and_contact() の核の流れを踏襲する。
     """
-    person = Person.objects.create(status=Person.Status.ACTIVE)
+    if person_list is None:
+        raise ValidationError("登録先パーソンリストが指定されていません。")
+    if getattr(person_list, "is_disabled", False):
+        raise ValidationError("無効なパーソンリストには登録できません。")
+    person = Person.objects.create(
+        status=Person.Status.ACTIVE,
+        person_list=person_list,
+    )
     contact = Contact.objects.create(
         person=person,
         status=Contact.Status.PRIMARY,
@@ -303,8 +310,13 @@ def parse_csv_for_preview(csv_text: str) -> dict:
     }
 
 
-def execute_csv_import(csv_text: str, user) -> dict:
-    """CSVインポート確定処理を実行する（1行1トランザクション、仕様書 §4.6）。"""
+def execute_csv_import(csv_text: str, user, *, person_list=None) -> dict:
+    """CSVインポート確定処理を実行する（1行1トランザクション、仕様書 §4.6 / ACL §8.3.6）。"""
+    if person_list is None:
+        raise ValidationError("登録先パーソンリストを指定してください。")
+    if getattr(person_list, "is_disabled", False):
+        raise ValidationError("無効なパーソンリストには登録できません。")
+
     reader = csv.reader(io.StringIO(csv_text))
     try:
         raw_headers = next(reader)
@@ -345,7 +357,9 @@ def execute_csv_import(csv_text: str, user) -> dict:
         try:
             with transaction.atomic():
                 contact_dict = build_contact_dict(row_dict)
-                create_person_and_contact_from_row(contact_dict, user)
+                create_person_and_contact_from_row(
+                    contact_dict, user, person_list=person_list
+                )
             success_count += 1
         except IntegrityError as exc:
             skipped_count += 1

@@ -35,6 +35,7 @@ from quotations.services import (
     mark_quotation_submitted,
     revise_quotation,
 )
+from permissions.test_helpers import close_response, create_restricted_deal_list, create_test_deal
 
 User = get_user_model()
 
@@ -63,13 +64,17 @@ class QuotationItemsScreenTests(TestCase):
         cls.viewer_u.groups.add(*cls.viewer_role.default_groups.all())
 
         cls.doc_admin = User.objects.create_user(
-            username="qitem_doc_admin", password="pw"
+            username="qitem_doc_admin", password="pw", role=cls.viewer_role
         )
         cls.doc_admin.groups.add(Group.objects.get(name="document_admin"))
 
         cls.company = Company.objects.create(organization="明細画面テスト株式会社")
-        cls.deal_a = Deal.objects.create(
-            name="明細テスト案件A", company=cls.company, owner=cls.sales_a, stage=Stage.QUOTATION
+        cls.deal_a = create_test_deal(
+            name="明細テスト案件A",
+            company=cls.company,
+            owner=cls.sales_a,
+            stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_a),
         )
         DealUser.objects.create(deal=cls.deal_a, user=cls.viewer_u, can_edit=False)
 
@@ -135,9 +140,9 @@ class QuotationItemsScreenTests(TestCase):
         self.client.force_login(self.sales_b)
         self.assertEqual(self.client.get(items_url).status_code, 403)
 
-        # 3. 帳票管理者は閲覧・編集可
+        # 3. ACL 権限のない帳票管理者は 403（4-2 でバイパス廃止）
         self.client.force_login(self.doc_admin)
-        self.assertEqual(self.client.get(items_url).status_code, 200)
+        self.assertEqual(self.client.get(items_url).status_code, 403)
 
         # 4. 営業A（DEBUG=True）：ヘッダ情報・ヘッダ編集リンク・セル内直接編集・下部固定バー・原価スイッチ
         self.client.force_login(self.sales_a)
@@ -921,7 +926,7 @@ class QuotationItemsScreenTests(TestCase):
             reverse("attachments:attachment_download", kwargs={"pk": att1.pk})
         )
         self.assertEqual(dl_res.status_code, 200)
-        dl_res.close()
+        close_response(dl_res)
 
         self.assertEqual(
             self.client.post(
@@ -1355,12 +1360,12 @@ class QuotationItemsScreenTests(TestCase):
             res_pdf = self.client.get(dl_pdf_url, {"inline": "1"})
             self.assertEqual(res_pdf.status_code, 200)
             self.assertTrue(res_pdf["Content-Disposition"].startswith("inline;"))
-            res_pdf.close()
+            close_response(res_pdf)
 
             res_txt = self.client.get(dl_txt_url, {"inline": "1"})
             self.assertEqual(res_txt.status_code, 200)
             self.assertTrue(res_txt["Content-Disposition"].startswith("attachment;"))
-            res_txt.close()
+            close_response(res_txt)
 
             # 4. 権限のないユーザー（営業B）は添付画面ごと拒否され、ダウンロードも拒否される
             self.client.force_login(self.sales_b)

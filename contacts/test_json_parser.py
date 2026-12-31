@@ -15,6 +15,7 @@ from contacts.services.json_parser import (
     normalize_to_contact_dict,
 )
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 
 def E(value, conf="high"):
@@ -336,7 +337,7 @@ class ExtractSnsEntriesTests(SimpleTestCase):
 
 class CreateSnsRecordsTests(TestCase):
     def setUp(self):
-        self.person = Person.objects.create()
+        self.person = create_test_person()
         self.contact = Contact.objects.create(
             person=self.person,
             status=Contact.Status.PRIMARY,

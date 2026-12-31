@@ -120,26 +120,58 @@ def _build_internal_quotation_detail_url(
     return f"{raw_base.rstrip('/')}{path}"
 
 
-def _resolve_web_order_notify_email(
+def _resolve_web_order_notify_emails(
     quotation: Quotation, profile: CompanyProfile
-) -> str:
-    """Web 受注通知の宛先メールアドレスを解決する（§8.4 / §15.2 / §17）。
+) -> list[str]:
+    """Web 受注通知の宛先メールアドレス一覧を解決する。
 
-    対象担当者: 案件オーナー（案件なし・オーナー空なら見積書．作成者）。
-    対象担当者のメールアドレスが空（または対象担当者不在）のときは自社設定．メールアドレスへ送る。
+    対象候補（案件あり: 案件担当者・案件社内参加者・見積担当者／案件なし: 見積担当者）から、
+    有効・ロールあり（またはスーパーユーザー）・対象見積を編集可能・メールありの利用者を集め、
+    同一人物・同一メールアドレス（大小文字無視）を 1 通へ重複排除して返す。
+    該当者が 0 名のときは自社設定．メールアドレスへフォールバックし、それも空なら空リストを返す。
     """
-    target_user = None
-    if quotation.deal_id is not None and quotation.deal.owner_id is not None:
-        target_user = quotation.deal.owner
-    elif quotation.created_by_id is not None:
-        target_user = quotation.created_by
+    from permissions.migration_audit import is_roleless_active_user
 
-    if target_user is not None:
-        user_email = (target_user.email or "").strip()
-        if user_email:
-            return user_email
+    candidates = []
+    if quotation.deal_id is not None:
+        deal = quotation.deal
+        if deal.owner_id is not None:
+            candidates.append(deal.owner)
+        for du in deal.deal_users.select_related("user__role").order_by(
+            "created_at", "id"
+        ):
+            candidates.append(du.user)
+    if quotation.owner_id is not None:
+        candidates.append(quotation.owner)
 
-    return (profile.email or "").strip()
+    notify_emails: list[str] = []
+    seen_user_ids: set[int] = set()
+    seen_emails: set[str] = set()
+
+    for candidate in candidates:
+        if candidate is None or candidate.pk in seen_user_ids:
+            continue
+        seen_user_ids.add(candidate.pk)
+        if not getattr(candidate, "is_active", False):
+            continue
+        if is_roleless_active_user(candidate):
+            continue
+        clean_email = (getattr(candidate, "email", "") or "").strip()
+        if not clean_email:
+            continue
+        if not can_edit_quotation(candidate, quotation):
+            continue
+        norm_email = clean_email.casefold()
+        if norm_email in seen_emails:
+            continue
+        seen_emails.add(norm_email)
+        notify_emails.append(clean_email)
+
+    if notify_emails:
+        return notify_emails
+
+    fallback_email = (getattr(profile, "email", "") or "").strip()
+    return [fallback_email] if fallback_email else []
 
 
 def _resolve_order_activity_performer(
@@ -174,18 +206,25 @@ def _send_web_order_emails(
     orderer_comment: str,
     order_ip: str,
     deal_name: str,
-    notify_email: str,
+    notify_emails: list[str] | tuple[str, ...] | None = None,
+    notify_email: str = "",
     detail_url: str,
     email_signature: str,
 ) -> None:
     """DB 確定後（on_commit）に受付確認メール・受注通知メールを送信する（§8.4 / §15.2）。
 
     送信失敗しても例外を外へ出さずエラーログに残す（受注自体は取り消さない）。
+    社内向け通知は1人への送信が失敗しても、残りの宛先への送信を継続する。
     """
     clean_customer_email = (orderer_email or "").strip()
-    clean_notify_email = (notify_email or "").strip()
+    raw_notify_list = (
+        list(notify_emails)
+        if notify_emails is not None
+        else ([notify_email] if notify_email else [])
+    )
+    clean_notify_emails = [e.strip() for e in raw_notify_list if e and e.strip()]
 
-    if not clean_customer_email and not clean_notify_email:
+    if not clean_customer_email and not clean_notify_emails:
         logger.error(
             "Web受注メールの宛先がすべて空のため送信しませんでした: quotation_id=%s",
             quotation_id,
@@ -245,7 +284,7 @@ def _send_web_order_emails(
         )
 
     # 2. 社内向け：受注通知メール（見積詳細の社内画面 URL を含める）
-    if clean_notify_email:
+    if clean_notify_emails:
         internal_subject = f"Web で受注しました（{display_number}：{title}）"
         internal_lines = [
             "Web 発注確認ページから発注を受け付けました。",
@@ -265,27 +304,31 @@ def _send_web_order_emails(
         ]
         if orderer_comment:
             internal_lines.extend(["", "発注者コメント：", orderer_comment])
+        internal_body = "\n".join(internal_lines)
 
-        try:
-            sent_internal = send_mail_safely(
-                to=clean_notify_email,
-                subject=internal_subject,
-                body="\n".join(internal_lines),
-            )
-            if not sent_internal:
-                logger.error(
-                    "Web受注通知メールの送信に失敗しました: quotation_id=%s",
-                    quotation_id,
+        for target_email in clean_notify_emails:
+            try:
+                sent_internal = send_mail_safely(
+                    to=target_email,
+                    subject=internal_subject,
+                    body=internal_body,
                 )
-        except Exception as exc:
-            logger.exception(
-                "Web受注通知メール送信中に例外が発生しました: quotation_id=%s exception_type=%s",
-                quotation_id,
-                type(exc).__name__,
-            )
+                if not sent_internal:
+                    logger.error(
+                        "Web受注通知メールの送信に失敗しました: quotation_id=%s to=%s",
+                        quotation_id,
+                        target_email,
+                    )
+            except Exception as exc:
+                logger.exception(
+                    "Web受注通知メール送信中に例外が発生しました: quotation_id=%s to=%s exception_type=%s",
+                    quotation_id,
+                    target_email,
+                    type(exc).__name__,
+                )
     else:
         logger.error(
-            "Web受注通知メールの宛先（案件オーナー・作成者・自社設定）が空のため送信しませんでした: quotation_id=%s",
+            "Web受注通知メールの宛先（案件担当者・案件参加者・見積担当者・自社設定）が空のため送信しませんでした: quotation_id=%s",
             quotation_id,
         )
 
@@ -469,7 +512,7 @@ def _execute_quotation_order(
 
         # 6. Web 発注時は DB コミット後にメール送信（送信失敗で受注を取り消さない）
         if is_web:
-            notify_email = _resolve_web_order_notify_email(quotation, profile)
+            notify_emails = _resolve_web_order_notify_emails(quotation, profile)
             detail_url = _build_internal_quotation_detail_url(
                 quotation, base_url=base_url
             )
@@ -495,7 +538,7 @@ def _execute_quotation_order(
                     orderer_comment=clean_orderer_comment,
                     order_ip=clean_order_ip or "",
                     deal_name=deal_name,
-                    notify_email=notify_email,
+                    notify_emails=notify_emails,
                     detail_url=detail_url,
                     email_signature=email_signature,
                 )

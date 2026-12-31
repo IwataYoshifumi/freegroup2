@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -22,7 +23,7 @@ class UserDetailTwoColumnTests(TestCase):
         self.client.force_login(self.admin)
 
     def _person_with_contact(self):
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         contact = Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -55,8 +56,10 @@ class UserDetailTwoColumnTests(TestCase):
         html = resp.content.decode("utf-8")
         self.assertIn("<h1>ユーザ詳細</h1>", html)
         self.assertLess(html.index("<h1>ユーザ詳細</h1>"), html.index('class="app-card"'))
-        # 左カラム（ユーザー情報）の項目。
-        self.assertContains(resp, "ユーザー情報")
+        # 左カラム（基本情報）の項目。
+        self.assertContains(resp, "基本情報")
+        self.assertContains(resp, "基本")
+        self.assertContains(resp, "所属と権限")
         self.assertContains(resp, "ud_plain")
         self.assertContains(resp, "認証ソース")
         self.assertContains(resp, "現職")
@@ -89,15 +92,15 @@ class UserDetailTwoColumnTests(TestCase):
         target = self._make_user("ud_active")
         resp = self.client.get(reverse("accounts:user_detail", kwargs={"user_id": target.id}))
         retire_url = reverse("accounts:retire_user", kwargs={"user_id": target.id})
-        self.assertContains(resp, 'href="%s"' % retire_url)
+        self.assertContains(resp, 'href="%s' % retire_url)
         self.assertContains(resp, "退職処理")
 
     def test_role_change_button_is_success_color_in_header(self):
-        # ロール変更は編集系＝緑（app-btn--success）で、見出し行に app-btn--sm で並ぶ。
+        # ロール変更は編集系＝緑（app-btn--success）で表示される。
         target = self._make_user("ud_role")
         resp = self.client.get(reverse("accounts:user_detail", kwargs={"user_id": target.id}))
         self.assertContains(resp, "ロール変更")
-        self.assertContains(resp, 'app-btn--success app-btn--sm">ロール変更')
+        self.assertContains(resp, 'app-btn app-btn--success">ロール変更')
 
     def test_retired_user_shows_no_retire_button(self):
         target = self._make_user("ud_retired", is_active=False)

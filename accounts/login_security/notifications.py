@@ -593,3 +593,54 @@ def notify_security_setting_weakened(
         notification_type="security_setting_weakened",
         user_id=operator.pk if operator is not None else None,
     )
+
+
+def notify_ldap_sync_summary(
+    *,
+    subject: str,
+    body: str,
+) -> bool:
+    """夜間 LDAP 同期結果の管理者宛サマリー通知メールを送信予約する（1回につき最大1通）。
+
+    既存の管理者通知と同じく DEFAULT_FROM_EMAIL / get_admin_notification_recipients() を使い、
+    送信例外は捕捉してログに残す。
+    """
+    return _send_to_admins(
+        subject=subject,
+        body=body,
+        notification_type="ldap_sync_summary",
+        user_id=None,
+    )
+
+
+def notify_acl_rebuild_failure(
+    *,
+    subject: str,
+    body: str,
+) -> bool:
+    """ACL 権限再計算失敗時の管理者宛通知メールを送信予約する（1-3b の通知仕組みに準拠）。
+
+    DEFAULT_FROM_EMAIL / get_admin_notification_recipients() / transaction.on_commit を使用し、
+    送信例外は捕捉して呼び出し元を止めない。
+    """
+    return _send_to_admins(
+        subject=subject,
+        body=body,
+        notification_type="acl_rebuild_failure",
+        user_id=None,
+    )
+
+
+def notify_acl_anomaly_alert(
+    *,
+    subject: str,
+    body: str,
+    notification_type: str = "acl_anomaly_alert",
+) -> bool:
+    """ACL 管理者不在・権限不足・夜間検出異常時の管理者宛通知メールを送信予約する（1-3b 準拠）。"""
+    return _send_to_admins(
+        subject=subject,
+        body=body,
+        notification_type=notification_type,
+        user_id=None,
+    )

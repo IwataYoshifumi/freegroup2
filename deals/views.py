@@ -17,6 +17,7 @@ from django.views.generic import CreateView, DetailView, FormView, ListView, Upd
 
 from actionlogs.models import ActionLog
 from activities.models import Activity
+from attachments.permissions import can_delete_attachment
 from back_navigator.back_navigator import BackNavigator
 from common.archive import ensure_not_archived, format_validation_error
 from common.urls import resolve_safe_next_url
@@ -26,6 +27,7 @@ from deals.forms import (
     DealCreateForm,
     DealForm,
     DealPersonForm,
+    DealReassignListForm,
     DealReassignOwnerForm,
     DealReassignPrimaryPersonForm,
     DealUpdateForm,
@@ -35,6 +37,7 @@ from deals.models import Deal, DealPerson, DealUser, PersonRole, Stage, UserRole
 from deals.permissions import (
     can_archive_deal,
     can_edit_deal,
+    can_reassign_deal_list,
     can_reassign_deal_owner,
     can_reassign_deal_primary_person,
     can_view_deal,
@@ -51,10 +54,12 @@ from deals.services import (
     delete_deal_person,
     get_deal_person_row,
     group_persons_for_display,
+    reassign_deal_list,
     reassign_deal_owner,
     reassign_deal_primary_person,
     unarchive_deal,
 )
+from permissions.services import AccessListService
 from persons.models import Person
 
 
@@ -145,19 +150,33 @@ class DealListView(LoginRequiredMixin, ListView):
                 )
             ).distinct()
 
-        return qs.select_related("company", "owner").prefetch_related(
+        if self.request.GET.get("include_hidden") != "1":
+            hidden_ids = AccessListService.hidden_deal_list_ids(self.request.user)
+            if hidden_ids:
+                qs = qs.exclude(deal_list_id__in=hidden_ids)
+
+        return qs.select_related(
+            "deal_list", "company", "owner", "owner__person__primary_contact"
+        ).prefetch_related(
             Deal.primary_partner_prefetch()
         )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         back = BackNavigator(self.request)
-        back.push_current(title="案件一覧", keys=["q", "stage", "status", "page", "view"])
+        back.push_current(
+            title="案件一覧",
+            keys=["q", "stage", "status", "include_hidden", "page", "view"],
+        )
         context["back"] = back
         context["stages"] = Stage.choices
         context["current_stage"] = self.request.GET.get("stage", "")
         context["current_status"] = self.request.GET.get("status", "active")
         context["current_q"] = self.request.GET.get("q", "")
+        context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
+        )
         context["active_menu"] = "deals:deal_list"
 
         current_view = self.request.GET.get("view", "list")
@@ -208,12 +227,38 @@ class DealDetailView(LoginRequiredMixin, DetailView):
 
     def get_queryset(self):
         return Deal.objects.select_related(
+            "deal_list",
             "company",
             "owner",
             "source_campaign",
             "created_by",
             "updated_by",
         ).prefetch_related(Deal.primary_partner_prefetch())
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        source_campaign_id = (request.POST.get("source_campaign") or "").strip()
+        if (
+            source_campaign_id
+            and str(self.object.source_campaign_id or "") != source_campaign_id
+        ):
+            from mailings.models import Campaign
+            from mailings.services.permissions import can_view_campaign
+
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+        return super().post(request, *args, **kwargs)
 
     def get_object(self, queryset=None):
         obj = super().get_object(queryset=queryset)
@@ -233,66 +278,98 @@ class DealDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         deal = self.object
-        context["activities"] = (
-            deal.activities.filter(is_archived=False)
+        from activities.permissions import visible_activities_for
+        from mailings.services.permissions import can_view_campaign
+
+        all_deal_activities = deal.activities.filter(is_archived=False)
+        visible_activities_list = list(
+            visible_activities_for(self.request.user)
+            .filter(deal=deal, is_archived=False)
             .select_related("user")
             .prefetch_related("activity_persons__person__primary_contact")
             .order_by("-occurred_at")
+        )
+        context["activities"] = visible_activities_list
+        context["hidden_activity_count"] = max(
+            0, all_deal_activities.count() - len(visible_activities_list)
+        )
+        context["can_view_source_campaign"] = bool(
+            deal.source_campaign_id
+            and can_view_campaign(self.request.user, deal.source_campaign)
         )
         raw_deal_persons = list(
             deal.deal_persons.filter(person__status=Person.Status.ACTIVE)
             .select_related("person__primary_contact__company")
             .all()
         )
-        context["deal_persons"] = group_persons_for_display(raw_deal_persons)
+        grouped_deal_persons = group_persons_for_display(raw_deal_persons)
+        person_ids_to_check = {dp.person.effective_person.id for dp in grouped_deal_persons}
+        primary_partner = deal.primary_partner
+        if primary_partner is not None:
+            person_ids_to_check.add(primary_partner.effective_person.id)
+        visible_person_ids = (
+            set(
+                Person.objects.visible_for(self.request.user)
+                .filter(pk__in=person_ids_to_check)
+                .values_list("pk", flat=True)
+            )
+            if person_ids_to_check
+            else set()
+        )
+        for dp in grouped_deal_persons:
+            dp.can_view_person = dp.person.effective_person.id in visible_person_ids
+        context["deal_persons"] = grouped_deal_persons
+        context["can_view_primary_partner"] = bool(
+            primary_partner is not None
+            and primary_partner.effective_person.id in visible_person_ids
+        )
         context["deal_users"] = deal.deal_users.select_related("user").all()
-        context["attachments"] = deal.attachments.select_related("uploaded_by").all()
+        attachments = list(deal.attachments.select_related("uploaded_by").all())
+        for att in attachments:
+            att.can_delete = not deal.is_archived and can_delete_attachment(
+                self.request.user, att
+            )
+        context["attachments"] = attachments
         context["can_edit"] = can_edit_deal(self.request.user, deal) and not deal.is_archived
         context["can_archive"] = can_archive_deal(self.request.user, deal)
         context["can_reassign_owner"] = can_reassign_deal_owner(self.request.user, deal)
         context["can_reassign_primary_person"] = can_reassign_deal_primary_person(
             self.request.user, deal
         )
+        context["can_reassign_deal_list"] = can_reassign_deal_list(
+            self.request.user, deal
+        )
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
+        )
         from quotations.models import InvoiceStatus, QuotationStatus
-        from quotations.permissions import can_view_deal_cost, is_document_admin
+        from quotations.permissions import (
+            can_create_invoice_from_quotation,
+            can_view_deal_cost,
+            editable_document_ids_for,
+        )
         from quotations.services import (
             build_deal_invoice_summary,
             build_deal_quotation_summary,
         )
 
-        is_doc_admin = is_document_admin(self.request.user)
-        can_view_quotations = self.request.user.has_perm(
-            "quotations.view_quotation"
-        ) or is_doc_admin
-        can_view_invoices = self.request.user.has_perm(
-            "quotations.view_invoice"
-        ) or is_doc_admin
+        can_view_quotations = self.request.user.has_perm("quotations.view_quotation")
+        can_view_invoices = self.request.user.has_perm("quotations.view_invoice")
         can_view_cost_flag = can_view_deal_cost(self.request.user, deal)
         can_edit_deal_flag = can_edit_deal(self.request.user, deal)
-        can_edit_deal_quotation = is_doc_admin or (
-            self.request.user.has_perm("quotations.change_quotation")
-            and can_edit_deal_flag
-        )
-        can_edit_deal_invoice = is_doc_admin or (
-            self.request.user.has_perm("quotations.change_invoice")
-            and can_edit_deal_flag
-        )
 
         context["can_create_quotation"] = (
             not deal.is_archived
-            and can_view_deal(self.request.user, deal)
-            and (
-                self.request.user.has_perm("quotations.add_quotation")
-                or is_doc_admin
-            )
+            and can_edit_deal_flag
+            and self.request.user.has_perm("quotations.add_quotation")
+        )
+        context["can_copy_quotation"] = self.request.user.has_perm(
+            "quotations.add_quotation"
         )
         context["can_create_invoice"] = (
             not deal.is_archived
-            and can_view_deal(self.request.user, deal)
-            and (
-                self.request.user.has_perm("quotations.add_invoice")
-                or is_doc_admin
-            )
+            and can_edit_deal_flag
+            and self.request.user.has_perm("quotations.add_invoice")
         )
         context["can_edit_deal"] = can_edit_deal_flag
         context["open_stage_choices"] = Deal.Stage.active_choices()
@@ -319,11 +396,14 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         has_archived_invoices = False
         has_cancelled_quotations = False
         has_cancelled_invoices = False
+        context["hidden_quotation_count"] = 0
+        context["hidden_invoice_count"] = 0
         if can_view_quotations:
             summary = build_deal_quotation_summary(
-                deal, include_cost=can_view_cost_flag
+                deal, include_cost=can_view_cost_flag, user=self.request.user
             )
             context["quotation_summary"] = summary
+            context["hidden_quotation_count"] = summary.hidden_count
             has_archived_quotations = any(q.is_archived for q in summary.quotations)
             has_cancelled_quotations = any(
                 q.status == QuotationStatus.CANCELLED
@@ -336,11 +416,17 @@ class DealDetailView(LoginRequiredMixin, DetailView):
                 if (show_archived_docs or not q.is_archived)
                 and (show_cancelled_quotations or q.status != QuotationStatus.CANCELLED)
             ]
+            editable_q_ids = editable_document_ids_for(
+                self.request.user, deal_quotations, "quotations.change_quotation"
+            )
             for q in deal_quotations:
                 q.can_edit_row = (
                     not q.is_archived
                     and q.status == QuotationStatus.DRAFT
-                    and can_edit_deal_quotation
+                    and q.pk in editable_q_ids
+                )
+                q.can_create_invoice_row = can_create_invoice_from_quotation(
+                    self.request.user, q
                 )
             context["deal_quotations"] = deal_quotations
             context["has_non_jpy_won_quotations"] = any(
@@ -352,9 +438,12 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["has_cancelled_quotations"] = has_cancelled_quotations
         if can_view_invoices:
             inv_summary = build_deal_invoice_summary(
-                deal, include_won_comparison=can_view_quotations
+                deal,
+                include_won_comparison=can_view_quotations,
+                user=self.request.user,
             )
             context["invoice_summary"] = inv_summary
+            context["hidden_invoice_count"] = inv_summary.hidden_count
             has_archived_invoices = any(inv.is_archived for inv in inv_summary.invoices)
             has_cancelled_invoices = any(
                 inv.status == InvoiceStatus.CANCELLED
@@ -367,11 +456,14 @@ class DealDetailView(LoginRequiredMixin, DetailView):
                 if (show_archived_docs or not inv.is_archived)
                 and (show_cancelled_invoices or inv.status != InvoiceStatus.CANCELLED)
             ]
+            editable_inv_ids = editable_document_ids_for(
+                self.request.user, deal_invoices, "quotations.change_invoice"
+            )
             for inv in deal_invoices:
                 inv.can_edit_row = (
                     not inv.is_archived
                     and inv.status == InvoiceStatus.DRAFT
-                    and can_edit_deal_invoice
+                    and inv.pk in editable_inv_ids
                 )
             context["deal_invoices"] = deal_invoices
         else:
@@ -380,10 +472,8 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         context["has_cancelled_invoices"] = has_cancelled_invoices
         show_apply_quotation_amount = False
         if context["can_edit_deal"] and not deal.is_archived:
-            q_summary_for_amount = (
-                summary
-                if can_view_quotations
-                else build_deal_quotation_summary(deal, include_cost=False)
+            q_summary_for_amount = build_deal_quotation_summary(
+                deal, include_cost=False
             )
             jpy_wt = next(
                 (wt for wt in q_summary_for_amount.won_totals if wt.currency == "JPY"),
@@ -416,6 +506,38 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
     template_name = "deals/deal_form.html"
     permission_required = "deals.add_deal"
 
+    def _validate_source_campaign_access(self):
+        from mailings.models import Campaign
+        from mailings.services.permissions import can_view_campaign
+
+        source_campaign_id = (
+            self.request.POST.get("source_campaign")
+            or self.request.GET.get("source_campaign")
+            or self.request.GET.get("campaign")
+        )
+        if source_campaign_id:
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+
+    def get(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().post(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
     def get_initial(self):
         initial = super().get_initial()
         initial["owner"] = self.request.user
@@ -423,7 +545,12 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
         person_id = self.request.GET.get("person") or self.request.GET.get("person_id")
         if person_id:
             try:
-                person = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
+                person = (
+                    Person.objects.visible_for(self.request.user)
+                    .select_related("primary_contact__company")
+                    .filter(pk=person_id)
+                    .first()
+                )
                 if person:
                     if not company_id and person.primary_contact and person.primary_contact.company_id:
                         company_id = str(person.primary_contact.company_id)
@@ -451,7 +578,12 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
 
     @transaction.atomic
     def form_valid(self, form):
+        from permissions.services import AccessListService
+
         deal = form.save(commit=False)
+        editable_ids = set(AccessListService.editable_deal_list_ids(self.request.user))
+        if deal.deal_list_id not in editable_ids:
+            raise PermissionDenied("選択した案件リストへの編集権限がありません。")
         deal.created_by = self.request.user
         deal.updated_by = self.request.user
         if not deal.owner_id:
@@ -461,7 +593,12 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
         person_obj = None
         if person_id:
             try:
-                person_obj = Person.objects.select_related("primary_contact__company").filter(pk=person_id).first()
+                person_obj = (
+                    Person.objects.visible_for(self.request.user)
+                    .select_related("primary_contact__company")
+                    .filter(pk=person_id)
+                    .first()
+                )
             except Exception:
                 pass
 
@@ -484,7 +621,11 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
             user=self.request.user,
             action="deal_created",
             content_object=deal,
-            data={"name": deal.name, "deal_id": str(deal.id)},
+            data={
+                "name": deal.name,
+                "deal_id": str(deal.id),
+                "deal_list_id": str(deal.deal_list_id),
+            },
         )
         # ウィザード進行中は都度メッセージを抑制（最終ステップ完了時に詳細画面で発行）
         return redirect(self.get_success_url())
@@ -492,6 +633,9 @@ class DealCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["is_create"] = True
+        context["has_editable_deal_lists"] = getattr(
+            context["form"], "has_editable_deal_lists", True
+        )
         context["back"] = BackNavigator(self.request)
         context["active_menu"] = "deals:deal_list"
         company_val = self.request.POST.get("company") or self.request.GET.get("company") or self.request.GET.get("company_id")
@@ -520,6 +664,31 @@ class DealUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
     form_class = DealUpdateForm
     template_name = "deals/deal_form.html"
     permission_required = "deals.change_deal"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        source_campaign_id = (request.POST.get("source_campaign") or "").strip()
+        if (
+            source_campaign_id
+            and str(self.object.source_campaign_id or "") != source_campaign_id
+        ):
+            from mailings.models import Campaign
+            from mailings.services.permissions import can_view_campaign
+
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+        return super().post(request, *args, **kwargs)
 
     def get_object(self, queryset=None):
         obj = super().get_object(queryset=queryset)
@@ -655,10 +824,42 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
     template_name = "deals/deal_reassign_owner.html"
 
     def dispatch(self, request, *args, **kwargs):
-        self.deal = get_object_or_404(Deal, pk=kwargs["pk"])
-        if not can_reassign_deal_owner(request.user, self.deal):
+        self.deal = get_object_or_404(Deal.objects.select_related("deal_list"), pk=kwargs["pk"])
+        if self.deal.is_archived or not can_reassign_deal_owner(request.user, self.deal):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
+
+    def _validate_source_campaign_access(self):
+        from mailings.models import Campaign
+        from mailings.services.permissions import can_view_campaign
+
+        source_campaign_id = (
+            self.request.POST.get("source_campaign")
+            or self.request.GET.get("source_campaign")
+            or self.request.GET.get("campaign")
+        )
+        if source_campaign_id:
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+
+    def get(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().post(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["deal"] = self.deal
+        return kwargs
 
     def get_initial(self):
         initial = super().get_initial()
@@ -693,9 +894,14 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
 
         q = self.request.GET.get("q", "").strip()
         if q:
+            from permissions.migration_audit import eligible_active_user_q
+
             User = get_user_model()
+            allowed_editor_ids = AccessListService.deal_list_editor_user_ids(
+                self.deal.deal_list
+            )
             user_qs = (
-                User.objects.filter(is_active=True)
+                User.objects.filter(eligible_active_user_q(), pk__in=allowed_editor_ids)
                 .select_related("person__primary_contact")
                 .order_by("username")
             )
@@ -721,6 +927,98 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
         return context
 
 
+class DealReassignListView(LoginRequiredMixin, FormView):
+    """案件の所属案件リスト付け替え画面（ACL §4.5 / §4.10）。"""
+
+    form_class = DealReassignListForm
+    template_name = "deals/deal_reassign_list.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.deal = get_object_or_404(
+            Deal.objects.select_related("deal_list", "deal_list__access_list"),
+            pk=kwargs["pk"],
+        )
+        if not can_reassign_deal_list(request.user, self.deal):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def _validate_source_campaign_access(self):
+        from mailings.models import Campaign
+        from mailings.services.permissions import can_view_campaign
+
+        source_campaign_id = (
+            self.request.POST.get("source_campaign")
+            or self.request.GET.get("source_campaign")
+            or self.request.GET.get("campaign")
+        )
+        if source_campaign_id:
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+
+    def get(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().post(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        kwargs["deal"] = self.deal
+        return kwargs
+
+    def form_valid(self, form):
+        new_deal_list = form.cleaned_data["new_deal_list"]
+        try:
+            reassign_deal_list(
+                deal=self.deal,
+                new_deal_list=new_deal_list,
+                user=self.request.user,
+            )
+        except ValidationError as exc:
+            messages.error(self.request, format_validation_error(exc))
+            return redirect(_get_safe_deal_redirect_url(self.request, self.deal))
+        messages.success(
+            self.request,
+            f"案件「{self.deal.name}」の案件リストを「{new_deal_list.name}」に変更しました。",
+        )
+        url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
+        back = BackNavigator(self.request)
+        return redirect(back.append_url(url))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        non_linked_quotation_count = self.deal.quotations.filter(
+            quotation_list__isnull=False
+        ).count()
+        non_linked_invoice_count = self.deal.invoices.filter(
+            quotation_list__isnull=False
+        ).count()
+        context["deal"] = self.deal
+        context["non_linked_quotation_count"] = non_linked_quotation_count
+        context["non_linked_invoice_count"] = non_linked_invoice_count
+        context["non_linked_document_total"] = (
+            non_linked_quotation_count + non_linked_invoice_count
+        )
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
+            self.request.user
+        )
+        context["back"] = BackNavigator(self.request)
+        context["fallback_detail_url"] = reverse(
+            "deals:deal_detail", kwargs={"pk": self.deal.pk}
+        )
+        context["active_menu"] = "deals:deal_list"
+        return context
+
+
 class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
     """案件主担当者（相手方Person）付け替え画面（仕様書 v1.5 §2.6.1）。"""
 
@@ -732,6 +1030,38 @@ class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
         if not can_reassign_deal_primary_person(request.user, self.deal):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
+
+    def _validate_source_campaign_access(self):
+        from mailings.models import Campaign
+        from mailings.services.permissions import can_view_campaign
+
+        source_campaign_id = (
+            self.request.POST.get("source_campaign")
+            or self.request.GET.get("source_campaign")
+            or self.request.GET.get("campaign")
+        )
+        if source_campaign_id:
+            try:
+                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
+            except Exception:
+                campaign = None
+            if campaign is not None and (
+                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
+            ):
+                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
+
+    def get(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self._validate_source_campaign_access()
+        return super().post(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
 
     def get_initial(self):
         initial = super().get_initial()
@@ -810,7 +1140,7 @@ class DealAddPersonView(LoginRequiredMixin, View):
         deal = get_object_or_404(Deal, pk=pk)
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
-        form = DealPersonForm(request.POST, deal=deal)
+        form = DealPersonForm(request.POST, deal=deal, user=request.user)
         if form.is_valid():
             try:
                 person_rel = add_deal_person(
@@ -868,6 +1198,10 @@ class DealAddUserView(LoginRequiredMixin, View):
                 with transaction.atomic():
                     locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
                     ensure_not_archived(locked_deal)
+                    if not AccessListService.can_add_deal_participant(locked_deal, user_rel.user):
+                        raise ValidationError(
+                            "この案件リストの閲覧権限がないため追加できません。リストの管理者にACLへの追加を依頼してください。"
+                        )
                     user_rel.deal = locked_deal
                     user_rel.full_clean()
                     user_rel.save()
@@ -929,7 +1263,8 @@ class DealPersonManageView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.filter(status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -1045,9 +1380,12 @@ class DealUserManageView(LoginRequiredMixin, View):
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
+        allowed_viewer_ids = AccessListService.deal_list_viewer_user_ids(deal.deal_list)
         if is_searched:
+            from permissions.migration_audit import eligible_active_user_q
+
             user_qs = (
-                User.objects.filter(is_active=True)
+                User.objects.filter(eligible_active_user_q(), pk__in=allowed_viewer_ids)
                 .exclude(id__in=existing_user_ids)
                 .select_related("person__primary_contact")
                 .order_by("username")
@@ -1068,6 +1406,8 @@ class DealUserManageView(LoginRequiredMixin, View):
         else:
             user_qs = User.objects.none()
 
+        acl_admins = AccessListService.get_deal_list_acl_admins(deal.deal_list)
+
         back = BackNavigator(request)
         deal_detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         is_wizard = request.GET.get("wizard") == "1"
@@ -1085,6 +1425,7 @@ class DealUserManageView(LoginRequiredMixin, View):
                 "deal": deal,
                 "deal_users": deal_users,
                 "candidate_users": user_qs,
+                "acl_admins": acl_admins,
                 "current_q": q,
                 "q": q,
                 "is_searched": is_searched,
@@ -1175,7 +1516,8 @@ class DealMembersView(LoginRequiredMixin, View):
         is_searched = bool(q)
         if is_searched:
             person_qs = (
-                Person.objects.filter(status=Person.Status.ACTIVE)
+                Person.objects.visible_for(request.user)
+                .filter(status=Person.Status.ACTIVE)
                 .exclude(id__in=existing_person_ids)
                 .select_related("primary_contact__company")
                 .filter(
@@ -1281,8 +1623,12 @@ class DealAttachmentManageView(LoginRequiredMixin, View):
         if not can_edit_deal(request.user, deal):
             raise PermissionDenied
 
-        attachments = deal.attachments.select_related("uploaded_by").all()
+        attachments = list(deal.attachments.select_related("uploaded_by").all())
         can_edit = can_edit_deal(request.user, deal)
+        for att in attachments:
+            att.can_delete = not deal.is_archived and can_delete_attachment(
+                request.user, att
+            )
 
         back = BackNavigator(request)
         deal_detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})

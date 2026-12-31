@@ -3,6 +3,7 @@
 from django.urls import path
 
 from quotations.views import (
+    QuotationAccessRightView,
     QuotationArchiveToggleView,
     QuotationCancelOrderView,
     QuotationCancelView,
@@ -210,6 +211,11 @@ urlpatterns = [
         "quotations/<uuid:pk>/link-deal/",
         QuotationLinkDealView.as_view(),
         name="quotation_link_deal",
+    ),
+    path(
+        "quotations/<uuid:pk>/access-right/",
+        QuotationAccessRightView.as_view(),
+        name="quotation_access_right",
     ),
     path(
         "quotations/<uuid:pk>/pdf/",

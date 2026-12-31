@@ -126,10 +126,14 @@ class MergeForm(ContactBaseForm):
         # ContactUpdateForm と同様に instance は使わない（_post_clean による
         # メモリ上フィールドの上書きを避ける、contacts/forms.py L106-118 参照）。
         surviving_primary = surviving_person.primary_contact
-        merged_initial = {
-            f: getattr(surviving_primary, f)
-            for f in Contact.UPDATABLE_FIELDS
-        }
+        merged_initial = (
+            {
+                f: getattr(surviving_primary, f)
+                for f in Contact.UPDATABLE_FIELDS
+            }
+            if surviving_primary is not None
+            else {}
+        )
         merged_initial.update(kwargs.pop("initial", {}) or {})
         kwargs["initial"] = merged_initial
         kwargs.pop("instance", None)
@@ -145,6 +149,8 @@ class MergeForm(ContactBaseForm):
         merged_primary = self.merged_person.primary_contact
         self._value_diff_fields = []
         self._value_match_fields = []
+        if surviving_primary is None or merged_primary is None:
+            return
         for field_name in DUPLICATE_CHECK_FIELDS:
             sv = getattr(surviving_primary, field_name)
             mv = getattr(merged_primary, field_name)
@@ -160,14 +166,15 @@ class MergeForm(ContactBaseForm):
         が low/mid かつ未確認、かつ現在値が空でないものに対して動的に ChoiceField を追加する。
         選択肢は「ok」（確認OK）と「needs_fix」（誤記あり。後から修正）の 2 択。
         """
-        confidences = (
-            self.surviving_person.primary_contact.get_field_confidences()
-        )
+        surviving_primary = self.surviving_person.primary_contact
+        if surviving_primary is None:
+            return
+        confidences = surviving_primary.get_field_confidences()
         for field_name in DUPLICATE_CHECK_FIELDS:
             conf = confidences.get(field_name)
             if conf is None:
                 continue
-            val = getattr(self.surviving_person.primary_contact, field_name, "")
+            val = getattr(surviving_primary, field_name, "")
             if (
                 conf.confidence in ("low", "mid")
                 and conf.confirmed_at is None
@@ -289,27 +296,27 @@ class MergeForm(ContactBaseForm):
         # テンプレ側 app-section--executes-merge ラッパーで動的非表示になっており
         # ユーザが CB を操作できない。バリデーションも走らせない（D-4d-1 第 5 弾 §2-1）。
         if review_decision in ("merged", "additional_role"):
-            confidences = (
-                self.surviving_person.primary_contact.get_field_confidences()
-            )
-            for field_name in DUPLICATE_CHECK_FIELDS:
-                conf = confidences.get(field_name)
-                if conf is None:
-                    continue
-                val = getattr(self.surviving_person.primary_contact, field_name, "")
-                if (
-                    conf.confidence in ("low", "mid")
-                    and conf.confirmed_at is None
-                    and bool(val and str(val).strip())
-                ):
-                    chk_name = f"confirmed_{field_name}"
-                    choice = cleaned.get(chk_name)
-                    if choice not in ("ok", "needs_fix"):
-                        label_name = FIELD_LABEL_JA.get(field_name, field_name)
-                        self.add_error(
-                            chk_name,
-                            f"{label_name}を確認してください",
-                        )
+            surviving_primary = self.surviving_person.primary_contact
+            if surviving_primary is not None:
+                confidences = surviving_primary.get_field_confidences()
+                for field_name in DUPLICATE_CHECK_FIELDS:
+                    conf = confidences.get(field_name)
+                    if conf is None:
+                        continue
+                    val = getattr(surviving_primary, field_name, "")
+                    if (
+                        conf.confidence in ("low", "mid")
+                        and conf.confirmed_at is None
+                        and bool(val and str(val).strip())
+                    ):
+                        chk_name = f"confirmed_{field_name}"
+                        choice = cleaned.get(chk_name)
+                        if choice not in ("ok", "needs_fix"):
+                            label_name = FIELD_LABEL_JA.get(field_name, field_name)
+                            self.add_error(
+                                chk_name,
+                                f"{label_name}を確認してください",
+                            )
 
         return cleaned
 
@@ -389,6 +396,8 @@ class MergeForm(ContactBaseForm):
         """
         confirmed = []
         surviving_primary = self.surviving_person.primary_contact
+        if surviving_primary is None:
+            return confirmed
         for field_name in Contact.UPDATABLE_FIELDS:
             chk_on = bool(
                 self.cleaned_data.get(f"confirmed_{field_name}")
@@ -416,6 +425,8 @@ class MergeForm(ContactBaseForm):
         1 フィールドでも異なれば True。
         """
         surviving_primary = self.surviving_person.primary_contact
+        if surviving_primary is None:
+            return False
         for field_name in Contact.UPDATABLE_FIELDS:
             # name_order は clean() で強制導出されるため、現在値側にも同じ導出を適用して比較
             # （無編集で name_order を差分扱いしない、D-4a 回帰）。
@@ -461,6 +472,8 @@ class MergeForm(ContactBaseForm):
         """
         surviving_primary = self.surviving_person.primary_contact
         merged_primary = self.merged_person.primary_contact
+        if surviving_primary is None or merged_primary is None:
+            return []
 
         sv_full = surviving_primary.full_name
         sv_last = surviving_primary.last_name

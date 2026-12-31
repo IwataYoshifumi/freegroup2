@@ -16,6 +16,8 @@ from django.urls import reverse
 from cards.models import BusinessCard, OriginalImage
 from contacts.models import Contact
 from persons.models import Person
+from permissions.test_helpers import create_test_person, get_or_create_test_person_list
+from permissions.test_helpers import create_test_person
 
 User = get_user_model()
 
@@ -44,6 +46,7 @@ class ManualCardEntryTests(TestCase):
         """ContactCreateForm 用 POST data（UPDATABLE_FIELDS 全埋め + salutation 必須 + sns 空）。"""
         data = {f: "" for f in Contact.UPDATABLE_FIELDS}
         data["salutation_name"] = "手動 様"
+        data["person_list"] = str(get_or_create_test_person_list().pk)
         data.update(_empty_sns_management_form())
         data.update(overrides)
         return data
@@ -103,7 +106,7 @@ class ManualCardEntryTests(TestCase):
     # ------------------------------------------------------------------
     def test_create_rejected_when_bc_already_linked(self):
         bc = self._make_unlinked_bc()
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -129,7 +132,7 @@ class ManualCardEntryTests(TestCase):
 
     def test_get_rejected_when_bc_already_linked(self):
         bc = self._make_unlinked_bc()
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,
@@ -173,7 +176,7 @@ class ManualCardEntryTests(TestCase):
 
         full_name(40) + mobile_phone(80) + 個人メール(80) = 200。
         """
-        person = Person.objects.create(status=Person.Status.ACTIVE)
+        person = create_test_person(status=Person.Status.ACTIVE)
         return Contact.objects.create(
             person=person,
             status=Contact.Status.PRIMARY,

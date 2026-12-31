@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from companies.models import Company
+from permissions.test_helpers import create_test_invoice, create_test_quotation
 from quotations.currencies import (
     get_currency_decimal_places,
     validate_decimal_precision_for_currency,
@@ -113,7 +114,7 @@ class DocumentCalculationTests(TestCase):
 
     def test_tax_rounded_once_per_tax_rate_across_distinct_categories(self):
         """同じ10%の異なる税区分が2行あっても、税率ごとに合算してから1回だけ消費税を丸める（§5.6）。"""
-        q = Quotation.objects.create(
+        q = create_test_quotation(
             number="Q-2026-9001",
             branch_no=1,
             company=self.company,
@@ -163,7 +164,7 @@ class DocumentCalculationTests(TestCase):
         )
 
     def test_mixed_tax_rates_discount_heading_note_and_cost_summary(self):
-        q = Quotation.objects.create(
+        q = create_test_quotation(
             number="Q-2026-9002",
             branch_no=1,
             company=self.company,
@@ -265,7 +266,7 @@ class DocumentCalculationTests(TestCase):
         self.assertEqual(cost.missing_cost_count, 1)
 
     def test_usd_invoice_calculation(self):
-        inv = Invoice.objects.create(
+        inv = create_test_invoice(
             number="INV-2026-9001",
             company=self.company,
             title="USD Invoice",

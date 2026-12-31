@@ -15,7 +15,7 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 from accounts.constants import ActionLogAction
 from accounts.login_security.devices import hash_device_token
 from accounts.login_security.recovery_codes import issue_recovery_codes
-from accounts.models import CustomUser, LoginDevice, RecoveryCode, SecuritySetting
+from accounts.models import CustomUser, LoginDevice, RecoveryCode, Role, SecuritySetting
 from actionlogs.models import ActionLog
 
 
@@ -27,21 +27,28 @@ class TwoFactorSettingsAndDeviceRevokeTests(TestCase):
         self.setup_url = reverse("accounts:two_factor_setup")
         self.login_url = reverse("accounts:login")
 
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer",
+            defaults={"name": "閲覧者"},
+        )
         self.user = CustomUser.objects.create_user(
             username="tf_user",
             password="pw",
             email="tf_user@example.com",
+            role=viewer_role,
         )
         self.other = CustomUser.objects.create_user(
             username="tf_other",
             password="pw",
             email="tf_other@example.com",
+            role=viewer_role,
         )
         self.staff_user = CustomUser.objects.create_user(
             username="tf_staff",
             password="pw",
             email="tf_staff@example.com",
             is_staff=True,
+            role=viewer_role,
         )
 
     def _revoke_url(self, device_id: int) -> str:
@@ -62,9 +69,10 @@ class TwoFactorSettingsAndDeviceRevokeTests(TestCase):
         self.assertEqual(resp_revoke.status_code, 302)
         self.assertIn(self.login_url, resp_revoke.url)
 
-    def test_staff_without_role_or_groups_can_open_settings_page(self):
-        self.assertIsNone(self.staff_user.role)
+    def test_staff_without_groups_or_permissions_can_open_settings_page(self):
+        self.assertIsNotNone(self.staff_user.role)
         self.assertEqual(self.staff_user.groups.count(), 0)
+        self.assertEqual(self.staff_user.user_permissions.count(), 0)
         self.client.force_login(self.staff_user)
 
         resp = self.client.get(self.settings_url)

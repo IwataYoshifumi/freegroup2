@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, Group
 from django.core.exceptions import ValidationError
@@ -55,6 +57,13 @@ class CustomUser(AbstractUser):
         unique=True,
         help_text="LDAP 同期時の突合キー（LDAP 由来ユーザのみ）",
     )
+    ldap_uid = models.CharField(
+        max_length=128,
+        null=True,
+        blank=True,
+        unique=True,
+        help_text="LDAP 同期時の固定識別子（entryUUID / objectGUID、LDAP 由来ユーザのみ）",
+    )
     signature = models.TextField(
         blank=True,
         default="",
@@ -63,6 +72,31 @@ class CustomUser(AbstractUser):
             "v1.6 メール配信機能で末尾に挿入。仕様書 §4.14.1"
         ),
     )
+
+    def clean(self):
+        super().clean()
+        if self.ldap_uid is not None:
+            self.ldap_uid = self.ldap_uid.strip() or None
+        if not self._state.adding and self.pk is not None and not self.is_active:
+            db_active = (
+                type(self)
+                ._default_manager.filter(pk=self.pk)
+                .values_list("is_active", flat=True)
+                .first()
+            )
+            if db_active is True:
+                from permissions.services import AccessListService
+
+                AccessListService.validate_user_deactivation(self)
+
+    def save(self, *args, **kwargs):
+        if self.ldap_uid is not None:
+            self.ldap_uid = self.ldap_uid.strip() or None
+        return super().save(*args, **kwargs)
+
+    def get_full_name(self):
+        """日本人名表記に合わせ「姓 名」の順で返す。"""
+        return f"{self.last_name} {self.first_name}".strip()
 
     @property
     def display_name(self) -> str:
@@ -190,6 +224,12 @@ class Department(models.Model):
         blank=True,
         unique=True,
     )
+    ldap_uid = models.CharField(
+        max_length=128,
+        null=True,
+        blank=True,
+        unique=True,
+    )
     is_active = models.BooleanField(default=True)
     sort_order = models.IntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -230,6 +270,32 @@ class Department(models.Model):
             if parent.pk == self.pk:
                 raise ValidationError("循環参照は禁止です")
             parent = parent.parent
+        if not self._state.adding and self.pk is not None:
+            db_row = (
+                type(self)
+                ._default_manager.filter(pk=self.pk)
+                .values_list("parent_id", "is_active")
+                .first()
+            )
+            if db_row is not None:
+                from permissions.services import AccessListService
+
+                db_parent_id, db_is_active = db_row
+                operator = getattr(self, "_acl_operator", None)
+                if db_is_active is True and not self.is_active:
+                    AccessListService.validate_department_deactivation(
+                        self, operator=operator
+                    )
+                if db_parent_id != self.parent_id:
+                    AccessListService.validate_department_parent_change(
+                        self, self.parent, operator=operator
+                    )
+
+    def delete(self, *args, **kwargs):
+        from permissions.services import AccessListService
+
+        AccessListService.validate_department_deletion(self)
+        return super().delete(*args, **kwargs)
 
     def __str__(self):
         return self.name
@@ -255,6 +321,43 @@ class LdapGroup(models.Model):
 
     class Meta:
         ordering = ["name"]
+
+
+class UserGroup(models.Model):
+    """業務管理者用の横断グループ（ACL設計方針 v1.29 §4.4 / 別表E）。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100)
+    description = models.TextField(blank=True, default="")
+    members = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name="user_groups",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    access_list = models.ForeignKey(
+        "permissions.AccessList",
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def delete(self, *args, **kwargs):
+        from permissions.services import AccessListService
+
+        AccessListService.validate_user_group_deletion(self)
+        return super().delete(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
 
 
 # ======================================================================

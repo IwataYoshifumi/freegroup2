@@ -4,7 +4,7 @@
 {% block title %}{% if is_wizard %}活動報告ファイル添付 (4/4) 添付ファイル — {{ activity }} — FreeGroup2{% else %}添付ファイル管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
-<div style="max-width: 1040px; margin-left: 0; margin-right: auto;">
+<div style="max-width: 800px; margin-left: 0; margin-right: auto;">
   <div class="app-page-header">
     <div>
       <div style="font-size:13px; color:var(--app-muted); margin-bottom:4px;">
@@ -78,11 +78,7 @@
               <td>{{ att.uploaded_by|default:"-" }}</td>
               <td>{{ att.created_at|date:"Y-m-d H:i" }}</td>
               <td>
-                {% if perms.attachments.delete_attachment %}
-                  {% include "attachments/_attachment_actions.html" with attachment=att can_delete=True back=back next_url=request.get_full_path %}
-                {% else %}
-                  {% include "attachments/_attachment_actions.html" with attachment=att can_delete=False %}
-                {% endif %}
+                {% include "attachments/_attachment_actions.html" with attachment=att can_delete=att.can_delete back=back next_url=request.get_full_path %}
               </td>
             </tr>
           {% empty %}
@@ -146,8 +142,15 @@
   </section>
 
   {% if is_wizard %}
-    <div class="app-action-area" style="margin-top:24px; display:flex; justify-content:flex-end;">
-      <a href="{{ finish_url }}" id="wizard-finish-btn" class="app-btn app-btn--primary" style="min-width:120px; text-align:center;">保存</a>
+    <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top:24px;">
+      <div class="app-detail-page__actions-right">
+        {% if back.back_exist %}
+          {% back_link back %}
+        {% else %}
+          <a href="{{ activity_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
+        {% endif %}
+        <a href="{{ finish_url }}" id="wizard-finish-btn" class="app-btn app-btn--primary">保存</a>
+      </div>
     </div>
   {% endif %}
 </div>

@@ -14,6 +14,7 @@ from django.contrib.auth.models import Permission
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from accounts.models import Role
 from cards.models import BusinessCard, OriginalImage
 
 User = get_user_model()
@@ -21,7 +22,10 @@ User = get_user_model()
 
 def _user_with(*codenames):
     """cards アプリの指定 permission のみを持つ一般ユーザーを作る（superuser ではない）。"""
-    u = User.objects.create_user(username=f"p7_{uuid.uuid4().hex[:8]}", password="x")
+    viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+    u = User.objects.create_user(
+        username=f"p7_{uuid.uuid4().hex[:8]}", password="x", role=viewer_role
+    )
     for cn in codenames:
         u.user_permissions.add(
             Permission.objects.get(codename=cn, content_type__app_label="cards")
@@ -142,9 +146,9 @@ class Phase7CardEditRotateAuthTests(TestCase):
     def test_edit_with_permission_ok(self):
         self.assertEqual(_client(self.owner).get(self._edit_url()).status_code, 200)
 
-    def test_edit_non_owner_404(self):
+    def test_edit_non_owner_forbidden(self):
         stranger = _user_with("change_businesscard")
-        self.assertEqual(_client(stranger).get(self._edit_url()).status_code, 404)
+        self.assertEqual(_client(stranger).get(self._edit_url()).status_code, 403)
 
     # ---- card_rotate (POST) ----
     def test_rotate_anonymous_redirects(self):
@@ -166,11 +170,11 @@ class Phase7CardEditRotateAuthTests(TestCase):
         self.assertNotEqual(resp.status_code, 403)
         self.assertEqual(resp.status_code, 302)
 
-    def test_rotate_non_owner_404(self):
+    def test_rotate_non_owner_forbidden(self):
         stranger = _user_with("change_businesscard")
         self.assertEqual(
             _client(stranger).post(
                 self._rotate_url(), {"direction": "cw"}
             ).status_code,
-            404,
+            403,
         )

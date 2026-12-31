@@ -16,7 +16,7 @@ import numpy as np
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Count, Exists, Max, OuterRef, Q, Value
@@ -31,8 +31,16 @@ from PIL import Image
 
 from back_navigator.back_navigator import BackNavigator
 
-from .forms import BusinessCardEditForm
+from .forms import BusinessCardEditForm, OriginalImageUploadForm
 from .models import BusinessCard, DebugMask, OriginalImage
+from .permissions import (
+    can_delete_business_card,
+    can_edit_business_card,
+    can_reassign_original_owner,
+    can_view_business_card,
+    can_view_original_image,
+)
+from contacts.services.permissions import can_edit_contact
 from .services.image_processor import (
     convert_to_jpeg,
     extract_exif_to_json,
@@ -121,16 +129,44 @@ class UploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
     template_name = "cards/upload.html"
 
     def get(self, request):
-        return render(request, self.template_name, self._context(request))
+        upload_form = OriginalImageUploadForm(user=request.user)
+        return render(
+            request,
+            self.template_name,
+            self._context(request, upload_form=upload_form),
+        )
 
     def post(self, request):
+        from permissions.services import AccessListService
+
+        upload_form = OriginalImageUploadForm(request.POST, user=request.user)
+        if not upload_form.is_valid():
+            return render(
+                request,
+                self.template_name,
+                self._context(
+                    request,
+                    upload_form=upload_form,
+                    form_error="登録先パーソンリストを選択してください。"
+                    if upload_form.has_editable_person_lists
+                    else "選択可能なパーソンリストがないため、アップロードできません。",
+                ),
+            )
+        person_list = upload_form.cleaned_data["person_list"]
+        if person_list.pk not in set(AccessListService.editable_person_list_ids(request.user)):
+            raise PermissionDenied("選択したパーソンリストへの編集権限がありません。")
+
         # 複数選択 / D&D は name="images"、後方互換の単一は name="image"。両方拾う。
         files = request.FILES.getlist("images") + request.FILES.getlist("image")
         if not files:
             return render(
                 request,
                 self.template_name,
-                self._context(request, form_error="ファイルが選択されていません。"),
+                self._context(
+                    request,
+                    upload_form=upload_form,
+                    form_error="ファイルが選択されていません。",
+                ),
             )
 
         user = request.user
@@ -161,6 +197,8 @@ class UploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             # ③ 1 ファイル = 1 OriginalImage（status=pending）。OCR/OpenCV は走らせない。
             original = OriginalImage(
                 user=user,
+                owner=user,
+                uploaded_person_list=person_list,
                 status=OriginalImage.STATUS_PENDING,
                 exif_json=exif_json,
             )
@@ -182,14 +220,24 @@ class UploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return render(
             request,
             self.template_name,
-            self._context(request, created=created, skipped=skipped),
+            self._context(
+                request,
+                upload_form=OriginalImageUploadForm(user=request.user),
+                created=created,
+                skipped=skipped,
+            ),
         )
 
-    def _context(self, request, *, created=None, skipped=None, form_error=None):
+    def _context(
+        self, request, *, upload_form=None, created=None, skipped=None, form_error=None
+    ):
+        if upload_form is None:
+            upload_form = OriginalImageUploadForm(user=request.user)
         return {
             "active_app": "cards",
             "active_menu": "cards:card_upload",
             "back": BackNavigator(request),
+            "upload_form": upload_form,
             "created": created or [],
             "skipped": skipped or [],
             "form_error": form_error,
@@ -276,9 +324,11 @@ class OriginalListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
     def get_queryset(self):
         user = self.request.user
         qs = (
-            OriginalImage.objects.filter(user=user)
-            # user__person はアップロード者列の Person 氏名表示（N+1 回避）。
-            .select_related("user", "user__person")
+            OriginalImage.objects.visible_for(user)
+            # user__person / owner__person はアップロード者・担当者列の Person 氏名表示（N+1 回避）。
+            .select_related(
+                "user", "user__person__primary_contact", "owner", "owner__person__primary_contact"
+            )
             .annotate(
                 bc_business_card_count=Count(
                     "businesscard",
@@ -341,17 +391,26 @@ class OriginalDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        user = self.request.user
-        return OriginalImage.objects.filter(user=user)
+        return OriginalImage.objects.visible_for(self.request.user).select_related(
+            "user", "user__person__primary_contact", "owner", "owner__person__primary_contact"
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["active_app"] = "cards"
         context["active_menu"] = "originals:original_list"
+        context["can_reassign_owner"] = can_reassign_original_owner(
+            self.request.user, self.object
+        )
         # 再検出ボタンの表示可否。本番では非表示（実行ガードは RecalcDebugView 側が本体）。
         # Django 標準の {% if debug %} は INTERNAL_IPS 依存で罠があるため View から明示的に渡す。
         context["recalc_debug_enabled"] = settings.DEBUG
         business_cards = self.object.businesscard_set.all().order_by("created_at")
+        context["business_cards"] = (
+            BusinessCard.objects.visible_for(self.request.user)
+            .filter(original_image=self.object)
+            .order_by("created_at")
+        )
         back = BackNavigator(self.request)
         back.push_current("元画像詳細", ["pk"])
         context["back"] = back
@@ -561,7 +620,7 @@ def _build_mask_attempt_blocks(debug_masks, overlay_data):
 
     def _url(mt, attempt_no):
         rec = by_key.get((mt, attempt_no))
-        return rec.mask_image.url if (rec and rec.mask_image) else None
+        return rec.get_mask_image_url() if (rec and rec.mask_image) else None
 
     blocks = []
     for an in attempt_nos:
@@ -863,7 +922,12 @@ class RecalcDebugView(LoginRequiredMixin, View):
         if not settings.DEBUG:
             raise Http404("recalc_debug is available only when DEBUG is enabled")
         user = request.user
-        original = get_object_or_404(OriginalImage, pk=pk, user=user)
+        qs = (
+            OriginalImage.objects.all()
+            if getattr(user, "is_superuser", False)
+            else OriginalImage.objects.filter(Q(user=user) | Q(owner=user))
+        )
+        original = get_object_or_404(qs, pk=pk)
         recalc_opencv_debug(original)
         return redirect("originals:original_detail", pk=original.id)
 
@@ -973,7 +1037,12 @@ class ManualCropView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         user = request.user
-        original = get_object_or_404(OriginalImage, pk=pk, user=user)
+        qs = (
+            OriginalImage.objects.all()
+            if getattr(user, "is_superuser", False)
+            else OriginalImage.objects.filter(Q(user=user) | Q(owner=user))
+        )
+        original = get_object_or_404(qs, pk=pk)
 
         # ── 入力パース＋バリデーション（400・500 で落とさない） ──
         try:
@@ -1106,7 +1175,12 @@ class ManualPreviewView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         user = request.user
-        original = get_object_or_404(OriginalImage, pk=pk, user=user)
+        qs = (
+            OriginalImage.objects.all()
+            if getattr(user, "is_superuser", False)
+            else OriginalImage.objects.filter(Q(user=user) | Q(owner=user))
+        )
+        original = get_object_or_404(qs, pk=pk)
 
         try:
             payload = json.loads(request.body or b"{}")
@@ -1151,7 +1225,14 @@ class CardDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request, pk):
         user = request.user
-        bc = get_object_or_404(BusinessCard, pk=pk, original_image__user=user)
+        bc = get_object_or_404(
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ),
+            pk=pk,
+        )
+        if not can_delete_business_card(user, bc):
+            raise PermissionDenied
         if not bc.can_delete:
             messages.error(request, "正規の名刺データは削除できません。")
             return redirect("cards:card_detail", pk=bc.id)
@@ -1165,7 +1246,7 @@ class CardBulkDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
     """選択された名刺を一括削除する（POST 専用）。
 
     BusinessCard.ocr_result == 'business_card'（正規名刺）はガードにより削除対象外とする。
-    所有者スコープ（original_image__user=user）で絞り込む。
+    所有者／パーソンリスト ACL 管理者権限（can_delete_business_card）で絞り込む。
     削除後、一覧画面（リファラまたは cards:card_list）へリダイレクトする。
     """
 
@@ -1178,14 +1259,15 @@ class CardBulkDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
             messages.warning(request, "削除対象が選択されていません。")
             return redirect(request.META.get("HTTP_REFERER") or "cards:card_list")
 
-        # ユーザースコープかつ can_delete（DELETABLE_OCR_RESULTS に含まれるもの）だけを取得
-        bcs = list(
-            BusinessCard.objects.filter(
+        candidate_bcs = list(
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ).filter(
                 id__in=card_ids,
-                original_image__user=user,
                 ocr_result__in=BusinessCard.DELETABLE_OCR_RESULTS,
             )
         )
+        bcs = [bc for bc in candidate_bcs if can_delete_business_card(user, bc)]
 
         deleted_count = 0
         for bc in bcs:
@@ -1344,7 +1426,7 @@ class CardListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         # 「未確認」を区別する（DEBUG=True 時のみ表示）。
         selected = self._selected_ocr_filters()
         qs = (
-            BusinessCard.objects.filter(original_image__user=user)
+            BusinessCard.objects.visible_for(user)
             .filter(self._build_filter_q(selected))
             .select_related("original_image", "contact")
             .annotate(
@@ -1477,6 +1559,14 @@ class CardListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         # 取り込み期間（日付入力の値差し戻し）。
         context["uploaded_after"] = self.request.GET.get("uploaded_after", "")
         context["uploaded_before"] = self.request.GET.get("uploaded_before", "")
+        cards_page = list(context.get("cards") or [])
+        for card in cards_page:
+            card.can_delete_by_user = card.can_delete and can_delete_business_card(
+                self.request.user, card
+            )
+        context["has_deletable_cards"] = any(
+            card.can_delete_by_user for card in cards_page
+        )
         return context
 
 
@@ -1497,18 +1587,27 @@ class CardDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        user = self.request.user
         return (
-            BusinessCard.objects.filter(original_image__user=user)
-            .select_related("original_image", "contact", "contact__person")
-            .prefetch_related("contact__confidences")
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ).prefetch_related("contact__confidences")
         )
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset=queryset)
+        if not can_view_business_card(self.request.user, obj):
+            raise PermissionDenied
+        return obj
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["active_app"] = "cards"
         context["active_menu"] = "cards:card_list"
         context["back"] = BackNavigator(self.request)
+        can_view_original = can_view_original_image(
+            self.request.user, self.object.original_image
+        )
+        context["can_view_original"] = can_view_original
 
         contact = getattr(self.object, "contact", None)
         context["contact"] = contact
@@ -1517,6 +1616,11 @@ class CardDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
         # BC でのみ表示する。判定はサーバ側で行い、None と空文字を厳密に区別する（モデル default=None 基準）。
         # Contact 紐付け済みのガードはテンプレ側 {% if contact %} 分岐が従来どおり担う。
         context["can_create_contact"] = self.object.ocr_result is None
+        context["can_edit_card"] = can_edit_business_card(self.request.user, self.object)
+        context["can_delete_card"] = (
+            self.object.can_delete
+            and can_delete_business_card(self.request.user, self.object)
+        )
 
         # Contact 編集 UI 用 context（ContactDetailView と同等、_contact_field.html 再利用）。
         # contact が None なら編集セクションを丸ごと出さないため、空辞書 + False で安全に。
@@ -1525,35 +1629,41 @@ class CardDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
             context["is_editable"] = (
                 contact.status in (Contact.Status.PRIMARY, Contact.Status.ACTIVE)
                 and contact.person.status == "active"
+                and can_edit_contact(self.request.user, contact)
             )
         else:
             context["field_confidences"] = {}
             context["is_editable"] = False
 
-        sibling_cards = (
-            BusinessCard.objects.filter(original_image=self.object.original_image)
-            .exclude(pk=self.object.pk)
-            .select_related("contact")
-            .order_by("card_index")
-        )
+        if can_view_original:
+            sibling_cards = [
+                c
+                for c in BusinessCard.objects.filter(
+                    original_image=self.object.original_image
+                )
+                .exclude(pk=self.object.pk)
+                .select_related("original_image", "contact", "contact__person")
+                .order_by("card_index")
+                if can_view_business_card(self.request.user, c)
+            ]
+        else:
+            sibling_cards = []
         context["sibling_cards"] = sibling_cards
 
-        # v1.5.0: BC.raw_json_1 / raw_json_2 を dict のまま渡す（テンプレで json_script フィルタ →
-        # andypf-json-viewer で表示）。OI.raw_json 由来の card_json_str は廃止。
-        context["raw_json_1"] = self.object.raw_json_1
-        context["raw_json_2"] = self.object.raw_json_2
-
-        # OSD（Tesseract 由来・OCR前）デバッグ表示用。第2段OSD移植で OSD は
-        # BusinessCard.osd_json（{"schema_version","osd":{...},"tesseract_ocr":{...}}）に格納される
-        # （移植元は OriginalImage.raw_json 起点だったが現行 data model へ読み替え）。
-        # rotate=0 かつ低 conf は「倒れているのに回さない誤判定」の疑いなので目視で拾えるよう渡す。
-        # Claude の card_meta.orientation（BC.orientation バッジ）とは別系統。
-        osd = None
-        osd_json = self.object.osd_json
-        if isinstance(osd_json, dict) and isinstance(osd_json.get("osd"), dict):
-            osd = osd_json["osd"]
-        context["osd"] = osd
-        context["osd_rotate_zero"] = bool(osd) and osd.get("rotate") == 0
+        if can_view_original:
+            context["raw_json_1"] = self.object.raw_json_1
+            context["raw_json_2"] = self.object.raw_json_2
+            osd = None
+            osd_json = self.object.osd_json
+            if isinstance(osd_json, dict) and isinstance(osd_json.get("osd"), dict):
+                osd = osd_json["osd"]
+            context["osd"] = osd
+            context["osd_rotate_zero"] = bool(osd) and osd.get("rotate") == 0
+        else:
+            context["raw_json_1"] = None
+            context["raw_json_2"] = None
+            context["osd"] = None
+            context["osd_rotate_zero"] = False
 
         return context
 
@@ -1586,13 +1696,16 @@ class CardEditView(LoginRequiredMixin, PermissionRequiredMixin, View):
     template_name = "cards/card_edit.html"
 
     def _get_editable_bc(self, request, pk):
-        """編集可能な BC を取得する。Contact 済みなら (None, redirect) を返す。"""
+        """編集可能な BC を取得する。権限なしなら PermissionDenied、Contact 済みなら redirect。"""
         user = request.user
         bc = get_object_or_404(
-            BusinessCard.objects.select_related("original_image", "contact"),
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ),
             pk=pk,
-            original_image__user=user,
         )
+        if not can_edit_business_card(user, bc):
+            raise PermissionDenied
         if getattr(bc, "contact", None) is not None:
             messages.error(
                 request, "この名刺は既にコンタクトが紐づいているため編集できません。"
@@ -1699,10 +1812,13 @@ class CardRotateView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def post(self, request, pk):
         user = request.user
         bc = get_object_or_404(
-            BusinessCard.objects.select_related("original_image", "contact"),
+            BusinessCard.objects.select_related(
+                "original_image", "contact", "contact__person"
+            ),
             pk=pk,
-            original_image__user=user,
         )
+        if not can_edit_business_card(user, bc):
+            raise PermissionDenied
         if getattr(bc, "contact", None) is not None:
             messages.error(
                 request, "この名刺は既にコンタクトが紐づいているため回転できません。"

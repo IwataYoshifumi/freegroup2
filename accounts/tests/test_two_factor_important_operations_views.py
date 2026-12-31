@@ -34,6 +34,7 @@ from accounts.models import (
     LoginAttempt,
     LoginDevice,
     RecoveryCode,
+    Role,
     SecuritySetting,
 )
 from accounts.views_two_factor import LOCKED_OPERATION_ERROR_MESSAGE
@@ -68,15 +69,20 @@ class TwoFactorImportantOperationsViewTests(TestCase):
         self.setting.lockout_threshold = 3
         self.setting.save()
 
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.user = CustomUser.objects.create_user(
             username="op_view_user",
             password="pw",
             email="op_view_user@example.com",
+            role=viewer_role,
         )
         self.other = CustomUser.objects.create_user(
             username="op_view_other",
             password="pw",
             email="op_view_other@example.com",
+            role=viewer_role,
         )
 
     def _enroll_user(self, user=None):

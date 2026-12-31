@@ -1,3 +1,4 @@
+import os
 import uuid
 from pathlib import Path
 
@@ -8,10 +9,22 @@ from django.db import models
 from django.utils import timezone
 
 
+class ProtectedMediaStorage(FileSystemStorage):
+    """PROTECTED_MEDIA_ROOT を実行時・override_settings に追従させる FileSystemStorage。"""
+
+    @property
+    def base_location(self):
+        return self._value_or_setting(self._location, settings.PROTECTED_MEDIA_ROOT)
+
+    @property
+    def location(self):
+        return os.path.abspath(self.base_location)
+
+
 def get_protected_storage():
     """storageにインスタンスではなく関数を渡すことで、マイグレーションに
     環境依存の絶対パスが焼き込まれるのを防ぐ（実行時にsettingsから解決される）。"""
-    return FileSystemStorage(location=settings.PROTECTED_MEDIA_ROOT)
+    return ProtectedMediaStorage()
 
 
 def attachment_upload_to(instance, filename):

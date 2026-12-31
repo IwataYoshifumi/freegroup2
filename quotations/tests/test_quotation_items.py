@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from companies.models import Company
+from permissions.test_helpers import get_or_create_test_quotation_list
 from quotations.models import (
     DocumentItemType,
     Item,
@@ -42,7 +43,12 @@ class QuotationItemServiceTests(TestCase):
         cls.tax_8 = TaxCategory.objects.get(is_reduced=True)
 
     def _new_draft(self):
-        return create_quotation(self.user, title="明細テスト", company=self.company)
+        return create_quotation(
+            self.user,
+            title="明細テスト",
+            company=self.company,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user),
+        )
 
     def test_hierarchy_tree_subtotals_delete_descendants_and_reorder(self):
         q = self._new_draft()

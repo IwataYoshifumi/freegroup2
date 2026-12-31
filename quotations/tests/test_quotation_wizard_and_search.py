@@ -16,6 +16,13 @@ from deals.models import Deal, DealPerson, DealUser, PersonRole, Stage
 from persons.models import Person
 from quotations.models import Quotation
 from quotations.services import create_quotation
+from permissions.test_helpers import (
+    create_restricted_deal_list,
+    create_test_activity,
+    create_test_deal,
+    create_test_person,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
@@ -26,7 +33,7 @@ def _make_person(
     company=None,
     status: str = Person.Status.ACTIVE,
 ) -> Person:
-    person = Person.objects.create(status=status)
+    person = create_test_person(status=status)
     contact = Contact.objects.create(
         person=person,
         status=Contact.Status.PRIMARY,
@@ -64,7 +71,9 @@ class QuotationWizardAndSearchTests(TestCase):
         )
         cls.viewer_u.groups.add(*cls.viewer_role.default_groups.all())
 
-        cls.no_perm_user = User.objects.create_user(username="wiz_noperm", password="pw")
+        cls.no_perm_user = User.objects.create_user(
+            username="wiz_noperm", password="pw", role=cls.viewer_role
+        )
 
         # 会社：active / archived / merged
         cls.comp_a = Company.objects.create(organization="検索対象アルファ社", address="東京都1-1")
@@ -90,7 +99,7 @@ class QuotationWizardAndSearchTests(TestCase):
 
         # 案件：
         # 1) comp_a に直接紐づく案件（sales_a 所有、viewer_u 閲覧可）
-        cls.deal_comp_a = Deal.objects.create(
+        cls.deal_comp_a = create_test_deal(
             name="アルファ社直結案件",
             company=cls.comp_a,
             owner=cls.sales_a,
@@ -99,7 +108,7 @@ class QuotationWizardAndSearchTests(TestCase):
         DealUser.objects.create(deal=cls.deal_comp_a, user=cls.viewer_u, can_edit=False)
 
         # 2) comp_b だが person_no_comp が DealPerson として参加する案件（sales_a 所有）
-        cls.deal_by_person = Deal.objects.create(
+        cls.deal_by_person = create_test_deal(
             name="担当者参加ベータ案件",
             company=cls.comp_b,
             owner=cls.sales_a,
@@ -112,16 +121,17 @@ class QuotationWizardAndSearchTests(TestCase):
             is_primary=True,
         )
 
-        # 3) comp_b の案件で、閲覧不可（sales_b 所有）
-        cls.deal_secret_b = Deal.objects.create(
+        # 3) comp_b の案件で、閲覧不可（sales_b 所有・限定リスト）
+        cls.deal_secret_b = create_test_deal(
             name="営業B秘匿ベータ案件",
             company=cls.comp_b,
             owner=cls.sales_b,
             stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_b),
         )
 
         # 4) アーカイブ案件（sales_a 所有）
-        cls.deal_archived = Deal.objects.create(
+        cls.deal_archived = create_test_deal(
             name="アーカイブ済み案件X",
             company=cls.comp_a,
             owner=cls.sales_a,
@@ -347,7 +357,7 @@ class QuotationWizardAndSearchTests(TestCase):
         self.assertNotContains(act_create_res, "見積書を検索して選ぶ")
         self.assertNotIn("quotation", act_create_res.context["form"].fields)
 
-        act = Activity.objects.create(
+        act = create_test_activity(
             title="既存活動",
             activity_type=ActivityType.VISIT,
             user=self.sales_a,
@@ -455,6 +465,7 @@ class QuotationWizardAndSearchTests(TestCase):
         q_no_deal = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=self.comp_a,
             title="詳細連携テスト見積（案件なし）",
         )
@@ -535,7 +546,7 @@ class QuotationWizardAndSearchTests(TestCase):
         step3_url = reverse("quotations:quotation_create_step3")
 
         # 1. 会社あり・主担当なしの案件から開き、同じ会社の担当者を追加しても deal が残る
-        deal_no_person = Deal.objects.create(
+        deal_no_person = create_test_deal(
             name="主担当なし案件", company=self.comp_a, owner=self.sales_a
         )
         self.client.get(step1_url, {"deal_id": str(deal_no_person.pk)})
@@ -548,7 +559,7 @@ class QuotationWizardAndSearchTests(TestCase):
         self.assertTrue(res_add_same.context["locked_from_deal"])
 
         # 別会社の担当者を追加した場合も deal は保持され、ステップ3で不一致注意書きが出る
-        person_comp_b = Person.objects.create()
+        person_comp_b = create_test_person()
         c_b = Contact.objects.create(
             person=person_comp_b, company=self.comp_b, full_name="ベータ担当"
         )
@@ -569,7 +580,7 @@ class QuotationWizardAndSearchTests(TestCase):
         )
 
         # 2. 会社なし・主担当なしの案件から開き、会社を選んでも deal が残る
-        deal_empty = Deal.objects.create(
+        deal_empty = create_test_deal(
             name="会社主担当なし案件", company=None, owner=self.sales_a
         )
         self.client.get(step1_url, {"deal_id": str(deal_empty.pk)})
@@ -590,7 +601,7 @@ class QuotationWizardAndSearchTests(TestCase):
         self.assertFalse(res_change_comp.context["locked_from_deal"])
 
         # 4. 案件詳細のリンクからステップ1→2→3→作成完了まで通し、案件と会社が正しいことを確認
-        deal_full = Deal.objects.create(
+        deal_full = create_test_deal(
             name="通し検証案件", company=self.comp_a, owner=self.sales_a
         )
         DealPerson.objects.create(
@@ -685,7 +696,7 @@ class QuotationWizardAndSearchTests(TestCase):
             status=Company.Status.MERGED,
             merged_into=self.comp_a,
         )
-        person_merged_comp = Person.objects.create()
+        person_merged_comp = create_test_person()
         c_m = Contact.objects.create(
             person=person_merged_comp, company=merged_comp, full_name="統合元担当"
         )
@@ -693,7 +704,7 @@ class QuotationWizardAndSearchTests(TestCase):
         person_merged_comp.save()
 
         # 他社（comp_b）所属パーソン
-        person_b = Person.objects.create()
+        person_b = create_test_person()
         c_b = Contact.objects.create(
             person=person_b, company=self.comp_b, full_name="他社ベータ担当"
         )

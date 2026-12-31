@@ -19,14 +19,6 @@
     <a class="app-btn app-btn--primary" href="{% url 'mailings:suppressed_create' %}">手動登録</a>
   </div>
 
-  {% if messages %}
-    {% for message in messages %}
-      <section class="app-card" style="max-width:1100px;">
-        <div class="app-message">{{ message }}</div>
-      </section>
-    {% endfor %}
-  {% endif %}
-
   {% comment %}
     検索フォーム（HIG 第6章・キャンペーン一覧と同構造／§2）：
     テキスト（メアド）は折りたたみの外＝常時表示。状態トグルは「状態」折りたたみの中。

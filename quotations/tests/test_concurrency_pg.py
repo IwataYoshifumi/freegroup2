@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.transaction import TransactionManagementError
@@ -20,6 +20,7 @@ from django.test import Client, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Role
 from attachments.models import Attachment
 from companies.models import Company
 from quotations.models import (
@@ -53,8 +54,23 @@ from quotations.services import (
     revise_quotation,
     send_invoice_email,
 )
+from permissions.test_helpers import create_test_deal, get_or_create_test_quotation_list
 
 User = get_user_model()
+
+# 並行テストの操作者に必要な機能権限（データ権限は見積リスト・案件リストの ACL が担う）
+_OPERATOR_PERMISSIONS = (
+    ("quotations", "view_quotation"),
+    ("quotations", "add_quotation"),
+    ("quotations", "change_quotation"),
+    ("quotations", "finalize_quotation"),
+    ("quotations", "view_invoice"),
+    ("quotations", "add_invoice"),
+    ("quotations", "change_invoice"),
+    ("quotations", "finalize_invoice"),
+    ("deals", "view_deal"),
+    ("deals", "change_deal"),
+)
 
 
 def _ensure_default_tax_category() -> TaxCategory:
@@ -80,12 +96,22 @@ def _ensure_default_tax_category() -> TaxCategory:
 class QuotationPostgresConcurrencyTests(TransactionTestCase):
     """採番重複・同時確定・改訂枝番競合・ロック順序・atomic 外拒否の並行テスト。"""
 
-    serialized_rollback = True
+    # serialized_rollback は使わない。同じワーカーで先に別の TransactionTestCase が走ると
+    # flush 後に作り直された content type と復元データが衝突するため、必要なデータは setUp で作る。
 
     def setUp(self):
-        self.user = User.objects.create_user(username="pg_conc_user", password="pw")
-        doc_admin_group, _ = Group.objects.get_or_create(name="document_admin")
-        self.user.groups.add(doc_admin_group)
+        # ロールのないユーザーは ACL の「全ユーザー」に含まれないため、ロールを付ける
+        role, _ = Role.objects.get_or_create(code="sales", defaults={"name": "営業"})
+        self.user = User.objects.create_user(
+            username="pg_conc_user", password="pw", role=role
+        )
+        self.user.user_permissions.add(
+            *(
+                Permission.objects.get(content_type__app_label=app, codename=code)
+                for app, code in _OPERATOR_PERMISSIONS
+            )
+        )
+        self.quotation_list = get_or_create_test_quotation_list()
         self.company = Company.objects.create(organization="並行テスト株式会社")
         self.tax10 = _ensure_default_tax_category()
 
@@ -125,6 +151,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         """同一の下書き見積書を同時に確定しても 1 回だけ成功し、もう片方は状態エラーになること。"""
         quotation = create_quotation(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="同時確定テスト",
             issued_on=date(2026, 12, 13),
@@ -179,6 +206,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         """同一の確定済み見積書を同時に改訂しても枝番 2 の下書きは 1 件だけ作られること。"""
         quotation = create_quotation(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="改訂競合テスト",
             issued_on=date(2026, 12, 13),
@@ -236,6 +264,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         """改訂の確定（新→元のロック順序）と元の失注が同時でも矛盾しないこと。"""
         source = create_quotation(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="ロック順序テスト",
             issued_on=date(2026, 12, 13),
@@ -303,6 +332,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         """transaction.atomic() の外では行ロックが効かず TransactionManagementError になること。"""
         quotation = create_quotation(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="atomic外ロック確認",
             issued_on=date(2026, 12, 13),
@@ -314,6 +344,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         """Web 発注と社内受注登録が同時に起きても、受注になるのは 1 回だけであること（§8.1）。"""
         quotation = create_quotation(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="同時受注テスト",
             issued_on=date(2026, 12, 13),
@@ -390,6 +421,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         """公開確認ページへの二重 POST が並行実行されても、受注は 1 回だけであること（§8.1 / §8.2）。"""
         quotation = create_quotation(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="公開同時送信テスト",
             issued_on=date(2026, 12, 13),
@@ -491,6 +523,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         )
         inv = create_invoice(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="請求同時確定テスト",
             issued_on=date(2026, 12, 13),
@@ -554,6 +587,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         )
         inv = create_invoice(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="同時再発行テスト",
             issued_on=date(2026, 12, 13),
@@ -622,6 +656,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         )
         inv = create_invoice(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="入金取消競合テスト",
             issued_on=date(2026, 12, 13),
@@ -704,6 +739,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         )
         inv = create_invoice(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="メール同時送信テスト",
             issued_on=date(2026, 12, 13),
@@ -783,6 +819,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         )
         inv = create_invoice(
             self.user,
+            quotation_list=self.quotation_list,
             company=self.company,
             title="発行取消競合テスト",
             issued_on=date(2026, 12, 13),
@@ -851,7 +888,6 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
 
     def test_concurrent_deal_archive_vs_change_stage_lock_rechecks_archive(self):
         """案件のアーカイブとステージ変更の同時実行で、ロック後の再確認により矛盾が起きないこと。"""
-        from django.contrib.auth.models import Permission
         from deals.models import Deal, Stage
         from deals.services import archive_deal, change_deal_stage
 
@@ -861,7 +897,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         self.user.user_permissions.add(change_deal_perm)
         self.user = User.objects.get(pk=self.user.pk)
 
-        deal = Deal.objects.create(
+        deal = create_test_deal(
             name="並行アーカイブ案件",
             company=self.company,
             owner=self.user,
@@ -916,6 +952,7 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
 
         src = create_quotation(
             self.user,
+            quotation_list=self.quotation_list,
             title="改訂元並行復帰",
             company=self.company,
         )
@@ -932,6 +969,8 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
 
         rev1 = Quotation.objects.create(
             deal=src.deal,
+            quotation_list=src.quotation_list,
+            owner=self.user,
             number=src.number,
             branch_no=2,
             revised_from=src,
@@ -945,6 +984,8 @@ class QuotationPostgresConcurrencyTests(TransactionTestCase):
         )
         rev2 = Quotation.objects.create(
             deal=src.deal,
+            quotation_list=src.quotation_list,
+            owner=self.user,
             number=src.number,
             branch_no=3,
             revised_from=src,

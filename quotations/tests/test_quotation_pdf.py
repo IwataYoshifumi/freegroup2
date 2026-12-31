@@ -27,6 +27,7 @@ from companies.models import Company
 from contacts.models import Contact
 from deals.models import Deal, DealUser, Stage
 from persons.models import Person
+from permissions.test_helpers import close_response, get_or_create_test_quotation_list
 from quotations.models import (
     CompanyProfile,
     DocumentItemType,
@@ -45,6 +46,7 @@ from quotations.services import (
     unfinalize_quotation,
 )
 from quotations.services.quotation_items import add_quotation_item
+from permissions.test_helpers import create_restricted_deal_list, create_test_deal, create_test_person
 
 User = get_user_model()
 
@@ -255,7 +257,7 @@ class QuotationPdfTests(TestCase):
         cls.viewer_u.groups.add(*cls.viewer_role.default_groups.all())
 
         cls.doc_admin = User.objects.create_user(
-            username="qpdf_doc_admin", password="pw"
+            username="qpdf_doc_admin", password="pw", role=cls.viewer_role
         )
         cls.doc_admin.groups.add(Group.objects.get(name="document_admin"))
 
@@ -263,7 +265,7 @@ class QuotationPdfTests(TestCase):
             organization="株式会社クライアント商事",
             address="東京都千代田区架空町1-2-3",
         )
-        cls.person_corp = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person_corp = create_test_person(status=Person.Status.ACTIVE)
         cls.contact_corp = Contact.objects.create(
             person=cls.person_corp,
             company=cls.company,
@@ -274,7 +276,7 @@ class QuotationPdfTests(TestCase):
         cls.person_corp.primary_contact = cls.contact_corp
         cls.person_corp.save(update_fields=["primary_contact"])
 
-        cls.person_solo = Person.objects.create(status=Person.Status.ACTIVE)
+        cls.person_solo = create_test_person(status=Person.Status.ACTIVE)
         cls.contact_solo = Contact.objects.create(
             person=cls.person_solo,
             company=None,
@@ -286,8 +288,12 @@ class QuotationPdfTests(TestCase):
         cls.person_solo.primary_contact = cls.contact_solo
         cls.person_solo.save(update_fields=["primary_contact"])
 
-        cls.deal_a = Deal.objects.create(
-            name="PDFテスト案件A", company=cls.company, owner=cls.sales_a, stage=Stage.QUOTATION
+        cls.deal_a = create_test_deal(
+            name="PDFテスト案件A",
+            company=cls.company,
+            owner=cls.sales_a,
+            stage=Stage.QUOTATION,
+            deal_list=create_restricted_deal_list(cls.sales_a),
         )
         DealUser.objects.create(deal=cls.deal_a, user=cls.viewer_u, can_edit=False)
 
@@ -428,6 +434,7 @@ class QuotationPdfTests(TestCase):
         q_solo = create_quotation(
             self.sales_a,
             deal=None,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.sales_a),
             company=None,
             person=self.person_solo,
             title="個人向け見積",
@@ -537,7 +544,7 @@ class QuotationPdfTests(TestCase):
         res_pdf = self.client.get(reverse("quotations:quotation_pdf", kwargs={"pk": q.pk}))
         self.assertEqual(res_pdf.status_code, 200)
         streamed = b"".join(res_pdf.streaming_content)
-        res_pdf.close()
+        close_response(res_pdf)
         self.assertNotIn("株式会社さらに変更", "\n".join(extract_pdf_text_per_page(streamed)))
 
     def test_finalize_pdf_failure_rolls_back_and_cleans_up_orphaned_file(self):
@@ -654,8 +661,9 @@ class QuotationPdfTests(TestCase):
         self.assertIn(f"filename*=UTF-8''{expected_fname}", res_draft_pdf["Content-Disposition"])
         self.assertIn("下書き", "\n".join(extract_pdf_text_per_page(res_draft_pdf.content)))
 
+        # ACL 権限のない帳票管理者（doc_admin）は 403（4-2 でバイパス廃止）
         self.client.force_login(self.doc_admin)
-        self.assertEqual(self.client.get(pdf_url).status_code, 200)
+        self.assertEqual(self.client.get(pdf_url).status_code, 403)
 
         # 確定確認画面 POST で PDF 生成失敗時 → 確認画面に日本語エラーが出て状態は下書きのまま（UUID等を出さない）
         self.client.force_login(self.sales_a)
@@ -688,7 +696,7 @@ class QuotationPdfTests(TestCase):
         rev_fname = quote(f"見積書_{rev.number}-2.pdf")
         self.assertIn(f"filename*=UTF-8''{rev_fname}", res_rev_pdf["Content-Disposition"])
         rev_bytes = b"".join(res_rev_pdf.streaming_content)
-        res_rev_pdf.close()
+        close_response(res_rev_pdf)
         self.assertNotIn("下書き", "\n".join(extract_pdf_text_per_page(rev_bytes)))
 
         # 提出済状態でも正PDFが返ること（rev を提出済へ変更して確認）
@@ -696,7 +704,7 @@ class QuotationPdfTests(TestCase):
         res_sub_pdf = self.client.get(rev_pdf_url)
         self.assertEqual(res_sub_pdf.status_code, 200)
         _ = b"".join(res_sub_pdf.streaming_content)
-        res_sub_pdf.close()
+        close_response(res_sub_pdf)
 
         # 確定後の「正」PDF 欠損時はその場で生成せず詳細画面・PDF遷移ともエラー案内を出す
         canonical = get_canonical_quotation_pdf_attachment(rev)

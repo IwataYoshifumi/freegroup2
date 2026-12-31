@@ -235,7 +235,7 @@ def _unlink_card_image(relative_path):
     """[性質] 副作用あり（ファイル削除）/ ロールバック時のクリーンアップ。"""
     if not relative_path:
         return
-    abs_path = os.path.join(settings.MEDIA_ROOT, relative_path)
+    abs_path = os.path.join(settings.PROTECTED_MEDIA_ROOT, relative_path)
     try:
         os.unlink(abs_path)
     except FileNotFoundError:

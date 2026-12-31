@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
+from accounts.models import Role
 from accounts.views_csrf import CSRF_FAILURE_MESSAGE
 
 User = get_user_model()
@@ -82,10 +83,14 @@ class CsrfFailureViewTest(TestCase):
     """(b)〜(e) CSRF_FAILURE_VIEW の案内リダイレクト・JSON 応答・メッセージ 1 件表示。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.user = User.objects.create_user(
             username="csrf_fail_user",
             email="csrf_fail_user@example.com",
             password="Valid#Password123",
+            role=viewer_role,
         )
         self.login_url = reverse("accounts:login")
         self.home_url = reverse("home")

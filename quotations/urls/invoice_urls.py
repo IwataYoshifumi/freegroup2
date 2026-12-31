@@ -3,6 +3,7 @@
 from django.urls import path
 
 from quotations.views import (
+    InvoiceAccessRightView,
     InvoiceArchiveToggleView,
     InvoiceCancelPaymentView,
     InvoiceCancelView,
@@ -173,5 +174,10 @@ urlpatterns = [
         "invoices/<uuid:pk>/link-deal/",
         InvoiceLinkDealView.as_view(),
         name="invoice_link_deal",
+    ),
+    path(
+        "invoices/<uuid:pk>/access-right/",
+        InvoiceAccessRightView.as_view(),
+        name="invoice_access_right",
     ),
 ]

@@ -40,7 +40,7 @@ class RoleCrudBaseTest(TestCase):
 
     def setUp(self):
         self.operator = _grant_manage_role(
-            User.objects.create_user("role_op", password="x")
+            User.objects.create_user("role_op", password="x", role=self.role_viewer)
         )
         self.client = Client()
         self.client.force_login(self.operator)
@@ -48,7 +48,7 @@ class RoleCrudBaseTest(TestCase):
 
 class RolePermissionTests(RoleCrudBaseTest):
     def test_list_forbidden_without_perm(self):
-        stranger = User.objects.create_user("nope", password="x")
+        stranger = User.objects.create_user("nope", password="x", role=self.role_viewer)
         c = Client()
         c.force_login(stranger)
         self.assertEqual(c.get(reverse("accounts:role_list")).status_code, 403)

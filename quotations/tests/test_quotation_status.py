@@ -37,12 +37,17 @@ from quotations.services import (
     unfinalize_quotation,
     update_quotation_header,
 )
+from permissions.test_helpers import (
+    create_test_person,
+    get_or_create_test_deal_list,
+    get_or_create_test_quotation_list,
+)
 
 User = get_user_model()
 
 
 def _make_person_with_contact(full_name: str, postal: str = "460-0001", addr: str = "名古屋市中区1-1", company=None):
-    person = Person.objects.create()
+    person = create_test_person()
     contact = Contact.objects.create(
         person=person,
         status=Contact.Status.PRIMARY,
@@ -77,6 +82,7 @@ class QuotationStatusLifecycleTests(TestCase):
             title="基盤刷新見積",
             company=company,
             person=person,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user),
         )
         add_quotation_item(
             q,
@@ -102,6 +108,7 @@ class QuotationStatusLifecycleTests(TestCase):
             title="新規見積",
             company=self.company,
             person=self.person,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user),
         )
         self.assertEqual(q.status, QuotationStatus.DRAFT)
         self.assertEqual(q.branch_no, 1)
@@ -156,7 +163,10 @@ class QuotationStatusLifecycleTests(TestCase):
 
     def test_finalize_rejections_detail_tax_inactive_mismatch_and_negative_base(self):
         # 明細行なし（見出しのみ）→ 確定不可
-        q_empty = create_quotation(self.user, title="明細なし", company=self.company)
+        ql = get_or_create_test_quotation_list(created_by=self.user)
+        q_empty = create_quotation(
+            self.user, title="明細なし", company=self.company, quotation_list=ql
+        )
         add_quotation_item(q_empty, self.user, item_type=DocumentItemType.HEADING, name="見出しのみ")
         with self.assertRaises(ValidationError):
             finalize_quotation(q_empty, self.user)
@@ -170,7 +180,9 @@ class QuotationStatusLifecycleTests(TestCase):
             sort_order=20,
             is_active=True,
         )
-        q_old_tax = create_quotation(self.user, title="無効区分テスト", company=self.company)
+        q_old_tax = create_quotation(
+            self.user, title="無効区分テスト", company=self.company, quotation_list=ql
+        )
         item = add_quotation_item(
             q_old_tax,
             self.user,
@@ -246,7 +258,13 @@ class QuotationStatusLifecycleTests(TestCase):
     def test_update_header_clears_previous_person_on_person_change_and_no_actionlog(self):
         other_person = _make_person_with_contact("変更後 担当者", company=self.company)
         prev_dummy = _make_person_with_contact("マージ前 パーソン")
-        q = create_quotation(self.user, title="ヘッダテスト", company=self.company, person=self.person)
+        q = create_quotation(
+            self.user,
+            title="ヘッダテスト",
+            company=self.company,
+            person=self.person,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user),
+        )
         Quotation.objects.filter(pk=q.pk).update(previous_person=prev_dummy)
 
         before_log_count = ActionLog.objects.count()
@@ -291,6 +309,7 @@ class QuotationReviseAndCopyTests(TestCase):
             title="オリジナル見積",
             company=self.company,
             person=self.person,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user),
             issued_on=today - timedelta(days=30),
             valid_until=today - timedelta(days=1),
         )
@@ -354,7 +373,10 @@ class QuotationReviseAndCopyTests(TestCase):
         )
 
         # 1) DRAFT からの改訂：その時点で元が REVISED になり、改訂下書きを取消すると DRAFT に戻る
-        q_draft = create_quotation(self.user, title="下書き改訂元", company=self.company)
+        ql = get_or_create_test_quotation_list(created_by=self.user)
+        q_draft = create_quotation(
+            self.user, title="下書き改訂元", company=self.company, quotation_list=ql
+        )
         add_quotation_item(
             q_draft,
             self.user,
@@ -391,7 +413,9 @@ class QuotationReviseAndCopyTests(TestCase):
 
         # 2) CANCELLED / LOST からの改訂は引き続き許可され、確定しても元の状態を上書きしない
         for status_kind in ("cancelled", "lost"):
-            src = create_quotation(self.user, title=f"{status_kind}元", company=self.company)
+            src = create_quotation(
+                self.user, title=f"{status_kind}元", company=self.company, quotation_list=ql
+            )
             add_quotation_item(
                 src,
                 self.user,
@@ -424,7 +448,9 @@ class QuotationReviseAndCopyTests(TestCase):
             self.assertEqual(src.status, expected_status)
 
         # 3) WON と REVISED は改訂不可
-        q_won = create_quotation(self.user, title="受注不可元", company=self.company)
+        q_won = create_quotation(
+            self.user, title="受注不可元", company=self.company, quotation_list=ql
+        )
         add_quotation_item(
             q_won,
             self.user,
@@ -441,7 +467,9 @@ class QuotationReviseAndCopyTests(TestCase):
         with self.assertRaises(ValidationError):
             revise_quotation(q_won, self.user)
 
-        q_fin = create_quotation(self.user, title="改訂済不可元", company=self.company)
+        q_fin = create_quotation(
+            self.user, title="改訂済不可元", company=self.company, quotation_list=ql
+        )
         add_quotation_item(
             q_fin,
             self.user,
@@ -461,30 +489,36 @@ class QuotationReviseAndCopyTests(TestCase):
             revise_quotation(q_fin, self.user)
 
         # 4) ある版を確定したら、同じ見積番号の他の版（下書き・確定・提出済）はすべて REVISED になる
-        q_b1 = create_quotation(self.user, title="複数版テスト", company=self.company)
+        q_b1 = create_quotation(
+            self.user, title="複数版テスト", company=self.company, quotation_list=ql
+        )
         add_quotation_item(
             q_b1, self.user, item_type=DocumentItemType.DETAIL, name="P1", quantity=Decimal("1"), unit_price=Decimal("5000"), tax_category=self.tax_10
         )
         q_b1 = finalize_quotation(q_b1, self.user)
         q_b2 = Quotation.objects.create(
             deal=q_b1.deal,
+            quotation_list=q_b1.quotation_list,
             number=q_b1.number,
             branch_no=2,
             company=q_b1.company,
             title="同番号下書き",
             issued_on=q_b1.issued_on,
             status=QuotationStatus.DRAFT,
+            owner=self.user,
             created_by=self.user,
             updated_by=self.user,
         )
         q_b3 = Quotation.objects.create(
             deal=q_b1.deal,
+            quotation_list=q_b1.quotation_list,
             number=q_b1.number,
             branch_no=3,
             company=q_b1.company,
             title="確定する版",
             issued_on=q_b1.issued_on,
             status=QuotationStatus.DRAFT,
+            owner=self.user,
             created_by=self.user,
             updated_by=self.user,
         )
@@ -501,12 +535,14 @@ class QuotationReviseAndCopyTests(TestCase):
         register_internal_quotation_order(q_b3, self.user, order_channel="email")
         q_b4 = Quotation.objects.create(
             deal=q_b1.deal,
+            quotation_list=q_b1.quotation_list,
             number=q_b1.number,
             branch_no=4,
             company=q_b1.company,
             title="追加下書き",
             issued_on=q_b1.issued_on,
             status=QuotationStatus.DRAFT,
+            owner=self.user,
             created_by=self.user,
             updated_by=self.user,
         )
@@ -518,12 +554,14 @@ class QuotationReviseAndCopyTests(TestCase):
 
         q_b5 = Quotation.objects.create(
             deal=q_b1.deal,
+            quotation_list=q_b1.quotation_list,
             number=q_b1.number,
             branch_no=5,
             company=q_b1.company,
             title="別確定版",
             issued_on=q_b1.issued_on,
             status=QuotationStatus.FINALIZED,
+            owner=self.user,
             created_by=self.user,
             updated_by=self.user,
         )
@@ -541,7 +579,13 @@ class QuotationReviseAndCopyTests(TestCase):
         profile.amount_rounding = RoundingMethod.CEIL
         profile.save()
 
-        src = create_quotation(self.user, title="コピー元", company=self.company, person=self.person)
+        src = create_quotation(
+            self.user,
+            title="コピー元",
+            company=self.company,
+            person=self.person,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user),
+        )
         Quotation.objects.filter(pk=src.pk).update(previous_person=self.prev_person)
         add_quotation_item(
             src,
@@ -561,7 +605,14 @@ class QuotationReviseAndCopyTests(TestCase):
         comp2 = Company.objects.create(organization="株式会社コピー先")
         p2 = _make_person_with_contact("コピー先 主担当", company=comp2)
         deal2 = create_deal_with_primary_person(
-            Deal(name="案件2", company=comp2, owner=self.user), p2, self.user
+            Deal(
+                name="案件2",
+                company=comp2,
+                owner=self.user,
+                deal_list=get_or_create_test_deal_list(),
+            ),
+            p2,
+            self.user,
         )
 
         copied = copy_quotation(src, self.user, target_deal=deal2)
@@ -588,7 +639,10 @@ class QuotationReviseAndCopyTests(TestCase):
         )
 
         # 1) 枝番1を提出済 → 枝番2(下書き)を取消 → 枝番2から改訂した枝番3を確定 → 枝番3を取消 → 枝番1が提出済に戻る
-        b1 = create_quotation(self.user, title="枝番1提出済", company=self.company, person=self.person)
+        ql = get_or_create_test_quotation_list(created_by=self.user)
+        b1 = create_quotation(
+            self.user, title="枝番1提出済", company=self.company, person=self.person, quotation_list=ql
+        )
         add_quotation_item(b1, self.user, item_type=DocumentItemType.DETAIL, name="P1", quantity=Decimal("1"), unit_price=Decimal("10000"), tax_category=self.tax_10)
         b1 = finalize_quotation(b1, self.user)
         b1 = mark_quotation_submitted(b1, self.user)
@@ -647,7 +701,13 @@ class QuotationReviseAndCopyTests(TestCase):
         self.assertEqual(b2.status, QuotationStatus.CANCELLED)
 
         # 2) 同じ番号に受注の版がある場合、失注・取消の版からも改訂できない
-        q_lost = create_quotation(self.user, title="失注・取消改訂ブロック", company=self.company, person=self.person)
+        q_lost = create_quotation(
+            self.user,
+            title="失注・取消改訂ブロック",
+            company=self.company,
+            person=self.person,
+            quotation_list=ql,
+        )
         add_quotation_item(q_lost, self.user, item_type=DocumentItemType.DETAIL, name="X", quantity=Decimal("1"), unit_price=Decimal("1000"), tax_category=self.tax_10)
         q_lost = finalize_quotation(q_lost, self.user)
         q_lost = lose_quotation(q_lost, self.user, lost_reason="一旦失注")
@@ -677,7 +737,11 @@ class QuotationReviseAndCopyTests(TestCase):
         )
 
         q1 = create_quotation(
-            self.user, title="ロック再読込テスト", company=self.company, person=self.person
+            self.user,
+            title="ロック再読込テスト",
+            company=self.company,
+            person=self.person,
+            quotation_list=get_or_create_test_quotation_list(created_by=self.user),
         )
         add_quotation_item(
             q1,
@@ -700,6 +764,7 @@ class QuotationReviseAndCopyTests(TestCase):
 
         q2 = Quotation.objects.create(
             deal=q1.deal,
+            quotation_list=q1.quotation_list,
             number=q1.number,
             branch_no=2,
             revised_from=q1,
@@ -708,6 +773,7 @@ class QuotationReviseAndCopyTests(TestCase):
             title=q1.title,
             issued_on=q1.issued_on,
             status=QuotationStatus.FINALIZED,
+            owner=self.user,
             created_by=self.user,
             updated_by=self.user,
         )

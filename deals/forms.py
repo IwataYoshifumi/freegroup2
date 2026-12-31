@@ -5,7 +5,8 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from deals.models import Deal, DealPerson, DealUser, LeadSource, PersonRole, Stage, UserRole
+from deals.models import Deal, DealList, DealPerson, DealUser, LeadSource, PersonRole, Stage, UserRole
+from permissions.services import AccessListService
 from persons.models import Person
 
 User = get_user_model()
@@ -41,7 +42,48 @@ class SafeDealModelFormMixin:
     """
 
     def __init__(self, *args, **kwargs):
+        user = kwargs.pop("user", None)
         super().__init__(*args, **kwargs)
+        if "source_campaign" in self.fields and user is not None:
+            from django.db.models import Q
+            from mailings.models import Campaign
+            from mailings.services.permissions import visible_campaigns_for
+
+            visible_camp_qs = visible_campaigns_for(
+                user, Campaign.objects.filter(is_archived=False)
+            )
+            instance = getattr(self, "instance", None)
+            if instance and instance.pk and instance.source_campaign_id:
+                camp_q = Q(pk__in=visible_camp_qs.values("pk")) | Q(
+                    pk=instance.source_campaign_id
+                )
+                self.fields["source_campaign"].queryset = Campaign.objects.filter(
+                    camp_q
+                ).order_by("-created_at")
+            else:
+                self.fields["source_campaign"].queryset = visible_camp_qs.order_by(
+                    "-created_at"
+                )
+        if "deal_list" in self.fields:
+            editable_ids = AccessListService.editable_deal_list_ids(user)
+            qs = DealList.objects.filter(
+                pk__in=editable_ids, is_disabled=False
+            ).order_by("name")
+            self.fields["deal_list"].queryset = qs
+            self.fields["deal_list"].empty_label = "--- 選択してください ---"
+            self.fields["deal_list"].required = True
+            self.has_editable_deal_lists = qs.exists()
+        if "owner" in self.fields:
+            from django.db.models import Q
+            from permissions.migration_audit import eligible_active_user_q
+
+            owner_q = eligible_active_user_q()
+            instance = getattr(self, "instance", None)
+            if instance and instance.pk and instance.owner_id:
+                owner_q = owner_q | Q(pk=instance.owner_id)
+            self.fields["owner"].queryset = User.objects.filter(owner_q).order_by(
+                "username"
+            )
         if "stage" in self.fields:
             active_choices = Stage.active_choices()
             instance = getattr(self, "instance", None)
@@ -110,6 +152,7 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
         model = Deal
         fields = [
             "name",
+            "deal_list",
             "company",
             "owner",
             "stage",
@@ -123,6 +166,7 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
         ]
         labels = {
             "name": "案件名",
+            "deal_list": "案件リスト",
             "company": "会社名",
             "owner": "社内担当者",
             "stage": "ステージ",
@@ -136,6 +180,7 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
         }
         widgets = {
             "name": forms.TextInput(attrs={"class": "app-input", "placeholder": "案件名を入力"}),
+            "deal_list": forms.Select(attrs={"class": "app-select app-input"}),
             "company": forms.Select(attrs={"class": "app-select app-input"}),
             "owner": forms.Select(attrs={"class": "app-select app-input"}),
             "stage": forms.Select(attrs={"class": "app-select app-input"}),
@@ -176,6 +221,7 @@ class DealCreateForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelFo
         model = Deal
         fields = [
             "name",
+            "deal_list",
             "company",
             "owner",
             "stage",
@@ -189,6 +235,7 @@ class DealCreateForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelFo
         ]
         labels = {
             "name": "案件名",
+            "deal_list": "案件リスト",
             "company": "会社名",
             "owner": "社内担当者",
             "stage": "ステージ",
@@ -202,6 +249,7 @@ class DealCreateForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelFo
         }
         widgets = {
             "name": forms.TextInput(attrs={"class": "app-input", "placeholder": "案件名を入力"}),
+            "deal_list": forms.Select(attrs={"class": "app-select app-input"}),
             "company": forms.HiddenInput(),
             "owner": forms.Select(attrs={"class": "app-select app-input"}),
             "stage": forms.Select(attrs={"class": "app-select app-input"}),
@@ -326,17 +374,54 @@ class DealCloseForm(forms.Form):
 
 
 class DealReassignOwnerForm(forms.Form):
-    """案件担当者（owner）付け替えフォーム（仕様書 v1.5 §2.6）。"""
+    """案件担当者（owner）付け替えフォーム（仕様書 v1.5 §2.6, ACL §4.14.1）。"""
+
+    from permissions.migration_audit import eligible_active_user_q
 
     new_owner = forms.ModelChoiceField(
-        queryset=User.objects.filter(is_active=True),
+        queryset=User.objects.filter(eligible_active_user_q()),
         widget=forms.HiddenInput(),
         label="新担当者（社内）",
     )
 
+    def __init__(self, *args, deal=None, **kwargs):
+        from permissions.migration_audit import eligible_active_user_q
+
+        super().__init__(*args, **kwargs)
+        if deal is not None and getattr(deal, "deal_list_id", None) is not None:
+            allowed_ids = AccessListService.deal_list_editor_user_ids(deal.deal_list)
+            self.fields["new_owner"].queryset = User.objects.filter(
+                eligible_active_user_q(), pk__in=allowed_ids
+            )
+
+
+class DealReassignListForm(forms.Form):
+    """案件の所属案件リスト付け替えフォーム（ACL §4.5 / §4.10）。"""
+
+    new_deal_list = forms.ModelChoiceField(
+        queryset=DealList.objects.none(),
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+        label="新しい案件リスト",
+        empty_label="選択してください",
+    )
+
+    def __init__(self, *args, user=None, deal=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        editable_ids = (
+            set(AccessListService.editable_deal_list_ids(user))
+            if user is not None
+            else set()
+        )
+        qs = DealList.objects.filter(pk__in=editable_ids, is_disabled=False)
+        if deal is not None and getattr(deal, "deal_list_id", None) is not None:
+            qs = qs.exclude(pk=deal.deal_list_id)
+        qs = qs.order_by("name")
+        self.fields["new_deal_list"].queryset = qs
+        self.has_choices = qs.exists()
+
 
 class DealReassignPrimaryPersonForm(forms.Form):
-    """案件主担当者（相手方Person）付け替えフォーム（仕様書 v1.16 §2.6.1 / §5.2）。"""
+    """案件主担当者（相手方Person）付け替えフォーム（仕様書 v1.5 §2.6.1 / §5.2）。"""
 
     new_person = forms.ModelChoiceField(
         queryset=Person.objects.filter(status=Person.Status.ACTIVE),
@@ -344,14 +429,26 @@ class DealReassignPrimaryPersonForm(forms.Form):
         label="新主担当者（相手方）",
     )
 
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if user is not None:
+            self.fields["new_person"].queryset = Person.objects.visible_for(user).filter(
+                status=Person.Status.ACTIVE
+            )
+
 
 class DealPersonForm(forms.ModelForm):
     """案件関係者（社外）追加フォーム（previous_person を問わず全行重複チェック、active 限定）。"""
 
-    def __init__(self, *args, deal=None, **kwargs):
+    def __init__(self, *args, deal=None, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.deal = deal
-        self.fields["person"].queryset = Person.objects.filter(
+        base_qs = (
+            Person.objects.visible_for(user)
+            if user is not None
+            else Person.objects.all()
+        )
+        self.fields["person"].queryset = base_qs.filter(
             status=Person.Status.ACTIVE
         )
 
@@ -383,6 +480,16 @@ class DealPersonForm(forms.ModelForm):
 
 class DealUserForm(forms.ModelForm):
     """案件担当者（社内）追加フォーム。"""
+
+    def __init__(self, *args, **kwargs):
+        from django.db.models import Q
+        from permissions.migration_audit import eligible_active_user_q
+
+        super().__init__(*args, **kwargs)
+        user_q = eligible_active_user_q()
+        if getattr(self.instance, "pk", None) and getattr(self.instance, "user_id", None):
+            user_q = user_q | Q(pk=self.instance.user_id)
+        self.fields["user"].queryset = User.objects.filter(user_q).order_by("username")
 
     can_edit = forms.BooleanField(
         required=False,

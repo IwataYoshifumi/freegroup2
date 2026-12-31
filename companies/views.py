@@ -17,6 +17,7 @@ from common.urls import resolve_safe_next_url
 from companies.forms import CompanyForm, CompanyMergeConfirmForm
 from companies.models import Company, CompanyDuplicateCandidate
 from companies.services import execute_company_merge, mark_as_different_company, normalize_website
+from contacts.models import Contact
 from contacts.services.normalization import normalize_organization, normalize_phone_value
 
 
@@ -73,28 +74,55 @@ class CompanyDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         company = self.object
-        context["contacts"] = company.contacts.order_by(
-            "last_name", "first_name"
-        )
-        from deals.models import Deal
+        user = self.request.user
+        include_hidden = self.request.GET.get("include_hidden") == "1"
 
+        from activities.permissions import visible_activities_for
+        from deals.models import Deal
+        from permissions.services import AccessListService
+
+        contacts = (
+            Contact.objects.visible_for(user)
+            .filter(company=company)
+            .select_related("person__person_list")
+            .order_by("last_name", "first_name")
+        )
         deals = (
-            company.deals.filter(is_archived=False)
-            .select_related("owner")
+            Deal.objects.visible_for(user)
+            .filter(company=company, is_archived=False)
+            .select_related("deal_list", "owner")
             .prefetch_related(Deal.primary_partner_prefetch())
             .order_by("-created_at")
         )
+        if not include_hidden:
+            hidden_person_ids = AccessListService.hidden_person_list_ids(user)
+            if hidden_person_ids:
+                contacts = contacts.exclude(person__person_list_id__in=hidden_person_ids)
+            hidden_deal_ids = AccessListService.hidden_deal_list_ids(user)
+            if hidden_deal_ids:
+                deals = deals.exclude(deal_list_id__in=hidden_deal_ids)
+
+        context["contacts"] = contacts
         context["deals"] = deals
-        from activities.models import Activity
-        context["activities"] = (
-            Activity.objects.filter(deal__in=deals, is_archived=False)
-            .select_related("deal", "user")
-            .order_by("-occurred_at")
+        activities_qs = visible_activities_for(user).filter(
+            deal__in=deals, is_archived=False
         )
+        if not include_hidden:
+            hidden_activity_ids = AccessListService.hidden_activity_list_ids(user)
+            if hidden_activity_ids:
+                activities_qs = activities_qs.exclude(
+                    activity_list_id__in=hidden_activity_ids
+                )
+        context["activities"] = activities_qs.select_related(
+            "deal", "user"
+        ).order_by("-occurred_at")
+        context["include_hidden"] = include_hidden
+        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(user)
+        context["person_list_pref_map"] = AccessListService.get_person_list_pref_map(user)
         context["can_edit"] = self.request.user.has_perm("companies.change_company")
         context["can_archive"] = self.request.user.has_perm("companies.change_company")
         back = BackNavigator(self.request)
-        back.push_current("会社詳細", ["page"])
+        back.push_current("会社詳細", ["page", "include_hidden"])
         context["back"] = back
         context["active_menu"] = "companies:company_list"
         return context

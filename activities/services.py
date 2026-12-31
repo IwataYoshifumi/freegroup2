@@ -4,6 +4,7 @@ from django.db import transaction
 from actionlogs.models import ActionLog
 from activities.models import Activity, ActivityPerson, ActivityUser
 from activities.permissions import (
+    can_add_activity_participant,
     can_archive_activity,
     can_edit_activity,
     can_view_activity,
@@ -17,7 +18,7 @@ from persons.models import Person
 ensure_activity_not_archived = ensure_not_archived
 
 
-def get_unfollowed_campaign_persons(campaign):
+def get_unfollowed_campaign_persons(campaign, *, user=None):
     """クリックしたが、まだこのキャンペーンに紐づく有効なActivityがない Person 一覧を返す（仕様書 §3.5.2）。"""
     clicked_persons = Person.objects.filter(
         tracking_links__campaign=campaign,
@@ -35,9 +36,14 @@ def get_unfollowed_campaign_persons(campaign):
         p.get_surviving_person().id for p in clicked_persons
     } - followed_surviving_ids
 
-    return Person.objects.filter(
-        id__in=surviving_clicker_ids
-    ).select_related("primary_contact")
+    base_qs = (
+        Person.objects.visible_for(user)
+        if user is not None
+        else Person.objects.all()
+    )
+    return base_qs.filter(id__in=surviving_clicker_ids).select_related(
+        "primary_contact"
+    )
 
 
 get_unfollowed_clickers = get_unfollowed_campaign_persons
@@ -110,10 +116,14 @@ def add_activity_user(
     role: str = UserRole.SUPPORT,
     memo: str = "",
 ) -> ActivityUser:
-    """活動の社内同席者を追加する（ロック後にアーカイブ状態を再確認）。"""
+    """活動の社内同席者を追加する（§4.16 閲覧者以上チェック・ロック後にアーカイブ状態再確認）。"""
     with transaction.atomic():
         locked_activity = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
         ensure_not_archived(locked_activity)
+        if not can_add_activity_participant(locked_activity, user_obj):
+            raise ValidationError(
+                "この活動の実効リストの閲覧権限がないため追加できません。リストの管理者にACLへの追加を依頼してください。"
+            )
         activity_user = ActivityUser(
             activity=locked_activity,
             user=user_obj,
