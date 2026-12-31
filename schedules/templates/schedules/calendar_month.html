@@ -1,0 +1,32 @@
+{% extends "schedules/calendar_base.html" %}
+
+{% block board %}
+  {% include "schedules/_calendar_narrow.html" %}
+  <div class="app-calendar-scroll">
+    <div class="app-calendar app-calendar--month">
+      <div class="app-calendar__head app-calendar__week">
+        {% for weekday in weekdays %}<div class="app-calendar__headcell">{{ weekday }}</div>{% endfor %}
+      </div>
+      {% for week in weeks %}
+        <div class="app-calendar__week app-calendar__week--month" style="grid-template-rows: {{ week.grid_rows }};">
+          {% for day in week.days %}
+            <div class="app-calendar__cell{% if day.is_today %} app-calendar__cell--today{% endif %}{% if day.is_other_month %} app-calendar__cell--other-month{% endif %}" style="grid-column: {{ day.col }}; grid-row: 1 / span {{ week.background_span }};" data-date="{{ day.date|date:'Y-m-d' }}" data-day-url="{{ day.url }}" aria-hidden="true"></div>
+          {% endfor %}
+          {% for day in week.days %}
+            <a class="app-calendar__date" style="grid-column: {{ day.col }}; grid-row: 1;" href="{{ day.url }}" aria-label="{{ day.date|date:'n月j日' }}の予定を日の画面で見る">
+              {{ day.date|date:'n/j' }}{% if day.is_today %}<span class="app-calendar__today-mark">今日</span>{% endif %}
+            </a>
+          {% endfor %}
+          {% for band in week.bands %}
+            {% include "schedules/_event_bar.html" %}
+          {% endfor %}
+          {% for day in week.days %}
+            {% if day.more %}
+              <a class="app-calendar__more" style="grid-column: {{ day.col }}; grid-row: {{ week.more_row }};" href="{{ day.url }}" aria-label="{{ day.date|date:'n月j日' }}のその他{{ day.more }}件を見る">その他 {{ day.more }} 件・・・</a>
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+{% endblock %}

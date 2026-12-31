@@ -44,7 +44,7 @@
       </div>
       <div class="app-form__group">
         <span class="app-form__label">日時 <span style="color:var(--app-color-danger, #ef4444);">*</span></span>
-        <label class="app-check" style="margin-bottom:8px;">{{ form.is_all_day }} 終日</label>
+        <div class="app-radio-toggle" style="margin-bottom:8px;"><label>{{ form.is_all_day }} 終日</label></div>
         <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
           <div style="width:170px;">{{ form.start_date }}</div>
           <div style="width:130px;" class="js-time-field">{{ form.start_time }}</div>

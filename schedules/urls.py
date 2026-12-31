@@ -1,16 +1,25 @@
 from django.urls import path
 
-from schedules import views
+from schedules import calendar_views, views
 
 app_name = "schedules"
 
 urlpatterns = [
-    path("", views.ScheduleHomeView.as_view(), name="home"),
+    path("", calendar_views.MonthView.as_view(), name="month"),
+    path("week/", calendar_views.WeekView.as_view(), name="week"),
+    path("day/", calendar_views.DayView.as_view(), name="day"),
     path("list/", views.EventListView.as_view(), name="event_list"),
     path("create/", views.EventCreateView.as_view(), name="event_create"),
     path("person-search/", views.EventPersonSearchView.as_view(), name="person_search"),
+    path("quick-create/", views.EventQuickCreateView.as_view(), name="event_quick_create"),
     path("<uuid:pk>/", views.EventDetailView.as_view(), name="event_detail"),
+    path(
+        "<uuid:pk>/fragment/",
+        calendar_views.EventFragmentView.as_view(),
+        name="event_fragment",
+    ),
     path("<uuid:pk>/edit/", views.EventUpdateView.as_view(), name="event_update"),
+    path("<uuid:pk>/menu/", views.EventMenuView.as_view(), name="event_menu"),
     path("<uuid:pk>/delete/", views.EventDeleteView.as_view(), name="event_delete"),
     path("<uuid:pk>/duplicate/", views.EventDuplicateView.as_view(), name="event_duplicate"),
     path(

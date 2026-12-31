@@ -4,6 +4,10 @@ import datetime
 
 from django.template import Library
 from django.utils import timezone
+from django.utils.html import format_html
+
+from common.list_colors import FALLBACK_BACKGROUND_COLOR, FALLBACK_TEXT_COLOR
+from permissions.templatetags.list_pref_tags import list_badge
 
 register = Library()
 
@@ -27,3 +31,29 @@ def event_period(event) -> str:
     if start.date() == end.date():
         return f"{_date_text(start)} {start:%H:%M} 〜 {end:%H:%M}"
     return f"{_date_text(start)} {start:%H:%M} 〜 {_date_text(end)} {end:%H:%M}"
+
+
+@register.simple_tag
+def calendar_badge(calendar, pref_map):
+    """予定のカレンダー名の札。利用者の表示名と色で出す。
+
+    閲覧できないカレンダー（参加者として予定が見えるだけのもの）は、元の名前を灰色で出す（§4.1.1）。
+    """
+    pref = pref_map.get(calendar.pk)
+    if pref is not None:
+        return list_badge(calendar, pref_map, pref["label"])
+    return format_html(
+        '<span class="app-list-badge" style="background-color: {}; color: {};">{}</span>',
+        FALLBACK_BACKGROUND_COLOR,
+        FALLBACK_TEXT_COLOR,
+        calendar.name,
+    )
+
+
+@register.simple_tag
+def calendar_original_name(calendar, pref_map) -> str:
+    """表示名が元の名前と違うときだけ、元の名前を返す（§4.1.2）。"""
+    pref = pref_map.get(calendar.pk)
+    if pref is not None and pref["label"] != calendar.name:
+        return calendar.name
+    return ""

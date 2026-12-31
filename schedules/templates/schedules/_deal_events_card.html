@@ -1,0 +1,40 @@
+{% load back_tags %}
+{% load event_tags %}
+{% if show %}
+  <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+    <div class="qt-detail-card-header qt-detail-card-header--md">
+      <button type="button"
+              class="qt-detail-card-toggle"
+              data-action="toggle-collapsible"
+              aria-expanded="true">
+        <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+        <span>予定・タスク</span>
+      </button>
+      {% if create_url %}
+        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary app-btn--sm">この案件で予定を作る</a>
+      {% endif %}
+    </div>
+    <div class="app-collapsible-body">
+      <div class="app-table-wrapper">
+        <table class="app-table app-table--stack" style="font-size: 14px;">
+          <thead><tr><th>日時</th><th>件名</th><th>カレンダー</th></tr></thead>
+          <tbody>
+            {% for event in events %}
+              {% url 'schedules:event_detail' pk=event.pk as event_url %}
+              <tr>
+                <td data-label="日時" style="white-space:nowrap;">{{ event|event_period }}</td>
+                <td data-label="件名"><a href="{% append_back_url event_url back %}">{{ event.title }}</a></td>
+                <td data-label="カレンダー">{% calendar_badge event.calendar calendar_pref_map %}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="3" class="app-muted" style="text-align:center; padding:16px;">これからの予定はありません。</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if has_more %}
+        <p style="margin: 8px 0 0;"><a href="{% append_back_url list_url back %}">これより先の予定を一覧で見る</a></p>
+      {% endif %}
+    </div>
+  </section>
+{% endif %}

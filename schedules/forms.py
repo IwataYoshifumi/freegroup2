@@ -14,6 +14,7 @@ from deals.models import Deal
 from deals.permissions import visible_deals_for
 from permissions.services import AccessListService
 from persons.models import Person
+from schedules import ordering
 from schedules.models import Calendar
 from schedules.permissions import editable_calendar_list_ids
 from schedules.services import get_visible_event_persons
@@ -172,8 +173,7 @@ class EventForm(forms.Form):
         field.label_from_instance = label
 
         def order_key(calendar):
-            sort_order = pref_map.get(calendar.pk, {}).get("sort_order")
-            return (sort_order is None, sort_order or 0, label(calendar), str(calendar.pk))
+            return ordering.calc_calendar_sort_key(calendar.pk, pref_map, label(calendar))
 
         field.choices = [("", field.empty_label)] + [
             (calendar.pk, label(calendar))

@@ -1,0 +1,69 @@
+{% extends "schedules/app_base.html" %}
+{% load back_tags %}
+{% load static %}
+
+{% block title %}予定 {{ period_label }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="width:100%;">
+  <div class="app-page-header" style="margin-bottom:8px;">
+    <div><h1 style="margin:0; font-size:20px; font-weight:700;">予定</h1></div>
+    <div class="app-action-area">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  <div class="app-calendar-toolbar">
+    {% if create_url %}
+      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary app-btn--sm">新規予定</a>
+    {% endif %}
+    <div class="app-btn-group" role="group" aria-label="表示の切り替え">
+      <a href="{{ month_url }}" class="app-btn app-btn--sm {% if mode == 'month' %}app-btn--primary{% else %}app-btn--secondary{% endif %}" {% if mode == 'month' %}aria-current="page"{% endif %}>月</a>
+      <a href="{{ week_url }}" class="app-btn app-btn--sm {% if mode == 'week' %}app-btn--primary{% else %}app-btn--secondary{% endif %}" {% if mode == 'week' %}aria-current="page"{% endif %}>週</a>
+      <a href="{{ day_view_url }}" class="app-btn app-btn--sm {% if mode == 'day' %}app-btn--primary{% else %}app-btn--secondary{% endif %}" {% if mode == 'day' %}aria-current="page"{% endif %}>日</a>
+    </div>
+    <a href="{{ today_url }}" class="app-btn app-btn--secondary app-btn--sm">今日</a>
+    <div class="app-calendar-toolbar__period">
+      <a href="{{ previous_url }}" class="app-btn app-btn--secondary app-btn--sm" aria-label="前へ" title="前へ"><i class="bi bi-caret-left-fill" aria-hidden="true"></i></a>
+      <span class="app-calendar-toolbar__label">{{ period_label }}</span>
+      <a href="{{ next_url }}" class="app-btn app-btn--secondary app-btn--sm" aria-label="次へ" title="次へ"><i class="bi bi-caret-right-fill" aria-hidden="true"></i></a>
+    </div>
+  </div>
+
+  {% for notice in notices %}
+    <div class="app-alert app-alert--warning" role="status">{{ notice }}</div>
+  {% endfor %}
+
+  {% include "schedules/_calendar_filter.html" %}
+
+  {% block board %}{% endblock %}
+</div>
+
+<div class="app-modal app-calendar-preview" id="previewModal" hidden role="dialog" aria-modal="true" aria-labelledby="previewModalTitle">
+  <div class="app-modal__panel" style="width:min(640px, 95vw); max-height:85vh;">
+    <div class="app-modal__header">
+      <h2 id="previewModalTitle" style="font-size:16px; margin:0;">予定</h2>
+      <button type="button" class="app-btn app-btn--sm app-btn--secondary" data-action="close-modal">閉じる</button>
+    </div>
+    <div class="app-modal__body" style="overflow-y:auto;"></div>
+  </div>
+</div>
+
+{# 空いている所の右クリックメニュー・ダブルクリックの登録ダイアログ（指で操作する画面では使わない） #}
+<div id="calendarActions" data-quick-url="{{ quick_create_url }}" hidden></div>
+<button type="button" id="quickEventOpener" data-action="open-modal" data-target="quickEventModal" hidden></button>
+<div class="app-modal app-calendar-preview" id="quickEventModal" hidden role="dialog" aria-modal="true" aria-labelledby="quickEventModalTitle">
+  <div class="app-modal__panel" style="width:min(520px, 95vw); max-height:85vh;">
+    <div class="app-modal__header">
+      <h2 id="quickEventModalTitle" style="font-size:16px; margin:0;">予定の登録</h2>
+      <button type="button" class="app-btn app-btn--sm app-btn--secondary" data-action="close-modal">閉じる</button>
+    </div>
+    <div class="app-modal__body" style="overflow-y:auto;"></div>
+  </div>
+</div>
+<div class="app-context-menu" id="calendarMenu" role="menu" hidden></div>
+
+{% include "schedules/_picker_scripts.html" %}
+<script src="{% static 'js/schedules_calendar.js' %}?v=20261231a" defer></script>
+{% endblock %}

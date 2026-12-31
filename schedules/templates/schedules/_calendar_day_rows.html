@@ -1,0 +1,17 @@
+{% for item in items %}
+  <tr data-date="{{ anchor|date:'Y-m-d' }}" data-user="{{ user_id }}">
+    {% if forloop.first %}<th scope="row" rowspan="{{ items|length }}" class="app-calendar-day__name">{{ name }}</th>{% endif %}
+    <td>
+      <button type="button" class="app-calendar__bar" style="background-color: {{ item.background_color }}; color: {{ item.text_color }};"
+              data-action="open-preview-modal" data-preview-url="{{ item.preview_url }}" data-menu-url="{{ item.menu_url }}" aria-label="{{ item.aria_text }}">
+        <span class="app-calendar__bar-title">{{ item.event.title }}</span>
+      </button>
+    </td>
+    <td data-label="日時">{{ item.day_text }}</td>
+  </tr>
+{% empty %}
+  <tr data-date="{{ anchor|date:'Y-m-d' }}" data-user="{{ user_id }}">
+    <th scope="row" class="app-calendar-day__name">{{ name }}</th>
+    <td colspan="2" class="app-muted">予定はありません。</td>
+  </tr>
+{% endfor %}

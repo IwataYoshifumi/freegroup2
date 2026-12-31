@@ -1,0 +1,374 @@
+"""月・週・日の画面と、帯を押したときの詳細（スケジュール・タスク仕様書 §13.1・§13.3）。"""
+
+import datetime
+from urllib.parse import urlencode
+
+from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.shortcuts import render
+from django.urls import reverse
+from django.utils import timezone
+from django.views import View
+
+from back_navigator.back_navigator import BackNavigator
+from common.list_colors import FALLBACK_BACKGROUND_COLOR, FALLBACK_TEXT_COLOR
+from permissions.list_pref_services import sanitize_hex_color
+from permissions.services import AccessListService
+from persons.models import Person
+from schedules import board, ordering, services
+from schedules.permissions import (
+    can_create_event,
+    can_edit_event,
+    can_view_event_deal,
+)
+from schedules.views import _get_viewable_event, _parse_date, _parse_uuids
+
+FILTER_KEYS = ["date", "f", "calendar", "user", "person"]
+
+
+class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """月・週・日の共通部分（絞り込みの条件・サイドバーのカレンダー・期間の移動）。"""
+
+    permission_required = "schedules.view_event"
+    mode = ""
+    title = ""
+    template_name = ""
+
+    # ---- 期間（画面ごと） ----
+    def get_period(self, anchor):
+        """(最初の日, 最後の日, 期間の表示, 前の基準日, 次の基準日)"""
+        raise NotImplementedError
+
+    def build_board(self, items, user_ids, anchor, today, days_context):
+        raise NotImplementedError
+
+    # ---- 条件 ----
+    def _anchor(self, today):
+        anchor = _parse_date(self.request.GET.get("date"))
+        if anchor is None or not board.MIN_YEAR <= anchor.year <= board.MAX_YEAR:
+            return today
+        return anchor
+
+    def _conditions(self, pref_map):
+        """URL の条件。指定がなければ、自分だけ・非表示でないカレンダーの全部。"""
+        params = self.request.GET
+        available = [pk for pk, pref in pref_map.items() if not pref["is_hidden"]]
+        if params.get("f") != "1":
+            return {
+                "explicit": False,
+                "calendar_ids": set(available),
+                "user_ids": [self.request.user.pk],
+                "person_ids": [],
+                "notices": [],
+            }
+        requested = set(_parse_uuids(params.getlist("calendar")))
+        user_ids, notices = board.get_selected_user_ids(params.getlist("user"))
+        return {
+            "explicit": True,
+            "calendar_ids": requested & set(available),
+            "user_ids": user_ids,
+            "person_ids": _parse_uuids(params.getlist("person")),
+            "notices": notices,
+        }
+
+    def _query(self, conditions, date):
+        pairs = []
+        if conditions["explicit"]:
+            pairs.append(("f", "1"))
+            pairs += [("calendar", str(pk)) for pk in sorted(conditions["calendar_ids"], key=str)]
+            pairs += [("user", str(pk)) for pk in conditions["user_ids"]]
+            pairs += [("person", str(pk)) for pk in conditions["person_ids"]]
+        pairs.append(("date", date.isoformat()))
+        return urlencode(pairs)
+
+    def day_url(self, conditions, date):
+        return f"{reverse('schedules:day')}?{self._query(conditions, date)}"
+
+    def _calendar_choices(self, pref_map, selected_ids):
+        choices = [
+            {
+                "pk": pk,
+                "label": pref["label"],
+                "name": pref["name"],
+                "is_disabled": pref["is_disabled"],
+                "background_color": sanitize_hex_color(pref["effective_background_color"])
+                or FALLBACK_BACKGROUND_COLOR,
+                "text_color": sanitize_hex_color(pref["effective_text_color"])
+                or FALLBACK_TEXT_COLOR,
+                "checked": pk in selected_ids,
+            }
+            for pk, pref in pref_map.items()
+            if not pref["is_hidden"]
+        ]
+        choices.sort(
+            key=lambda c: ordering.calc_calendar_sort_key(c["pk"], pref_map, c["label"])
+        )
+        return choices
+
+    def get(self, request):
+        user = request.user
+        today = timezone.localdate()
+        anchor = self._anchor(today)
+        pref_map = AccessListService.get_calendar_list_pref_map(user)
+        conditions = self._conditions(pref_map)
+        first_day, last_day, period_label, previous, following = self.get_period(anchor)
+
+        back = BackNavigator(request)
+        back.push_current(title=self.title, keys=FILTER_KEYS)
+
+        items = board.find_board_items(
+            user,
+            first_day=first_day,
+            last_day=last_day,
+            pref_map=pref_map,
+            calendar_ids=conditions["calendar_ids"],
+            person_ids=conditions["person_ids"],
+        )
+        for item in items:
+            item.preview_url = back.append_url(
+                reverse("schedules:event_fragment", kwargs={"pk": item.event.pk})
+            )
+            item.menu_url = back.append_url(
+                reverse("schedules:event_menu", kwargs={"pk": item.event.pk})
+            )
+
+        context = self.build_board(items, conditions, anchor, today)
+        shown_items = context.pop("shown_items")
+
+        calendar_choices = self._calendar_choices(pref_map, conditions["calendar_ids"])
+        selected_users = set(conditions["user_ids"])
+        staff_groups = [
+            (department, [(u, u.pk in selected_users) for u in members])
+            for department, members in ordering.calc_grouped_users(board.find_staff_users())
+        ]
+        selected_persons = (
+            list(
+                Person.objects.visible_for(user)
+                .filter(pk__in=conditions["person_ids"])
+                .select_related("primary_contact__company")
+            )
+            if conditions["person_ids"]
+            else []
+        )
+        can_create = can_create_event(user)
+        context.update(
+            {
+                "back": back,
+                "mode": self.mode,
+                "period_label": period_label,
+                "anchor": anchor,
+                "previous_url": f"{request.path}?{self._query(conditions, previous)}",
+                "next_url": f"{request.path}?{self._query(conditions, following)}",
+                "today_url": f"{request.path}?{self._query(conditions, today)}",
+                "month_url": f"{reverse('schedules:month')}?{self._query(conditions, anchor)}",
+                "week_url": f"{reverse('schedules:week')}?{self._query(conditions, anchor)}",
+                "day_view_url": self.day_url(conditions, anchor),
+                "create_url": (
+                    f"{reverse('schedules:event_create')}?date={anchor.isoformat()}"
+                    if can_create
+                    else ""
+                ),
+                "calendar_choices": calendar_choices,
+                # 登録できるカレンダーがなければ、登録のダイアログは開かない
+                "quick_create_url": (
+                    back.append_url(reverse("schedules:event_quick_create"))
+                    if can_create
+                    else ""
+                ),
+                "show_calendar_sidebar": True,
+                "show_participant_only_legend": any(
+                    item.event.calendar_id not in pref_map for item in shown_items
+                ),
+                "staff_groups": staff_groups,
+                "max_users": board.MAX_SELECTED_USERS,
+                "selected_persons": selected_persons,
+                "notices": conditions["notices"],
+                "reset_url": f"{request.path}?date={anchor.isoformat()}",
+                "active_menu": f"schedules:{self.mode}",
+            }
+        )
+        return render(request, self.template_name, context)
+
+
+def _visible_on_board(items, user_ids) -> list:
+    """月の画面に出す予定：選んだ社員が参加者のものと、参加者のいないもの。"""
+    selected = set(user_ids)
+    return [
+        item
+        for item in items
+        if not item.participant_ids or item.participant_ids & selected
+    ]
+
+
+def _grid_rows(row_count: int) -> str:
+    """日付などの行と帯の段は中身の高さ、最後の行で残りの高さを埋める。"""
+    return " ".join(["auto"] * row_count + ["1fr"])
+
+
+class MonthView(CalendarBoardView):
+    mode = "month"
+    title = "予定（月）"
+    template_name = "schedules/calendar_month.html"
+
+    def get_period(self, anchor):
+        weeks = board.calc_month_weeks(anchor)
+        today = timezone.localdate()
+
+        def shifted(months):
+            first = board.calc_shifted_month(anchor, months)
+            if (first.year, first.month) == (today.year, today.month):
+                return today
+            return first
+
+        return (
+            weeks[0],
+            weeks[-1] + datetime.timedelta(days=6),
+            f"{anchor.year}年{anchor.month}月",
+            shifted(-1),
+            shifted(1),
+        )
+
+    def build_board(self, items, conditions, anchor, today):
+        shown = _visible_on_board(items, conditions["user_ids"])
+        weeks = []
+        for week_start in board.calc_month_weeks(anchor):
+            bands, hidden = board.calc_limited_bands(
+                board.calc_week_bands(shown, week_start)
+            )
+            lane_rows = max((band.lane + 1 for band in bands), default=0)
+            days = []
+            for index in range(7):
+                date = week_start + datetime.timedelta(days=index)
+                days.append(
+                    {
+                        "date": date,
+                        "col": index + 1,
+                        "is_today": date == today,
+                        "is_other_month": date.month != anchor.month,
+                        "url": self.day_url(conditions, date),
+                        "more": hidden[index],
+                    }
+                )
+            row_count = 1 + lane_rows + (1 if any(hidden) else 0)
+            weeks.append(
+                {
+                    "days": days,
+                    "bands": bands,
+                    "more_row": lane_rows + 2,
+                    "background_span": row_count + 1,
+                    "grid_rows": _grid_rows(row_count),
+                }
+            )
+        return {
+            "weeks": weeks,
+            "weekdays": list(board.WEEKDAYS),
+            "shown_items": shown,
+        }
+
+
+class WeekView(CalendarBoardView):
+    mode = "week"
+    title = "予定（週）"
+    template_name = "schedules/calendar_week.html"
+
+    def get_period(self, anchor):
+        start = board.calc_week_start(anchor)
+        end = start + datetime.timedelta(days=6)
+        label = (
+            f"{start.isoformat()}（{board.calc_weekday_text(start)}）〜 "
+            f"{end.isoformat()}（{board.calc_weekday_text(end)}）"
+        )
+        week = datetime.timedelta(days=7)
+        return start, end, label, anchor - week, anchor + week
+
+    def build_board(self, items, conditions, anchor, today):
+        start = board.calc_week_start(anchor)
+        days = []
+        for index in range(7):
+            date = start + datetime.timedelta(days=index)
+            days.append(
+                {
+                    "date": date,
+                    "col": index + 1,
+                    "weekday": board.calc_weekday_text(date),
+                    "is_today": date == today,
+                    "url": self.day_url(conditions, date),
+                }
+            )
+
+        def row(row_items, *, user=None, department=None):
+            bands = board.calc_week_bands(row_items, start)
+            lane_rows = max((band.lane + 1 for band in bands), default=0)
+            return {
+                "user": user,
+                "department": department,
+                "bands": bands,
+                # 1 行目は上の余白。帯は月の画面と同じく 2 行目から
+                "background_span": lane_rows + 2,
+                "grid_rows": _grid_rows(lane_rows + 1),
+            }
+
+        rows = [row([i for i in items if not i.participant_ids])]
+        shown = [i for i in items if not i.participant_ids]
+        users = board.find_staff_users(conditions["user_ids"])
+        for department, members in ordering.calc_grouped_users(users):
+            for member in members:
+                row_items = [i for i in items if member.pk in i.participant_ids]
+                shown += row_items
+                rows.append(row(row_items, user=member, department=department))
+        return {"days": days, "rows": rows, "shown_items": shown}
+
+
+class DayView(CalendarBoardView):
+    mode = "day"
+    title = "予定（日）"
+    template_name = "schedules/calendar_day.html"
+
+    def get_period(self, anchor):
+        label = f"{anchor.isoformat()}（{board.calc_weekday_text(anchor)}）"
+        day = datetime.timedelta(days=1)
+        return anchor, anchor, label, anchor - day, anchor + day
+
+    def build_board(self, items, conditions, anchor, today):
+        items = sorted(items, key=board.calc_item_sort_key)
+        nobody = [i for i in items if not i.participant_ids]
+        shown = list(nobody)
+        departments = []
+        users = board.find_staff_users(conditions["user_ids"])
+        for department, members in ordering.calc_grouped_users(users):
+            rows = []
+            for member in members:
+                row_items = [i for i in items if member.pk in i.participant_ids]
+                shown += row_items
+                rows.append({"user": member, "items": row_items})
+            departments.append({"department": department, "rows": rows})
+        return {"nobody_items": nobody, "departments": departments, "shown_items": shown}
+
+
+class EventFragmentView(LoginRequiredMixin, View):
+    """帯を押したときの詳細ダイアログの中身（権限の判定は詳細画面と同じ）。"""
+
+    def get(self, request, pk):
+        event = _get_viewable_event(request, pk)
+        user = request.user
+        attachments = []
+        if user.has_perm("attachments.view_attachment"):
+            attachments = list(event.attachments.all())
+        return render(
+            request,
+            "schedules/_event_fragment.html",
+            {
+                "event": event,
+                "back": BackNavigator(request),
+                "calendar_pref_map": AccessListService.get_calendar_list_pref_map(user),
+                "can_view_related_deal": can_view_event_deal(user, event),
+                "participants": [
+                    row.user
+                    for row in event.event_users.select_related(
+                        "user__department", "user__person__primary_contact"
+                    )
+                ],
+                "persons": services.get_visible_event_persons(user, event),
+                "attachments": attachments,
+                "can_edit": can_edit_event(user, event),
+            },
+        )

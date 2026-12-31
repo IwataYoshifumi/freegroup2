@@ -79,6 +79,10 @@ def _parse_ints(values) -> list[int]:
     return [int(value) for value in values if str(value).isdigit()]
 
 
+def _calendar_label(calendar, pref_map) -> str:
+    return pref_map.get(calendar.pk, {}).get("label") or calendar.name
+
+
 def _start_of_day(date):
     return timezone.make_aware(datetime.datetime.combine(date, datetime.time(0, 0)))
 
@@ -102,13 +106,6 @@ def _get_viewable_event(request, pk) -> Event:
     if not can_view_event(request.user, event):
         raise PermissionDenied
     return event
-
-
-class ScheduleHomeView(LoginRequiredMixin, View):
-    """予定の入口（月の画面ができるまでは、一覧へ移る）。"""
-
-    def get(self, request):
-        return redirect("schedules:event_list")
 
 
 class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
@@ -275,6 +272,28 @@ class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         return context
 
 
+def _create_event_from_form(request, form):
+    """登録のフォームの内容で予定を作る。作れなければ、フォームにエラーを足して None を返す。
+
+    予定の登録画面と、月・週・日の画面の登録ダイアログが、同じ処理を通る。
+
+    [性質] 副作用あり（DB書き込み・ファイル保存・ActionLog）
+    """
+    if not form.is_valid():
+        return None
+    try:
+        event = services.create_event(
+            operator=request.user,
+            files=form.uploads,
+            file_memo=form.cleaned_data.get("attachment_memo", ""),
+            **form.event_values(),
+        )
+    except ValidationError as exc:
+        form.add_error(None, format_validation_error(exc))
+        return None
+    return event
+
+
 class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
     """予定の登録画面。"""
 
@@ -293,6 +312,14 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         )
         initial = {"participants": [self.request.user]}
         initial.update(to_form_period(start_at, end_at, False))
+        # 案件の詳細の「この案件で予定を作る」から来たとき
+        deal_ids = _parse_uuids([self.request.GET.get("deal", "")])
+        if deal_ids:
+            initial["deal"] = (
+                visible_deals_for(self.request.user)
+                .filter(pk__in=deal_ids, is_archived=False)
+                .first()
+            )
         return initial
 
     def _render(self, request, form, source):
@@ -333,21 +360,111 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         source = self.get_source()
         if not can_create_event(request.user):
             return self._no_calendar(request)
+        # 登録ダイアログの「詳しく入力」：保存せず、入力した内容を入れた登録画面を出す
+        if request.POST.get("from_quick"):
+            form = EventForm(
+                user=request.user, allow_files=True, initial=_initial_from_quick(request)
+            )
+            return self._render(request, form, source)
         form = EventForm(request.POST, request.FILES, user=request.user, allow_files=True)
-        if form.is_valid():
-            try:
-                event = services.create_event(
-                    operator=request.user,
-                    files=form.uploads,
-                    file_memo=form.cleaned_data.get("attachment_memo", ""),
-                    **form.event_values(),
-                )
-            except ValidationError as exc:
-                form.add_error(None, format_validation_error(exc))
-            else:
-                messages.success(request, "予定を登録しました。")
-                return _redirect_with_back(request, _detail_url(event))
+        event = _create_event_from_form(request, form)
+        if event is not None:
+            messages.success(request, "予定を登録しました。")
+            return _redirect_with_back(request, _detail_url(event))
         return self._render(request, form, source)
+
+
+def _initial_from_quick(request) -> dict:
+    """登録ダイアログの入力を、登録画面の初期値にする（検証は、登録のときに行う）。"""
+    data = request.POST
+    initial = {
+        name: data.get(name, "")
+        for name in ("calendar", "title", "start_date", "start_time", "end_date", "end_time")
+    }
+    initial["is_all_day"] = bool(data.get("is_all_day"))
+    initial["participants"] = _parse_ints(data.getlist("participants"))
+    return initial
+
+
+class EventQuickCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """月・週・日の画面の、小さな登録ダイアログの中身。GET で入力欄、POST で登録。"""
+
+    permission_required = "schedules.add_event"
+    template_name = "schedules/_quick_event_form.html"
+
+    def _render(self, request, form):
+        date = _parse_date(form["start_date"].value() and str(form["start_date"].value()))
+        back = BackNavigator(request)
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "date": date,
+                "participant_names": [
+                    user.display_name or user.username
+                    for user, checked in form.participant_choices()
+                    if checked
+                ],
+                "back": back,
+                "action_url": request.get_full_path(),
+                "full_url": back.append_url(reverse("schedules:event_create")),
+            },
+        )
+
+    def get(self, request):
+        if not can_create_event(request.user):
+            raise PermissionDenied
+        date = _parse_date(request.GET.get("date")) or timezone.localdate()
+        # user がなければ自分（月の画面）。空なら参加者なし。あれば、その行の社員。
+        if "user" not in request.GET:
+            participants = [request.user.pk]
+        else:
+            participants = _parse_ints([request.GET["user"]])
+        form = EventForm(
+            user=request.user,
+            auto_id="quick_%s",
+            initial={
+                "participants": participants,
+                "start_date": date,
+                "end_date": date,
+                "start_time": DEFAULT_START_TIME,
+                "end_time": DEFAULT_END_TIME,
+            },
+        )
+        return self._render(request, form)
+
+    def post(self, request):
+        if not can_create_event(request.user):
+            raise PermissionDenied
+        form = EventForm(request.POST, user=request.user, auto_id="quick_%s")
+        event = _create_event_from_form(request, form)
+        if event is None:
+            return self._render(request, form)
+        messages.success(request, f"予定「{event.title}」を登録しました。")
+        return JsonResponse({"ok": True})
+
+
+class EventMenuView(LoginRequiredMixin, View):
+    """帯の右クリックメニューの項目。権限のある操作だけを返す。"""
+
+    def get(self, request, pk):
+        event = _get_viewable_event(request, pk)
+        user = request.user
+        back = BackNavigator(request)
+
+        def url(name):
+            return back.append_url(reverse(f"schedules:{name}", kwargs={"pk": event.pk}))
+
+        items = [{"label": "詳細", "url": url("event_detail")}]
+        if can_edit_event(user, event):
+            items.append({"label": "編集", "url": url("event_update")})
+        if can_create_event(user):
+            items.append({"label": "複製", "url": url("event_duplicate")})
+        if can_delete_event(user, event):
+            # 削除の確認は、詳細画面のダイアログ（#delete で開く）
+            items.append({"label": "削除", "url": url("event_detail") + "#delete"})
+        return JsonResponse({"items": items})
 
 
 class EventDuplicateView(EventCreateView):
@@ -416,7 +533,6 @@ class EventDetailView(LoginRequiredMixin, View):
                 "event": event,
                 "back": back,
                 "calendar_pref_map": pref_map,
-                "calendar_label": pref_map.get(event.calendar_id, {}).get("label"),
                 "can_view_related_deal": can_view_event_deal(user, event),
                 "participants": [
                     row.user
@@ -496,6 +612,7 @@ class EventUpdateView(LoginRequiredMixin, View):
             if name not in skip and name != BackNavigator.PARAM_NAME
             for value in values
         ]
+        pref_map = AccessListService.get_calendar_list_pref_map(request.user)
         return render(
             request,
             "schedules/event_calendar_confirm.html",
@@ -503,6 +620,8 @@ class EventUpdateView(LoginRequiredMixin, View):
                 "event": event,
                 "target_calendar": calendar,
                 "diff": diff,
+                "before_label": _calendar_label(event.calendar, pref_map),
+                "after_label": _calendar_label(calendar, pref_map),
                 "hidden_values": hidden_values,
                 "action_url": request.path,
                 "back": BackNavigator(request),

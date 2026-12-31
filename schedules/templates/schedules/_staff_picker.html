@@ -1,0 +1,52 @@
+{% comment %}
+部署ごとの社員の選択（チップ＋選択のダイアログ）。<form> の中で include する。
+必要な値：picker_id, field_name, groups（(部署, [(ユーザー, 選択中)]) の一覧）, max_users
+_picker_scripts.html を同じ画面で 1 回 include すること。
+{% endcomment %}
+<div class="js-user-picker app-calendar-filter__staff" data-empty-label="（社員の指定なし）" data-max="{{ max_users }}">
+  <div class="js-user-picker-chips" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;"></div>
+  <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="{{ picker_id }}Modal">社員を選択 / 変更</button>
+
+  <div class="app-modal" id="{{ picker_id }}Modal" hidden role="dialog" aria-modal="true" aria-labelledby="{{ picker_id }}Title">
+    <div class="app-modal__panel" style="width:min(640px, 95vw); max-height:85vh;">
+      <div class="app-modal__header">
+        <h2 id="{{ picker_id }}Title" style="font-size:16px; margin:0;">社員を選択（{{ max_users }}人まで）</h2>
+        <button type="button" class="app-btn app-btn--sm" data-action="close-modal">閉じる</button>
+      </div>
+      <div class="app-modal__body" style="display:flex; flex-direction:column; gap:12px; overflow:hidden;">
+        <input type="text" class="app-input js-user-picker-search" placeholder="氏名・ユーザー名・部署で検索..." autocomplete="off" aria-label="社員を検索">
+        <p class="app-muted js-user-picker-limit" style="margin:0;" aria-live="polite"></p>
+        <div style="overflow-y:auto; max-height:360px; min-height:80px; flex:1 1 auto; border:1px solid var(--app-border, #cbd5e1); border-radius:6px;">
+          <table class="app-table" style="width:100%; min-width:0;">
+            <tbody>
+              {% for department, members in groups %}
+                <tr class="js-user-picker-heading" data-group="{{ forloop.counter }}">
+                  <th colspan="3">
+                    <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+                      <input type="checkbox" class="js-user-picker-group" data-group="{{ forloop.counter }}">
+                      {{ department.name|default:"所属なし" }}（まとめて切り替え）
+                    </label>
+                  </th>
+                </tr>
+                {% with group_no=forloop.counter %}
+                  {% for u, checked in members %}
+                    <tr class="js-user-picker-row" data-group="{{ group_no }}" data-search="{{ u.display_name }} {{ u.username }} {{ department.name|default:'所属なし' }}">
+                      <td style="width:40px; text-align:center;">
+                        <input type="checkbox" name="{{ field_name }}" value="{{ u.pk }}" id="{{ picker_id }}-{{ u.pk }}" data-name="{{ u.display_name|default:u.username }}" {% if checked %}checked{% endif %}>
+                      </td>
+                      <td><label for="{{ picker_id }}-{{ u.pk }}">{{ u.display_name|default:u.username }}</label></td>
+                      <td>{{ u.username }}</td>
+                    </tr>
+                  {% endfor %}
+                {% endwith %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex; justify-content:flex-end;">
+          <button type="button" class="app-btn app-btn--primary" data-action="close-modal">決定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

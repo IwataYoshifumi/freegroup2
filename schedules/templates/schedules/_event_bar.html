@@ -1,0 +1,6 @@
+<button type="button" class="app-calendar__bar{% if band.span > 1 %} app-calendar__bar--multi{% endif %}"
+        style="grid-column: {{ band.col }} / span {{ band.span }}; grid-row: {{ band.row }}; background-color: {{ band.item.background_color }}; color: {{ band.item.text_color }};"
+        data-action="open-preview-modal" data-preview-url="{{ band.item.preview_url }}" data-menu-url="{{ band.item.menu_url }}"
+        title="{{ band.item.event.title }}（{{ band.item.start_text }}）" aria-label="{{ band.item.aria_text }}">
+  <span class="app-calendar__bar-text">{% if band.time_text %}<span class="app-calendar__bar-time">{{ band.time_text }}</span> {% endif %}<span class="app-calendar__bar-title">{{ band.item.event.title }}</span></span>
+</button>

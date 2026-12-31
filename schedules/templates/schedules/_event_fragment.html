@@ -1,0 +1,53 @@
+{% load back_tags %}
+{% load event_tags %}
+<div style="display:flex; flex-direction:column; gap:12px;">
+  <h3 style="margin:0; font-size:16px; word-break:break-word;">{{ event.title }}</h3>
+  <div class="app-detail-item">
+    <span class="app-detail-label">日時</span>
+    <div class="app-detail-value">{{ event|event_period }}</div>
+  </div>
+  <div class="app-detail-item">
+    <span class="app-detail-label">カレンダー</span>
+    <div class="app-detail-value">
+      {% calendar_badge event.calendar calendar_pref_map %}
+      {% calendar_original_name event.calendar calendar_pref_map as original_name %}
+      {% if original_name %}<span class="app-muted">元の名前：{{ original_name }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="app-detail-item">
+    <span class="app-detail-label">場所</span>
+    <div class="app-detail-value">{{ event.place|default:"-" }}</div>
+  </div>
+  <div class="app-detail-item">
+    <span class="app-detail-label">メモ</span>
+    <div class="app-detail-value" style="white-space:pre-wrap; word-break:break-word;">{{ event.memo|default:"-" }}</div>
+  </div>
+  <div class="app-detail-item">
+    <span class="app-detail-label">参加者</span>
+    <div class="app-detail-value">{% for u in participants %}{{ u.display_name|default:u.username }}{% if not forloop.last %}、{% endif %}{% empty %}-{% endfor %}</div>
+  </div>
+  <div class="app-detail-item">
+    <span class="app-detail-label">相手（社外）</span>
+    <div class="app-detail-value">{% for person in persons %}{{ person.display_name }}{% if person.effective_company_name %}（{{ person.effective_company_name }}）{% endif %}{% if not forloop.last %}、{% endif %}{% empty %}-{% endfor %}</div>
+  </div>
+  <div class="app-detail-item">
+    <span class="app-detail-label">案件</span>
+    <div class="app-detail-value">{% if can_view_related_deal %}{{ event.deal.name }}{% else %}-{% endif %}</div>
+  </div>
+  <div class="app-detail-item">
+    <span class="app-detail-label">添付ファイル</span>
+    <div class="app-detail-value">
+      {% for att in attachments %}
+        <div><a href="{% url 'attachments:attachment_download' pk=att.pk %}">{{ att.original_filename }}</a></div>
+      {% empty %}-{% endfor %}
+    </div>
+  </div>
+  <div class="app-action-area app-calendar-preview__actions">
+    {% url 'schedules:event_detail' pk=event.pk as detail_url %}
+    <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--secondary">詳細</a>
+    {% if can_edit %}
+      {% url 'schedules:event_update' pk=event.pk as edit_url %}
+      <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--success">編集</a>
+    {% endif %}
+  </div>
+</div>

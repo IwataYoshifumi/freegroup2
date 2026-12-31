@@ -1,0 +1,22 @@
+{% extends "schedules/calendar_base.html" %}
+
+{% block board %}
+  <section class="app-card">
+    <div class="app-table-wrapper">
+      <table class="app-table app-calendar-day app-table--stack">
+        <thead>
+          <tr><th style="width:200px;">社員名</th><th>予定</th><th style="width:220px;">日時</th></tr>
+        </thead>
+        <tbody>
+          {% include "schedules/_calendar_day_rows.html" with name="参加者なし" items=nobody_items user_id="" %}
+          {% for group in departments %}
+            <tr class="app-calendar-day__dept"><th colspan="3" scope="colgroup">{{ group.department.name|default:"所属なし" }}</th></tr>
+            {% for row in group.rows %}
+              {% include "schedules/_calendar_day_rows.html" with name=row.user.display_name|default:row.user.username items=row.items user_id=row.user.pk %}
+            {% endfor %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

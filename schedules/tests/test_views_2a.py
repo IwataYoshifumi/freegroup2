@@ -100,11 +100,11 @@ class EventListViewTests(EventViewTestBase):
         self.client.force_login(no_perm)
         self.assertEqual(self.client.get(url("event_list")).status_code, 403)
 
-    def test_app_switcher_link_and_home_redirect(self):
+    def test_app_switcher_link_opens_the_month_view(self):
         self.client.force_login(self.editor)
-        response = self.client.get(reverse("schedules:home"))
-        self.assertRedirects(response, url("event_list"))
-        self.assertContains(self.client.get(url("event_list")), url("event_create"))
+        response = self.client.get(url("event_list"))
+        self.assertContains(response, f'href="{url("month")}" class="is-active active">予定</a>')
+        self.assertContains(response, url("event_create"))
 
 
 class EventDetailViewTests(EventViewTestBase):

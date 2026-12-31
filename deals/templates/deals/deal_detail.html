@@ -1,6 +1,7 @@
 {% extends "deals/app_base.html" %}
 {% load back_tags %}
 {% load list_pref_tags %}
+{% load schedule_tags %}
 
 {% block title %}{{ deal.name }} — 案件詳細 — FreeGroup2{% endblock %}
 
@@ -782,6 +783,9 @@
     {% endif %}
     </div>
   </section>
+
+  {# 予定・タスク（schedules が出す。§12.1） #}
+  {% deal_events_card deal %}
 
   <!-- 添付ファイルカード（幅 100% = 1040px） -->
   <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box;">

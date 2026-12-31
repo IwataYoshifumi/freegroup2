@@ -1,5 +1,5 @@
 /* =========================================================
-   Business UI Sample v3.0
+   Business UI Sample v3.1
    Naming: app-* component, __ element, -- variant, is-* state, js-* hook
    Breakpoints: sm=520px, md=760px, lg=900px, xl=1050px, 2xl=1200px
    ========================================================= */
@@ -4069,6 +4069,239 @@ ul.app-radio-list li label {
   }
 }
 
+/* ========== Calendar（予定の月・週・日） ========== */
+.app-calendar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-sm);
+  margin-bottom: var(--app-space-sm);
+}
+.app-calendar-toolbar__period { display: inline-flex; align-items: center; gap: var(--app-space-sm); }
+.app-calendar-toolbar__label { font-size: var(--app-font-size); font-weight: 700; }
 
+/* 表の上の絞り込み：枠を付けずに詰めて置く */
+.app-calendar-filter { margin-bottom: var(--app-space-sm); }
+.app-calendar-filter__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-sm);
+}
+.app-calendar-filter__label { font-weight: 600; }
+.app-calendar-filter__staff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-sm);
+}
+.app-calendar-filter .app-collapsible__icon { min-width: 0; min-height: 0; background: none; color: inherit; }
+.app-calendar-filter .app-collapsible .app-calendar-filter__row { margin-top: var(--app-space-sm); }
 
+/* サイドバーのカレンダーの選択 */
+.app-calendar-sidebar { margin: var(--app-space-sm) 0; border-top: 1px solid var(--app-border); }
+.app-calendar-sidebar__item {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-sm);
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+label.app-calendar-sidebar__item { cursor: pointer; }
+label.app-calendar-sidebar__item:hover { background: #eef2ff; }
+.app-calendar-sidebar__name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.app-calendar-sidebar__item input { flex-shrink: 0; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.app-calendar-sidebar__note { align-items: flex-start; font-size: var(--app-font-size-sm); color: var(--app-muted); }
+.app-calendar__swatch {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 1px solid #475569;
+  border-radius: 3px;
+}
 
+/* 表の枠の中で、縦横にスクロールする（曜日の行と社員名の列は固定） */
+.app-calendar-scroll {
+  overflow: auto;
+  max-height: calc(100vh - var(--app-topbar-height) - 24px);
+  margin-bottom: var(--app-space-md);
+  background: var(--app-surface);
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+.app-calendar--month { min-width: 770px; }
+.app-calendar--week { min-width: 930px; }
+.app-calendar__head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #f8fafc;
+  border-bottom: 1px solid #cbd5e1;
+}
+.app-calendar__week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.app-calendar__headcell {
+  padding: 6px;
+  text-align: center;
+  font-weight: 700;
+  color: #475569;
+  text-decoration: none;
+  border-left: 1px solid #cbd5e1;
+}
+.app-calendar__headcell--today { background: #dbeafe; }
+.app-calendar__week--month { min-height: 112px; border-bottom: 1px solid #cbd5e1; }
+.app-calendar__week--staff { min-height: 56px; }
+.app-calendar__cell { border-left: 1px solid #cbd5e1; }
+.app-calendar__cell--other-month { background: #f1f5f9; }
+.app-calendar__cell--today { background: #eff6ff; box-shadow: inset 0 0 0 2px var(--app-color-primary); }
+.app-calendar__date {
+  position: relative;
+  z-index: 1;
+  justify-self: start;
+  padding: 2px 6px;
+  font-weight: 700;
+  color: var(--app-text);
+}
+.app-calendar__today-mark {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--app-color-primary);
+  color: #fff;
+  font-size: 12px;
+}
+
+/* 帯：文字は 14px の太字、枠は濃い灰色（背景色はカレンダーの色を画面側で指定） */
+.app-calendar__bar {
+  position: relative;
+  z-index: 1;
+  display: block;
+  align-self: start;
+  min-width: 0;
+  margin: 1px 2px;
+  padding: 1px 4px;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: var(--app-font-size);
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.app-calendar__bar:focus-visible { outline: 3px solid var(--app-color-primary); outline-offset: 1px; }
+/* 時刻と件名を続けて書き、月は 2 行、週は 3 行まで折り返す */
+.app-calendar__bar-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.app-calendar--week .app-calendar__bar-text { -webkit-line-clamp: 3; }
+.app-calendar__bar-time { font-size: var(--app-font-size-sm); white-space: nowrap; margin-right: 2px; }
+.app-calendar__more { position: relative; z-index: 1; padding: 0 6px 2px; font-weight: 700; }
+
+.app-calendar-week__row {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  border-bottom: 1px solid #cbd5e1;
+}
+.app-calendar-week__rowhead {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+  background: var(--app-surface);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.app-calendar__head .app-calendar-week__rowhead { background: #f8fafc; text-align: left; }
+.app-calendar-week__dept { font-size: 12px; font-weight: 400; color: var(--app-muted); }
+
+.app-calendar-day .app-calendar__bar { width: 100%; margin: 0; }
+.app-calendar-day .app-calendar-day__dept th { background: #eef2ff; color: #1e3a8a; }
+.app-calendar-day .app-calendar-day__name { vertical-align: top; color: var(--app-text); }
+
+/* 帯を押した小窓：画面が低くても、「詳細」「編集」は下に残して、中身をスクロールする */
+.app-calendar-preview .app-modal__body { flex: 1 1 auto; min-height: 0; }
+.app-calendar-preview__actions {
+  position: sticky;
+  bottom: calc(-1 * var(--app-space-md));
+  margin: 0 calc(-1 * var(--app-space-md)) calc(-1 * var(--app-space-md));
+  padding: var(--app-space-sm) var(--app-space-md) var(--app-space-md);
+  background: var(--app-surface);
+  border-top: 1px solid var(--app-border);
+}
+
+/* 右クリックのメニュー */
+.app-context-menu {
+  position: fixed;
+  z-index: var(--app-z-backdrop);
+  min-width: 160px;
+  padding: var(--app-space-xs);
+  background: var(--app-surface);
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+}
+.app-context-menu[hidden] { display: none; }
+.app-context-menu__item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text);
+  font-family: inherit;
+  font-size: var(--app-font-size);
+  text-align: left;
+  cursor: pointer;
+}
+.app-context-menu__item:hover,
+.app-context-menu__item:focus { background: #eef2ff; outline: none; }
+
+/* スマホでは月・週の表を出さない（PC の拡大表示では、横スクロールで見る） */
+.app-calendar-narrow { display: none; }
+@media (max-width: 520px) {
+  .app-calendar-narrow { display: block; }
+  .app-calendar-scroll { display: none; }
+}
+
+/* ========== Table：狭い画面では 1 行を縦に積む ========== */
+@media (max-width: 760px) {
+  .app-table.app-table--stack { min-width: 0; }
+  .app-table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .app-table--stack,
+  .app-table--stack tbody,
+  .app-table--stack tr,
+  .app-table--stack th,
+  .app-table--stack td { display: block; }
+  .app-table.app-table--stack tr { padding: 6px 0; border-bottom: 1px solid var(--app-border); }
+  .app-table.app-table--stack th,
+  .app-table.app-table--stack td {
+    width: auto;
+    padding: 3px 6px;
+    border-bottom: 0;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  .app-table--stack td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: var(--app-muted);
+  }
+  .app-table--stack .js-attachment-memo { flex-wrap: wrap; }
+  .app-table--stack .js-attachment-memo .app-input { flex: 1 1 160px; min-width: 0; }
+}

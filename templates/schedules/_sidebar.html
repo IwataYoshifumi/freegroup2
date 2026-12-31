@@ -1,11 +1,35 @@
 {# 予定サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
 <nav class="app-sidebar" aria-label="予定メニュー">
   <div class="app-sidebar__section-title">予定</div>
+  <a href="{% url 'schedules:month' %}" {% if active_menu == 'schedules:month' %}class="is-active"{% endif %}>月</a>
+  <a href="{% url 'schedules:week' %}" {% if active_menu == 'schedules:week' %}class="is-active"{% endif %}>週</a>
+  <a href="{% url 'schedules:day' %}" {% if active_menu == 'schedules:day' %}class="is-active"{% endif %}>日</a>
   <a href="{% url 'schedules:event_list' %}" {% if active_menu == 'schedules:event_list' %}class="is-active"{% endif %}>一覧・検索</a>
   {% for item in list_nav_items %}
     {% if item.key == "calendar_list" %}
       <a href="{% url item.url_name %}">カレンダーの管理</a>
     {% endif %}
   {% endfor %}
+  {% if show_calendar_sidebar %}
+    {# 月・週・日の画面の、カレンダーの選択と色の説明（押すとすぐ反映する） #}
+    <div class="app-calendar-sidebar js-calendar-sidebar">
+      <div class="app-sidebar__section-title">カレンダー</div>
+      {% for calendar in calendar_choices %}
+        <label class="app-calendar-sidebar__item">
+          <span class="app-calendar__swatch" style="background-color: {{ calendar.background_color }};" aria-hidden="true"></span>
+          <span class="app-calendar-sidebar__name">{{ calendar.label }}{% if calendar.is_disabled %}（無効）{% endif %}</span>
+          <input type="checkbox" class="js-calendar-toggle" value="{{ calendar.pk }}" autocomplete="off" {% if calendar.checked %}checked{% endif %}>
+        </label>
+      {% empty %}
+        <div class="app-calendar-sidebar__item app-muted">表示できるカレンダーがありません。</div>
+      {% endfor %}
+      {% if show_participant_only_legend %}
+        <div class="app-calendar-sidebar__item app-calendar-sidebar__note">
+          <span class="app-calendar__swatch" style="background-color: #e5e7eb;" aria-hidden="true"></span>
+          <span class="app-calendar-sidebar__name">参加している予定（カレンダーの閲覧権限なし）</span>
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
   <a href="{% url 'permissions:list_pref_index' %}">色・表示名の設定</a>
 </nav>

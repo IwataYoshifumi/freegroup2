@@ -2,12 +2,38 @@
 (function () {
   function initUserPicker(root) {
     var chips = root.querySelector('.js-user-picker-chips');
-    var boxes = Array.prototype.slice.call(root.querySelectorAll('input[type="checkbox"]'));
+    var boxes = Array.prototype.slice.call(root.querySelectorAll('input[type="checkbox"]:not(.js-user-picker-group)'));
+    var groups = Array.prototype.slice.call(root.querySelectorAll('.js-user-picker-group'));
     var search = root.querySelector('.js-user-picker-search');
+    var max = parseInt(root.getAttribute('data-max') || '0', 10);
+    var limit = root.querySelector('.js-user-picker-limit');
+
+    function membersOf(group) {
+      return boxes.filter(function (box) {
+        return box.closest('tr').getAttribute('data-group') === group.getAttribute('data-group');
+      });
+    }
+
+    function checkedCount() {
+      return boxes.filter(function (box) { return box.checked; }).length;
+    }
+
+    /* 上限を超える分は、チェックできないようにする。 */
+    function setChecked(box, value) {
+      if (value && !box.checked && max && checkedCount() >= max) {
+        if (limit) limit.textContent = '選べるのは ' + max + ' 人までです。';
+        return;
+      }
+      box.checked = value;
+    }
 
     function render() {
       chips.textContent = '';
       var checked = boxes.filter(function (box) { return box.checked; });
+      groups.forEach(function (group) {
+        var members = membersOf(group);
+        group.checked = members.length > 0 && members.every(function (box) { return box.checked; });
+      });
       if (!checked.length) {
         var empty = document.createElement('span');
         empty.className = 'app-muted';
@@ -33,13 +59,37 @@
       });
     }
 
-    boxes.forEach(function (box) { box.addEventListener('change', render); });
+    boxes.forEach(function (box) {
+      box.addEventListener('change', function () {
+        if (limit) limit.textContent = '';
+        if (max && checkedCount() > max) {
+          box.checked = false;
+          if (limit) limit.textContent = '選べるのは ' + max + ' 人までです。';
+        }
+        render();
+      });
+    });
+    groups.forEach(function (group) {
+      group.addEventListener('change', function () {
+        var value = group.checked;
+        if (limit) limit.textContent = '';
+        membersOf(group).forEach(function (box) { setChecked(box, value); });
+        render();
+      });
+    });
     if (search) {
       search.addEventListener('input', function () {
         var q = search.value.toLowerCase().trim();
         root.querySelectorAll('.js-user-picker-row').forEach(function (row) {
           var text = (row.getAttribute('data-search') || '').toLowerCase();
           row.style.display = text.indexOf(q) === -1 ? 'none' : '';
+        });
+        root.querySelectorAll('.js-user-picker-heading').forEach(function (heading) {
+          var group = heading.getAttribute('data-group');
+          var visible = Array.prototype.some.call(
+            root.querySelectorAll('.js-user-picker-row[data-group="' + group + '"]'),
+            function (row) { return row.style.display !== 'none'; });
+          heading.style.display = visible ? '' : 'none';
         });
       });
       search.addEventListener('keydown', function (e) {

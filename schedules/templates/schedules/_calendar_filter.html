@@ -1,0 +1,27 @@
+{# 月・週・日の絞り込み（表の上）。条件は URL に入る。カレンダーの選択はサイドバーにある。 #}
+<form method="get" class="app-calendar-filter js-calendar-filter">
+  <input type="hidden" name="f" value="1">
+  <input type="hidden" name="date" value="{{ anchor|date:'Y-m-d' }}">
+  <span class="js-calendar-values">
+    {% for calendar in calendar_choices %}
+      {% if calendar.checked %}<input type="hidden" name="calendar" value="{{ calendar.pk }}">{% endif %}
+    {% endfor %}
+  </span>
+
+  <div class="app-calendar-filter__row">
+    <span class="app-calendar-filter__label">社員・部署</span>
+    {% include "schedules/_staff_picker.html" with picker_id="boardStaff" field_name="user" groups=staff_groups %}
+    <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="toggle-collapsible" data-target="boardDetailFilter" aria-controls="boardDetailFilter" aria-expanded="{{ selected_persons|yesno:'true,false' }}">詳しい条件 <span class="app-collapsible__icon" aria-hidden="true">{% if selected_persons %}▾{% else %}▸{% endif %}</span></button>
+    <button type="submit" class="app-btn app-btn--primary app-btn--sm">再表示</button>
+    <a href="{{ reset_url }}" class="app-btn app-btn--secondary app-btn--sm">初期の条件に戻す</a>
+  </div>
+
+  <div class="app-collapsible{% if selected_persons %} is-open{% endif %}" id="boardDetailFilter">
+    <div class="app-collapsible-body">
+      <div class="app-calendar-filter__row">
+        <span class="app-calendar-filter__label">相手先</span>
+        {% include "schedules/_person_picker.html" with picker_id="boardPerson" field_name="person" selected=selected_persons %}
+      </div>
+    </div>
+  </div>
+</form>

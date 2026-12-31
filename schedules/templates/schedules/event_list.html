@@ -127,7 +127,7 @@
               <td style="white-space:nowrap;"><a href="{% append_back_url detail_url back %}" class="app-btn app-btn--secondary app-btn--sm">詳細</a></td>
               <td style="white-space:nowrap;">{{ event|event_period }}</td>
               <td><a href="{% append_back_url detail_url back %}" style="font-weight:600;">{{ event.title }}</a></td>
-              <td>{% list_badge event.calendar calendar_pref_map %}</td>
+              <td>{% calendar_badge event.calendar calendar_pref_map %}</td>
               <td>{{ event.place|default:"-" }}</td>
               <td>
                 {% for row in event.event_users.all %}{{ row.user.display_name|default:row.user.username }}{% if not forloop.last %}、{% endif %}{% empty %}-{% endfor %}

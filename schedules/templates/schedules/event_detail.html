@@ -2,6 +2,7 @@
 {% load back_tags %}
 {% load list_pref_tags %}
 {% load event_tags %}
+{% load static %}
 
 {% block title %}予定詳細 — {{ event.title }} — FreeGroup2{% endblock %}
 
@@ -42,7 +43,11 @@
       </div>
       <div class="app-detail-item">
         <span class="app-detail-label">カレンダー</span>
-        <div class="app-detail-value">{% list_badge event.calendar calendar_pref_map calendar_label %}</div>
+        <div class="app-detail-value">
+          {% calendar_badge event.calendar calendar_pref_map %}
+          {% calendar_original_name event.calendar calendar_pref_map as original_name %}
+          {% if original_name %}<span class="app-muted" style="font-size:12px; margin-left:8px;">元の名前：{{ original_name }}</span>{% endif %}
+        </div>
       </div>
       <div class="app-detail-item">
         <span class="app-detail-label">場所</span>
@@ -82,11 +87,11 @@
   <section class="app-card">
     <div class="app-section__header"><h2>参加者（{{ participants|length }}名）</h2></div>
     <div class="app-table-wrapper">
-      <table class="app-table">
+      <table class="app-table app-table--stack">
         <thead><tr><th>氏名</th><th>部署</th></tr></thead>
         <tbody>
           {% for u in participants %}
-            <tr><td>{{ u.display_name|default:u.username }}</td><td>{{ u.department.name|default:"-" }}</td></tr>
+            <tr><td data-label="氏名">{{ u.display_name|default:u.username }}</td><td data-label="部署">{{ u.department.name|default:"-" }}</td></tr>
           {% empty %}
             <tr><td colspan="2" class="app-muted">参加者はいません。</td></tr>
           {% endfor %}
@@ -98,14 +103,14 @@
   <section class="app-card">
     <div class="app-section__header"><h2>相手（社外）</h2></div>
     <div class="app-table-wrapper">
-      <table class="app-table">
+      <table class="app-table app-table--stack">
         <thead><tr><th>氏名</th><th>会社名</th></tr></thead>
         <tbody>
           {% for person in persons %}
             {% url 'persons:person_detail' pk=person.effective_person.pk as person_url %}
             <tr>
-              <td><a href="{% append_back_url person_url back %}">{{ person.display_name }}</a></td>
-              <td>{{ person.effective_company_name|default:"-" }}</td>
+              <td data-label="氏名"><a href="{% append_back_url person_url back %}">{{ person.display_name }}</a></td>
+              <td data-label="会社名">{{ person.effective_company_name|default:"-" }}</td>
             </tr>
           {% empty %}
             <tr><td colspan="2" class="app-muted">表示する相手はありません。</td></tr>
@@ -115,7 +120,7 @@
     </div>
   </section>
 
-  <section class="app-card">
+  <section class="app-card" id="attachments" style="scroll-margin-top:72px;">
     <div class="app-section__header">
       <h2>添付ファイル</h2>
       {% if can_upload %}
@@ -123,13 +128,13 @@
       {% endif %}
     </div>
     <div class="app-table-wrapper">
-      <table class="app-table">
+      <table class="app-table app-table--stack">
         <thead><tr><th>ファイル名</th><th>メモ</th><th>アップロード者</th><th>日時</th><th>操作</th></tr></thead>
         <tbody>
           {% for att in attachments %}
             <tr>
-              <td>{% include "attachments/_preview_icon.html" with attachment=att %}</td>
-              <td>
+              <td data-label="ファイル名">{% include "attachments/_preview_icon.html" with attachment=att %}</td>
+              <td data-label="メモ">
                 {% if can_edit_memo %}
                   <form method="post" action="{% url 'attachments:attachment_update_memo' pk=att.pk %}" class="js-attachment-memo" style="display:flex; gap:6px; align-items:center;">
                     {% csrf_token %}
@@ -141,9 +146,9 @@
                   {{ att.memo|default:"-" }}
                 {% endif %}
               </td>
-              <td>{{ att.uploaded_by|default:"-" }}</td>
-              <td style="white-space:nowrap;">{{ att.created_at|date:"Y-m-d H:i" }}</td>
-              <td>{% include "attachments/_attachment_actions.html" with attachment=att can_delete=att.can_delete back=back next_url=request.get_full_path %}</td>
+              <td data-label="アップロード者">{{ att.uploaded_by|default:"-" }}</td>
+              <td data-label="日時" style="white-space:nowrap;">{{ att.created_at|date:"Y-m-d H:i" }}</td>
+              <td data-label="操作">{% include "attachments/_attachment_actions.html" with attachment=att can_delete=att.can_delete back=back next_url=request.get_full_path|add:"#attachments" %}</td>
             </tr>
           {% empty %}
             <tr><td colspan="5" class="app-muted">添付ファイルはありません。</td></tr>
@@ -165,7 +170,7 @@
         <form method="post" action="{% url 'attachments:attachment_upload' %}" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:16px;">
           {% csrf_token %}
           <input type="hidden" name="event_id" value="{{ event.pk }}">
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}#attachments">
           <div class="app-form__group">
             <label class="app-form__label" for="event-upload-files">ファイル（15MB以下・複数選択可能）</label>
             <input type="file" name="files" id="event-upload-files" class="app-input" multiple required>
@@ -222,7 +227,19 @@
   {% endwith %}
 {% endif %}
 
+{# 右クリックの「削除」から来たとき（#delete）に、確認のダイアログを開く #}
+<script src="{% static 'js/schedules_calendar.js' %}?v=20261231a" defer></script>
 <script>
+/* 添付の操作のあとは添付の欄へ戻るので、結果の知らせも、その欄の中に出す。 */
+(function () {
+  if (window.location.hash !== '#attachments') return;
+  var section = document.getElementById('attachments');
+  var notices = document.querySelector('.app-messages');
+  if (!section || !notices) return;
+  section.insertBefore(notices, section.firstChild);
+  section.scrollIntoView();
+})();
+
 (function () {
   document.querySelectorAll('.js-attachment-memo').forEach(function (form) {
     var status = form.querySelector('.js-attachment-memo-status');
