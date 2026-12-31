@@ -8,7 +8,10 @@ from django.apps import apps
 
 @dataclass(frozen=True)
 class AccessScopedListSpec:
-    """5リストのメタ定義。各アプリのモデルを疎結合（apps.get_model）で扱う。"""
+    """5リストのメタ定義。各アプリのモデルを疎結合（apps.get_model）で扱う。
+
+    4つの旗の既定は、今の5リストの動き（旗①だけ「あり」）。共通の部品は旗で分岐する。
+    """
 
     key: str
     app_label: str
@@ -19,7 +22,15 @@ class AccessScopedListSpec:
     related_name: str
     default_name: str
     default_description: str
-    default_edit_scope: str
+    default_edit_scope: str = ""
+    # 旗①：編集範囲（edit_scope）を持つ
+    has_edit_scope: bool = True
+    # 旗②：リストの既定の色（default_background_color／default_text_color）を持つ
+    has_default_color: bool = False
+    # 旗③：利用者ごとの表示名（display_name）を持つ。色は組で保存し、非表示は一覧・検索に効かない
+    has_display_name: bool = False
+    # 旗④：表示設定に順番（sort_order）を持つ（共通の表示設定画面には欄を出さない）
+    has_sort_order: bool = False
 
     def get_model(self):
         return apps.get_model(self.app_label, self.model_name)
@@ -131,3 +142,18 @@ LIST_SPECS: tuple[AccessScopedListSpec, ...] = (
 LIST_SPEC_BY_KEY: dict[str, AccessScopedListSpec] = {
     spec.key: spec for spec in LIST_SPECS
 }
+
+
+def get_list_spec_for_model(model) -> AccessScopedListSpec | None:
+    """
+    モデルクラスに対応するリストのメタ定義を返す（対象外のモデルは None）。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    [入力] model: モデルクラス
+    [出力] AccessScopedListSpec | None
+    """
+    label = model._meta.label_lower
+    for spec in LIST_SPEC_BY_KEY.values():
+        if f"{spec.app_label}.{spec.model_name}".lower() == label:
+            return spec
+    return None

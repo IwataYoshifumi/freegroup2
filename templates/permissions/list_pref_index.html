@@ -49,12 +49,15 @@
                     <tr class="{% if row.obj.is_disabled %}app-row--inactive{% endif %}">
                       <td class="app-list-pref-table__name">
                         <div class="app-list-pref-name-wrap">
-                          {% list_badge row.obj sec.pref_map %}
+                          {% list_badge row.obj sec.pref_map row.label %}
                           {% if row.obj.is_default %}
                             <span class="app-status-badge app-status-badge--info">デフォルト</span>
                           {% endif %}
                           {% if row.obj.is_disabled %}
                             <span class="app-status-badge app-status-badge--muted">無効</span>
+                          {% endif %}
+                          {% if sec.has_display_name %}
+                            <span class="app-muted js-original-name"{% if not row.display_name %} hidden{% endif %}>元の名前：{{ row.obj.name }}</span>
                           {% endif %}
                         </div>
                       </td>
@@ -64,14 +67,16 @@
                                 data-action="open-modal"
                                 data-target="listPrefColorModal"
                                 data-list-id="{{ row.obj.pk }}"
-                                data-list-name="{{ row.obj.name }}"
+                                data-list-name="{{ row.label }}"
+                                {% if sec.has_display_name %}data-has-display-name="1" data-display-name="{{ row.display_name }}" data-original-name="{{ row.obj.name }}"{% endif %}
+                                {% if sec.has_default_color %}data-default-bg="{{ row.default_background_color }}" data-default-fg="{{ row.default_text_color }}"{% endif %}
                                 data-is-default="{{ row.obj.is_default|yesno:'1,0' }}"
                                 data-is-disabled="{{ row.obj.is_disabled|yesno:'1,0' }}"
                                 data-bg="{{ row.background_color }}"
                                 data-fg="{{ row.text_color }}"
                                 data-save-url="{{ row.color_save_url }}">
                           <i class="bi bi-palette-fill" aria-hidden="true"></i>
-                          <span>色</span>
+                          <span>{% if sec.has_display_name %}色・表示名{% else %}色{% endif %}</span>
                         </button>
                       </td>
                       <td class="app-list-pref-table__btn-col app-list-pref-table__btn-col--vis">
@@ -79,7 +84,7 @@
                                 class="app-btn app-btn--outline-secondary app-btn--sm app-visibility-toggle js-open-visibility-modal"
                                 data-action="open-modal"
                                 data-target="listPrefVisibilityModal"
-                                data-list-name="{{ row.obj.name }}"
+                                data-list-name="{{ row.label }}"
                                 data-is-hidden="{{ row.is_hidden|yesno:'1,0' }}"
                                 data-will-hide-all="{{ row.will_hide_all_editable|yesno:'1,0' }}"
                                 data-warning-message="{{ sec.all_editable_warning }}"
@@ -137,12 +142,36 @@
               </div>
             </div>
 
+            {% if any_display_name %}
+              <div id="jsDisplayNameRow" hidden>
+                <div class="app-hform__row app-hform__row--top">
+                  <label class="app-hform__label" for="jsDisplayNameInput">表示名（空なら元の名前）</label>
+                  <div class="app-hform__control">
+                    <input type="text" id="jsDisplayNameInput" name="display_name" maxlength="100" autocomplete="off" class="app-input" disabled>
+                    <div class="app-muted">元の名前：<span id="jsOriginalName"></span></div>
+                  </div>
+                </div>
+              </div>
+            {% endif %}
+
             <div class="app-hform__row">
               <span class="app-hform__label">見本</span>
               <div class="app-hform__control">
                 <span id="jsColorModalPreview" class="app-list-badge app-list-badge--lg"></span>
               </div>
             </div>
+
+            {% if any_default_color %}
+              <div id="jsListDefaultRow" hidden>
+                <div class="app-hform__row">
+                  <span class="app-hform__label">リストの既定の色</span>
+                  <div class="app-hform__control" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span id="jsListDefaultSample" class="app-list-badge"></span>
+                    <button type="button" class="app-btn app-btn--secondary app-btn--sm" id="jsResetToListDefault">既定に戻す</button>
+                  </div>
+                </div>
+              </div>
+            {% endif %}
 
             <div class="app-hform__row app-hform__row--top">
               <label class="app-hform__label" for="jsBgHexInput">背景色</label>
@@ -218,6 +247,32 @@
 
         var currentEdit = null;
 
+        // 表示名・リストの既定の色を持つ種類だけにある要素（なければ null）
+        var colorTitle = document.getElementById('listPrefColorModalTitle');
+        var nameRow = document.getElementById('jsDisplayNameRow');
+        var nameInput = document.getElementById('jsDisplayNameInput');
+        var originalNameEl = document.getElementById('jsOriginalName');
+        var listDefaultRow = document.getElementById('jsListDefaultRow');
+        var listDefaultSample = document.getElementById('jsListDefaultSample');
+        var listDefaultReset = document.getElementById('jsResetToListDefault');
+
+        // 色を組で扱う種類：空の側を「今効いている色」で補う
+        function pairedColors(bg, fg) {
+          if (!currentEdit || !currentEdit.paired) return { bg: bg, fg: fg };
+          if (bg && !fg) fg = currentEdit.effectiveFg;
+          if (!bg && fg) bg = currentEdit.effectiveBg;
+          return { bg: bg, fg: fg };
+        }
+
+        // 利用者の色が空のときに見える色（既定の色を持たない種類は空のまま）
+        function shownColors(bg, fg) {
+          var pair = pairedColors(bg, fg);
+          if (currentEdit && currentEdit.defaultBg && !pair.bg && !pair.fg) {
+            return { bg: currentEdit.defaultBg, fg: currentEdit.defaultFg };
+          }
+          return pair;
+        }
+
         function applyBadgeStyle(el, bg, fg) {
           if (!el) return;
           var validBg = hexRe.test((bg || '').trim()) ? bg.trim().toLowerCase() : '';
@@ -230,16 +285,18 @@
         function syncPreviews() {
           var bg = bgInput ? bgInput.value.trim() : '';
           var fg = fgInput ? fgInput.value.trim() : '';
-          applyBadgeStyle(modalPreview, bg, fg);
+          var shown = shownColors(bg, fg);
+          applyBadgeStyle(modalPreview, shown.bg, shown.fg);
           if (currentEdit && currentEdit.rowBadge) {
-            applyBadgeStyle(currentEdit.rowBadge, bg, fg);
+            applyBadgeStyle(currentEdit.rowBadge, shown.bg, shown.fg);
           }
         }
 
         function revertRowBadgeIfUnsaved() {
           if (!currentEdit || currentEdit.saved) return;
           if (currentEdit.rowBadge) {
-            applyBadgeStyle(currentEdit.rowBadge, currentEdit.origBg, currentEdit.origFg);
+            var orig = shownColors(currentEdit.origBg, currentEdit.origFg);
+            applyBadgeStyle(currentEdit.rowBadge, orig.bg, orig.fg);
           }
           currentEdit = null;
         }
@@ -262,7 +319,19 @@
             var saveUrl = btn.getAttribute('data-save-url') || '';
             var rowBadge = document.querySelector('[data-list-badge="' + listId + '"]');
 
+            var defaultBg = btn.getAttribute('data-default-bg') || '';
+            var defaultFg = btn.getAttribute('data-default-fg') || '';
+            var hasDisplayName = btn.getAttribute('data-has-display-name') === '1';
+            var originalName = btn.getAttribute('data-original-name') || '';
+
             currentEdit = {
+              paired: hasDisplayName,
+              hasDisplayName: hasDisplayName,
+              originalName: originalName,
+              defaultBg: defaultBg,
+              defaultFg: defaultFg,
+              effectiveBg: origBg || defaultBg || '#e5e7eb',
+              effectiveFg: origFg || defaultFg || '#111827',
               listId: listId,
               saveUrl: saveUrl,
               origBg: origBg,
@@ -281,6 +350,22 @@
             if (defaultBadgeEl) defaultBadgeEl.hidden = btn.getAttribute('data-is-default') !== '1';
             if (disabledBadgeEl) disabledBadgeEl.hidden = btn.getAttribute('data-is-disabled') !== '1';
             if (modalPreview) modalPreview.textContent = listName;
+
+            if (colorTitle) colorTitle.textContent = hasDisplayName ? '色・表示名の編集' : '色の編集';
+            if (nameRow) nameRow.hidden = !hasDisplayName;
+            if (nameInput) {
+              nameInput.disabled = !hasDisplayName;
+              nameInput.value = btn.getAttribute('data-display-name') || '';
+            }
+            if (originalNameEl) originalNameEl.textContent = originalName;
+            if (listDefaultRow) listDefaultRow.hidden = !defaultBg;
+            if (listDefaultSample) {
+              listDefaultSample.textContent = originalName || listName;
+              applyBadgeStyle(listDefaultSample, defaultBg, defaultFg);
+            }
+            document.querySelectorAll('.js-color-reset').forEach(function (resetBtn) {
+              resetBtn.style.display = defaultBg ? 'none' : '';
+            });
 
             if (bgInput) bgInput.value = origBg;
             if (fgInput) fgInput.value = origFg;
@@ -306,6 +391,27 @@
           });
         });
 
+        if (nameInput) {
+          nameInput.addEventListener('input', function () {
+            if (!currentEdit || !currentEdit.hasDisplayName || !modalPreview) return;
+            modalPreview.textContent = nameInput.value.trim() || currentEdit.originalName;
+          });
+        }
+
+        if (listDefaultReset) {
+          listDefaultReset.addEventListener('click', function () {
+            if (bgInput) bgInput.value = '';
+            if (fgInput) fgInput.value = '';
+            if (currentEdit) {
+              if (bgPicker) bgPicker.value = currentEdit.defaultBg;
+              if (fgPicker) fgPicker.value = currentEdit.defaultFg;
+              currentEdit.effectiveBg = currentEdit.defaultBg;
+              currentEdit.effectiveFg = currentEdit.defaultFg;
+            }
+            syncPreviews();
+          });
+        }
+
         document.querySelectorAll('.js-color-reset').forEach(function (btn) {
           var targetId = btn.getAttribute('data-target');
           var defaultVal = btn.getAttribute('data-default') || '#f1f5f9';
@@ -325,6 +431,11 @@
             if (colorError) {
               colorError.hidden = true;
               colorError.textContent = '';
+            }
+            if (currentEdit.paired && bgInput && fgInput) {
+              var pair = pairedColors(bgInput.value.trim(), fgInput.value.trim());
+              bgInput.value = pair.bg;
+              fgInput.value = pair.fg;
             }
             fetch(currentEdit.saveUrl, {
               method: 'POST',
@@ -358,7 +469,20 @@
                   currentEdit.triggerBtn.setAttribute('data-fg', newFg);
                 }
                 if (currentEdit.rowBadge) {
-                  applyBadgeStyle(currentEdit.rowBadge, newBg, newFg);
+                  var saved = shownColors(newBg, newFg);
+                  applyBadgeStyle(currentEdit.rowBadge, saved.bg, saved.fg);
+                }
+                if (currentEdit.hasDisplayName && currentEdit.triggerBtn && res.data.label) {
+                  var row = currentEdit.triggerBtn.closest('tr');
+                  currentEdit.triggerBtn.setAttribute('data-display-name', res.data.display_name || '');
+                  currentEdit.triggerBtn.setAttribute('data-list-name', res.data.label);
+                  if (currentEdit.rowBadge) currentEdit.rowBadge.textContent = res.data.label;
+                  if (row) {
+                    var visBtn = row.querySelector('.js-open-visibility-modal');
+                    if (visBtn) visBtn.setAttribute('data-list-name', res.data.label);
+                    var original = row.querySelector('.js-original-name');
+                    if (original) original.hidden = !res.data.display_name;
+                  }
                 }
 
                 if (statusAlert && res.data.message) {

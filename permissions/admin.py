@@ -5,6 +5,7 @@ from __future__ import annotations
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied, ValidationError
 
+from permissions.list_registry import get_list_spec_for_model
 from permissions.models import AccessList
 
 
@@ -22,6 +23,14 @@ class BaseAccessScopedListAdmin(admin.ModelAdmin):
     list_filter = ("is_disabled", "is_default", "edit_scope")
     search_fields = ("name", "description")
     ordering = ("name",)
+
+    def __init__(self, model, admin_site):
+        super().__init__(model, admin_site)
+        # 編集範囲を持たない種類は、一覧と絞り込みから外す
+        spec = get_list_spec_for_model(model)
+        if spec is not None and not spec.has_edit_scope:
+            self.list_display = tuple(f for f in self.list_display if f != "edit_scope")
+            self.list_filter = tuple(f for f in self.list_filter if f != "edit_scope")
 
     def _can_manage_obj(self, request, obj) -> bool:
         from permissions.services import AccessListService
@@ -86,6 +95,19 @@ class BaseAccessScopedListAdmin(admin.ModelAdmin):
 
         if not change and not getattr(obj, "created_by_id", None):
             obj.created_by = request.user
+        spec = get_list_spec_for_model(self.model)
+        if (
+            not change
+            and spec is not None
+            and spec.has_default_color
+            and not obj.default_background_color
+            and not obj.default_text_color
+        ):
+            from permissions.list_services import get_next_default_list_colors
+
+            obj.default_background_color, obj.default_text_color = (
+                get_next_default_list_colors(self.model)
+            )
         super().save_model(request, obj, form, change)
 
     def get_deleted_objects(self, objs, request):
@@ -132,10 +154,27 @@ class BaseAccessScopedListAdmin(admin.ModelAdmin):
 
 
 def _filter_scoped_admin_queryset(model, user, qs):
+    """そのAdmin自身のモデルの絞り込み（get_queryset・検索用。§4.17）。
+
+    分岐のないモデルは、スーパーユーザー以外には0件にする（絞り忘れを事故にしない）。
+    """
+    scoped = _filter_known_admin_queryset(model, user, qs)
+    return qs.none() if scoped is None else scoped
+
+
+def _filter_related_admin_queryset(model, user, qs):
+    """外部キーの選択欄・絞り込みの相手側モデルの絞り込み。
+
+    分岐のないモデル（ユーザー・会社・部署・タグなど）は、そのまま通す。
+    """
+    scoped = _filter_known_admin_queryset(model, user, qs)
+    return qs if scoped is None else scoped
+
+
+def _filter_known_admin_queryset(model, user, qs):
     """Django Admin 用のモデル別可視範囲フィルタを一元化する（§4.17）。
 
-    全件閲覧はスーパーユーザーのみ。ModelAdmin の get_queryset / autocomplete /
-    formfield_for_foreignkey / list_filter から共通で呼び出す。
+    全件閲覧はスーパーユーザーのみ。分岐のないモデルには None を返す。
     """
     if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
         return qs.none()
@@ -254,7 +293,7 @@ def _filter_scoped_admin_queryset(model, user, qs):
 
         return qs.filter(pk__in=accessible_campaign_list_ids(user))
 
-    return qs
+    return None
 
 
 def _can_change_scoped_admin_obj(model, user, obj) -> bool:
@@ -356,7 +395,7 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
     if key == ("mailings", "campaignlist"):
         return True
 
-    return True
+    return False
 
 
 def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
@@ -446,7 +485,7 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
     if key == ("mailings", "campaignlist"):
         return True
 
-    return True
+    return False
 
 
 class AccessScopedRelatedListFilter(admin.RelatedFieldListFilter):
@@ -454,7 +493,7 @@ class AccessScopedRelatedListFilter(admin.RelatedFieldListFilter):
 
     def field_choices(self, field, request, model_admin):
         target_model = field.remote_field.model
-        scoped_qs = _filter_scoped_admin_queryset(
+        scoped_qs = _filter_related_admin_queryset(
             target_model, request.user, target_model._default_manager.all()
         )
         return field.get_choices(
@@ -498,7 +537,7 @@ class AccessScopedAdminMixin:
             base_qs = kwargs.get("queryset")
             if base_qs is None:
                 base_qs = target_model._default_manager.all()
-            kwargs["queryset"] = _filter_scoped_admin_queryset(
+            kwargs["queryset"] = _filter_related_admin_queryset(
                 target_model, user, base_qs
             )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)

@@ -11,7 +11,11 @@ from django.apps import apps
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 
-from permissions.models import _HEX_COLOR_RE, validate_hex_color
+from permissions.list_registry import LIST_SPEC_BY_KEY
+from permissions.models import _HEX_COLOR_RE, validate_color_pair, validate_hex_color
+
+# 表示名の最大文字数（リストの名前と同じ）
+DISPLAY_NAME_MAX_LENGTH = 100
 
 
 @dataclass(frozen=True)
@@ -128,6 +132,40 @@ def _is_active_authenticated(user) -> bool:
     )
 
 
+def has_display_name(kind: str) -> bool:
+    """
+    利用者ごとの表示名を持つ種類か（旗③）。色の組の必須と、非表示の効き方もこれで分ける。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    [入力] kind: str
+    [出力] bool
+    """
+    spec = LIST_SPEC_BY_KEY.get(kind)
+    return spec is not None and spec.has_display_name
+
+
+def normalize_display_name(value: str | None) -> str:
+    """
+    表示名の前後の空白を取り除く（空白だけなら空）。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    [入力] value: str | None
+    [出力] str
+    """
+    return (value or "").strip()
+
+
+def _clean_colors(kind: str, background_color, text_color) -> tuple[str, str]:
+    """[性質] 副作用あり（ValidationError を raise）。表示名を持つ種類は色を組で検証する。"""
+    if has_display_name(kind):
+        return validate_color_pair(background_color, text_color)
+    bg = (background_color or "").strip()
+    fg = (text_color or "").strip()
+    validate_hex_color(bg)
+    validate_hex_color(fg)
+    return bg.lower(), fg.lower()
+
+
 def _load_accessible_quotation_list_ids(user):
     from quotations.permissions import accessible_quotation_list_ids
 
@@ -199,17 +237,21 @@ def get_list_pref_map(user, kind: str) -> dict[uuid.UUID, dict]:
     spec = LIST_PREF_SPEC_BY_KIND[kind]
     pref_model = spec.get_pref_model()
     fk_id_field = f"{spec.fk_field_name}_id"
-    rows = pref_model.objects.filter(user_id=user.pk).values_list(
-        fk_id_field, "background_color", "text_color", "is_hidden"
-    )
-    return {
-        list_id: {
-            "background_color": sanitize_hex_color(bg),
-            "text_color": sanitize_hex_color(fg),
-            "is_hidden": bool(is_hidden),
+    with_name = has_display_name(kind)
+    fields = [fk_id_field, "background_color", "text_color", "is_hidden"]
+    if with_name:
+        fields.append("display_name")
+    result = {}
+    for row in pref_model.objects.filter(user_id=user.pk).values(*fields):
+        item = {
+            "background_color": sanitize_hex_color(row["background_color"]),
+            "text_color": sanitize_hex_color(row["text_color"]),
+            "is_hidden": bool(row["is_hidden"]),
         }
-        for list_id, bg, fg, is_hidden in rows
-    }
+        if with_name:
+            item["display_name"] = row["display_name"] or ""
+        result[row[fk_id_field]] = item
+    return result
 
 
 def hidden_list_ids(user, kind: str) -> set[uuid.UUID]:
@@ -229,6 +271,13 @@ def hidden_list_ids(user, kind: str) -> set[uuid.UUID]:
 def build_all_editable_hidden_warning(kind: str) -> str:
     """編集できる同種の有効リストがすべて非表示になったときの警告メッセージ（§4.11.4）。"""
     spec = LIST_PREF_SPEC_BY_KIND[kind]
+    if has_display_name(kind):
+        # カレンダー・タスクリストの非表示は、一覧・検索には効かない（§14.1）
+        return (
+            f"編集できる{spec.kind_label}をすべて非表示にすると、"
+            f"自分が扱う{spec.item_label}が月・週・日の画面と購読URLに出なくなります。"
+            "一覧・検索には出ます。"
+        )
     return (
         f"編集できる{spec.kind_label}をすべて非表示にすると、"
         f"自分が扱う{spec.item_label}が一覧に出なくなります。"
@@ -309,31 +358,35 @@ def save_list_colors(
     target_list,
     background_color: str = "",
     text_color: str = "",
+    display_name: str | None = None,
 ):
-    """本人用の背景色・文字色だけを保存する（非表示フラグは変更しない）。"""
+    """本人用の背景色・文字色（と表示名）を保存する（非表示フラグは変更しない）。
+
+    display_name は表示名を持つ種類だけで使い、None なら今の値のまま。
+    """
     spec = _validate_target_access(user, kind, target_list)
-    bg = (background_color or "").strip()
-    fg = (text_color or "").strip()
-    validate_hex_color(bg)
-    validate_hex_color(fg)
-    bg = bg.lower() if bg else ""
-    fg = fg.lower() if fg else ""
+    bg, fg = _clean_colors(kind, background_color, text_color)
+
+    values = {"background_color": bg, "text_color": fg}
+    if has_display_name(kind) and display_name is not None:
+        name = normalize_display_name(display_name)
+        if len(name) > DISPLAY_NAME_MAX_LENGTH:
+            raise ValidationError(
+                f"表示名は{DISPLAY_NAME_MAX_LENGTH}文字以内で入力してください。"
+            )
+        values["display_name"] = name
 
     def _apply_colors(pref):
-        pref.background_color = bg
-        pref.text_color = fg
-        pref.save(update_fields=["background_color", "text_color", "updated_at"])
+        for field_name, value in values.items():
+            setattr(pref, field_name, value)
+        pref.save(update_fields=[*values, "updated_at"])
 
     return _upsert_preference(
         user=user,
         spec=spec,
         target_list=target_list,
         updater=_apply_colors,
-        create_defaults={
-            "background_color": bg,
-            "text_color": fg,
-            "is_hidden": False,
-        },
+        create_defaults={**values, "is_hidden": False},
     )
 
 
@@ -382,12 +435,7 @@ def save_list_preference(
 ) -> tuple[object, bool]:
     """本人用のリスト表示設定を一括保存する（サービス層互換用）。"""
     spec = _validate_target_access(user, kind, target_list)
-    bg = (background_color or "").strip()
-    fg = (text_color or "").strip()
-    validate_hex_color(bg)
-    validate_hex_color(fg)
-    bg = bg.lower() if bg else ""
-    fg = fg.lower() if fg else ""
+    bg, fg = _clean_colors(kind, background_color, text_color)
     hidden_flag = bool(is_hidden)
 
     def _apply_all(pref):
@@ -450,3 +498,13 @@ class ListPrefColorForm(forms.Form):
 
     def clean_text_color(self) -> str:
         return self._clean_hex_field("text_color")
+
+
+class ListPrefColorNameForm(ListPrefColorForm):
+    """表示名を持つ種類の編集フォーム（色と表示名、旗③）。"""
+
+    display_name = forms.CharField(
+        label="表示名（空なら元の名前）",
+        max_length=DISPLAY_NAME_MAX_LENGTH,
+        required=False,
+    )

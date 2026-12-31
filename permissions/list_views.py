@@ -70,6 +70,8 @@ class EntityListIndexView(_BaseEntityListView):
         from .list_pref_services import LIST_PREF_SPEC_BY_KIND
 
         supports_preferences = spec.key in LIST_PREF_SPEC_BY_KIND
+        # 表示名を持つ種類（カレンダー・タスクリスト）は、非表示を一覧に効かせない
+        supports_hidden_filter = supports_preferences and not spec.has_display_name
         q = request.GET.get("q", "").strip()
 
         qs = model_cls.objects.select_related("access_list", "created_by").order_by(
@@ -91,7 +93,7 @@ class EntityListIndexView(_BaseEntityListView):
                 for list_id, pref in list_pref_map.items()
                 if pref.get("is_hidden")
             }
-            if not include_hidden and hidden_ids:
+            if supports_hidden_filter and not include_hidden and hidden_ids:
                 qs = qs.exclude(pk__in=hidden_ids)
 
         if q:
@@ -118,7 +120,7 @@ class EntityListIndexView(_BaseEntityListView):
 
         back = BackNavigator(request)
         push_keys = ["q", "include_disabled", "page"]
-        if supports_preferences:
+        if supports_hidden_filter:
             push_keys.append("include_hidden")
         back.push_current(f"{spec.kind_label}一覧", push_keys)
 
@@ -134,9 +136,10 @@ class EntityListIndexView(_BaseEntityListView):
                 "include_disabled": include_disabled,
                 "include_hidden": include_hidden,
                 "supports_preferences": supports_preferences,
+                "supports_hidden_filter": supports_hidden_filter,
                 "list_pref_map": list_pref_map,
                 "can_clear_filters": bool(
-                    q or include_disabled or (supports_preferences and include_hidden)
+                    q or include_disabled or (supports_hidden_filter and include_hidden)
                 ),
                 "items": items,
                 "page_obj": page_obj,
@@ -189,7 +192,7 @@ class EntityListCreateView(_BaseEntityListView):
                     name=cd["name"],
                     description=cd.get("description", ""),
                     access_list=cd["access_list"],
-                    edit_scope=cd["edit_scope"],
+                    edit_scope=cd.get("edit_scope"),
                     operator=request.user,
                     enforce_permissions=True,
                 )
@@ -238,7 +241,7 @@ class EntityListUpdateView(_BaseEntityListView):
                 "name": obj.name,
                 "description": obj.description,
                 "access_list": obj.access_list_id,
-                "edit_scope": obj.edit_scope,
+                "edit_scope": obj.edit_scope if spec.has_edit_scope else None,
             },
         )
         back = BackNavigator(request)
@@ -275,7 +278,7 @@ class EntityListUpdateView(_BaseEntityListView):
                     name=cd["name"],
                     description=cd.get("description", ""),
                     access_list=cd["access_list"],
-                    edit_scope=cd["edit_scope"],
+                    edit_scope=cd.get("edit_scope"),
                     operator=request.user,
                     enforce_permissions=True,
                 )
@@ -313,13 +316,15 @@ def _list_confirm_detail_rows(spec: AccessScopedListSpec, obj) -> list[tuple[str
     state = "無効" if obj.is_disabled else "有効"
     if obj.is_default:
         state = f"{state}（デフォルト）"
-    return [
+    rows = [
         ("種別", spec.kind_label),
         ("名前", obj.name),
         ("アクセスリスト", obj.access_list.name),
-        ("編集範囲", obj.get_edit_scope_display()),
-        ("状態", state),
     ]
+    if spec.has_edit_scope:
+        rows.append(("編集範囲", obj.get_edit_scope_display()))
+    rows.append(("状態", state))
+    return rows
 
 
 class EntityListDisableView(_BaseEntityListView):

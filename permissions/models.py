@@ -22,6 +22,23 @@ def validate_hex_color(value: str) -> None:
         raise ValidationError("色は #RRGGBB 形式で入力してください（例: #e0f2fe）。")
 
 
+def validate_color_pair(background_color, text_color) -> tuple[str, str]:
+    """
+    背景色と文字色を組として検証し、小文字にそろえて返す（両方空は可、片方だけ空は不可）。
+
+    [性質] 副作用あり（ValidationError を raise）
+    [入力] background_color, text_color: str | None
+    [出力] (背景色, 文字色)
+    """
+    bg = (background_color or "").strip()
+    fg = (text_color or "").strip()
+    validate_hex_color(bg)
+    validate_hex_color(fg)
+    if bool(bg) != bool(fg):
+        raise ValidationError("背景色と文字色は、両方とも指定するか、両方とも空にしてください。")
+    return bg.lower(), fg.lower()
+
+
 class AclPermissionLevel(models.TextChoices):
     """ACLEntry の生の権限レベル設定値（未設定を含む、§4.2 / 別表C）。"""
 
@@ -230,6 +247,14 @@ class BaseAccessScopedList(models.Model):
         super().clean()
         if self.is_default and self.is_disabled:
             raise ValidationError("デフォルトのリストは無効化できません。")
+
+        from permissions.list_registry import get_list_spec_for_model
+
+        spec = get_list_spec_for_model(type(self))
+        if spec is not None and spec.has_default_color:
+            self.default_background_color, self.default_text_color = validate_color_pair(
+                self.default_background_color, self.default_text_color
+            )
 
     def delete(self, using=None, keep_parents=False):
         if self.is_default:

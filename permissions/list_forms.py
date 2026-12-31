@@ -53,6 +53,9 @@ class EntityListForm(forms.Form):
         self.fields["access_list"].queryset = AccessList.objects.filter(
             pk__in=admin_ids
         ).order_by("name")
+        if not spec.has_edit_scope:
+            del self.fields["edit_scope"]
+            return
         model_cls = spec.get_model()
         scope_field = model_cls._meta.get_field("edit_scope")
         self.fields["edit_scope"].choices = list(scope_field.choices)

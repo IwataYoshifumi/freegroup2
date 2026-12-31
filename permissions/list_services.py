@@ -6,13 +6,14 @@ import uuid
 from typing import Any
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import models, transaction
+from django.db import connection, models, transaction
 from django.db.models.deletion import ProtectedError
 
 from accounts.models import CustomUser
+from common.list_colors import calc_next_list_color
 
 from .list_registry import LIST_SPEC_BY_KEY, LIST_SPECS, AccessScopedListSpec
-from .models import AccessList
+from .models import AccessList, validate_color_pair
 
 
 def _parse_uuid(value: Any) -> uuid.UUID:
@@ -22,6 +23,38 @@ def _parse_uuid(value: Any) -> uuid.UUID:
         return uuid.UUID(str(value).strip())
     except (TypeError, ValueError, AttributeError) as exc:
         raise ValueError(f"不正な ID です: {value!r}") from exc
+
+
+def get_next_default_list_colors(model_cls) -> tuple[str, str]:
+    """
+    同じ種類のリスト（無効を含む）で使われている数がいちばん少ない色の組を返す。
+
+    [性質] 準関数（DB読み取り）
+    [入力] model_cls: 既定の色を持つリストのモデル
+    [出力] (背景色, 文字色)
+    """
+    return calc_next_list_color(
+        model_cls.objects.values_list("default_background_color", "default_text_color")
+    )
+
+
+def _default_color_values(model_cls, background_color, text_color) -> dict[str, str]:
+    """[性質] 準関数（DB読み取り、ValidationError を raise）。作成時の色（両方空なら自動割り当て）。"""
+    bg, fg = validate_color_pair(background_color, text_color)
+    if not bg:
+        bg, fg = get_next_default_list_colors(model_cls)
+    return {"default_background_color": bg, "default_text_color": fg}
+
+
+def _list_setting_values(spec: AccessScopedListSpec, obj) -> dict[str, str]:
+    """[性質] 純関数。操作ログに残す、旗で有無が変わる項目の値。"""
+    values: dict[str, str] = {}
+    if spec.has_edit_scope:
+        values["edit_scope"] = obj.edit_scope
+    if spec.has_default_color:
+        values["default_background_color"] = obj.default_background_color
+        values["default_text_color"] = obj.default_text_color
+    return values
 
 
 def can_use_list_menu(user, spec: AccessScopedListSpec) -> bool:
@@ -119,11 +152,17 @@ def create_entity_list(
     name: str,
     description: str = "",
     access_list: AccessList,
-    edit_scope: str,
+    edit_scope: str | None = None,
+    default_background_color: str | None = None,
+    default_text_color: str | None = None,
     operator: CustomUser,
     enforce_permissions: bool = True,
 ):
-    """5リストの共通新規作成処理（権限・ACL管理者検証・ActionLog記録）。"""
+    """5リストの共通新規作成処理（権限・ACL管理者検証・ActionLog記録）。
+
+    edit_scope は編集範囲を持つ種類だけ、既定の色は既定の色を持つ種類だけで使う。
+    既定の色が両方空なら、使用の少ない組を自動で割り当てる。
+    """
     from actionlogs.models import ActionLog
     from permissions.services import AccessListService
 
@@ -140,14 +179,23 @@ def create_entity_list(
 
     model_cls = spec.get_model()
     with transaction.atomic():
+        flag_values = {}
+        if spec.has_edit_scope:
+            flag_values["edit_scope"] = edit_scope
+        if spec.has_default_color:
+            flag_values.update(
+                _default_color_values(
+                    model_cls, default_background_color, default_text_color
+                )
+            )
         obj = model_cls(
             name=clean_name,
             description=description or "",
             access_list=access_list,
-            edit_scope=edit_scope,
             is_disabled=False,
             is_default=False,
             created_by=operator,
+            **flag_values,
         )
         obj.full_clean()
         obj.save()
@@ -162,7 +210,7 @@ def create_entity_list(
                 "list_id": str(obj.pk),
                 "name": obj.name,
                 "access_list_id": str(obj.access_list_id),
-                "edit_scope": obj.edit_scope,
+                **_list_setting_values(spec, obj),
             },
             note=f"{spec.kind_label}「{obj.name}」を作成しました",
         )
@@ -176,11 +224,16 @@ def update_entity_list(
     name: str,
     description: str = "",
     access_list: AccessList,
-    edit_scope: str,
+    edit_scope: str | None = None,
+    default_background_color: str | None = None,
+    default_text_color: str | None = None,
     operator: CustomUser,
     enforce_permissions: bool = True,
 ):
-    """5リストの共通更新処理（変更権限・前後ACL管理者検証・ActionLog記録）。"""
+    """5リストの共通更新処理（変更権限・前後ACL管理者検証・ActionLog記録）。
+
+    既定の色は None なら今の値のまま。両方空文字なら既定の色なしにする。
+    """
     from actionlogs.models import ActionLog
     from permissions.services import AccessListService
 
@@ -203,12 +256,18 @@ def update_entity_list(
         before = {
             "name": locked.name,
             "access_list_id": str(locked.access_list_id),
-            "edit_scope": locked.edit_scope,
+            **_list_setting_values(spec, locked),
         }
         locked.name = clean_name
         locked.description = description or ""
         locked.access_list = access_list
-        locked.edit_scope = edit_scope
+        if spec.has_edit_scope:
+            locked.edit_scope = edit_scope
+        if spec.has_default_color:
+            if default_background_color is not None:
+                locked.default_background_color = default_background_color
+            if default_text_color is not None:
+                locked.default_text_color = default_text_color
         locked.full_clean()
         locked.save()
 
@@ -224,7 +283,7 @@ def update_entity_list(
                 "after": {
                     "name": locked.name,
                     "access_list_id": str(locked.access_list_id),
-                    "edit_scope": locked.edit_scope,
+                    **_list_setting_values(spec, locked),
                 },
             },
             note=f"{spec.kind_label}「{locked.name}」を更新しました",
@@ -452,21 +511,32 @@ def setup_default_lists_for_initial_acls(
     superuser: CustomUser,
     default_acl: AccessList,
 ) -> dict[str, dict]:
-    """初期設定コマンド用に 5 種類のデフォルトリストを冪等に作成する（§9.1 (d)）。"""
+    """初期設定コマンド用に 5 種類のデフォルトリストを冪等に作成する（§9.1 (d)）。
+
+    表がまだない種類のリストは飛ばす（過去の移行が初期設定を呼ぶため）。
+    """
     results: dict[str, dict] = {}
+    table_names = set(connection.introspection.table_names())
     for spec in LIST_SPECS:
         model_cls = spec.get_model()
+        if model_cls._meta.db_table not in table_names:
+            continue
         obj = model_cls.objects.filter(is_default=True).first()
         created = False
         if obj is None:
+            flag_values = {}
+            if spec.has_edit_scope:
+                flag_values["edit_scope"] = spec.default_edit_scope
+            if spec.has_default_color:
+                flag_values.update(_default_color_values(model_cls, "", ""))
             obj = model_cls.objects.create(
                 name=spec.default_name,
                 description=spec.default_description,
                 access_list=default_acl,
-                edit_scope=spec.default_edit_scope,
                 is_disabled=False,
                 is_default=True,
                 created_by=superuser,
+                **flag_values,
             )
             created = True
         results[spec.key] = {
