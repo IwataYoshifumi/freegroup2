@@ -135,14 +135,12 @@ class EntityListTests(TestCase):
 
     def test_list_admin_group_migration_and_admin_role(self):
         group = Group.objects.get(name="list_admin")
-        # カレンダー・施設リスト・タスクリストの9権限は、段階1c で list_admin に足す
         expected_codenames = {
             f"{action}_{spec.perm_model_codename}"
             for spec in LIST_SPECS
-            if spec.key not in ("calendar_list", "facility_list", "task_list")
             for action in ("add", "change", "delete")
         }
-        self.assertEqual(len(expected_codenames), 15)
+        self.assertEqual(len(expected_codenames), 24)
         actual = set(group.permissions.values_list("codename", flat=True))
         self.assertEqual(actual, expected_codenames)
 

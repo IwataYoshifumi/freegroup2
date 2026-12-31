@@ -83,6 +83,22 @@ OCR runs via the Claude API by default; for the external worker route (`OCR_BACK
 4. **画面で表示・ダウンロードを確認する**
    - ブラウザで画面にログインし、既存の**添付ファイル**と**会社ロゴ**（必要に応じて角印や PDF 出力など）が正しく開けることを確認します。
 
+## スケジュール・タスク（段階1）の反映手順
+
+すでに動いている環境では、移行のあとに初期設定コマンドをもう一度実行してください。デフォルトのカレンダー・施設リスト・タスクリストが作られます（何度実行しても同じ結果になります）。
+
+1. 事前に DB のバックアップを取得します。
+2. コンテナを更新・起動します（`web` の起動時に `migrate` が実行されます）。
+   ```bash
+   docker compose up -d --build
+   ```
+3. 初期設定コマンドを再実行します。
+   ```bash
+   docker compose exec web python manage.py setup_initial_acls
+   ```
+
+Docker を使わない環境では、`python manage.py migrate` のあとに `python manage.py setup_initial_acls` を実行します。
+
 ## License
 
 FreeGroup2 is source-available software provided under the FreeGroup2 License v1.0. Internal use within your own organization is free of charge; commercial use requires registration. Modification is permitted and may be kept fully private, while redistribution is not allowed. See [`LICENSE.md`](LICENSE.md) for the full terms.
