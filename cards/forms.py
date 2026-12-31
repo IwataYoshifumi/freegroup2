@@ -82,11 +82,13 @@ class OriginalReassignOwnerForm(forms.Form):
     )
 
     def __init__(self, *args, original, **kwargs):
+        from permissions.migration_audit import eligible_active_user_q
+
         super().__init__(*args, **kwargs)
         self.original = original
         qs = (
             get_user_model()
-            .objects.filter(is_active=True)
+            .objects.filter(eligible_active_user_q())
             .exclude(pk=original.owner_id)
             .order_by("username")
         )

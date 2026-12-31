@@ -232,9 +232,10 @@ class DealServiceTests(TestCase):
     """deals/services.py のコアロジック検証（仕様書 §2.5, §2.6）。"""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="operator", password="password")
-        self.owner = User.objects.create_user(username="owner", password="password")
-        self.new_owner = User.objects.create_user(username="new_owner", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="operator", password="password", role=viewer_role)
+        self.owner = User.objects.create_user(username="owner", password="password", role=viewer_role)
+        self.new_owner = User.objects.create_user(username="new_owner", password="password", role=viewer_role)
         self.old_person = create_test_person()
         self.new_person = create_test_person()
         self.deal = create_test_deal(
@@ -1198,13 +1199,14 @@ class DealViewTests(TestCase):
         self.assertEqual(list(response.context["candidate_users"]), [])
 
         # 2. 検索機能（ユーザー自身のフィールドおよび紐づくPersonの氏名検索）
-        target_u = User.objects.create_user(username="unique_test_user", password="password", first_name="特異太郎")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        target_u = User.objects.create_user(username="unique_test_user", password="password", first_name="特異太郎", role=viewer_role)
         search_res = self.client.get(f"{manage_url}?q=unique_test_user")
         self.assertEqual(search_res.status_code, 200)
         self.assertIn(target_u, search_res.context["candidate_users"])
 
         # 紐づくPersonの漢字氏名による検索
-        person_linked_user = User.objects.create_user(username="iwata_test_user", password="password", first_name="", last_name="")
+        person_linked_user = User.objects.create_user(username="iwata_test_user", password="password", first_name="", last_name="", role=viewer_role)
         p = create_test_person()
         Contact.objects.create(person=p, last_name="岩田", first_name="太郎", full_name="岩田 太郎")
         p.primary_contact = Contact.objects.get(person=p)
@@ -1320,8 +1322,9 @@ class DealViewTests(TestCase):
         self.client.login(username="deal_owner", password="password")
         manage_url = reverse("deals:deal_users_manage", kwargs={"pk": self.deal.pk})
 
-        u1 = User.objects.create_user(username="batch_u1", password="password")
-        u2 = User.objects.create_user(username="batch_u2", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        u1 = User.objects.create_user(username="batch_u1", password="password", role=viewer_role)
+        u2 = User.objects.create_user(username="batch_u2", password="password", role=viewer_role)
 
         # ワンクリック追加 (u1: role=support, can_edit=on, memo="")
         add_url = reverse("deals:deal_add_user", kwargs={"pk": self.deal.pk})
@@ -2171,7 +2174,8 @@ class DealWizardTests(TestCase):
             owner=self.user,
             created_by=self.user,
         )
-        target_user = User.objects.create_user(username="team_member_1", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        target_user = User.objects.create_user(username="team_member_1", password="password", role=viewer_role)
 
         step3_url = reverse("deals:deal_users_manage", kwargs={"pk": deal.pk}) + "?wizard=1"
 
@@ -2714,7 +2718,8 @@ class DealUpdateBackNavigatorTests(TestCase):
 
     def test_deal_reassign_owner_preserves_back_stack_on_post(self):
         """DealReassignOwnerView への POST 完了時、リダイレクト先に back_stack が引き継がれること。"""
-        new_user = User.objects.create_user(username="new_owner_user", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        new_user = User.objects.create_user(username="new_owner_user", password="password", role=viewer_role)
         detail_url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
         res_detail = self.client.get(detail_url)
         encoded_stack = res_detail.context["back"]._encode_stack()

@@ -41,6 +41,9 @@
         {% for item in list_nav_items %}
           <a href="{% url item.url_name %}" {% if active_menu == item.url_name %}class="is-active"{% endif %}>{{ item.label }}</a>
         {% endfor %}
+        {% if can_access_owner_migration_menu %}
+          <a href="{% url 'permissions:owner_migration_list' %}" {% if active_menu == 'permissions:owner_migration_list' %}class="is-active"{% endif %}>担当者移行確認</a>
+        {% endif %}
       </div>
     </div>
   {% endif %}

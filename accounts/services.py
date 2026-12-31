@@ -539,6 +539,10 @@ def retire_user(user, successor, *, operator=None):
         raise ValidationError("退職者と後継者が同じです")
     if not successor.is_active:
         raise ValidationError("後継者は現職者でなければなりません")
+    from permissions.migration_audit import is_roleless_active_user
+
+    if is_roleless_active_user(successor):
+        raise ValidationError("ロールが設定されていないユーザーを後継者に指定できません")
 
     with transaction.atomic():
         from permissions.services import AccessListService

@@ -409,6 +409,10 @@ class AccessListService:
     @classmethod
     def can_add_deal_participant(cls, deal, target_user) -> bool:
         """対象ユーザーが案件リストで閲覧者以上（参加者として追加可能）か判定する（§4.16）。"""
+        from permissions.migration_audit import is_roleless_active_user
+
+        if is_roleless_active_user(target_user):
+            return False
         if deal is None or getattr(deal, "deal_list_id", None) is None:
             return False
         return cls.can_user_access_list_as_viewer(
@@ -418,6 +422,10 @@ class AccessListService:
     @classmethod
     def can_add_activity_participant(cls, activity, target_user) -> bool:
         """対象ユーザーが活動の実効リストで閲覧者以上（同席者として追加可能）か判定する（§4.16）。"""
+        from permissions.migration_audit import is_roleless_active_user
+
+        if is_roleless_active_user(target_user):
+            return False
         if activity is None:
             return False
         acl = activity.effective_access_list

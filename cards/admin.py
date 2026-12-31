@@ -60,10 +60,52 @@ class OriginalImageAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
                 pk__in=editable_ids, is_disabled=False
             ).order_by("name")
         elif db_field.name == "owner":
+            from permissions.migration_audit import eligible_active_user_q
+
             kwargs["queryset"] = (
-                get_user_model().objects.filter(is_active=True).order_by("username")
+                get_user_model()
+                .objects.filter(eligible_active_user_q())
+                .order_by("username")
             )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def get_form(self, request, obj=None, **kwargs):
+        from django.db.models import Q
+        from permissions.migration_audit import eligible_active_user_q
+
+        form = super().get_form(request, obj=obj, **kwargs)
+        if obj is not None and getattr(obj, "owner_id", None) is not None and "owner" in form.base_fields:
+            form.base_fields["owner"].queryset = (
+                get_user_model()
+                .objects.filter(eligible_active_user_q() | Q(pk=obj.owner_id))
+                .order_by("username")
+            )
+        return form
+
+    def save_model(self, request, obj, form, change):
+        from django.core.exceptions import PermissionDenied
+        from permissions.migration_audit import is_roleless_active_user
+
+        if not change:
+            if getattr(obj, "owner", None) is not None and is_roleless_active_user(obj.owner):
+                raise PermissionDenied(
+                    "ロールが設定されていないユーザーは担当者に指定できません。"
+                )
+        else:
+            old_owner_id = (
+                OriginalImage.objects.filter(pk=obj.pk)
+                .values_list("owner_id", flat=True)
+                .first()
+            )
+            if (
+                old_owner_id != obj.owner_id
+                and getattr(obj, "owner", None) is not None
+                and is_roleless_active_user(obj.owner)
+            ):
+                raise PermissionDenied(
+                    "ロールが設定されていないユーザーは担当者に指定できません。"
+                )
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(BusinessCard)

@@ -583,8 +583,12 @@ class RetireUserView(LoginRequiredMixin, PermissionRequiredMixin, View):
     template_name = "accounts/retire_user.html"
 
     def get(self, request, user_id):
+        from permissions.migration_audit import eligible_active_user_q
+
         target_user = get_object_or_404(CustomUser, pk=user_id)
-        successor_choices = CustomUser.objects.filter(is_active=True).exclude(pk=user_id)
+        successor_choices = CustomUser.objects.filter(eligible_active_user_q()).exclude(
+            pk=user_id
+        )
         return render(request, self.template_name, {
             "target_user": target_user,
             "successor_choices": successor_choices,

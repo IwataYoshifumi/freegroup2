@@ -18,6 +18,10 @@ def reassign_original_image_owner(original: OriginalImage, new_owner, operator) 
             raise PermissionDenied("この元画像の担当者を変更する権限がありません。")
         if new_owner is None or not getattr(new_owner, "is_active", False):
             raise ValidationError("変更先の担当者は有効なユーザーである必要があります。")
+        from permissions.migration_audit import is_roleless_active_user
+
+        if is_roleless_active_user(new_owner):
+            raise ValidationError("ロールが設定されていないユーザーは変更先の担当者に指定できません。")
         if new_owner.pk == locked.owner_id:
             raise ValidationError("現在と同じ担当者は選択できません。")
 

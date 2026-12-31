@@ -66,8 +66,11 @@ class AclAutoRebuildSignalsTests(TestCase):
     """§6.1 / §6.2 のイベント駆動自動再計算（増える側・消える側・重複排除・順序）の検証。"""
 
     def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(
+            code="viewer", defaults={"name": "閲覧者"}
+        )
         self.owner = CustomUser.objects.create_user(
-            username="sig_owner", password="x", is_active=True
+            username="sig_owner", password="x", is_active=True, role=viewer_role
         )
         self.dept_hq = Department.objects.create(name="本社")
         self.dept_a = Department.objects.create(name="営業部A", parent=self.dept_hq)

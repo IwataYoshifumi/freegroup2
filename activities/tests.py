@@ -1102,7 +1102,8 @@ class ActivityViewTests(TestCase):
 
     def test_activity_users_manage_crud_and_permissions(self):
         """activity_users_manage で社内ユーザーの検索、追加（デフォルト support）、更新、解除、および権限チェック。"""
-        colleague = User.objects.create_user(username="act_colleague", password="password")
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        colleague = User.objects.create_user(username="act_colleague", password="password", role=viewer_role)
 
         # 権限なしユーザーは 403
         self.client.login(username="act_outsider", password="password")
@@ -1295,8 +1296,9 @@ class ActivityViewTests(TestCase):
         from activities.services import archive_activity, unarchive_activity
         from deals.models import UserRole
 
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         other_user = get_user_model().objects.create_user(
-            username="act_extra_user", password="password"
+            username="act_extra_user", password="password", role=viewer_role
         )
         self.client.login(username="act_owner", password="password")
         add_url = reverse("activities:activity_add_user", kwargs={"pk": self.activity.pk})
@@ -1322,7 +1324,7 @@ class ActivityViewTests(TestCase):
         # アーカイブ後は追加・削除どちらも拒否（500 にならずメッセージ表示、['...'] なし）
         archive_activity(self.activity, user=self.user)
         other_user2 = get_user_model().objects.create_user(
-            username="act_extra_user2", password="password"
+            username="act_extra_user2", password="password", role=viewer_role
         )
         res_add_blk = self.client.post(
             add_url,

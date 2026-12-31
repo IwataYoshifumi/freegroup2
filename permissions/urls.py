@@ -2,7 +2,7 @@
 
 from django.urls import path
 
-from . import list_pref_views, list_views, views
+from . import list_pref_views, list_views, owner_migration_views, views
 from .list_registry import LIST_SPECS
 
 app_name = "permissions"
@@ -117,6 +117,16 @@ urlpatterns = [
         "list-prefs/activity-lists/<uuid:list_pk>/toggle-visibility/",
         list_pref_views.ActivityListPreferenceToggleVisibilityView.as_view(),
         name="activity_list_pref_toggle_visibility",
+    ),
+    path(
+        "owner-migration/",
+        owner_migration_views.OwnerMigrationListView.as_view(),
+        name="owner_migration_list",
+    ),
+    path(
+        "owner-migration/confirm/",
+        owner_migration_views.OwnerMigrationConfirmView.as_view(),
+        name="owner_migration_confirm",
     ),
 ]
 

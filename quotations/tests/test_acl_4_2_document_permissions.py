@@ -909,6 +909,7 @@ class AclFourTwoDocumentPermissionTests(TestCase):
                     orderer_name="発注者2",
                     orderer_email="customer2@example.com",
                 )
+        # 案件あり（deal.owner=owner_a, quotation.owner=editor_b）：双方に編集権限があれば両方へ通知されること
         sent_tos2 = [call.kwargs["to"] for call in mock_send2.call_args_list]
         self.assertIn(self.owner_a.email, sent_tos2)
-        self.assertNotIn(self.editor_b.email, sent_tos2)
+        self.assertIn(self.editor_b.email, sent_tos2)

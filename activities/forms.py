@@ -229,6 +229,18 @@ class ActivityPersonForm(forms.ModelForm):
 class ActivityUserForm(forms.ModelForm):
     """活動同席者（社内ユーザー）追加フォーム。"""
 
+    def __init__(self, *args, **kwargs):
+        from django.contrib.auth import get_user_model
+        from permissions.migration_audit import eligible_active_user_q
+
+        super().__init__(*args, **kwargs)
+        user_q = eligible_active_user_q()
+        if getattr(self.instance, "pk", None) and getattr(self.instance, "user_id", None):
+            user_q = user_q | Q(pk=self.instance.user_id)
+        self.fields["user"].queryset = (
+            get_user_model().objects.filter(user_q).order_by("username")
+        )
+
     class Meta:
         model = ActivityUser
         fields = ["user", "role", "memo"]

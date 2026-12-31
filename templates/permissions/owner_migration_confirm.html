@@ -1,0 +1,153 @@
+{% extends "permissions/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}担当者一括付け替えの確認 — FreeGroup2{% endblock %}
+
+{% block content %}
+  <div class="app-detail-page app-detail-page--wide">
+    <div class="app-detail-page__header">
+      <div class="app-page-header">
+        <div class="app-detail-page__title-group">
+          <h1>担当者一括付け替えの確認</h1>
+        </div>
+        <div class="app-detail-page__actions-right">
+          {% if back.back_exist %}
+            {% back_all_link back %}
+            {% back_link back %}
+          {% else %}
+            <a href="{{ fallback_list_url }}" class="app-btn app-btn--secondary">戻る</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <section class="app-card">
+      {% if error_message %}
+        <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 14px;">
+          {{ error_message }}
+        </div>
+      {% endif %}
+
+      <div class="app-detail-list" style="max-width: 700px; margin-bottom: 16px;">
+        <div class="app-detail-item">
+          <div class="app-detail-label">新しい担当者</div>
+          <div class="app-detail-value">
+            <strong>{{ new_owner.display_name }}</strong> (@{{ new_owner.username }})
+          </div>
+        </div>
+        <div class="app-detail-item">
+          <div class="app-detail-label">付け替え対象件数</div>
+          <div class="app-detail-value">{{ plan.valid_items|length }} 件</div>
+        </div>
+        {% if plan.excluded_items %}
+          <div class="app-detail-item">
+            <div class="app-detail-label">対象外（警告）件数</div>
+            <div class="app-detail-value">{{ plan.excluded_items|length }} 件</div>
+          </div>
+        {% endif %}
+      </div>
+
+      {% if plan.has_zero_editor_list %}
+        <div class="app-alert app-alert--danger" role="alert" style="margin-bottom: 16px;">
+          <strong>先にACLに編集者を追加してください。</strong>
+          <p style="margin: 6px 0;">
+            編集者以上が1人もいない実効リストを持つレコードが含まれているため、このままでは付け替えを実行できません。
+          </p>
+          <ul style="margin: 6px 0 0 18px; padding: 0;">
+            {% for item, reason in plan.zero_editor_items %}
+              <li>{{ item.kind_label }}「{{ item.title }}」：{{ reason }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+
+      {% if plan.excluded_items %}
+        <div class="app-alert app-alert--warning" role="alert" style="margin-bottom: 16px;">
+          <strong>移行先が実効リストの編集者以上でない等の理由により、以下の {{ plan.excluded_items|length }} 件は対象から外れます。</strong>
+        </div>
+        <h2 style="font-size:15px; margin: 0 0 8px;">対象外となるレコード（{{ plan.excluded_items|length }} 件）</h2>
+        <div class="app-table-wrapper" style="margin-bottom: 18px;">
+          <table class="app-table">
+            <thead>
+              <tr>
+                <th>種別</th>
+                <th>対象</th>
+                <th>状態</th>
+                <th>実効リスト</th>
+                <th>除外理由</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item, reason in plan.excluded_items %}
+                <tr>
+                  <td style="white-space:nowrap;">{{ item.kind_label }}</td>
+                  <td>{{ item.title }}</td>
+                  <td style="white-space:nowrap;">{{ item.status_label }}</td>
+                  <td>{{ item.effective_list_name }}</td>
+                  <td>{{ reason }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+
+      <h2 style="font-size:15px; margin: 0 0 8px;">付け替えを実行するレコード（{{ plan.valid_items|length }} 件）</h2>
+      {% if plan.valid_items %}
+        <div class="app-table-wrapper" style="margin-bottom: 18px;">
+          <table class="app-table">
+            <thead>
+              <tr>
+                <th>種別</th>
+                <th>対象</th>
+                <th>状態</th>
+                <th>現在の担当者</th>
+                <th>問題理由</th>
+                <th>実効リスト</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in plan.valid_items %}
+                <tr>
+                  <td style="white-space:nowrap;">{{ item.kind_label }}</td>
+                  <td>{{ item.title }}</td>
+                  <td style="white-space:nowrap;">{{ item.status_label }}</td>
+                  <td>{{ item.current_owner_label }}</td>
+                  <td style="white-space:nowrap;">{{ item.issue_label }}</td>
+                  <td>{{ item.effective_list_name }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="app-alert app-alert--warning" style="margin-bottom: 16px;">
+          付け替え可能なレコードが残っていません。対象選択または移行先ユーザーを見直してください。
+        </div>
+      {% endif %}
+
+      <form method="post" action="">
+        {% csrf_token %}
+        {% hidden_back_field back %}
+        <input type="hidden" name="new_owner" value="{{ new_owner.pk }}">
+        {% for tok in selected_tokens %}
+          <input type="hidden" name="selected_tokens" value="{{ tok }}">
+        {% endfor %}
+        <input type="hidden" name="confirm" value="1">
+
+        <div class="app-detail-page__footer">
+          <div class="app-detail-page__actions-left">
+            {% if back.back_exist %}
+              {% back_link back %}
+            {% else %}
+              <a href="{{ fallback_list_url }}" class="app-btn app-btn--secondary">戻る</a>
+            {% endif %}
+            {% if plan.can_execute %}
+              <button type="submit" class="app-btn app-btn--primary">担当者を付け替える</button>
+            {% endif %}
+          </div>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

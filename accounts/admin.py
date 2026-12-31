@@ -225,6 +225,28 @@ class CustomUserAdmin(UserAdmin):
         """管理画面のユーザー別パスワード変更画面（<id>/password/）を塞ぐ（仕様書 §12 / §13-5）。"""
         raise Http404("この画面は無効化されています。")
 
+    def get_search_results(self, request, queryset, search_term):
+        from permissions.migration_audit import eligible_active_user_q
+
+        qs, use_distinct = super().get_search_results(request, queryset, search_term)
+        key = (
+            (request.GET.get("app_label") or "").lower(),
+            (request.GET.get("model_name") or "").lower(),
+            (request.GET.get("field_name") or "").lower(),
+        )
+        if key in {
+            ("deals", "deal", "owner"),
+            ("deals", "dealuser", "user"),
+            ("activities", "activity", "owner"),
+            ("activities", "activity", "user"),
+            ("activities", "activityuser", "user"),
+            ("quotations", "quotation", "owner"),
+            ("quotations", "invoice", "owner"),
+            ("cards", "originalimage", "owner"),
+        }:
+            qs = qs.filter(eligible_active_user_q())
+        return qs, use_distinct
+
     def retire_user_action(self, request, queryset):
         """選択されたユーザを退職処理する Admin アクション（インターメディエイト画面付き）。
 
@@ -243,7 +265,9 @@ class CustomUserAdmin(UserAdmin):
             self.message_user(request, f"{count}名の退職処理が完了しました")
             return None
 
-        successor_choices = CustomUser.objects.filter(is_active=True).exclude(
+        from permissions.migration_audit import eligible_active_user_q
+
+        successor_choices = CustomUser.objects.filter(eligible_active_user_q()).exclude(
             pk__in=queryset.values_list("pk", flat=True)
         )
         return render(request, "admin/accounts/retire_user_intermediate.html", {

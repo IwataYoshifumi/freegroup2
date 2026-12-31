@@ -83,6 +83,21 @@ class DealAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
             readonly.append("deal_list")
         return readonly
 
+    def get_form(self, request, obj=None, **kwargs):
+        from django.contrib.auth import get_user_model
+        from django.db.models import Q
+        from permissions.migration_audit import eligible_active_user_q
+
+        form = super().get_form(request, obj=obj, **kwargs)
+        if "owner" in form.base_fields:
+            user_q = eligible_active_user_q()
+            if obj is not None and obj.owner_id is not None:
+                user_q = user_q | Q(pk=obj.owner_id)
+            form.base_fields["owner"].queryset = (
+                get_user_model().objects.filter(user_q).order_by("username")
+            )
+        return form
+
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "deal_list":
             from permissions.services import AccessListService
@@ -92,13 +107,34 @@ class DealAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
             kwargs["queryset"] = DealList.objects.filter(
                 pk__in=editable_ids, is_disabled=False
             ).order_by("name")
+        elif db_field.name == "owner":
+            from django.contrib.auth import get_user_model
+            from permissions.migration_audit import eligible_active_user_q
+
+            kwargs["queryset"] = (
+                get_user_model().objects.filter(eligible_active_user_q()).order_by("username")
+            )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def save_model(self, request, obj, form, change):
+        from permissions.migration_audit import is_roleless_active_user
         from permissions.services import AccessListService
 
         editable_ids = set(AccessListService.editable_deal_list_ids(request.user))
         if change:
+            old_owner_id = (
+                Deal.objects.filter(pk=obj.pk)
+                .values_list("owner_id", flat=True)
+                .first()
+            )
+            if (
+                old_owner_id != obj.owner_id
+                and getattr(obj, "owner", None) is not None
+                and is_roleless_active_user(obj.owner)
+            ):
+                raise PermissionDenied(
+                    "ロールが設定されていないユーザーは担当者に指定できません。"
+                )
             old_dl_id = (
                 Deal.objects.filter(pk=obj.pk)
                 .values_list("deal_list_id", flat=True)
@@ -123,6 +159,10 @@ class DealAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
         elif not getattr(request.user, "is_superuser", False):
             if obj.deal_list_id not in editable_ids:
                 raise PermissionDenied("選択した案件リストへの編集権限がありません。")
+        if not change and getattr(obj, "owner", None) is not None and is_roleless_active_user(obj.owner):
+            raise PermissionDenied(
+                "ロールが設定されていないユーザーは担当者に指定できません。"
+            )
 
         super().save_model(request, obj, form, change)
 
@@ -160,13 +200,47 @@ class DealUserAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
     list_filter = ("role",)
     autocomplete_fields = ("deal", "user")
 
+    def get_form(self, request, obj=None, **kwargs):
+        from django.contrib.auth import get_user_model
+        from django.db.models import Q
+        from permissions.migration_audit import eligible_active_user_q
+
+        form = super().get_form(request, obj=obj, **kwargs)
+        if "user" in form.base_fields:
+            user_q = eligible_active_user_q()
+            if obj is not None and obj.user_id is not None:
+                user_q = user_q | Q(pk=obj.user_id)
+            form.base_fields["user"].queryset = (
+                get_user_model().objects.filter(user_q).order_by("username")
+            )
+        return form
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "user":
+            from django.contrib.auth import get_user_model
+            from permissions.migration_audit import eligible_active_user_q
+
+            kwargs["queryset"] = (
+                get_user_model().objects.filter(eligible_active_user_q()).order_by("username")
+            )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
     def save_model(self, request, obj, form, change):
         from deals.permissions import can_edit_deal
         from permissions.services import AccessListService
 
         if obj.deal_id is None or not can_edit_deal(request.user, obj.deal):
             raise PermissionDenied("この案件を編集する権限がありません。")
-        if not AccessListService.can_add_deal_participant(obj.deal, obj.user):
+        old_pair = (
+            DealUser.objects.filter(pk=obj.pk)
+            .values_list("deal_id", "user_id")
+            .first()
+            if change
+            else None
+        )
+        if (not change or old_pair != (obj.deal_id, obj.user_id)) and (
+            not AccessListService.can_add_deal_participant(obj.deal, obj.user)
+        ):
             raise PermissionDenied(
                 "対象ユーザーはこの案件リストの閲覧権限がないため追加できません。"
             )

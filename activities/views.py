@@ -1186,8 +1186,10 @@ class ActivityUserManageView(LoginRequiredMixin, View):
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
         if is_searched:
+            from permissions.migration_audit import eligible_active_user_q
+
             user_qs = (
-                User.objects.filter(is_active=True, pk__in=allowed_viewer_ids)
+                User.objects.filter(eligible_active_user_q(), pk__in=allowed_viewer_ids)
                 .exclude(id__in=existing_user_ids)
                 .select_related("person__primary_contact")
                 .order_by("username")

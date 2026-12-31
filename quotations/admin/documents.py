@@ -36,6 +36,21 @@ class _QuotationListAdminMixin:
                 readonly.append("quotation_list")
         return readonly
 
+    def get_form(self, request, obj=None, **kwargs):
+        from django.contrib.auth import get_user_model
+        from django.db.models import Q
+        from permissions.migration_audit import eligible_active_user_q
+
+        form = super().get_form(request, obj=obj, **kwargs)
+        if "owner" in form.base_fields:
+            user_q = eligible_active_user_q()
+            if obj is not None and obj.owner_id is not None:
+                user_q = user_q | Q(pk=obj.owner_id)
+            form.base_fields["owner"].queryset = (
+                get_user_model().objects.filter(user_q).order_by("username")
+            )
+        return form
+
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "quotation_list":
             user = getattr(request, "user", None)
@@ -44,13 +59,34 @@ class _QuotationListAdminMixin:
                 pk__in=editable_ids,
                 is_disabled=False,
             ).order_by("name")
+        elif db_field.name == "owner":
+            from django.contrib.auth import get_user_model
+            from permissions.migration_audit import eligible_active_user_q
+
+            kwargs["queryset"] = (
+                get_user_model().objects.filter(eligible_active_user_q()).order_by("username")
+            )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def save_model(self, request, obj, form, change):
+        from permissions.migration_audit import is_roleless_active_user
         from permissions.services import AccessListService
 
         editable_ids = set(editable_quotation_list_ids(request.user))
         if change:
+            old_owner_id = (
+                self.model.objects.filter(pk=obj.pk)
+                .values_list("owner_id", flat=True)
+                .first()
+            )
+            if (
+                old_owner_id != obj.owner_id
+                and getattr(obj, "owner", None) is not None
+                and is_roleless_active_user(obj.owner)
+            ):
+                raise PermissionDenied(
+                    "ロールが設定されていないユーザーは担当者に指定できません。"
+                )
             old_ql_id = (
                 self.model.objects.filter(pk=obj.pk)
                 .values_list("quotation_list_id", flat=True)
@@ -81,6 +117,10 @@ class _QuotationListAdminMixin:
         else:
             if not getattr(obj, "owner_id", None):
                 obj.owner = request.user
+            elif is_roleless_active_user(obj.owner):
+                raise PermissionDenied(
+                    "ロールが設定されていないユーザーは担当者に指定できません。"
+                )
             if not getattr(obj, "created_by_id", None):
                 obj.created_by = request.user
             if (

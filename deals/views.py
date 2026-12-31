@@ -892,12 +892,14 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
 
         q = self.request.GET.get("q", "").strip()
         if q:
+            from permissions.migration_audit import eligible_active_user_q
+
             User = get_user_model()
             allowed_editor_ids = AccessListService.deal_list_editor_user_ids(
                 self.deal.deal_list
             )
             user_qs = (
-                User.objects.filter(is_active=True, pk__in=allowed_editor_ids)
+                User.objects.filter(eligible_active_user_q(), pk__in=allowed_editor_ids)
                 .select_related("person__primary_contact")
                 .order_by("username")
             )
@@ -1378,8 +1380,10 @@ class DealUserManageView(LoginRequiredMixin, View):
         is_searched = bool(q)
         allowed_viewer_ids = AccessListService.deal_list_viewer_user_ids(deal.deal_list)
         if is_searched:
+            from permissions.migration_audit import eligible_active_user_q
+
             user_qs = (
-                User.objects.filter(is_active=True, pk__in=allowed_viewer_ids)
+                User.objects.filter(eligible_active_user_q(), pk__in=allowed_viewer_ids)
                 .exclude(id__in=existing_user_ids)
                 .select_related("person__primary_contact")
                 .order_by("username")

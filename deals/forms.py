@@ -73,6 +73,17 @@ class SafeDealModelFormMixin:
             self.fields["deal_list"].empty_label = "--- 選択してください ---"
             self.fields["deal_list"].required = True
             self.has_editable_deal_lists = qs.exists()
+        if "owner" in self.fields:
+            from django.db.models import Q
+            from permissions.migration_audit import eligible_active_user_q
+
+            owner_q = eligible_active_user_q()
+            instance = getattr(self, "instance", None)
+            if instance and instance.pk and instance.owner_id:
+                owner_q = owner_q | Q(pk=instance.owner_id)
+            self.fields["owner"].queryset = User.objects.filter(owner_q).order_by(
+                "username"
+            )
         if "stage" in self.fields:
             active_choices = Stage.active_choices()
             instance = getattr(self, "instance", None)
@@ -365,18 +376,22 @@ class DealCloseForm(forms.Form):
 class DealReassignOwnerForm(forms.Form):
     """案件担当者（owner）付け替えフォーム（仕様書 v1.5 §2.6, ACL §4.14.1）。"""
 
+    from permissions.migration_audit import eligible_active_user_q
+
     new_owner = forms.ModelChoiceField(
-        queryset=User.objects.filter(is_active=True),
+        queryset=User.objects.filter(eligible_active_user_q()),
         widget=forms.HiddenInput(),
         label="新担当者（社内）",
     )
 
     def __init__(self, *args, deal=None, **kwargs):
+        from permissions.migration_audit import eligible_active_user_q
+
         super().__init__(*args, **kwargs)
         if deal is not None and getattr(deal, "deal_list_id", None) is not None:
             allowed_ids = AccessListService.deal_list_editor_user_ids(deal.deal_list)
             self.fields["new_owner"].queryset = User.objects.filter(
-                is_active=True, pk__in=allowed_ids
+                eligible_active_user_q(), pk__in=allowed_ids
             )
 
 
@@ -465,6 +480,16 @@ class DealPersonForm(forms.ModelForm):
 
 class DealUserForm(forms.ModelForm):
     """案件担当者（社内）追加フォーム。"""
+
+    def __init__(self, *args, **kwargs):
+        from django.db.models import Q
+        from permissions.migration_audit import eligible_active_user_q
+
+        super().__init__(*args, **kwargs)
+        user_q = eligible_active_user_q()
+        if getattr(self.instance, "pk", None) and getattr(self.instance, "user_id", None):
+            user_q = user_q | Q(pk=self.instance.user_id)
+        self.fields["user"].queryset = User.objects.filter(user_q).order_by("username")
 
     can_edit = forms.BooleanField(
         required=False,
