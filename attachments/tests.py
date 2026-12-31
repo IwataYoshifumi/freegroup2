@@ -18,6 +18,7 @@ from attachments.models import Attachment
 from deals.models import Deal, DealPerson, DealUser, PersonRole, UserRole
 from persons.models import Person
 from permissions.test_helpers import (
+    close_response,
     create_restricted_deal_list,
     create_test_activity,
     create_test_deal,
@@ -399,7 +400,7 @@ class AttachmentViewTests(TestCase):
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         self.assertIn("filename*=UTF-8''", resp.headers.get("Content-Disposition", ""))
-        resp.close()
+        close_response(resp)
 
     def test_attachment_upload_view(self):
         self.client.login(username="att_owner", password="password")

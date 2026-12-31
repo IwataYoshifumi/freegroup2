@@ -30,7 +30,8 @@ from permissions.services import AccessListService
 class AccessListPostgresConcurrencyTests(TransactionTestCase):
     """同一 AccessList に対する同時再計算で整合性が保たれることを検証する。"""
 
-    serialized_rollback = True
+    # serialized_rollback は使わない。同じワーカーで先に別の TransactionTestCase が走ると
+    # flush 後に作り直された content type と復元データが衝突する。必要なデータは setUp で作る。
 
     def setUp(self):
         self.owner = CustomUser.objects.create_user(username="pg_acl_owner", password="x")

@@ -27,7 +27,7 @@ from companies.models import Company
 from contacts.models import Contact
 from deals.models import Deal, DealUser, Stage
 from persons.models import Person
-from permissions.test_helpers import get_or_create_test_quotation_list
+from permissions.test_helpers import close_response, get_or_create_test_quotation_list
 from quotations.models import (
     CompanyProfile,
     DocumentItemType,
@@ -544,7 +544,7 @@ class QuotationPdfTests(TestCase):
         res_pdf = self.client.get(reverse("quotations:quotation_pdf", kwargs={"pk": q.pk}))
         self.assertEqual(res_pdf.status_code, 200)
         streamed = b"".join(res_pdf.streaming_content)
-        res_pdf.close()
+        close_response(res_pdf)
         self.assertNotIn("株式会社さらに変更", "\n".join(extract_pdf_text_per_page(streamed)))
 
     def test_finalize_pdf_failure_rolls_back_and_cleans_up_orphaned_file(self):
@@ -696,7 +696,7 @@ class QuotationPdfTests(TestCase):
         rev_fname = quote(f"見積書_{rev.number}-2.pdf")
         self.assertIn(f"filename*=UTF-8''{rev_fname}", res_rev_pdf["Content-Disposition"])
         rev_bytes = b"".join(res_rev_pdf.streaming_content)
-        res_rev_pdf.close()
+        close_response(res_rev_pdf)
         self.assertNotIn("下書き", "\n".join(extract_pdf_text_per_page(rev_bytes)))
 
         # 提出済状態でも正PDFが返ること（rev を提出済へ変更して確認）
@@ -704,7 +704,7 @@ class QuotationPdfTests(TestCase):
         res_sub_pdf = self.client.get(rev_pdf_url)
         self.assertEqual(res_sub_pdf.status_code, 200)
         _ = b"".join(res_sub_pdf.streaming_content)
-        res_sub_pdf.close()
+        close_response(res_sub_pdf)
 
         # 確定後の「正」PDF 欠損時はその場で生成せず詳細画面・PDF遷移ともエラー案内を出す
         canonical = get_canonical_quotation_pdf_attachment(rev)

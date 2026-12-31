@@ -18,6 +18,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 from accounts.models import Role
 from actionlogs.models import ActionLog
+from permissions.test_helpers import close_response
 from quotations.models import CompanyProfile, Item, ItemCategory
 from quotations.services.masters import (
     delete_item_category,
@@ -157,10 +158,10 @@ class MasterViewsTests(TestCase):
                 # 配信エンドポイントで画像が取得できる
                 logo_resp = self.client.get(logo_img_url)
                 self.assertEqual(logo_resp.status_code, 200)
-                logo_resp.close()
+                close_response(logo_resp)
                 seal_resp = self.client.get(seal_img_url)
                 self.assertEqual(seal_resp.status_code, 200)
-                seal_resp.close()
+                close_response(seal_resp)
 
                 # 「画像を削除する」チェックでクリアできる
                 res_clear = self.client.post(

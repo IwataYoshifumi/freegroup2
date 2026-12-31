@@ -9,9 +9,11 @@ preview-v2 API のテスト（クラス TagConditionsExtractionTests / PreviewV2
 """
 
 import json
+import time
 import uuid
 
 from django.contrib.auth import get_user_model
+from django.db import OperationalError
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -5301,6 +5303,23 @@ class TrackingRedirectViewCounterIntegrityTests(_Phase4TestBase):
         self.assertEqual(tl.last_clicked_at, first_last_clicked)
 
 
+def _retry_on_sqlite_table_lock(execute, sql, params, many, context):
+    """SQLite のテーブルロックで実行できなかった SQL を、空くまで待って実行し直す。
+
+    テスト用のインメモリ SQLite（共有キャッシュ）は、他の接続が書き込み中だと busy_timeout を
+    待たずに "database table is locked" を返す。失敗した文は何も書き込んでいないため、
+    文単位の再実行で二重に数えることはない。
+    """
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            return execute(sql, params, many, context)
+        except OperationalError as exc:
+            if "table is locked" not in str(exc) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.01)
+
+
 class TrackingRedirectViewConcurrencySafetyTests(TransactionTestCase):
     """同時クリック耐性：F() expression で race-free にカウンタ更新されること。
 
@@ -5357,10 +5376,8 @@ class TrackingRedirectViewConcurrencySafetyTests(TransactionTestCase):
 
         def _hit(client):
             try:
-                if connection.vendor == "sqlite":
-                    with connection.cursor() as cursor:
-                        cursor.execute("PRAGMA busy_timeout = 30000;")
-                client.get(f"/t/{self.tl.token}/", HTTP_USER_AGENT="Mozilla/5.0")
+                with connection.execute_wrapper(_retry_on_sqlite_table_lock):
+                    client.get(f"/t/{self.tl.token}/", HTTP_USER_AGENT="Mozilla/5.0")
             finally:
                 # 各スレッドの DB 接続を閉じる（threading 共有を避ける）
                 connection.close()

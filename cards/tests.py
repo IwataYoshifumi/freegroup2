@@ -1,5 +1,6 @@
 """cards アプリの単体テスト。"""
 
+import io
 import json
 import tempfile
 from pathlib import Path
@@ -10,8 +11,10 @@ from django.http import QueryDict
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import ExifTags, Image
 
 from cards.models import BusinessCard, OriginalImage
+from cards.services.image_processor import _coerce_json_value
 from contacts.models import Contact, ContactFieldConfidence
 from persons.models import Person
 from permissions.test_helpers import create_test_person, get_or_create_test_person_list
@@ -565,6 +568,34 @@ class PhaseGExifUploadTests(TestCase):
         self.assertIsInstance(original.exif_json.get("ExposureTime"), float)
         # bytes が ASCII decode されて str になっていること
         self.assertIsInstance(original.exif_json.get("UserComment"), str)
+
+    def test_exif_json_removes_nul_characters(self):
+        """文字列の途中にある NUL も除去して保存する（PostgreSQL の jsonb は NUL を保存できない）。"""
+        exif = Image.Exif()
+        exif[ExifTags.Base.Make] = "Test\x00Camera"
+        exif[ExifTags.Base.UserComment] = b"ASCII\x00\x00\x00memo\x00"
+        buffer = io.BytesIO()
+        Image.new("RGB", (32, 32), "white").save(buffer, format="JPEG", exif=exif)
+        upload = SimpleUploadedFile(
+            "with_nul.jpg", buffer.getvalue(), content_type="image/jpeg"
+        )
+
+        response = self.client.post(
+            self.url,
+            {"image": upload, "person_list": str(self.person_list.pk)},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        original = OriginalImage.objects.filter(user=self.user).latest("created_at")
+        self.assertEqual(original.exif_json.get("Make"), "TestCamera")
+        self.assertEqual(original.exif_json.get("UserComment"), "ASCIImemo")
+
+    def test_coerce_json_value_removes_nul_recursively(self):
+        """入れ子のリスト・辞書（キーを含む）からも NUL を除去する。"""
+        self.assertEqual(
+            _coerce_json_value({"a\x00b": ["c\x00d", (b"\x00e\x00f",)]}),
+            {"ab": ["cd", ["ef"]]},
+        )
 
     def test_exif_json_contains_gps_info(self):
         """ケース 4：GPS 付き画像 → exif_json["GPSInfo"] から GPS が取れる（§4-4）。"""

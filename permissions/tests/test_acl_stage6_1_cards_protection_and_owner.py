@@ -36,6 +36,7 @@ from cards.permissions import (
 from companies.models import Company
 from contacts.models import Contact
 from permissions.test_helpers import (
+    close_response,
     create_restricted_person_list,
     create_test_activity,
     create_test_campaign,
@@ -505,7 +506,7 @@ class ProtectedMediaDeliveryAndMaskingTests(TestCase):
         creator_img_url = reverse("cards:card_image", kwargs={"pk": self.creator_card.pk})
         resp_creator = c_str.get(creator_img_url)
         self.assertEqual(resp_creator.status_code, 200)
-        resp_creator.close()
+        close_response(resp_creator)
 
         # 機能権限なし（contacts.view_contact も view_originalimage もなし）→ 403
         c_noperm = Client()
@@ -519,7 +520,7 @@ class ProtectedMediaDeliveryAndMaskingTests(TestCase):
         c_cview.force_login(self.contact_viewer_only)
         resp_cv = c_cview.get(linked_img_url)
         self.assertEqual(resp_cv.status_code, 200)
-        resp_cv.close()
+        close_response(resp_cv)
         for url in (orig_url, mask_url, unlinked_img_url, ocr_url):
             self.assertEqual(c_cview.get(url).status_code, 403, url)
 
@@ -531,7 +532,7 @@ class ProtectedMediaDeliveryAndMaskingTests(TestCase):
         for url in (orig_url, mask_url, unlinked_img_url, ocr_url):
             resp = c_own.get(url)
             self.assertEqual(resp.status_code, 200, url)
-            resp.close()
+            close_response(resp)
         self.assertEqual(c_own.get(linked_img_url).status_code, 403)
 
         # uploader（user）も全て 200（USE_X_ACCEL_REDIRECT=False → FileResponse で実体配信）
@@ -541,7 +542,7 @@ class ProtectedMediaDeliveryAndMaskingTests(TestCase):
             resp = c_up.get(linked_img_url)
             self.assertEqual(resp.status_code, 200)
             body = b"".join(resp.streaming_content)
-            resp.close()
+            close_response(resp)
             self.assertGreater(len(body), 0)
 
         # USE_X_ACCEL_REDIRECT=True → X-Accel-Redirect ヘッダのみ返し Django は本文を読まない

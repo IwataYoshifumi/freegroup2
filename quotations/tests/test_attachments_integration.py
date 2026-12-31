@@ -32,7 +32,7 @@ from quotations.models import (
     Quotation,
     QuotationItem,
 )
-from permissions.test_helpers import create_test_deal, create_test_invoice, create_test_quotation
+from permissions.test_helpers import close_response, create_test_deal, create_test_invoice, create_test_quotation
 
 User = get_user_model()
 
@@ -172,7 +172,7 @@ class QuotationAttachmentsPermissionsTests(TestCase):
         self.client.force_login(self.viewer)
         dl = self.client.get(reverse("attachments:attachment_download", kwargs={"pk": att.pk}))
         self.assertEqual(dl.status_code, 200)
-        dl.close()
+        close_response(dl)
 
 
 class AttachmentMigration0002Tests(TransactionTestCase):

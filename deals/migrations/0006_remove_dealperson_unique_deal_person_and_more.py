@@ -26,6 +26,12 @@ def migrate_primary_person_to_deal_person(apps, schema_editor):
                 is_primary=True,
             )
 
+    # PostgreSQL は追加した行の外部キー検査をコミットまで保留する。保留が残ったままだと、
+    # この後に実行される previous_person のインデックス作成が "pending trigger events" で
+    # 失敗するため、ここで検査を済ませる。
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.connection.check_constraints()
+
 
 class Migration(migrations.Migration):
 

@@ -35,7 +35,7 @@ from quotations.services import (
     mark_quotation_submitted,
     revise_quotation,
 )
-from permissions.test_helpers import create_restricted_deal_list, create_test_deal
+from permissions.test_helpers import close_response, create_restricted_deal_list, create_test_deal
 
 User = get_user_model()
 
@@ -926,7 +926,7 @@ class QuotationItemsScreenTests(TestCase):
             reverse("attachments:attachment_download", kwargs={"pk": att1.pk})
         )
         self.assertEqual(dl_res.status_code, 200)
-        dl_res.close()
+        close_response(dl_res)
 
         self.assertEqual(
             self.client.post(
@@ -1360,12 +1360,12 @@ class QuotationItemsScreenTests(TestCase):
             res_pdf = self.client.get(dl_pdf_url, {"inline": "1"})
             self.assertEqual(res_pdf.status_code, 200)
             self.assertTrue(res_pdf["Content-Disposition"].startswith("inline;"))
-            res_pdf.close()
+            close_response(res_pdf)
 
             res_txt = self.client.get(dl_txt_url, {"inline": "1"})
             self.assertEqual(res_txt.status_code, 200)
             self.assertTrue(res_txt["Content-Disposition"].startswith("attachment;"))
-            res_txt.close()
+            close_response(res_txt)
 
             # 4. 権限のないユーザー（営業B）は添付画面ごと拒否され、ダウンロードも拒否される
             self.client.force_login(self.sales_b)

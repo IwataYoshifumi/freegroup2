@@ -3291,6 +3291,37 @@ class DealMigration0006RunPythonTests(TransactionTestCase):
         finally:
             MigrationExecutor(connection).migrate(all_leaves)
 
+    def test_migrate_to_latest_when_primary_person_has_no_deal_person(self):
+        """主担当はいるが DealPerson の行がない案件がある DB でも、0005 から最新まで migrate できること。
+
+        PostgreSQL では、0006 の RunPython が追加した行の外部キー検査が保留のままだと、
+        後続の DDL が "pending trigger events" で失敗する。その再発を防ぐ。
+        """
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        executor = MigrationExecutor(connection)
+        all_leaves = executor.loader.graph.leaf_nodes()
+        migrate_from = [("deals", "0005_cleanup_merged_deal_persons")]
+
+        try:
+            executor.migrate(migrate_from)
+            old_apps = executor.loader.project_state(migrate_from).apps
+            deal = old_apps.get_model("deals", "Deal").objects.create(
+                name="移行対象案件",
+                primary_person_id=self.p1.id,
+                owner_id=self.owner.id,
+            )
+
+            MigrationExecutor(connection).migrate(all_leaves)
+
+            deal_person = DealPerson.objects.get(deal_id=deal.id)
+            self.assertEqual(deal_person.person_id, self.p1.id)
+            self.assertTrue(deal_person.is_primary)
+            self.assertEqual(deal_person.role, PersonRole.CONTACT_WINDOW)
+        finally:
+            MigrationExecutor(connection).migrate(all_leaves)
+
 
 class DealPhase2ServicesAndFormsTests(TestCase):
     """フェーズ2：サービス層・group_persons_for_display・重複チェック・active 限定の検証。"""

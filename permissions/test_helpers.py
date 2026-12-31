@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from django.core.signals import request_finished
+from django.db import close_old_connections
 from django.utils import timezone
 
 from accounts.models import CustomUser
@@ -12,6 +14,20 @@ from permissions.models import AccessList, AclPermissionLevel
 from permissions.services import AccessListService
 from persons.models import Person, PersonList
 from quotations.models import Invoice, Quotation, QuotationList
+
+
+def close_response(response) -> None:
+    """テストクライアントが返した FileResponse を、DB 接続を閉じずに閉じる。
+
+    そのまま response.close() を呼ぶと request_finished で close_old_connections が動き、
+    PostgreSQL では TestCase のトランザクション内の接続が閉じられてしまう。
+    django.test.Client が通常の応答を閉じるときと同じく、その間だけシグナルを外す。
+    """
+    request_finished.disconnect(close_old_connections)
+    try:
+        response.close()
+    finally:
+        request_finished.connect(close_old_connections)
 
 
 def _get_or_create_helper_admin() -> CustomUser:
