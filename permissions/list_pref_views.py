@@ -316,3 +316,39 @@ class ActivityListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityVi
     """活動リストの表示・非表示切替。"""
 
     pref_kind = "activity_list"
+
+
+class CalendarPreferenceColorUpdateView(_BaseListPrefColorUpdateView):
+    """カレンダー表示色の保存。"""
+
+    pref_kind = "calendar_list"
+
+
+class CalendarPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView):
+    """カレンダーの表示・非表示切替。"""
+
+    pref_kind = "calendar_list"
+
+
+class FacilityListPreferenceColorUpdateView(_BaseListPrefColorUpdateView):
+    """施設リスト表示色の保存。"""
+
+    pref_kind = "facility_list"
+
+
+class FacilityListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView):
+    """施設リストの表示・非表示切替。"""
+
+    pref_kind = "facility_list"
+
+
+class TaskListPreferenceColorUpdateView(_BaseListPrefColorUpdateView):
+    """タスクリスト表示色の保存。"""
+
+    pref_kind = "task_list"
+
+
+class TaskListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView):
+    """タスクリストの表示・非表示切替。"""
+
+    pref_kind = "task_list"

@@ -1,0 +1,55 @@
+{# 色の組を選ぶ共通部品。ui_components/templatetags/color_picker_tags.py の color_palette_picker から描画する。 #}
+<button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="{{ modal_id }}">
+  <i class="bi bi-palette-fill" aria-hidden="true"></i>
+  <span>色を選ぶ</span>
+</button>
+
+<div class="app-modal app-modal--compact" id="{{ modal_id }}" hidden role="dialog" aria-modal="true" aria-labelledby="{{ modal_id }}-title">
+  <div class="app-modal__panel">
+    <div class="app-modal__header">
+      <h2 id="{{ modal_id }}-title">色を選ぶ</h2>
+      <button type="button" class="app-btn app-btn--sm" data-action="close-modal" aria-label="閉じる">×</button>
+    </div>
+    <div class="app-modal__body">
+      <div role="group" aria-label="色の組み合わせ" style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px;">
+        {% for color in palette %}
+          <button type="button"
+                  class="app-btn app-btn--sm js-color-palette-swatch"
+                  style="background-color:{{ color.background_color }}; color:{{ color.text_color }}; border-color:rgba(15, 23, 42, 0.22);"
+                  data-action="close-modal"
+                  data-bg="{{ color.background_color }}"
+                  data-fg="{{ color.text_color }}"
+                  title="{{ forloop.counter }}番 {{ color.name }}">{{ color.name }}</button>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="app-modal__footer">
+      {% if clearable %}
+        <button type="button" class="app-btn app-btn--secondary js-color-palette-clear" data-action="close-modal">色を空にする</button>
+      {% endif %}
+      <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">戻る</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var modal = document.getElementById('{{ modal_id|escapejs }}');
+    if (!modal) return;
+    // 別のモーダルやフォームの中で読み込んでも手前に出るように、body の末尾へ移す
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', function (event) {
+      var button = event.target.closest('.js-color-palette-swatch, .js-color-palette-clear');
+      if (!button) return;
+      var bgInput = document.getElementById('{{ bg_input_id|escapejs }}');
+      var fgInput = document.getElementById('{{ fg_input_id|escapejs }}');
+      if (!bgInput || !fgInput) return;
+      // 「色を空にする」は data-bg / data-fg を持たないので空になる
+      bgInput.value = button.getAttribute('data-bg') || '';
+      fgInput.value = button.getAttribute('data-fg') || '';
+      bgInput.dispatchEvent(new Event('input', { bubbles: true }));
+      fgInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  })();
+</script>

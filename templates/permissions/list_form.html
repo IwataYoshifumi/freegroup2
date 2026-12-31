@@ -84,6 +84,10 @@
           </div>
         {% endif %}
 
+        {% if spec.has_default_color %}
+          {% include "permissions/_list_default_color.html" %}
+        {% endif %}
+
         <div class="app-detail-page__footer app-detail-page__footer--end">
           <div class="app-detail-page__actions-right">
             {% if back.back_exist %}

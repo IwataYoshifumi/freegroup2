@@ -43,7 +43,7 @@ from permissions.list_pref_services import (
     normalize_display_name,
     save_list_colors,
 )
-from permissions.list_registry import LIST_SPEC_BY_KEY, LIST_SPECS
+from permissions.list_registry import LIST_SPEC_BY_KEY
 from permissions.list_views import EntityListCreateView, EntityListIndexView
 from permissions.models import validate_color_pair
 from permissions.services import AccessListService
@@ -154,8 +154,14 @@ class ListFlagTests(TestCase):
         return request
 
     def test_existing_five_lists_keep_current_flags(self):
-        self.assertEqual(len(LIST_SPECS), 5)
-        for spec in LIST_SPECS:
+        current_keys = (
+            "deal_list",
+            "person_list",
+            "quotation_list",
+            "campaign_list",
+            "activity_list",
+        )
+        for spec in (LIST_SPEC_BY_KEY[key] for key in current_keys):
             self.assertTrue(spec.has_edit_scope, spec.key)
             self.assertFalse(spec.has_default_color, spec.key)
             self.assertFalse(spec.has_display_name, spec.key)
@@ -289,15 +295,12 @@ class ListFlagTests(TestCase):
     def test_preference_screen_is_unchanged_without_flags(self):
         self.client.force_login(self.su)
         html = self.client.get(reverse("permissions:list_pref_index")).content.decode()
-        for marker in (
-            'id="jsDisplayNameRow"',
-            'id="jsListDefaultRow"',
-            "data-has-display-name=",
-            "data-default-bg=",
-            "<span>色・表示名</span>",
-            "元の名前：<span",
-        ):
-            self.assertNotIn(marker, html)
+        # 案件リストの行のボタンには、表示名・既定の色の属性が付かない
+        start = html.index(f'data-list-id="{self.deal_list.pk}"')
+        button = html[start : html.index("</button>", start)]
+        for marker in ("data-has-display-name", "data-default-bg", "色・表示名"):
+            self.assertNotIn(marker, button)
+        self.assertIn("<span>色</span>", button)
 
     def test_preference_screen_with_flags(self):
         self.client.force_login(self.su)

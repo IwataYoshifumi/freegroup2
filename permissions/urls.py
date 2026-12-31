@@ -119,6 +119,36 @@ urlpatterns = [
         name="activity_list_pref_toggle_visibility",
     ),
     path(
+        "list-prefs/calendar-lists/<uuid:list_pk>/colors/",
+        list_pref_views.CalendarPreferenceColorUpdateView.as_view(),
+        name="calendar_list_pref_colors",
+    ),
+    path(
+        "list-prefs/calendar-lists/<uuid:list_pk>/toggle-visibility/",
+        list_pref_views.CalendarPreferenceToggleVisibilityView.as_view(),
+        name="calendar_list_pref_toggle_visibility",
+    ),
+    path(
+        "list-prefs/facility-lists/<uuid:list_pk>/colors/",
+        list_pref_views.FacilityListPreferenceColorUpdateView.as_view(),
+        name="facility_list_pref_colors",
+    ),
+    path(
+        "list-prefs/facility-lists/<uuid:list_pk>/toggle-visibility/",
+        list_pref_views.FacilityListPreferenceToggleVisibilityView.as_view(),
+        name="facility_list_pref_toggle_visibility",
+    ),
+    path(
+        "list-prefs/task-lists/<uuid:list_pk>/colors/",
+        list_pref_views.TaskListPreferenceColorUpdateView.as_view(),
+        name="task_list_pref_colors",
+    ),
+    path(
+        "list-prefs/task-lists/<uuid:list_pk>/toggle-visibility/",
+        list_pref_views.TaskListPreferenceToggleVisibilityView.as_view(),
+        name="task_list_pref_toggle_visibility",
+    ),
+    path(
         "owner-migration/",
         owner_migration_views.OwnerMigrationListView.as_view(),
         name="owner_migration_list",

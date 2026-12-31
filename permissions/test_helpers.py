@@ -14,6 +14,8 @@ from permissions.models import AccessList, AclPermissionLevel
 from permissions.services import AccessListService
 from persons.models import Person, PersonList
 from quotations.models import Invoice, Quotation, QuotationList
+from schedules.models import Calendar, FacilityList
+from tasks.models import TaskList
 
 
 def close_response(response) -> None:
@@ -414,3 +416,57 @@ def create_test_activity(**kwargs) -> Activity:
     ):
         kwargs["activity_list"] = get_or_create_test_activity_list()
     return Activity.objects.create(**kwargs)
+
+
+def _get_or_create_test_scoped_list(model_cls, *, name, created_by, access_list, **fields):
+    existing = model_cls.objects.filter(name=name).first()
+    if existing is not None:
+        return existing
+    owner = created_by or _get_or_create_helper_admin()
+    acl = access_list or get_or_create_test_acl(created_by=owner)
+    return model_cls.objects.create(
+        name=name,
+        access_list=acl,
+        is_default=False,
+        created_by=owner,
+        **fields,
+    )
+
+
+def get_or_create_test_calendar(
+    *,
+    name: str = "テストカレンダー",
+    created_by: CustomUser | None = None,
+    access_list: AccessList | None = None,
+    **fields,
+) -> Calendar:
+    """テスト用の Calendar を取得または作成する（既定は全員編集可）。"""
+    return _get_or_create_test_scoped_list(
+        Calendar, name=name, created_by=created_by, access_list=access_list, **fields
+    )
+
+
+def get_or_create_test_facility_list(
+    *,
+    name: str = "テスト施設リスト",
+    created_by: CustomUser | None = None,
+    access_list: AccessList | None = None,
+    **fields,
+) -> FacilityList:
+    """テスト用の FacilityList を取得または作成する（既定は全員編集可）。"""
+    return _get_or_create_test_scoped_list(
+        FacilityList, name=name, created_by=created_by, access_list=access_list, **fields
+    )
+
+
+def get_or_create_test_task_list(
+    *,
+    name: str = "テストタスクリスト",
+    created_by: CustomUser | None = None,
+    access_list: AccessList | None = None,
+    **fields,
+) -> TaskList:
+    """テスト用の TaskList を取得または作成する（既定は全員編集可）。"""
+    return _get_or_create_test_scoped_list(
+        TaskList, name=name, created_by=created_by, access_list=access_list, **fields
+    )

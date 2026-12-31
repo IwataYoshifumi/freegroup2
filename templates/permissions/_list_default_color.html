@@ -1,0 +1,77 @@
+{# リストの既定の色（カレンダー・タスクリスト）。list_form.html から読み込む。 #}
+{% load color_picker_tags %}
+<div class="app-hform__row app-hform__row--top">
+  <span class="app-hform__label">
+    既定の色
+    <span class="app-help-icon" data-tooltip="利用者が自分の色を決めていないときに使います。{% if mode == 'create' %}空のまま保存すると、まだ使われていない色が自動で入ります。{% else %}背景色と文字色を両方とも空にすると、灰色になります。{% endif %}">?</span>
+  </span>
+  <div class="app-hform__control">
+    <div style="margin-bottom:8px;">
+      <span id="jsListColorPreview" class="app-list-badge app-list-badge--lg">見本</span>
+    </div>
+
+    <div class="app-color-control" style="margin-bottom:8px;">
+      <label for="{{ form.default_background_color.id_for_label }}" style="min-width:3.5em;">{{ form.default_background_color.label }}</label>
+      {{ form.default_background_color }}
+      <input type="color" class="app-color-picker js-list-color-picker" data-target="{{ form.default_background_color.id_for_label }}" value="#e5e7eb" aria-label="既定の背景色を選択">
+    </div>
+    <div class="app-color-control" style="margin-bottom:8px;">
+      <label for="{{ form.default_text_color.id_for_label }}" style="min-width:3.5em;">{{ form.default_text_color.label }}</label>
+      {{ form.default_text_color }}
+      <input type="color" class="app-color-picker js-list-color-picker" data-target="{{ form.default_text_color.id_for_label }}" value="#111827" aria-label="既定の文字色を選択">
+    </div>
+    {% if form.default_background_color.errors or form.default_text_color.errors %}
+      <div class="app-alert app-alert--danger" style="margin-bottom:8px;">{{ form.default_background_color.errors }}{{ form.default_text_color.errors }}</div>
+    {% endif %}
+
+    {% color_palette_picker form.default_background_color.id_for_label form.default_text_color.id_for_label clearable=True %}
+  </div>
+</div>
+
+<script>
+  (function () {
+    var hexRe = /^#[0-9a-fA-F]{6}$/;
+    var fallback = { bg: '#e5e7eb', fg: '#111827' };
+    var bgInput = document.getElementById('{{ form.default_background_color.id_for_label }}');
+    var fgInput = document.getElementById('{{ form.default_text_color.id_for_label }}');
+    var preview = document.getElementById('jsListColorPreview');
+    if (!bgInput || !fgInput || !preview) return;
+
+    function valid(value, other) {
+      var trimmed = (value || '').trim();
+      return hexRe.test(trimmed) ? trimmed.toLowerCase() : other;
+    }
+
+    function sync() {
+      var bg = valid(bgInput.value, fallback.bg);
+      var fg = valid(fgInput.value, fallback.fg);
+      preview.style.backgroundColor = bg;
+      preview.style.color = fg;
+      preview.style.borderColor = 'rgba(15, 23, 42, 0.22)';
+      document.querySelectorAll('.js-list-color-picker').forEach(function (picker) {
+        var isBg = picker.getAttribute('data-target') === bgInput.id;
+        picker.value = isBg ? bg : fg;
+      });
+    }
+
+    document.querySelectorAll('.js-list-color-picker').forEach(function (picker) {
+      var target = document.getElementById(picker.getAttribute('data-target'));
+      picker.addEventListener('input', function () {
+        target.value = picker.value;
+        sync();
+      });
+    });
+    bgInput.addEventListener('input', sync);
+    fgInput.addEventListener('input', sync);
+
+    // 片方だけ入れたときは、もう片方を見本に出ている色で補って送る
+    bgInput.form.addEventListener('submit', function () {
+      var bg = bgInput.value.trim();
+      var fg = fgInput.value.trim();
+      if (bg && !fg) fgInput.value = fallback.fg;
+      if (!bg && fg) bgInput.value = fallback.bg;
+    });
+
+    sync();
+  })();
+</script>

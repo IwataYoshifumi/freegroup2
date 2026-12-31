@@ -7,6 +7,8 @@
   const toast = document.querySelector('.app-toast');
   const loadingOverlay = document.querySelector('.app-loading-overlay');
   let activeModal = null;
+  // モーダルの上に別のモーダルを重ねたとき、閉じたら下のモーダルに戻すための控え
+  const modalStack = [];
   let toastTimer = null;
 
   function openDrawer() {
@@ -240,6 +242,9 @@
       }
     }
 
+    if (activeModal && activeModal !== modal && !activeModal.hidden) {
+      modalStack.push(activeModal);
+    }
     activeModal = modal;
     modalBackdrop.hidden = false;
     modal.hidden = false;
@@ -254,8 +259,12 @@
       resetModalTransforms(activeModal);
       activeModal.hidden = true;
     }
-    if (modalBackdrop) modalBackdrop.hidden = true;
     activeModal = null;
+    while (modalStack.length && !activeModal) {
+      const below = modalStack.pop();
+      if (!below.hidden) activeModal = below;
+    }
+    if (modalBackdrop) modalBackdrop.hidden = !activeModal;
   }
 
   /* ステップ3b：data-preview-url から HTML フラグメントを取得し #previewModal の

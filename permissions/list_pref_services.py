@@ -10,12 +10,16 @@ from django import forms
 from django.apps import apps
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import FilteredRelation, Q
 
+from common.list_colors import calc_effective_list_colors
 from permissions.list_registry import LIST_SPEC_BY_KEY
-from permissions.models import _HEX_COLOR_RE, validate_color_pair, validate_hex_color
-
-# 表示名の最大文字数（リストの名前と同じ）
-DISPLAY_NAME_MAX_LENGTH = 100
+from permissions.models import (
+    _HEX_COLOR_RE,
+    DISPLAY_NAME_MAX_LENGTH,
+    validate_color_pair,
+    validate_hex_color,
+)
 
 
 @dataclass(frozen=True)
@@ -106,6 +110,45 @@ LIST_PREF_SPECS: tuple[ListPrefSpec, ...] = (
         fk_field_name="activity_list",
         colors_url_name="permissions:activity_list_pref_colors",
         toggle_visibility_url_name="permissions:activity_list_pref_toggle_visibility",
+    ),
+    ListPrefSpec(
+        kind="calendar_list",
+        url_slug="calendar-lists",
+        kind_label="カレンダー",
+        item_label="予定",
+        list_app_label="schedules",
+        list_model_name="Calendar",
+        pref_app_label="schedules",
+        pref_model_name="CalendarPreference",
+        fk_field_name="calendar",
+        colors_url_name="permissions:calendar_list_pref_colors",
+        toggle_visibility_url_name="permissions:calendar_list_pref_toggle_visibility",
+    ),
+    ListPrefSpec(
+        kind="facility_list",
+        url_slug="facility-lists",
+        kind_label="施設リスト",
+        item_label="施設の予約",
+        list_app_label="schedules",
+        list_model_name="FacilityList",
+        pref_app_label="schedules",
+        pref_model_name="FacilityListPreference",
+        fk_field_name="facility_list",
+        colors_url_name="permissions:facility_list_pref_colors",
+        toggle_visibility_url_name="permissions:facility_list_pref_toggle_visibility",
+    ),
+    ListPrefSpec(
+        kind="task_list",
+        url_slug="task-lists",
+        kind_label="タスクリスト",
+        item_label="タスク",
+        list_app_label="tasks",
+        list_model_name="TaskList",
+        pref_app_label="tasks",
+        pref_model_name="TaskListPreference",
+        fk_field_name="task_list",
+        colors_url_name="permissions:task_list_pref_colors",
+        toggle_visibility_url_name="permissions:task_list_pref_toggle_visibility",
     ),
 )
 
@@ -212,6 +255,9 @@ def accessible_list_ids_for_kind(user, kind: str):
         "quotation_list": _load_accessible_quotation_list_ids,
         "campaign_list": _load_accessible_campaign_list_ids,
         "activity_list": _load_accessible_activity_list_ids,
+        "calendar_list": AccessListService.accessible_calendar_list_ids,
+        "facility_list": AccessListService.accessible_facility_list_ids,
+        "task_list": AccessListService.accessible_task_list_ids,
     }
     return loaders[kind](user)
 
@@ -226,6 +272,9 @@ def editable_list_ids_for_kind(user, kind: str):
         "quotation_list": _load_editable_quotation_list_ids,
         "campaign_list": _load_editable_campaign_list_ids,
         "activity_list": _load_editable_activity_list_ids,
+        "calendar_list": AccessListService.editable_calendar_list_ids,
+        "facility_list": AccessListService.editable_facility_list_ids,
+        "task_list": AccessListService.editable_task_list_ids,
     }
     return loaders[kind](user)
 
@@ -251,6 +300,71 @@ def get_list_pref_map(user, kind: str) -> dict[uuid.UUID, dict]:
         if with_name:
             item["display_name"] = row["display_name"] or ""
         result[row[fk_id_field]] = item
+    return result
+
+
+def get_named_list_pref_map(user, kind: str) -> dict[uuid.UUID, dict]:
+    """
+    閲覧できるリストごとの表示情報（名前・表示名・色・非表示・順番）を1クエリで辞書にする。
+
+    表示名と既定の色を持つ種類（カレンダー・タスクリスト）用。表示設定の行がないリストも含める。
+    予定などの帯を描く画面は、これを画面ごとに1回だけ呼ぶ（仕様書 §4.1.1・§4.1.2）。
+
+    [性質] 準関数（DB読み取り）
+    [入力] user, kind: "calendar_list" | "task_list"
+    [出力] {リストID: {name, label, display_name, background_color, text_color,
+           default_background_color, default_text_color, effective_background_color,
+           effective_text_color, is_hidden, sort_order, is_disabled}}
+           background_color・text_color は利用者自身の色（未設定は空）。
+    """
+    if not _is_active_authenticated(user):
+        return {}
+    list_model = LIST_PREF_SPEC_BY_KIND[kind].get_list_model()
+    rows = (
+        list_model.objects.filter(pk__in=accessible_list_ids_for_kind(user, kind))
+        .annotate(
+            my_pref=FilteredRelation(
+                "user_prefs", condition=Q(user_prefs__user_id=user.pk)
+            )
+        )
+        .values(
+            "pk",
+            "name",
+            "is_disabled",
+            "default_background_color",
+            "default_text_color",
+            "my_pref__display_name",
+            "my_pref__background_color",
+            "my_pref__text_color",
+            "my_pref__is_hidden",
+            "my_pref__sort_order",
+        )
+        .order_by("name", "pk")
+    )
+    result = {}
+    for row in rows:
+        display_name = row["my_pref__display_name"] or ""
+        bg = sanitize_hex_color(row["my_pref__background_color"])
+        fg = sanitize_hex_color(row["my_pref__text_color"])
+        default_bg = sanitize_hex_color(row["default_background_color"])
+        default_fg = sanitize_hex_color(row["default_text_color"])
+        effective_bg, effective_fg = calc_effective_list_colors(
+            bg, fg, default_bg, default_fg
+        )
+        result[row["pk"]] = {
+            "name": row["name"],
+            "label": display_name or row["name"],
+            "display_name": display_name,
+            "background_color": bg,
+            "text_color": fg,
+            "default_background_color": default_bg,
+            "default_text_color": default_fg,
+            "effective_background_color": effective_bg,
+            "effective_text_color": effective_fg,
+            "is_hidden": bool(row["my_pref__is_hidden"]),
+            "sort_order": row["my_pref__sort_order"],
+            "is_disabled": row["is_disabled"],
+        }
     return result
 
 

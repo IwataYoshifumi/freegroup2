@@ -63,6 +63,8 @@ from quotations.forms.invoices import InvoiceHeaderForm
 from quotations.forms.quotations import QuotationHeaderForm
 from quotations.models import Invoice, InvoiceItem, Quotation, QuotationItem, QuotationList, TaxCategory
 from quotations.permissions import can_edit_quotation
+from schedules.models import Calendar, FacilityList
+from tasks.models import TaskList
 from tags.models import Tag, TagAssignment, TagCategory
 
 User = get_user_model()
@@ -493,6 +495,9 @@ class AclStage32aVisibilityTests(TestCase):
             ActivityList,
             EmailTemplate,
             CampaignList,
+            Calendar,
+            FacilityList,
+            TaskList,
         }
         for model in expected_scoped_models:
             self.assertIn(model, admin.site._registry)

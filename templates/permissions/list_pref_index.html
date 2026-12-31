@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load back_tags %}
 {% load list_pref_tags %}
+{% load color_picker_tags %}
 
 {% block title %}リスト表示設定 — FreeGroup2{% endblock %}
 {% block app_name %}リスト表示設定{% endblock %}
@@ -177,7 +178,7 @@
               <label class="app-hform__label" for="jsBgHexInput">背景色</label>
               <div class="app-hform__control">
                 <div class="app-color-control">
-                  <input type="text" id="jsBgHexInput" name="background_color" maxlength="7" placeholder="#e0f2fe" autocomplete="off" class="app-input js-hex-color-input">
+                  <input type="text" id="jsBgHexInput" name="background_color" maxlength="7" placeholder="#f1f5f9" autocomplete="off" class="app-input js-hex-color-input">
                   <input type="color" id="jsBgColorPicker" class="app-color-picker js-color-picker" data-target="jsBgHexInput" data-default="#f1f5f9" value="#f1f5f9" aria-label="背景色を選択">
                   <button type="button" class="app-btn app-btn--secondary app-btn--sm js-color-reset" data-target="jsBgHexInput" data-default="#f1f5f9">既定色に戻す</button>
                 </div>
@@ -192,6 +193,13 @@
                   <input type="color" id="jsFgColorPicker" class="app-color-picker js-color-picker" data-target="jsFgHexInput" data-default="#0f172a" value="#0f172a" aria-label="文字色を選択">
                   <button type="button" class="app-btn app-btn--secondary app-btn--sm js-color-reset" data-target="jsFgHexInput" data-default="#0f172a">既定色に戻す</button>
                 </div>
+              </div>
+            </div>
+
+            <div class="app-hform__row">
+              <span class="app-hform__label">色の組み合わせ</span>
+              <div class="app-hform__control">
+                {% color_palette_picker "jsBgHexInput" "jsFgHexInput" %}
               </div>
             </div>
           </div>
@@ -282,11 +290,33 @@
           el.style.color = validFg;
         }
 
+        // getComputedStyle の rgb(...) を #rrggbb にする
+        function toHex(rgb) {
+          var parts = (rgb || '').match(/\d+/g);
+          if (!parts || parts.length < 3) return '';
+          return '#' + parts.slice(0, 3).map(function (n) {
+            return Number(n).toString(16).padStart(2, '0');
+          }).join('');
+        }
+
+        // 入力例と色見本は、見本の名札に実際に出ている色に合わせる
+        function matchInputsToBadge() {
+          if (!modalPreview) return;
+          var style = window.getComputedStyle(modalPreview);
+          var shownBg = toHex(style.backgroundColor);
+          var shownFg = toHex(style.color);
+          if (bgInput && shownBg) bgInput.placeholder = shownBg;
+          if (bgPicker && shownBg) bgPicker.value = shownBg;
+          if (fgInput && shownFg) fgInput.placeholder = shownFg;
+          if (fgPicker && shownFg) fgPicker.value = shownFg;
+        }
+
         function syncPreviews() {
           var bg = bgInput ? bgInput.value.trim() : '';
           var fg = fgInput ? fgInput.value.trim() : '';
           var shown = shownColors(bg, fg);
           applyBadgeStyle(modalPreview, shown.bg, shown.fg);
+          matchInputsToBadge();
           if (currentEdit && currentEdit.rowBadge) {
             applyBadgeStyle(currentEdit.rowBadge, shown.bg, shown.fg);
           }

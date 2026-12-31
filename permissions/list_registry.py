@@ -1,4 +1,4 @@
-"""5つのアクセス範囲リスト（DealList/PersonList/QuotationList/CampaignList/ActivityList）の共通定義。"""
+"""8つのアクセス範囲リスト（案件・パーソン・見積・キャンペーン・活動・カレンダー・施設・タスク）の共通定義。"""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from django.apps import apps
 
 @dataclass(frozen=True)
 class AccessScopedListSpec:
-    """5リストのメタ定義。各アプリのモデルを疎結合（apps.get_model）で扱う。
+    """リストのメタ定義。各アプリのモデルを疎結合（apps.get_model）で扱う。
 
-    4つの旗の既定は、今の5リストの動き（旗①だけ「あり」）。共通の部品は旗で分岐する。
+    4つの旗の既定は、案件などの5リストの動き（旗①だけ「あり」）。共通の部品は旗で分岐する。
     """
 
     key: str
@@ -136,6 +136,48 @@ LIST_SPECS: tuple[AccessScopedListSpec, ...] = (
         default_name="デフォルト活動リスト",
         default_description="初期設定で作成されたデフォルトの活動リスト",
         default_edit_scope="creator_and_participants",
+    ),
+    AccessScopedListSpec(
+        key="calendar_list",
+        app_label="schedules",
+        model_name="Calendar",
+        perm_model_codename="calendar",
+        url_prefix="calendar-lists",
+        kind_label="カレンダー",
+        related_name="calendars",
+        default_name="デフォルトカレンダー",
+        default_description="初期設定で作成されたデフォルトのカレンダー",
+        default_edit_scope="all_editors",
+        has_default_color=True,
+        has_display_name=True,
+        has_sort_order=True,
+    ),
+    AccessScopedListSpec(
+        key="facility_list",
+        app_label="schedules",
+        model_name="FacilityList",
+        perm_model_codename="facilitylist",
+        url_prefix="facility-lists",
+        kind_label="施設リスト",
+        related_name="facility_lists",
+        default_name="デフォルト施設リスト",
+        default_description="初期設定で作成されたデフォルトの施設リスト",
+        has_edit_scope=False,
+    ),
+    AccessScopedListSpec(
+        key="task_list",
+        app_label="tasks",
+        model_name="TaskList",
+        perm_model_codename="tasklist",
+        url_prefix="task-lists",
+        kind_label="タスクリスト",
+        related_name="task_lists",
+        default_name="デフォルトタスクリスト",
+        default_description="初期設定で作成されたデフォルトのタスクリスト",
+        default_edit_scope="all_editors",
+        has_default_color=True,
+        has_display_name=True,
+        has_sort_order=True,
     ),
 )
 

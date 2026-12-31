@@ -1,4 +1,4 @@
-"""5つのアクセス範囲リスト管理画面共通ビュー（§2.3.3 / §2.3.5 / §2.3.7 / §2.3.8 / §4.10 / HIG v1.6.3）。"""
+"""アクセス範囲リスト管理画面の共通ビュー（§2.3.3 / §2.3.5 / §2.3.7 / §2.3.8 / §4.10 / HIG v1.6.3）。"""
 
 from __future__ import annotations
 
@@ -193,6 +193,8 @@ class EntityListCreateView(_BaseEntityListView):
                     description=cd.get("description", ""),
                     access_list=cd["access_list"],
                     edit_scope=cd.get("edit_scope"),
+                    default_background_color=cd.get("default_background_color"),
+                    default_text_color=cd.get("default_text_color"),
                     operator=request.user,
                     enforce_permissions=True,
                 )
@@ -242,6 +244,14 @@ class EntityListUpdateView(_BaseEntityListView):
                 "description": obj.description,
                 "access_list": obj.access_list_id,
                 "edit_scope": obj.edit_scope if spec.has_edit_scope else None,
+                **(
+                    {
+                        "default_background_color": obj.default_background_color,
+                        "default_text_color": obj.default_text_color,
+                    }
+                    if spec.has_default_color
+                    else {}
+                ),
             },
         )
         back = BackNavigator(request)
@@ -279,6 +289,13 @@ class EntityListUpdateView(_BaseEntityListView):
                     description=cd.get("description", ""),
                     access_list=cd["access_list"],
                     edit_scope=cd.get("edit_scope"),
+                    **{
+                        field: cd.get(field) if field in request.POST else None
+                        for field in (
+                            "default_background_color",
+                            "default_text_color",
+                        )
+                    },
                     operator=request.user,
                     enforce_permissions=True,
                 )

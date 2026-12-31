@@ -1,8 +1,10 @@
-"""5つのアクセス範囲リスト共通フォーム（§2.3.3 / §2.3.7 / §2.3.8 / §4.10）。"""
+"""アクセス範囲リスト共通フォーム（§2.3.3 / §2.3.7 / §2.3.8 / §4.10）。"""
 
 from __future__ import annotations
 
 from django import forms
+
+from common.list_colors import FALLBACK_BACKGROUND_COLOR, FALLBACK_TEXT_COLOR
 
 from .list_registry import AccessScopedListSpec
 from .models import AccessList
@@ -10,7 +12,7 @@ from .services import AccessListService
 
 
 class EntityListForm(forms.Form):
-    """5リスト（DealList/PersonList/QuotationList/CampaignList/ActivityList）の作成・変更共通フォーム。"""
+    """アクセス範囲リストの作成・変更共通フォーム。"""
 
     name = forms.CharField(
         label="名前",
@@ -44,6 +46,30 @@ class EntityListForm(forms.Form):
         required=True,
         widget=forms.RadioSelect,
     )
+    default_background_color = forms.CharField(
+        label="背景色",
+        max_length=7,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "app-input js-hex-color-input",
+                "placeholder": FALLBACK_BACKGROUND_COLOR,
+                "autocomplete": "off",
+            }
+        ),
+    )
+    default_text_color = forms.CharField(
+        label="文字色",
+        max_length=7,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "app-input js-hex-color-input",
+                "placeholder": FALLBACK_TEXT_COLOR,
+                "autocomplete": "off",
+            }
+        ),
+    )
 
     def __init__(self, *args, spec: AccessScopedListSpec, user, **kwargs):
         super().__init__(*args, **kwargs)
@@ -53,6 +79,10 @@ class EntityListForm(forms.Form):
         self.fields["access_list"].queryset = AccessList.objects.filter(
             pk__in=admin_ids
         ).order_by("name")
+        # 既定の色の入力欄は、既定の色を持つ種類だけ
+        if not spec.has_default_color:
+            del self.fields["default_background_color"]
+            del self.fields["default_text_color"]
         if not spec.has_edit_scope:
             del self.fields["edit_scope"]
             return

@@ -1,4 +1,4 @@
-"""5リスト共通 Django Admin 設定（デフォルトリストの無効化・削除拒否、ACL管理者確認）。"""
+"""アクセス範囲リスト共通の Django Admin 設定（デフォルトリストの無効化・削除拒否、ACL管理者確認）。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from permissions.models import AccessList
 
 
 class BaseAccessScopedListAdmin(admin.ModelAdmin):
-    """5つのアクセス範囲リスト共通の ModelAdmin。"""
+    """アクセス範囲リスト共通の ModelAdmin。"""
 
     list_display = (
         "name",
@@ -293,6 +293,13 @@ def _filter_known_admin_queryset(model, user, qs):
 
         return qs.filter(pk__in=accessible_campaign_list_ids(user))
 
+    if key == ("schedules", "calendar"):
+        return qs.filter(pk__in=AccessListService.accessible_calendar_list_ids(user))
+    if key == ("schedules", "facilitylist"):
+        return qs.filter(pk__in=AccessListService.accessible_facility_list_ids(user))
+    if key == ("tasks", "tasklist"):
+        return qs.filter(pk__in=AccessListService.accessible_task_list_ids(user))
+
     return None
 
 
@@ -394,6 +401,9 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
         return campaign is not None and can_edit_campaign(user, campaign)
     if key == ("mailings", "campaignlist"):
         return True
+    # リストの管理者かどうかは、BaseAccessScopedListAdmin が確かめる
+    if key in {("schedules", "calendar"), ("schedules", "facilitylist"), ("tasks", "tasklist")}:
+        return True
 
     return False
 
@@ -483,6 +493,8 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
         campaign = getattr(obj, "campaign", None)
         return campaign is not None and can_delete_campaign(user, campaign)
     if key == ("mailings", "campaignlist"):
+        return True
+    if key in {("schedules", "calendar"), ("schedules", "facilitylist"), ("tasks", "tasklist")}:
         return True
 
     return False

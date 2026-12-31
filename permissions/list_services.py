@@ -1,4 +1,4 @@
-"""5つのアクセス範囲リスト（DealList/PersonList/QuotationList/CampaignList/ActivityList）の共通サービス。"""
+"""アクセス範囲リスト（8種類）の共通サービス。"""
 
 from __future__ import annotations
 
@@ -511,7 +511,7 @@ def setup_default_lists_for_initial_acls(
     superuser: CustomUser,
     default_acl: AccessList,
 ) -> dict[str, dict]:
-    """初期設定コマンド用に 5 種類のデフォルトリストを冪等に作成する（§9.1 (d)）。
+    """初期設定コマンド用にリストの種類ごとのデフォルトリストを冪等に作成する（§9.1 (d)）。
 
     表がまだない種類のリストは飛ばす（過去の移行が初期設定を呼ぶため）。
     """
