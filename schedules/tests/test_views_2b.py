@@ -134,7 +134,9 @@ class CalendarPreferenceTests(BoardTestBase):
         response = self.get("month")
         self.assertEqual(self.month_band(response, "定例").item.calendar_name, "私の呼び名")
         self.assertContains(response, "私の呼び名")
-        self.assertNotContains(response, "予定テストカレンダー")
+        # 元の名前は、設定ダイアログ用の値にだけ入る（画面の文字には出ない）
+        self.assertNotContains(response, ">予定テストカレンダー<")
+        self.assertContains(response, 'data-name="予定テストカレンダー"', count=2)
 
         fragment = self.client.get(url("event_fragment", event))
         self.assertContains(fragment, "私の呼び名")
@@ -203,10 +205,10 @@ class MonthViewTests(BoardTestBase):
         preview_url = self.month_band(response, "定例").item.preview_url
         self.assertIn(url("event_fragment", event), preview_url)
         self.assertIn("back_stack=", preview_url)
-        self.assertContains(response, 'data-action="open-preview-modal"')
+        self.assertContains(response, 'data-action="open-event-window"')
 
         fragment = self.client.get(preview_url)
-        self.assertContains(fragment, url("event_detail", event) + "?back_stack=")
+        self.assertContains(fragment, url("event_update", event) + "?back_stack=")
 
     def test_create_button_only_for_those_who_can_create(self):
         self.assertContains(self.get("month"), f'{url("event_create")}?date=2027-01-11')
@@ -421,6 +423,40 @@ class QuickCreateTests(BoardTestBase):
             self.assertEqual(self.open(login_as=user).status_code, 403)
             self.assertEqual(self.post(self.data(), user=user).status_code, 403)
         self.assertFalse(Event.objects.exists())
+
+    def test_dates_are_inputs_with_the_clicked_day(self):
+        response = self.open()
+        for name in ("start_date", "end_date"):
+            self.assertContains(response, f'type="date" name="{name}" value="2027-01-11"')
+        self.assertNotContains(response, f'type="hidden" name="start_date"')
+
+    def test_changed_dates_are_saved(self):
+        self.post(self.data(start_date="2027-01-20", end_date="2027-01-21"))
+        event = Event.objects.get()
+        self.assertEqual((event.start_at, event.end_at), (at(20, 13), at(21, 14)))
+
+    def test_end_before_start_is_not_saved(self):
+        response = self.post(self.data(start_date="2027-01-12", end_date="2027-01-11"))
+        self.assertContains(response, "終了日：終了は、開始より後にしてください。")
+        self.assertFalse(Event.objects.exists())
+
+    def test_full_form_takes_the_changed_dates_and_opens_the_folded_fields(self):
+        self.client.force_login(self.editor)
+        response = self.client.post(
+            url("event_create"),
+            self.data(start_date="2027-01-20", end_date="2027-01-22", from_quick="1"),
+        )
+        self.assertContains(response, 'name="start_date" value="2027-01-20"')
+        self.assertContains(response, 'name="end_date" value="2027-01-22"')
+        self.assertTrue(response.context["folded_open"])
+        self.assertContains(response, 'class="app-collapsible is-open"')
+
+    def test_folded_fields_stay_closed_without_anything_taken_over(self):
+        self.client.force_login(self.editor)
+        response = self.client.post(url("event_create"), self.data(participants=[], from_quick="1"))
+        self.assertFalse(response.context["folded_open"])
+        # 「新規予定」から開いた登録画面は、今までどおり閉じている
+        self.assertFalse(self.client.get(url("event_create")).context["folded_open"])
 
     def test_creates_the_event(self):
         response = self.post(self.data(participants=[str(self.editor2.pk)]))

@@ -84,6 +84,27 @@ def can_edit_event(user, event) -> bool:
     )
 
 
+def get_editable_event_ids(user, events) -> set:
+    """events のうち、user が編集できる予定の ID。帯をつかめるかの表示に使う。
+
+    can_edit_event の結果は「カレンダー」と「自分が担当者か」で決まるので、その組ごとに 1 回だけ
+    判定する（予定の件数ぶんの問い合わせをしない）。保存のときは、必ず判定し直す。
+
+    [性質] 準関数（DB読み取り）
+    [入力] user, events: Event の並び（calendar を読み込み済み）
+    [出力] set[UUID]
+    """
+    results = {}
+    editable = set()
+    for event in events:
+        key = (event.calendar_id, event.owner_id == user.pk)
+        if key not in results:
+            results[key] = can_edit_event(user, event)
+        if results[key]:
+            editable.add(event.pk)
+    return editable
+
+
 def can_delete_event(user, event) -> bool:
     """予定の削除可否（現 owner（編集者以上）・ACL 管理者・スーパーユーザー、かつ delete_event）。
 

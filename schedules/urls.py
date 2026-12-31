@@ -20,6 +20,7 @@ urlpatterns = [
     ),
     path("<uuid:pk>/edit/", views.EventUpdateView.as_view(), name="event_update"),
     path("<uuid:pk>/menu/", views.EventMenuView.as_view(), name="event_menu"),
+    path("<uuid:pk>/move/", views.EventMoveView.as_view(), name="event_move"),
     path("<uuid:pk>/delete/", views.EventDeleteView.as_view(), name="event_delete"),
     path("<uuid:pk>/duplicate/", views.EventDuplicateView.as_view(), name="event_duplicate"),
     path(

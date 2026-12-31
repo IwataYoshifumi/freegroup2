@@ -1,0 +1,10 @@
+{# 予定の登録・編集の上に出す知らせ（画面とウインドウで共通） #}
+  {% if source_event %}
+    <div class="app-alert app-alert--info" role="status">「{{ source_event.title }}」を複製します。添付ファイルは引き継ぎません。保存するまで、予定は作られません。</div>
+  {% endif %}
+  {% if form.non_field_errors %}
+    <div class="app-alert app-alert--danger" role="alert">{% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}</div>
+  {% endif %}
+  {% if form.errors and not form.non_field_errors %}
+    <div class="app-alert app-alert--danger" role="alert">入力内容を確認してください。</div>
+  {% endif %}

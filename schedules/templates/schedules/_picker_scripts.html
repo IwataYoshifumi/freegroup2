@@ -193,10 +193,13 @@
     });
   }
 
-  function init() {
-    document.querySelectorAll('.js-user-picker').forEach(initUserPicker);
-    document.querySelectorAll('.js-person-picker').forEach(initPersonPicker);
+  function init(root) {
+    var scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('.js-user-picker').forEach(initUserPicker);
+    scope.querySelectorAll('.js-person-picker').forEach(initPersonPicker);
   }
+  /* ウインドウのように、あとから差し込んだ中身に対して呼ぶ。 */
+  window.initEventPickers = init;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

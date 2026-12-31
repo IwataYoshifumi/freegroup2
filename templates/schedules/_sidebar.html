@@ -15,21 +15,27 @@
     <div class="app-calendar-sidebar js-calendar-sidebar">
       <div class="app-sidebar__section-title">カレンダー</div>
       {% for calendar in calendar_choices %}
-        <label class="app-calendar-sidebar__item">
-          <span class="app-calendar__swatch" style="background-color: {{ calendar.background_color }};" aria-hidden="true"></span>
-          <span class="app-calendar-sidebar__name">{{ calendar.label }}{% if calendar.is_disabled %}（無効）{% endif %}</span>
-          <input type="checkbox" class="js-calendar-toggle" value="{{ calendar.pk }}" autocomplete="off" {% if calendar.checked %}checked{% endif %}>
-        </label>
+        <div class="app-calendar-sidebar__row">
+          <label class="app-calendar-sidebar__item">
+            <span class="app-calendar-sidebar__name"><span class="app-list-badge" data-calendar-label="{{ calendar.pk }}" style="background-color: {{ calendar.background_color }}; color: {{ calendar.text_color }};">{{ calendar.label }}</span>{% if calendar.is_disabled %}（無効）{% endif %}</span>
+            <input type="checkbox" class="js-calendar-toggle" value="{{ calendar.pk }}" autocomplete="off" {% if calendar.checked %}checked{% endif %}>
+          </label>
+          <button type="button" class="app-calendar-sidebar__setting js-calendar-setting"
+                  data-action="open-modal" data-target="calendarPrefModal"
+                  data-calendar-id="{{ calendar.pk }}" data-name="{{ calendar.name }}" data-display-name="{{ calendar.display_name }}"
+                  data-bg="{{ calendar.own_background_color }}" data-fg="{{ calendar.own_text_color }}"
+                  data-default-bg="{{ calendar.default_background_color }}" data-default-fg="{{ calendar.default_text_color }}"
+                  data-save-url="{{ calendar.save_url }}"
+                  title="色・表示名の設定" aria-label="「{{ calendar.label }}」の色・表示名の設定"><i class="bi bi-gear" aria-hidden="true"></i></button>
+        </div>
       {% empty %}
         <div class="app-calendar-sidebar__item app-muted">表示できるカレンダーがありません。</div>
       {% endfor %}
       {% if show_participant_only_legend %}
-        <div class="app-calendar-sidebar__item app-calendar-sidebar__note">
-          <span class="app-calendar__swatch" style="background-color: #e5e7eb;" aria-hidden="true"></span>
-          <span class="app-calendar-sidebar__name">参加している予定（カレンダーの閲覧権限なし）</span>
+        <div class="app-calendar-sidebar__item">
+          <span class="app-calendar-sidebar__name"><span class="app-list-badge" style="background-color: #e5e7eb; color: #111827;">参加している予定（カレンダーの閲覧権限なし）</span></span>
         </div>
       {% endif %}
     </div>
   {% endif %}
-  <a href="{% url 'permissions:list_pref_index' %}">色・表示名の設定</a>
 </nav>

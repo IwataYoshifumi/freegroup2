@@ -869,7 +869,7 @@
 
           <div class="app-modal__body" style="padding:20px; display:flex; flex-direction:column; gap:16px;">
             {# D&D ドロップゾーン #}
-            <div id="attachment-dropzone" class="attachment-dropzone" style="border: 2px dashed var(--app-border, #cbd5e1); border-radius: 8px; padding: 24px 16px; text-align: center; background: var(--app-bg-subtle, #f8fafc); cursor: pointer; transition: all 0.2s ease;">
+            <div id="attachment-dropzone" class="attachment-dropzone" tabindex="0" role="button" aria-label="ファイルを選ぶ（ドラッグ＆ドロップもできます）" style="border: 2px dashed var(--app-border, #cbd5e1); border-radius: 8px; padding: 24px 16px; text-align: center; background: var(--app-bg-subtle, #f8fafc); cursor: pointer; transition: all 0.2s ease;">
               <input type="file" name="files" id="attachment-file-input" style="display:none;" multiple required>
               <div id="dropzone-prompt">
                 <i class="bi bi-cloud-arrow-up" style="font-size:32px; color:var(--app-muted, #64748b); display:block; margin-bottom:8px;"></i>

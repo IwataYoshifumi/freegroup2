@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -137,8 +137,9 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
             deal=self.deal,
             company=self.company,
             person=self.person,
-            issued_on=date(2026, 12, 1),
-            valid_until=date(2026, 12, 31),
+            # 有効期限は、実行する日より後にする（過ぎると発注できない）
+            issued_on=timezone.localdate(),
+            valid_until=timezone.localdate() + timedelta(days=30),
         )
         add_quotation_item(
             q,
@@ -159,8 +160,8 @@ class DocumentHistoryAndActivityRenameTests(TestCase):
             deal=self.deal,
             company=self.company,
             person=self.person,
-            issued_on=date(2026, 12, 1),
-            due_on=date(2026, 12, 31),
+            issued_on=timezone.localdate(),
+            due_on=timezone.localdate() + timedelta(days=30),
         )
         add_invoice_item(
             inv,

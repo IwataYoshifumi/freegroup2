@@ -3,20 +3,16 @@
 <form method="post" action="{{ action_url }}" data-full-url="{{ full_url }}" class="js-quick-form" style="display:flex; flex-direction:column; gap:12px;">
   {% csrf_token %}
   {% hidden_back_field back %}
-  <input type="hidden" name="start_date" value="{{ form.start_date.value|date:'Y-m-d'|default:form.start_date.value }}">
-  <input type="hidden" name="end_date" value="{{ form.end_date.value|date:'Y-m-d'|default:form.end_date.value }}">
   {{ form.participants }}
 
-  <p style="margin:0; font-weight:700;">
-    {% if date %}{{ date|date:'Y年n月j日（D）' }}{% endif %}
-    {% if participant_names %}<span class="app-muted" style="font-weight:400;">　参加者：{{ participant_names|join:"、" }}</span>{% else %}<span class="app-muted" style="font-weight:400;">　参加者なし</span>{% endif %}
+  <p class="app-muted" style="margin:0;">
+    {% if participant_names %}参加者：{{ participant_names|join:"、" }}{% else %}参加者なし{% endif %}
   </p>
 
   {% if form.errors %}
     <div class="app-alert app-alert--danger" role="alert">
       {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
-      {# 日付・時刻の欄はダイアログに名前を出していないので、知らせの文だけを出す #}
-      {% for field in form %}{% for error in field.errors %}<div>{% if field.name == "title" or field.name == "calendar" %}{{ field.label }}：{% endif %}{{ error }}</div>{% endfor %}{% endfor %}
+      {% for field in form %}{% for error in field.errors %}<div>{{ field.label }}：{{ error }}</div>{% endfor %}{% endfor %}
     </div>
   {% endif %}
 
@@ -29,12 +25,17 @@
     {{ form.calendar }}
   </div>
   <div class="app-form__group">
-    <span class="app-form__label">時刻</span>
+    <span class="app-form__label">日時 <span style="color:var(--app-color-danger, #ef4444);">*</span></span>
+    <div class="app-radio-toggle" style="margin-bottom:8px;"><label>{{ form.is_all_day }} 終日</label></div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px;">
+      <span style="width:2.5em;">開始</span>
+      <div style="width:170px;">{{ form.start_date }}</div>
+      <div style="width:130px;" class="js-time-field">{{ form.start_time }}</div>
+    </div>
     <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-      <div class="app-radio-toggle"><label>{{ form.is_all_day }} 終日</label></div>
-      <div style="width:130px;" class="js-quick-time">{{ form.start_time }}</div>
-      <span class="app-muted js-quick-time">〜</span>
-      <div style="width:130px;" class="js-quick-time">{{ form.end_time }}</div>
+      <span style="width:2.5em;">終了</span>
+      <div style="width:170px;">{{ form.end_date }}</div>
+      <div style="width:130px;" class="js-time-field">{{ form.end_time }}</div>
     </div>
   </div>
 

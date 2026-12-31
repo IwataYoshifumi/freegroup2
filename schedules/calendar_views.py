@@ -10,17 +10,26 @@ from django.utils import timezone
 from django.views import View
 
 from back_navigator.back_navigator import BackNavigator
-from common.list_colors import FALLBACK_BACKGROUND_COLOR, FALLBACK_TEXT_COLOR
+from common.list_colors import (
+    FALLBACK_BACKGROUND_COLOR,
+    FALLBACK_TEXT_COLOR,
+    calc_effective_list_colors,
+)
 from permissions.list_pref_services import sanitize_hex_color
 from permissions.services import AccessListService
 from persons.models import Person
 from schedules import board, ordering, services
 from schedules.permissions import (
     can_create_event,
-    can_edit_event,
-    can_view_event_deal,
+    get_editable_event_ids,
 )
-from schedules.views import _get_viewable_event, _parse_date, _parse_uuids
+from schedules.views import (
+    _get_viewable_event,
+    _parse_date,
+    _parse_uuids,
+    event_detail_context,
+    render_window,
+)
 
 FILTER_KEYS = ["date", "f", "calendar", "user", "person"]
 
@@ -84,6 +93,15 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return f"{reverse('schedules:day')}?{self._query(conditions, date)}"
 
     def _calendar_choices(self, pref_map, selected_ids):
+        def default_colors(pref):
+            """利用者の色がないときに効く色（リストの既定の色、なければ灰色）。"""
+            return calc_effective_list_colors(
+                "",
+                "",
+                sanitize_hex_color(pref["default_background_color"]),
+                sanitize_hex_color(pref["default_text_color"]),
+            )
+
         choices = [
             {
                 "pk": pk,
@@ -95,6 +113,15 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "text_color": sanitize_hex_color(pref["effective_text_color"])
                 or FALLBACK_TEXT_COLOR,
                 "checked": pk in selected_ids,
+                # 色・表示名の設定ダイアログの初期値と保存先（保存は、リスト表示設定と同じ）
+                "display_name": pref["display_name"],
+                "own_background_color": pref["background_color"],
+                "own_text_color": pref["text_color"],
+                "default_background_color": default_colors(pref)[0],
+                "default_text_color": default_colors(pref)[1],
+                "save_url": reverse(
+                    "permissions:calendar_list_pref_colors", kwargs={"list_pk": pk}
+                ),
             }
             for pk, pref in pref_map.items()
             if not pref["is_hidden"]
@@ -123,7 +150,15 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
             calendar_ids=conditions["calendar_ids"],
             person_ids=conditions["person_ids"],
         )
+        # 日の画面は一覧表なので、ドラッグはない
+        movable_ids = (
+            get_editable_event_ids(user, [item.event for item in items])
+            if self.mode != "day"
+            else set()
+        )
         for item in items:
+            if item.event.pk in movable_ids:
+                item.move_url = reverse("schedules:event_move", kwargs={"pk": item.event.pk})
             item.preview_url = back.append_url(
                 reverse("schedules:event_fragment", kwargs={"pk": item.event.pk})
             )
@@ -345,30 +380,11 @@ class DayView(CalendarBoardView):
 
 
 class EventFragmentView(LoginRequiredMixin, View):
-    """帯を押したときの詳細ダイアログの中身（権限の判定は詳細画面と同じ）。"""
+    """帯を押したときのウインドウの中身。内容・操作・権限の判定は、詳細画面と同じ。"""
 
     def get(self, request, pk):
         event = _get_viewable_event(request, pk)
-        user = request.user
-        attachments = []
-        if user.has_perm("attachments.view_attachment"):
-            attachments = list(event.attachments.all())
-        return render(
-            request,
-            "schedules/_event_fragment.html",
-            {
-                "event": event,
-                "back": BackNavigator(request),
-                "calendar_pref_map": AccessListService.get_calendar_list_pref_map(user),
-                "can_view_related_deal": can_view_event_deal(user, event),
-                "participants": [
-                    row.user
-                    for row in event.event_users.select_related(
-                        "user__department", "user__person__primary_contact"
-                    )
-                ],
-                "persons": services.get_visible_event_persons(user, event),
-                "attachments": attachments,
-                "can_edit": can_edit_event(user, event),
-            },
-        )
+        context = event_detail_context(request, event, BackNavigator(request))
+        # 添付の操作のあとは、このウインドウの中身を取り直す
+        context.update({"in_window": True, "attachment_next": request.get_full_path()})
+        return render_window(request, "schedules/_event_window.html", context)

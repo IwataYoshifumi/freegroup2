@@ -85,7 +85,7 @@
         <input type="hidden" name="next" id="attachment-next-input" value="{{ request.get_full_path }}">
 
         {# D&D ドロップゾーン #}
-        <div id="attachment-dropzone" class="attachment-dropzone" style="border: 2px dashed var(--app-border, #cbd5e1); border-radius: 8px; padding: 20px; text-align: center; background: var(--app-bg-subtle, #f8fafc); cursor: pointer; transition: all 0.2s ease;">
+        <div id="attachment-dropzone" class="attachment-dropzone" tabindex="0" role="button" aria-label="ファイルを選ぶ（ドラッグ＆ドロップもできます）" style="border: 2px dashed var(--app-border, #cbd5e1); border-radius: 8px; padding: 20px; text-align: center; background: var(--app-bg-subtle, #f8fafc); cursor: pointer; transition: all 0.2s ease;">
           <input type="file" name="files" id="attachment-file-input" style="display:none;" multiple>
           <div id="dropzone-prompt">
             <i class="bi bi-cloud-arrow-up" style="font-size:26px; color:var(--app-muted, #64748b); display:block; margin-bottom:6px;"></i>

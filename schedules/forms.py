@@ -88,27 +88,31 @@ class EventForm(forms.Form):
     start_date = forms.DateField(
         label="開始日",
         widget=forms.DateInput(
-            attrs={"class": "app-input", "type": "date"}, format="%Y-%m-%d"
+            attrs={"class": "app-input", "type": "date", "aria-label": "開始日"},
+            format="%Y-%m-%d",
         ),
     )
     start_time = forms.TimeField(
         label="開始時刻",
         required=False,
         widget=forms.TimeInput(
-            attrs={"class": "app-input", "type": "time"}, format="%H:%M"
+            attrs={"class": "app-input", "type": "time", "aria-label": "開始時刻"},
+            format="%H:%M",
         ),
     )
     end_date = forms.DateField(
         label="終了日",
         widget=forms.DateInput(
-            attrs={"class": "app-input", "type": "date"}, format="%Y-%m-%d"
+            attrs={"class": "app-input", "type": "date", "aria-label": "終了日"},
+            format="%Y-%m-%d",
         ),
     )
     end_time = forms.TimeField(
         label="終了時刻",
         required=False,
         widget=forms.TimeInput(
-            attrs={"class": "app-input", "type": "time"}, format="%H:%M"
+            attrs={"class": "app-input", "type": "time", "aria-label": "終了時刻"},
+            format="%H:%M",
         ),
     )
     place = forms.CharField(

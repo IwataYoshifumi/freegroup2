@@ -564,25 +564,19 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
 
     def test_state_transitions_and_locking_and_action_logs(self):
         """確定 → 確定取り消し / 発行済 → 入金済 → 入金取り消し / 取消 / 訂正再発行 とロック・ActionLogを確認。"""
+        # 支払期限が過ぎていると訂正再発行で期限が変わるので、実行する日から数える
+        today = timezone.localdate()
+        transaction_on = today - timedelta(days=1)
+        due_on = today + timedelta(days=30)
         inv = create_invoice(
             self.sales_user,
             title="遷移テスト請求",
             company=self.company,
             person=self.person_corp,
             deal=self.deal,
-            issued_on=date(2026, 12, 1),
-            transaction_on=date(2026, 11, 30),
-            due_on=date(2026, 12, 31),
-            rounding_note="dummy" if False else None,
-        ) if False else create_invoice(
-            self.sales_user,
-            title="遷移テスト請求",
-            company=self.company,
-            person=self.person_corp,
-            deal=self.deal,
-            issued_on=date(2026, 12, 1),
-            transaction_on=date(2026, 11, 30),
-            due_on=date(2026, 12, 31),
+            issued_on=today,
+            transaction_on=transaction_on,
+            due_on=due_on,
         )
         add_invoice_item(
             inv,
@@ -623,9 +617,9 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
             unfinalize_invoice(inv, self.sales_user)
 
         # 入金済にする（入金日必須）→ 入金取り消し → 発行済に戻る
-        inv = mark_invoice_paid(inv, self.sales_user, paid_on=date(2026, 12, 20))
+        inv = mark_invoice_paid(inv, self.sales_user, paid_on=today)
         self.assertEqual(inv.status, InvoiceStatus.PAID)
-        self.assertEqual(inv.paid_on, date(2026, 12, 20))
+        self.assertEqual(inv.paid_on, today)
 
         # 入金済は直接取消不可
         with self.assertRaises(ValidationError):
@@ -651,8 +645,8 @@ class InvoiceServiceCreationAndTransitionTests(TestCase):
         self.assertEqual(reissued.corrected_from_id, inv.pk)
         self.assertNotEqual(reissued.number, inv.number)
         self.assertEqual(reissued.issued_on, timezone.localdate())
-        self.assertEqual(reissued.transaction_on, date(2026, 11, 30))
-        self.assertEqual(reissued.due_on, date(2026, 12, 31))
+        self.assertEqual(reissued.transaction_on, transaction_on)
+        self.assertEqual(reissued.due_on, due_on)
         self.assertIsNone(reissued.previous_person)
         self.assertEqual(reissued.recipient_name, "")
         self.assertEqual(reissued.items.count(), 1)

@@ -1,0 +1,83 @@
+{# 予定の入力欄（画面とウインドウで共通。<form> の中で include する） #}
+    <section class="app-card" style="display:flex; flex-direction:column; gap:16px;">
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.calendar.id_for_label }}">{{ form.calendar.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+        {{ form.calendar }}
+        {{ form.calendar.errors }}
+      </div>
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.title.id_for_label }}">{{ form.title.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+        {{ form.title }}
+        {{ form.title.errors }}
+      </div>
+      <div class="app-form__group">
+        <span class="app-form__label">日時 <span style="color:var(--app-color-danger, #ef4444);">*</span></span>
+        <div class="app-radio-toggle" style="margin-bottom:8px;"><label>{{ form.is_all_day }} 終日</label></div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+          <div style="width:170px;">{{ form.start_date }}</div>
+          <div style="width:130px;" class="js-time-field">{{ form.start_time }}</div>
+          <span class="app-muted">〜</span>
+          <div style="width:170px;">{{ form.end_date }}</div>
+          <div style="width:130px;" class="js-time-field">{{ form.end_time }}</div>
+        </div>
+        {{ form.start_date.errors }}{{ form.start_time.errors }}{{ form.end_date.errors }}{{ form.end_time.errors }}
+      </div>
+    </section>
+
+    <div class="app-collapsible{% if folded_open %} is-open{% endif %}">
+      <button type="button" class="app-collapsible__header" data-action="toggle-collapsible" aria-expanded="{{ folded_open|yesno:'true,false' }}">
+        <span>そのほかの項目（場所・メモ・参加者・相手・案件{% if form.allow_files %}・添付{% endif %}）</span>
+        <span class="app-collapsible__icon">{% if folded_open %}▾{% else %}▸{% endif %}</span>
+      </button>
+      <div class="app-collapsible-body">
+        <section class="app-card" style="display:flex; flex-direction:column; gap:16px;">
+          <div class="app-form__group">
+            <label class="app-form__label" for="{{ form.place.id_for_label }}">{{ form.place.label }}</label>
+            {{ form.place }}
+            {{ form.place.errors }}
+          </div>
+          <div class="app-form__group">
+            <label class="app-form__label" for="{{ form.memo.id_for_label }}">{{ form.memo.label }}</label>
+            {{ form.memo }}
+            {{ form.memo.errors }}
+          </div>
+          <div class="app-form__group">
+            <span class="app-form__label">{{ form.participants.label }}</span>
+            {% include "schedules/_user_picker.html" with picker_id="eventParticipant" field_name="participants" choices=form.participant_choices empty_label="（参加者なし）" modal_title="参加者を選択" open_label="参加者を選択 / 変更" %}
+            {{ form.participants.errors }}
+            <p class="app-muted" style="margin:6px 0 0;">参加者は、このカレンダーを見られない人でも、この予定の内容（メモと添付を含む）を見られます。</p>
+          </div>
+          <div class="app-form__group">
+            <span class="app-form__label">{{ form.persons.label }}</span>
+            {% include "schedules/_person_picker.html" with picker_id="eventPerson" field_name="persons" selected=form.selected_persons %}
+            {{ form.persons.errors }}
+          </div>
+          {% if form.deal_locked %}
+            <div class="app-form__group">
+              <span class="app-form__label">案件</span>
+              <p class="app-muted" style="margin:0;">この予定の案件は、そのまま残ります。</p>
+            </div>
+          {% else %}
+            <div class="app-form__group">
+              <label class="app-form__label" for="{{ form.deal.id_for_label }}">{{ form.deal.label }}</label>
+              {{ form.deal }}
+              {{ form.deal.errors }}
+            </div>
+          {% endif %}
+          {% if form.allow_files %}
+            <div class="app-form__group">
+              <label class="app-form__label" for="event-files">添付ファイル</label>
+              <input type="file" name="files" id="event-files" class="app-input" multiple>
+              <p class="app-muted" style="margin:6px 0 0;">15MB以下・複数選択可能。保存できなかったときは、選び直してください。</p>
+            </div>
+            <div class="app-form__group">
+              <label class="app-form__label" for="{{ form.attachment_memo.id_for_label }}">{{ form.attachment_memo.label }}</label>
+              {{ form.attachment_memo }}
+              {{ form.attachment_memo.errors }}
+            </div>
+          {% elif not is_create %}
+            <p class="app-muted" style="margin:0;">添付ファイルは、予定の詳細画面で追加・削除します。</p>
+          {% endif %}
+        </section>
+      </div>
+    </div>

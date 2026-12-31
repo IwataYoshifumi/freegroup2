@@ -1,0 +1,22 @@
+{# 帯をドラッグして落としたあとの確認（月・週の画面）。 #}
+<button type="button" id="moveEventOpener" data-action="open-modal" data-target="moveEventModal" hidden></button>
+<div class="app-modal app-calendar-preview" id="moveEventModal" hidden role="dialog" aria-modal="true" aria-labelledby="moveEventModalTitle">
+  <div class="app-modal__panel" style="width:min(480px, 95vw); max-height:85vh;">
+    <div class="app-modal__header">
+      <h2 id="moveEventModalTitle" style="font-size:16px; margin:0;">予定の日の変更</h2>
+      <button type="button" class="app-btn app-btn--sm app-btn--secondary" data-action="close-modal">閉じる</button>
+    </div>
+    <form method="post" style="display:flex; flex-direction:column; min-height:0; margin:0;">
+      {% csrf_token %}
+      <div class="app-modal__body">
+        <p class="js-move-message" style="margin:0;"></p>
+        <div class="app-alert app-alert--danger js-move-error" role="alert" hidden style="margin:10px 0 0;"></div>
+      </div>
+      <div class="app-modal__footer">
+        <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">やめる</button>
+        <button type="button" class="app-btn app-btn--secondary js-move-reload" hidden>画面を更新</button>
+        <button type="submit" class="app-btn app-btn--primary">変更する</button>
+      </div>
+    </form>
+  </div>
+</div>

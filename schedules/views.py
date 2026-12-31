@@ -8,10 +8,11 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Exists, OuterRef, Q
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.views import View
 from django.views.generic import ListView
 
@@ -42,6 +43,8 @@ from schedules.permissions import (
     visible_events_for,
 )
 
+# 月・週・日の画面のウインドウからの要求。画面全体ではなく、中身だけを返す
+WINDOW_HEADER = "X-App-Window"
 PER_PAGE_CHOICES = [20, 50, 100]
 PERSON_SEARCH_LIMIT = 30
 LIST_FILTER_KEYS = [
@@ -94,6 +97,22 @@ def _redirect_with_back(request, url):
 
 def _detail_url(event):
     return reverse("schedules:event_detail", kwargs={"pk": event.pk})
+
+
+def _in_window(request) -> bool:
+    return request.headers.get(WINDOW_HEADER) == "1"
+
+
+def render_window(request, template_name, context):
+    """ウインドウの中身を返す。ヘッダーで、画面全体ではないことを伝える。
+
+    [性質] 準関数（テンプレートの描画）
+    [入力] request, template_name, context
+    [出力] HttpResponse
+    """
+    response = render(request, template_name, context)
+    response[WINDOW_HEADER] = "1"
+    return response
 
 
 def _get_viewable_event(request, pk) -> Event:
@@ -322,18 +341,21 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             )
         return initial
 
-    def _render(self, request, form, source):
+    def _render(self, request, form, source, *, open_folded=False):
         action_url = request.path
-        return render(
+        respond, template_name = render, self.template_name
+        if _in_window(request):
+            respond, template_name = render_window, "schedules/_event_form_window.html"
+        return respond(
             request,
-            self.template_name,
+            template_name,
             {
                 "form": form,
                 "heading": self.heading,
                 "is_create": True,
                 "action_url": action_url,
                 "source_event": source,
-                "folded_open": _folded_open(form),
+                "folded_open": open_folded or _folded_open(form),
                 "back": BackNavigator(request),
                 "cancel_url": _detail_url(source) if source else reverse("schedules:event_list"),
                 "active_menu": "schedules:event_list",
@@ -341,10 +363,14 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         )
 
     def _no_calendar(self, request):
-        messages.error(
-            request,
-            "予定を登録できるカレンダーがありません。カレンダーの編集者以上の権限が必要です。",
-        )
+        message = "予定を登録できるカレンダーがありません。カレンダーの編集者以上の権限が必要です。"
+        if _in_window(request):
+            return render_window(
+                request,
+                "schedules/_window_message.html",
+                {"heading": self.heading, "message": message},
+            )
+        messages.error(request, message)
         return redirect("schedules:event_list")
 
     def get(self, request, *args, **kwargs):
@@ -362,14 +388,18 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             return self._no_calendar(request)
         # 登録ダイアログの「詳しく入力」：保存せず、入力した内容を入れた登録画面を出す
         if request.POST.get("from_quick"):
-            form = EventForm(
-                user=request.user, allow_files=True, initial=_initial_from_quick(request)
+            initial = _initial_from_quick(request)
+            form = EventForm(user=request.user, allow_files=True, initial=initial)
+            # 参加者を引き継いだときは、畳んだ欄を開いて見せる
+            return self._render(
+                request, form, source, open_folded=bool(initial["participants"])
             )
-            return self._render(request, form, source)
         form = EventForm(request.POST, request.FILES, user=request.user, allow_files=True)
         event = _create_event_from_form(request, form)
         if event is not None:
             messages.success(request, "予定を登録しました。")
+            if _in_window(request):
+                return JsonResponse({"ok": True})
             return _redirect_with_back(request, _detail_url(event))
         return self._render(request, form, source)
 
@@ -393,14 +423,12 @@ class EventQuickCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
     template_name = "schedules/_quick_event_form.html"
 
     def _render(self, request, form):
-        date = _parse_date(form["start_date"].value() and str(form["start_date"].value()))
         back = BackNavigator(request)
         return render(
             request,
             self.template_name,
             {
                 "form": form,
-                "date": date,
                 "participant_names": [
                     user.display_name or user.username
                     for user, checked in form.participant_choices()
@@ -456,15 +484,67 @@ class EventMenuView(LoginRequiredMixin, View):
         def url(name):
             return back.append_url(reverse(f"schedules:{name}", kwargs={"pk": event.pk}))
 
-        items = [{"label": "詳細", "url": url("event_detail")}]
+        # window はウインドウで開く中身の URL。url は、画面として開くときの行き先
+        items = [{"label": "詳細", "url": url("event_detail"), "window": url("event_fragment")}]
         if can_edit_event(user, event):
-            items.append({"label": "編集", "url": url("event_update")})
+            items.append(
+                {"label": "編集", "url": url("event_update"), "window": url("event_update")}
+            )
         if can_create_event(user):
-            items.append({"label": "複製", "url": url("event_duplicate")})
+            items.append(
+                {"label": "複製", "url": url("event_duplicate"), "window": url("event_duplicate")}
+            )
         if can_delete_event(user, event):
-            # 削除の確認は、詳細画面のダイアログ（#delete で開く）
-            items.append({"label": "削除", "url": url("event_detail") + "#delete"})
+            # 削除の確認は、詳細のダイアログ（画面では #delete で開く）
+            items.append(
+                {
+                    "label": "削除",
+                    "url": url("event_detail") + "#delete",
+                    "window": url("event_fragment"),
+                    "then": "delete",
+                }
+            )
         return JsonResponse({"items": items})
+
+
+class EventMoveView(LoginRequiredMixin, View):
+    """月・週の画面で帯をドラッグして、予定の日を動かす（§13.5。POST のみ、JSON を返す）。"""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        def refused(message, status):
+            return JsonResponse({"ok": False, "error": message}, status=status)
+
+        try:
+            days = int(request.POST.get("days", ""))
+            updated_at = parse_datetime(request.POST.get("updated_at", ""))
+        except ValueError:
+            return refused("移す日を確認してください。", 400)
+        if updated_at is None or timezone.is_naive(updated_at):
+            return refused("移す日を確認してください。", 400)
+
+        try:
+            event = _get_viewable_event(request, pk)
+            event = services.move_event(
+                event.pk, operator=request.user, days=days, expected_updated_at=updated_at
+            )
+        except (Http404, Event.DoesNotExist):
+            return refused("予定が見つかりません。画面を更新してください。", 404)
+        except PermissionDenied:
+            return refused("この予定を編集する権限がありません。", 403)
+        except services.EventConflictError as exc:
+            return refused(str(exc), 409)
+        except ValidationError as exc:
+            return refused(format_validation_error(exc), 400)
+
+        if days:
+            date = timezone.localtime(event.start_at).date()
+            messages.success(
+                request,
+                f"予定「{event.title}」を{date.month}月{date.day}日へ移しました。",
+            )
+        return JsonResponse({"ok": True})
 
 
 class EventDuplicateView(EventCreateView):
@@ -507,53 +587,63 @@ def _folded_open(form) -> bool:
     return any(form.initial.get(name) for name in ("place", "memo", "deal", "persons"))
 
 
+def event_detail_context(request, event, back) -> dict:
+    """詳細画面と、帯を押したときのウインドウで使う内容。権限の判定も、ここで揃える。
+
+    [性質] 準関数（DB読み取り）
+    [入力] request, event: 見られることを確かめた予定, back: BackNavigator
+    [出力] dict（テンプレートの context）
+    """
+    user = request.user
+    persons = services.get_visible_event_persons(user, event)
+    can_edit = can_edit_event(user, event)
+    attachments = []
+    if user.has_perm("attachments.view_attachment"):
+        attachments = list(event.attachments.select_related("uploaded_by"))
+    for attachment in attachments:
+        attachment.can_delete = can_delete_attachment(user, attachment)
+    can_change_owner = can_change_event_owner(user, event)
+    return {
+        "event": event,
+        "back": back,
+        "calendar_pref_map": AccessListService.get_calendar_list_pref_map(user),
+        "can_view_related_deal": can_view_event_deal(user, event),
+        "participants": [
+            row.user
+            for row in event.event_users.select_related(
+                "user__department", "user__person__primary_contact"
+            )
+        ],
+        "persons": persons,
+        "attachments": attachments,
+        "can_edit": can_edit,
+        "can_upload": can_edit and user.has_perm("attachments.add_attachment"),
+        "can_edit_memo": can_edit and user.has_perm("attachments.change_attachment"),
+        "can_delete": can_delete_event(user, event),
+        "can_duplicate": can_create_event(user),
+        "can_change_owner": can_change_owner,
+        "owner_candidates": (
+            services.get_event_owner_candidates(event) if can_change_owner else []
+        ),
+    }
+
+
 class EventDetailView(LoginRequiredMixin, View):
     """予定の詳細画面。"""
 
     def get(self, request, pk):
         event = _get_viewable_event(request, pk)
-        user = request.user
         back = BackNavigator(request)
         back.push_current(title=f"予定: {event.title}", keys=["page"])
-
-        persons = services.get_visible_event_persons(user, event)
-        can_edit = can_edit_event(user, event)
-        attachments = []
-        if user.has_perm("attachments.view_attachment"):
-            attachments = list(event.attachments.select_related("uploaded_by"))
-        for attachment in attachments:
-            attachment.can_delete = can_delete_attachment(user, attachment)
-        can_change_owner = can_change_event_owner(user, event)
-        pref_map = AccessListService.get_calendar_list_pref_map(user)
-
-        return render(
-            request,
-            "schedules/event_detail.html",
+        context = event_detail_context(request, event, back)
+        context.update(
             {
-                "event": event,
-                "back": back,
-                "calendar_pref_map": pref_map,
-                "can_view_related_deal": can_view_event_deal(user, event),
-                "participants": [
-                    row.user
-                    for row in event.event_users.select_related(
-                        "user__department", "user__person__primary_contact"
-                    )
-                ],
-                "persons": persons,
-                "attachments": attachments,
-                "can_edit": can_edit,
-                "can_upload": can_edit and user.has_perm("attachments.add_attachment"),
-                "can_edit_memo": can_edit and user.has_perm("attachments.change_attachment"),
-                "can_delete": can_delete_event(user, event),
-                "can_duplicate": can_create_event(user),
-                "can_change_owner": can_change_owner,
-                "owner_candidates": (
-                    services.get_event_owner_candidates(event) if can_change_owner else []
-                ),
+                # 添付の操作のあとは、添付の欄へ戻る
+                "attachment_next": f"{request.get_full_path()}#attachments",
                 "active_menu": "schedules:event_list",
-            },
+            }
         )
+        return render(request, "schedules/event_detail.html", context)
 
 
 class EventUpdateView(LoginRequiredMixin, View):
@@ -582,9 +672,12 @@ class EventUpdateView(LoginRequiredMixin, View):
         return initial
 
     def _render(self, request, event, form):
-        return render(
+        respond, template_name = render, self.template_name
+        if _in_window(request):
+            respond, template_name = render_window, "schedules/_event_form_window.html"
+        return respond(
             request,
-            self.template_name,
+            template_name,
             {
                 "form": form,
                 "event": event,
@@ -613,9 +706,12 @@ class EventUpdateView(LoginRequiredMixin, View):
             for value in values
         ]
         pref_map = AccessListService.get_calendar_list_pref_map(request.user)
-        return render(
+        respond, template_name = render, "schedules/event_calendar_confirm.html"
+        if _in_window(request):
+            respond, template_name = render_window, "schedules/_event_confirm_window.html"
+        return respond(
             request,
-            "schedules/event_calendar_confirm.html",
+            template_name,
             {
                 "event": event,
                 "target_calendar": calendar,
@@ -651,6 +747,8 @@ class EventUpdateView(LoginRequiredMixin, View):
             form.add_error(None, format_validation_error(exc))
             return self._render(request, event, form)
         messages.success(request, "予定を更新しました。")
+        if _in_window(request):
+            return JsonResponse({"ok": True})
         back = BackNavigator(request)
         return redirect(back.redirect_to_detail(_detail_url(event)))
 
@@ -666,6 +764,8 @@ class EventDeleteView(LoginRequiredMixin, View):
         title = event.title
         services.delete_event(event.pk, operator=request.user)
         messages.success(request, f"予定「{title}」を削除しました。")
+        if _in_window(request):
+            return JsonResponse({"ok": True})
         back = BackNavigator(request)
         return redirect(
             back.redirect_after_delete(detail_url, reverse("schedules:event_list"))
@@ -689,6 +789,11 @@ class EventChangeOwnerView(LoginRequiredMixin, View):
             messages.error(request, format_validation_error(exc))
         else:
             messages.success(request, "担当者を変えました。")
+        if _in_window(request):
+            # ウインドウには、知らせを含めた中身を返し直す
+            return _redirect_with_back(
+                request, reverse("schedules:event_fragment", kwargs={"pk": event.pk})
+            )
         back = BackNavigator(request)
         return redirect(back.redirect_to_detail(_detail_url(event)))
 

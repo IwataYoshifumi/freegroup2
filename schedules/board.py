@@ -87,6 +87,13 @@ class BoardItem:
     calendar_name: str = ""
     background_color: str = FALLBACK_BACKGROUND_COLOR
     text_color: str = FALLBACK_TEXT_COLOR
+    # ドラッグで動かせる予定だけに入る（画面側で指定する）
+    move_url: str = ""
+
+    @property
+    def updated_at_text(self) -> str:
+        """ドラッグで保存するときの競合の確認に使う（マイクロ秒まで）。"""
+        return self.event.updated_at.isoformat()
 
     @property
     def is_multi_day(self) -> bool:

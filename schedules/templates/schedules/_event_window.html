@@ -1,0 +1,22 @@
+{# 帯を押したときのウインドウの中身。内容と操作は、予定の詳細画面と同じ。 #}
+{% load back_tags %}
+<div data-window-title="予定の詳細">
+  {% include "core/includes/messages.html" %}
+  {% include "schedules/_event_detail_body.html" %}
+  {% if can_edit or can_duplicate or can_delete %}
+    <div class="app-action-area app-calendar-preview__actions">
+      {% if can_delete %}
+        <button type="button" class="app-btn app-btn--secondary" data-action="open-modal" data-target="eventDeleteModal" style="margin-right:auto;">削除</button>
+      {% endif %}
+      {% if can_duplicate %}
+        {% url 'schedules:event_duplicate' pk=event.pk as duplicate_url %}
+        <a href="{% append_back_url duplicate_url back %}" class="app-btn app-btn--secondary js-event-window-link">複製</a>
+      {% endif %}
+      {% if can_edit %}
+        {% url 'schedules:event_update' pk=event.pk as edit_url %}
+        <a href="{% append_back_url edit_url back %}" class="app-btn app-btn--success js-event-window-link">編集</a>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% include "schedules/_event_detail_modals.html" %}
+</div>

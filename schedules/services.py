@@ -4,10 +4,13 @@
 ロックの順番は「予定 → 施設」（§10.1）。
 """
 
+import datetime
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from attachments.models import Attachment
@@ -31,6 +34,15 @@ from schedules.permissions import (
 )
 
 PARTICIPANT_DIFF_LABEL = "参加者"
+
+# ドラッグで動かせる日数と、動かしたあとの日付の範囲（§13.5）
+MOVE_DAYS_LIMIT = 400
+MOVE_MIN_DATE = datetime.date(2000, 1, 1)
+MOVE_MAX_DATE = datetime.date(2100, 12, 31)
+
+
+class EventConflictError(Exception):
+    """画面を読み込んだあとに、他の人が予定を変更していた。"""
 
 
 def _require(condition, message):
@@ -413,6 +425,73 @@ def update_event(
                     "persons_removed": removed_persons,
                 },
             )
+    return event
+
+
+def _calc_date_span(start_at, end_at) -> tuple[datetime.date, datetime.date]:
+    """予定がかかる最初の日と最後の日（終了の瞬間は含まない）。"""
+    first = timezone.localtime(start_at).date()
+    last = timezone.localtime(end_at - datetime.timedelta(microseconds=1)).date()
+    return first, max(first, last)
+
+
+def move_event(event_id, *, operator, days: int, expected_updated_at) -> Event:
+    """予定の日付を days 日ずらす（月・週の画面のドラッグ。§13.5）。
+
+    変えるのは日付だけで、時刻・日数・参加者・相手・施設は変えない。保存は、編集画面と同じ
+    update_event() を通す。
+
+    [性質] 副作用あり（DB書き込み・ActionLog。EventConflictError / ValidationError を raise）
+    [入力] event_id: UUID、operator: User、days: 動かす日数（±400 まで）、
+           expected_updated_at: 画面が読み込んだときの更新日時（aware な datetime）
+    [出力] Event
+    """
+    if not -MOVE_DAYS_LIMIT <= days <= MOVE_DAYS_LIMIT:
+        raise ValidationError(f"一度に動かせるのは{MOVE_DAYS_LIMIT}日までです。")
+    with transaction.atomic():
+        event = lock_event_for_write(event_id)
+        _require(can_edit_event(operator, event), "この予定を編集する権限がありません。")
+        if event.updated_at != expected_updated_at:
+            raise EventConflictError("他の人が先に変更しました。画面を更新してください。")
+        if days == 0:
+            return event
+
+        before = _calc_date_span(event.start_at, event.end_at)
+        try:
+            delta = datetime.timedelta(days=days)
+            start_at = timezone.localtime(event.start_at) + delta
+            end_at = timezone.localtime(event.end_at) + delta
+            after = _calc_date_span(start_at, end_at)
+        except OverflowError as exc:
+            raise ValidationError("その日には移せません。") from exc
+        if after[0] < MOVE_MIN_DATE or after[1] > MOVE_MAX_DATE:
+            raise ValidationError("その日には移せません。")
+
+        event = update_event(
+            event.pk,
+            operator=operator,
+            calendar=event.calendar,
+            title=event.title,
+            start_at=start_at,
+            end_at=end_at,
+            is_all_day=event.is_all_day,
+            place=event.place,
+            memo=event.memo,
+            deal=event.deal,
+            participants=[row.user for row in event.event_users.select_related("user")],
+            persons=[row.person for row in _group_event_person_rows(event)],
+        )
+        ActionLog.record(
+            user=operator,
+            action="event_moved",
+            content_object=event,
+            object_repr=event.title,
+            data={
+                "before": {"start_date": before[0].isoformat(), "end_date": before[1].isoformat()},
+                "after": {"start_date": after[0].isoformat(), "end_date": after[1].isoformat()},
+                "days": days,
+            },
+        )
     return event
 
 

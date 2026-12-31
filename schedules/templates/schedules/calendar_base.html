@@ -16,7 +16,7 @@
 
   <div class="app-calendar-toolbar">
     {% if create_url %}
-      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary app-btn--sm">新規予定</a>
+      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary app-btn--sm js-open-window">新規予定</a>
     {% endif %}
     <div class="app-btn-group" role="group" aria-label="表示の切り替え">
       <a href="{{ month_url }}" class="app-btn app-btn--sm {% if mode == 'month' %}app-btn--primary{% else %}app-btn--secondary{% endif %}" {% if mode == 'month' %}aria-current="page"{% endif %}>月</a>
@@ -40,20 +40,10 @@
   {% block board %}{% endblock %}
 </div>
 
-<div class="app-modal app-calendar-preview" id="previewModal" hidden role="dialog" aria-modal="true" aria-labelledby="previewModalTitle">
-  <div class="app-modal__panel" style="width:min(640px, 95vw); max-height:85vh;">
-    <div class="app-modal__header">
-      <h2 id="previewModalTitle" style="font-size:16px; margin:0;">予定</h2>
-      <button type="button" class="app-btn app-btn--sm app-btn--secondary" data-action="close-modal">閉じる</button>
-    </div>
-    <div class="app-modal__body" style="overflow-y:auto;"></div>
-  </div>
-</div>
-
 {# 空いている所の右クリックメニュー・ダブルクリックの登録ダイアログ（指で操作する画面では使わない） #}
 <div id="calendarActions" data-quick-url="{{ quick_create_url }}" hidden></div>
 <button type="button" id="quickEventOpener" data-action="open-modal" data-target="quickEventModal" hidden></button>
-<div class="app-modal app-calendar-preview" id="quickEventModal" hidden role="dialog" aria-modal="true" aria-labelledby="quickEventModalTitle">
+<div class="app-modal app-modal--sheet app-calendar-preview" id="quickEventModal" hidden data-confirm-unsaved role="dialog" aria-modal="true" aria-labelledby="quickEventModalTitle">
   <div class="app-modal__panel" style="width:min(520px, 95vw); max-height:85vh;">
     <div class="app-modal__header">
       <h2 id="quickEventModalTitle" style="font-size:16px; margin:0;">予定の登録</h2>
@@ -63,7 +53,9 @@
   </div>
 </div>
 <div class="app-context-menu" id="calendarMenu" role="menu" hidden></div>
+{% include "schedules/_calendar_pref_modal.html" %}
+{% if mode != "day" %}{% include "schedules/_calendar_move_modal.html" %}{% endif %}
 
 {% include "schedules/_picker_scripts.html" %}
-<script src="{% static 'js/schedules_calendar.js' %}?v=20261231a" defer></script>
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270101c" defer></script>
 {% endblock %}
