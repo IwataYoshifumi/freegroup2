@@ -15,6 +15,7 @@
 {% if perms.schedules.view_event %}
   <a href="{% url 'schedules:month' %}" class="{% if active_app == 'schedules' or '/schedules/' in request.path %}is-active active{% endif %}">スケジュール</a>
 {% endif %}
+{# 「施設予約」のメニューは段階5aでここに足す（仕様書 §13.4。facilities.view_facility ができるまで出さない）。 #}
 {% if perms.quotations.view_quotation or perms.quotations.view_invoice or perms.quotations.manage_item or perms.quotations.manage_company_profile %}
   <a href="{% if perms.quotations.view_quotation %}{% url 'quotations:quotation_list' %}{% elif perms.quotations.view_invoice %}{% url 'quotations:invoice_list' %}{% elif perms.quotations.manage_item %}{% url 'quotations:item_list' %}{% else %}{% url 'quotations:company_profile' %}{% endif %}" class="{% if active_app == 'quotations' or '/quotations/' in request.path or '/invoices/' in request.path %}is-active active{% endif %}">見積・請求</a>
 {% endif %}

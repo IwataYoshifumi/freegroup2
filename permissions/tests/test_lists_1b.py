@@ -27,12 +27,8 @@ from permissions.test_helpers import (
     get_or_create_test_facility_list,
     get_or_create_test_task_list,
 )
-from schedules.models import (
-    Calendar,
-    CalendarPreference,
-    FacilityList,
-    FacilityListPreference,
-)
+from facilities.models import FacilityList, FacilityListPreference
+from schedules.models import Calendar, CalendarPreference
 from tasks.models import TaskList, TaskListPreference
 
 User = get_user_model()
@@ -562,7 +558,7 @@ class AdminTests(_Base):
     def test_staff_sees_only_accessible_lists_and_changes_only_as_acl_admin(self):
         staff = _user("b1_staff", is_staff=True)
         _grant(staff, "schedules", "view_calendar", "change_calendar", "delete_calendar")
-        _grant(staff, "schedules", "view_facilitylist")
+        _grant(staff, "facilities", "view_facilitylist")
         _grant(staff, "tasks", "view_tasklist")
         manager_acl = create_restricted_acl(staff, name="staff管理ACL")
         closed_acl = create_restricted_acl(self.su, name="su限定ACL")
@@ -598,7 +594,7 @@ class AdminTests(_Base):
         self.client.force_login(self.su)
         for path in (
             "schedules/calendar",
-            "schedules/facilitylist",
+            "facilities/facilitylist",
             "tasks/tasklist",
         ):
             for suffix in ("", "add/"):

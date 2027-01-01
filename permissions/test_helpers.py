@@ -9,12 +9,13 @@ from django.utils import timezone
 from accounts.models import CustomUser
 from activities.models import Activity, ActivityList
 from deals.models import Deal, DealList
+from facilities.models import FacilityList
 from mailings.models import Campaign, CampaignList, EmailTemplate
 from permissions.models import AccessList, AclPermissionLevel
 from permissions.services import AccessListService
 from persons.models import Person, PersonList
 from quotations.models import Invoice, Quotation, QuotationList
-from schedules.models import Calendar, FacilityList
+from schedules.models import Calendar
 from tasks.models import TaskList
 
 

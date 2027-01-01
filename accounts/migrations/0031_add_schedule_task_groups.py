@@ -53,6 +53,18 @@ def ensure_permissions(apps, schema_editor):
         )
 
 
+def _current_pairs(apps, pairs):
+    """施設リストは段階1dで facilities に移る。移ったあとの状態で呼ばれたら、移った先を指す。"""
+    try:
+        apps.get_model("facilities", "FacilityList")
+    except LookupError:
+        return pairs
+    return [
+        ("facilities" if codename.endswith("_facilitylist") else app_label, codename)
+        for app_label, codename in pairs
+    ]
+
+
 def _permissions(Permission, pairs):
     return [
         Permission.objects.get(content_type__app_label=app_label, codename=codename)
@@ -73,7 +85,9 @@ def forward(apps, schema_editor):
         group.permissions.add(*_permissions(Permission, pairs))
 
     list_admin_group, _ = Group.objects.get_or_create(name="list_admin")
-    list_admin_group.permissions.add(*_permissions(Permission, LIST_ADMIN_PERMISSIONS))
+    list_admin_group.permissions.add(
+        *_permissions(Permission, _current_pairs(apps, LIST_ADMIN_PERMISSIONS))
+    )
 
     # default_groups はロール付与のときだけ効くので、今いるユーザーにも付ける。
     # 足すのは今回のグループだけ（手で外した既存のグループを戻さない）。
@@ -93,7 +107,7 @@ def reverse(apps, schema_editor):
 
     list_admin_group = Group.objects.filter(name="list_admin").first()
     if list_admin_group is not None:
-        for app_label, codename in LIST_ADMIN_PERMISSIONS:
+        for app_label, codename in _current_pairs(apps, LIST_ADMIN_PERMISSIONS):
             list_admin_group.permissions.remove(
                 *Permission.objects.filter(
                     content_type__app_label=app_label, codename=codename

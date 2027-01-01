@@ -154,7 +154,7 @@ LIST_SPECS: tuple[AccessScopedListSpec, ...] = (
     ),
     AccessScopedListSpec(
         key="facility_list",
-        app_label="schedules",
+        app_label="facilities",
         model_name="FacilityList",
         perm_model_codename="facilitylist",
         url_prefix="facility-lists",

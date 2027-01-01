@@ -116,6 +116,7 @@ INSTALLED_APPS = [
     "attachments",
     "quotations",
     "schedules",
+    "facilities",
     "tasks",
     "permissions",
     "django_otp",

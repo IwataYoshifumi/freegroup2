@@ -76,7 +76,7 @@ class GroupTests(TestCase):
         self.assertEqual(len(codenames), 9)
         holders = set(
             Group.objects.filter(
-                permissions__content_type__app_label__in=("schedules", "tasks"),
+                permissions__content_type__app_label__in=("schedules", "facilities", "tasks"),
                 permissions__codename__in=codenames,
             ).values_list("name", flat=True)
         )

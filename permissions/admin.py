@@ -305,7 +305,7 @@ def _filter_known_admin_queryset(model, user, qs):
         return qs.filter(event_id__in=visible_events_for(user).values("pk"))
     if key == ("schedules", "calendar"):
         return qs.filter(pk__in=AccessListService.accessible_calendar_list_ids(user))
-    if key == ("schedules", "facilitylist"):
+    if key == ("facilities", "facilitylist"):
         return qs.filter(pk__in=AccessListService.accessible_facility_list_ids(user))
     if key == ("tasks", "tasklist"):
         return qs.filter(pk__in=AccessListService.accessible_task_list_ids(user))
@@ -420,7 +420,7 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
 
         return obj.event_id is not None and can_edit_event(user, obj.event)
     # リストの管理者かどうかは、BaseAccessScopedListAdmin が確かめる
-    if key in {("schedules", "calendar"), ("schedules", "facilitylist"), ("tasks", "tasklist")}:
+    if key in {("schedules", "calendar"), ("facilities", "facilitylist"), ("tasks", "tasklist")}:
         return True
 
     return False
@@ -515,7 +515,7 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
     # 予定の削除は、スーパーユーザーだけ（上で True を返している）
     if key in {("schedules", "event"), ("schedules", "eventuser"), ("schedules", "eventperson")}:
         return False
-    if key in {("schedules", "calendar"), ("schedules", "facilitylist"), ("tasks", "tasklist")}:
+    if key in {("schedules", "calendar"), ("facilities", "facilitylist"), ("tasks", "tasklist")}:
         return True
 
     return False

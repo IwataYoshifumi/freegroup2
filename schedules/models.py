@@ -1,4 +1,7 @@
-"""カレンダー・施設リストと、その表示設定、予定（スケジュール・タスク仕様書 §4.1〜§4.3）。"""
+"""カレンダーと、その表示設定、予定（スケジュール・タスク仕様書 §4.1〜§4.3）。
+
+施設リストは facilities アプリに置く（§3.3）。
+"""
 
 import uuid
 
@@ -9,8 +12,6 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from permissions.models import (
-    BaseAccessScopedList,
-    BaseAccessScopedListPreference,
     BaseColoredAccessScopedList,
     BaseNamedListPreference,
 )
@@ -81,63 +82,6 @@ class CalendarPreference(BaseNamedListPreference):
 
     def __str__(self):
         return f"{self.user} / {self.calendar}"
-
-
-class FacilityList(BaseAccessScopedList):
-    """施設リスト（施設を入れるリスト。編集範囲は持たない）。"""
-
-    access_list = models.ForeignKey(
-        "permissions.AccessList",
-        on_delete=models.PROTECT,
-        related_name="facility_lists",
-        verbose_name="アクセスリスト",
-    )
-
-    class Meta:
-        ordering = ["name"]
-        verbose_name = "施設リスト"
-        verbose_name_plural = "施設リスト"
-        constraints = [
-            models.UniqueConstraint(
-                fields=["is_default"],
-                condition=Q(is_default=True),
-                name="schedules_facilitylist_single_default",
-            ),
-            models.CheckConstraint(
-                condition=Q(is_default=False) | Q(is_disabled=False),
-                name="schedules_facilitylist_default_not_disabled",
-            ),
-        ]
-
-
-class FacilityListPreference(BaseAccessScopedListPreference):
-    """ユーザー別の施設リスト表示設定。"""
-
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="facility_list_prefs",
-        verbose_name="ユーザー",
-    )
-    facility_list = models.ForeignKey(
-        FacilityList,
-        on_delete=models.CASCADE,
-        related_name="user_prefs",
-        verbose_name="施設リスト",
-    )
-
-    class Meta:
-        verbose_name = "施設リスト表示設定"
-        verbose_name_plural = "施設リスト表示設定"
-        constraints = [
-            models.UniqueConstraint(
-                fields=["user", "facility_list"],
-                name="schedules_facilitylistpref_unique_user_list",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.user} / {self.facility_list}"
 
 
 class Event(models.Model):

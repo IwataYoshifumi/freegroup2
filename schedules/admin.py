@@ -9,16 +9,11 @@ from permissions.admin import (
 from persons.models import Person
 
 from . import services
-from .models import Calendar, Event, EventPerson, EventUser, FacilityList
+from .models import Calendar, Event, EventPerson, EventUser
 
 
 @admin.register(Calendar)
 class CalendarAdmin(AccessScopedAdminMixin, BaseAccessScopedListAdmin):
-    pass
-
-
-@admin.register(FacilityList)
-class FacilityListAdmin(AccessScopedAdminMixin, BaseAccessScopedListAdmin):
     pass
 
 
