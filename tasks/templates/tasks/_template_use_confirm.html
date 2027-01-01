@@ -1,0 +1,50 @@
+{# テンプレートから作る：作るタスクの一覧の確認 #}
+{% load back_tags %}
+{% if notice %}<div class="app-alert app-alert--warning" role="alert">{{ notice }}</div>{% endif %}
+<form method="post" action="{{ action_url }}" class="js-event-form">
+  {% csrf_token %}
+  {% hidden_back_field back %}
+  <input type="hidden" name="start_date" value="{{ start_date|date:'Y-m-d' }}">
+  <input type="hidden" name="task_list" value="{{ task_list.pk }}">
+  {% if notify %}<input type="hidden" name="notify" value="on">{% endif %}
+  <input type="hidden" name="token" value="{{ token }}">
+  <input type="hidden" name="version" value="{{ plan.version }}">
+  <input type="hidden" name="confirm" value="1">
+
+  <section class="app-card">
+    <p style="margin:0 0 8px; overflow-wrap:anywhere;">テンプレート「{{ template.name }}」から、<strong>{{ plan.rows|length }}件</strong>のタスクを作ります。まだ作っていません。</p>
+    <p style="margin:0 0 8px;">開始日：{{ start_date|date:"Y-m-d" }}／作り先：{{ task_list_label }}</p>
+    <p class="app-muted" style="margin:0 0 8px;">担当者はあなたです（子のタスクは、最上位のタスクの担当者になります）。</p>
+    <p style="margin:0 0 12px;">{% if notify %}{% if mail_count %}{{ mail_count }}人にメールを送ります。{% else %}メールを送る相手はいません。{% endif %}{% else %}メールは送りません。{% endif %}</p>
+    {% if skipped %}
+      <div class="app-alert app-alert--warning">次の人は無効なので、参加者に入れません：{{ skipped|join:"、" }}</div>
+    {% endif %}
+    <div class="app-table-wrapper">
+      <table class="app-table app-table--stack app-template-table">
+        <thead><tr><th>件名</th><th>期限</th><th>担当者</th><th>参加者</th></tr></thead>
+        <tbody>
+          {% for row in plan.rows %}
+            <tr class="app-task-row">
+              <td data-label="件名">
+                <div class="app-task-tree" style="--task-level: {{ row.depth|add:'-1' }};">
+                  {% if row.depth > 1 %}<span class="app-task-tree__branch" aria-hidden="true">└</span>{% endif %}
+                  {% if row.number %}<span class="app-task-tree__number">{{ row.number }}.</span>{% endif %}
+                  <span class="app-task-tree__title">{{ row.item.title }}</span>
+                </div>
+              </td>
+              <td data-label="期限" style="white-space:nowrap;">{{ row.due_date|date:"Y-m-d"|default:"なし" }}</td>
+              <td data-label="担当者" style="white-space:nowrap;">{{ owner_name }}</td>
+              <td data-label="参加者" style="white-space:nowrap;">{% if row.assignee %}{{ row.assignee.display_name|default:row.assignee.username }}{% else %}-{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="app-action-area{% if in_window %} app-calendar-preview__actions{% endif %}">
+    {% include "tasks/_template_cancel.html" %}
+    <button type="submit" name="back" value="1" class="app-btn app-btn--secondary">入力に戻る</button>
+    <button type="submit" class="app-btn app-btn--primary">{{ plan.rows|length }}件のタスクを作る</button>
+  </div>
+</form>

@@ -255,3 +255,89 @@ class TaskPerson(models.Model):
 
     def __str__(self):
         return f"{self.task} / {self.person}"
+
+
+class TaskTemplate(models.Model):
+    """タスクのテンプレート（§4.6）。置き場のタスクリストの ACL で、見られる人・直せる人が決まる。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField("テンプレート名", max_length=255)
+    description = models.TextField("説明", blank=True, default="")
+    task_list = models.ForeignKey(
+        TaskList,
+        on_delete=models.PROTECT,
+        related_name="templates",
+        verbose_name="タスクリスト",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="作成者",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="更新者",
+    )
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        ordering = ["name", "created_at", "id"]
+        verbose_name = "タスクのテンプレート"
+        verbose_name_plural = "タスクのテンプレート"
+
+    def __str__(self):
+        return self.name
+
+
+class TaskTemplateItem(models.Model):
+    """テンプレートの項目（§4.6）。親を指す自己参照の木。深さはタスクと同じ5段まで。"""
+
+    # 「開始日から○日後」の上限（日付があふれないように）
+    MAX_DUE_OFFSET_DAYS = 3650
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    template = models.ForeignKey(
+        TaskTemplate,
+        on_delete=models.CASCADE,
+        related_name="items",
+        verbose_name="テンプレート",
+    )
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="children",
+        verbose_name="親の項目",
+    )
+    title = models.CharField("件名", max_length=255)
+    memo = models.TextField("メモ", blank=True, default="")
+    is_sequential = models.BooleanField("順番どおりに行う", default=False)
+    sort_order = models.PositiveIntegerField("並び順", default=0)
+    assignee = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="担当者",
+    )
+    due_offset_days = models.PositiveIntegerField("開始日から○日後", null=True, blank=True)
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        ordering = ["sort_order", "created_at", "id"]
+        verbose_name = "テンプレートの項目"
+        verbose_name_plural = "テンプレートの項目"
+
+    def __str__(self):
+        return self.title

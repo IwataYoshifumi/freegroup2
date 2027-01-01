@@ -1,0 +1,5 @@
+{# 入力のウインドウの中身。検証と保存は、画面と同じビューを通る。 #}
+<div data-window-title="{{ heading }}" data-window-input="{% if is_create %}create{% else %}edit{% endif %}"{% if wide %} data-window-wide{% endif %}>
+  {% include "tasks/_messages.html" %}
+  {% include body_template %}
+</div>

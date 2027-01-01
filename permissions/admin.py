@@ -327,6 +327,14 @@ def _filter_known_admin_queryset(model, user, qs):
         from tasks.permissions import visible_tasks_for
 
         return qs.filter(task_id__in=visible_tasks_for(user).values("pk"))
+    if key == ("tasks", "tasktemplate"):
+        from tasks.permissions import visible_templates_for
+
+        return qs.filter(pk__in=visible_templates_for(user).values("pk"))
+    if key == ("tasks", "tasktemplateitem"):
+        from tasks.permissions import visible_templates_for
+
+        return qs.filter(template_id__in=visible_templates_for(user).values("pk"))
 
     return None
 
@@ -445,6 +453,14 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
         from tasks.permissions import can_edit_task
 
         return obj.task_id is not None and can_edit_task(user, obj.task)
+    if key == ("tasks", "tasktemplate"):
+        from tasks.permissions import can_edit_template
+
+        return can_edit_template(user, obj)
+    if key == ("tasks", "tasktemplateitem"):
+        from tasks.permissions import can_edit_template
+
+        return obj.template_id is not None and can_edit_template(user, obj.template)
     if key == ("facilities", "facility"):
         from facilities.permissions import can_change_facility
 
@@ -546,10 +562,12 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
         return campaign is not None and can_delete_campaign(user, campaign)
     if key == ("mailings", "campaignlist"):
         return True
-    # 予定・タスクの削除は、スーパーユーザーだけ（上で True を返している）
+    # 予定・タスク・テンプレートの削除は、スーパーユーザーだけ（上で True を返している）
     if key in {("schedules", "event"), ("schedules", "eventuser"), ("schedules", "eventperson")}:
         return False
     if key in {("tasks", "task"), ("tasks", "taskuser"), ("tasks", "taskperson")}:
+        return False
+    if key in {("tasks", "tasktemplate"), ("tasks", "tasktemplateitem")}:
         return False
     if key == ("facilities", "facility"):
         from facilities.permissions import can_delete_facility

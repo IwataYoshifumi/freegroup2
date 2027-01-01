@@ -1086,13 +1086,44 @@
     }
   }
 
+  /* data-keeps-scroll のある中身（テンプレートの詳細）は、並べ替え・追加・削除などで入れ替えても、
+     見ていた位置に戻す。縦は最初のカードを基準にするので、上に知らせが増えてもずれない。 */
+  function rememberScroll(modal) {
+    var body = windowBody(modal);
+    var content = body.querySelector(':scope > [data-keeps-scroll]');
+    if (!content) return;
+    var card = content.querySelector('.app-card');
+    var table = content.querySelector('.app-table-wrapper');
+    modal.fg2Scroll = {
+      key: content.getAttribute('data-keeps-scroll'),
+      top: body.scrollTop,
+      card: card.getBoundingClientRect().top - body.getBoundingClientRect().top,
+      left: table ? table.scrollLeft : 0
+    };
+  }
+
+  function restoreScroll(modal) {
+    var body = windowBody(modal);
+    var content = body.querySelector(':scope > [data-keeps-scroll]');
+    var saved = modal.fg2Scroll;
+    if (!content || !saved || saved.key !== content.getAttribute('data-keeps-scroll')) return;
+    var table = content.querySelector('.app-table-wrapper');
+    if (table) table.scrollLeft = saved.left;
+    if (!saved.top) return;  // いちばん上にいたときは、そのまま（知らせが見える）
+    var card = content.querySelector('.app-card');
+    body.scrollTop = card.getBoundingClientRect().top - body.getBoundingClientRect().top - saved.card;
+  }
+
   function fillWindow(modal, html, dirty) {
+    rememberScroll(modal);
     closeNested(modal);
     if (modal.fg2Filled) pinWindow(modal);
     modal.fg2Filled = true;
     var body = windowBody(modal);
     body.innerHTML = html;
     var content = body.firstElementChild;
+    /* 表のある中身は、広いウインドウで出す。前の中身の幅に固定されていても広げ、閉じるまで保つ */
+    if (content && content.hasAttribute('data-window-wide')) modal.classList.add('app-modal--wide');
     if (content && content.getAttribute('data-detail-url')) {
       modal.fg2DetailUrl = content.getAttribute('data-detail-url');  // 入力をやめたときに戻る先
     }
@@ -1107,6 +1138,7 @@
     if (dirty) modal.dataset.dirty = '1';
     body.scrollTop = 0;
     (body.querySelector('input[name="title"]') || modal.querySelector('[data-action="close-modal"]')).focus();
+    restoreScroll(modal);
   }
 
   /* 開いているウインドウの中身を入れ替える。読み込みの間は、今の内容を残す。 */

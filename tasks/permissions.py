@@ -8,7 +8,7 @@
 from django.db.models import Exists, OuterRef, Q
 
 from permissions.services import AccessListService
-from tasks.models import Task, TaskUser
+from tasks.models import Task, TaskTemplate, TaskUser
 
 
 def _is_active_authenticated(user) -> bool:
@@ -188,3 +188,74 @@ def visible_tasks_for(user):
         Q(root__task_list_id__in=AccessListService.accessible_task_list_ids(user))
         | Q(Exists(participates))
     )
+
+
+# ---- テンプレート（§5.4） ----
+# 置き場のタスクリストで判定する。閲覧・使う＝閲覧者以上、作成・変更・削除＝編集者以上。
+# テンプレートには担当者（owner）がないので、タスクリストの編集範囲は使わない。
+
+
+def visible_templates_for(user):
+    """閲覧できるテンプレートの QuerySet。
+
+    [性質] 準関数（DB読み取り）
+    [出力] QuerySet[TaskTemplate]
+    """
+    if not _is_active_authenticated(user) or not user.has_perm("tasks.view_tasktemplate"):
+        return TaskTemplate.objects.none()
+    if user.is_superuser:
+        return TaskTemplate.objects.all()
+    return TaskTemplate.objects.filter(
+        task_list_id__in=AccessListService.accessible_task_list_ids(user)
+    )
+
+
+def can_view_template(user, template) -> bool:
+    """[性質] 準関数（DB読み取り）"""
+    return template is not None and visible_templates_for(user).filter(pk=template.pk).exists()
+
+
+def _is_template_editor(user, template, perm) -> bool:
+    """置き場のタスクリストの編集者以上で、その機能権限があるか。"""
+    if not _is_active_authenticated(user) or template is None:
+        return False
+    if user.is_superuser:
+        return True
+    if not (user.has_perm("tasks.view_tasktemplate") and user.has_perm(perm)):
+        return False
+    return AccessListService._can_edit_via_scoped_list(
+        user,
+        access_list_id=template.task_list.access_list_id,
+        edit_scope="all_editors",
+        owner_id=None,
+    )
+
+
+def can_edit_template(user, template) -> bool:
+    """テンプレートと項目を変えられるか。
+
+    [性質] 準関数（DB読み取り）
+    """
+    return _is_template_editor(user, template, "tasks.change_tasktemplate")
+
+
+def can_delete_template(user, template) -> bool:
+    """テンプレートを削除できるか。
+
+    [性質] 準関数（DB読み取り）
+    """
+    return _is_template_editor(user, template, "tasks.delete_tasktemplate")
+
+
+def can_create_template(user) -> bool:
+    """テンプレートを登録できるか（add_tasktemplate と、置き場にできるタスクリストがある）。
+
+    [性質] 準関数（DB読み取り）
+    """
+    if not _is_active_authenticated(user):
+        return False
+    if not (
+        user.has_perm("tasks.view_tasktemplate") and user.has_perm("tasks.add_tasktemplate")
+    ):
+        return False
+    return editable_task_list_ids(user).exists()

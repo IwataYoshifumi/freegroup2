@@ -1,0 +1,50 @@
+{# 項目の登録・変更 #}
+{% load back_tags %}
+{% include "schedules/_event_form_alerts.html" %}
+<form method="post" action="{{ action_url }}" class="js-event-form" data-keeps-window>
+  {% csrf_token %}
+  {% hidden_back_field back %}
+  <section class="app-card" style="display:flex; flex-direction:column; gap:16px;">
+    <p class="app-muted" style="margin:0; overflow-wrap:anywhere;">テンプレート：{{ template.name }}</p>
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.title.id_for_label }}">{{ form.title.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+      {{ form.title }}
+      {{ form.title.errors }}
+    </div>
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.parent.id_for_label }}">{{ form.parent.label }}</label>
+      <select name="{{ form.parent.html_name }}" id="{{ form.parent.id_for_label }}" class="app-select app-input">
+        <option value="">（最上位）</option>
+        {% for option in form.parent_options %}
+          <option value="{{ option.value }}" {% if option.selected %}selected{% endif %} {% if option.reason %}disabled{% endif %}>{{ option.label }}{% if option.reason %}（{{ option.reason }}）{% endif %}</option>
+        {% endfor %}
+      </select>
+      {{ form.parent.errors }}
+    </div>
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.due_offset_days.id_for_label }}">{{ form.due_offset_days.label }}</label>
+      {{ form.due_offset_days }}
+      {{ form.due_offset_days.errors }}
+      <span class="app-muted">0 は開始日。空欄なら期限なし。</span>
+    </div>
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.assignee.id_for_label }}">{{ form.assignee.label }}</label>
+      {{ form.assignee }}
+      {{ form.assignee.errors }}
+      <span class="app-muted">入れておくと、タスクを作るときに参加者になります。</span>
+    </div>
+    <div class="app-form__group">
+      <label class="app-check-line__label">{{ form.is_sequential }} {{ form.is_sequential.label }}</label>
+      {{ form.is_sequential.errors }}
+    </div>
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.memo.id_for_label }}">{{ form.memo.label }}</label>
+      {{ form.memo }}
+      {{ form.memo.errors }}
+    </div>
+  </section>
+  <div class="app-action-area{% if in_window %} app-calendar-preview__actions{% endif %}">
+    {% include "tasks/_template_cancel.html" %}
+    <button type="submit" class="app-btn {% if is_create %}app-btn--primary{% else %}app-btn--success{% endif %}">{% if is_create %}登録する{% else %}保存する{% endif %}</button>
+  </div>
+</form>

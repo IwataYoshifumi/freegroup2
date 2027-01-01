@@ -2379,3 +2379,57 @@
     init();
   }
 })();
+
+/* data-keeps-page-scroll のある画面（テンプレートの詳細）は、送信や操作のリンクで画面が変わって
+   同じ内容に戻ったときに、見ていた位置に戻す。ウインドウの中は schedules_calendar.js が扱う。 */
+(function () {
+  var KEY = 'fg2PageScroll';
+  function init() {
+    var box = document.querySelector('[data-keeps-page-scroll]');
+    if (!box) return;
+    var key = box.getAttribute('data-keeps-page-scroll');
+    try {
+      var saved = JSON.parse(window.sessionStorage.getItem(KEY));
+      if (saved && saved.key === key) {
+        window.sessionStorage.removeItem(KEY);
+        window.scrollTo(saved.left, saved.top);
+      }
+    } catch (e) { /* 読めなければ、いちばん上のまま */ }
+    function save() {
+      try {
+        window.sessionStorage.setItem(KEY, JSON.stringify({ key: key, top: window.scrollY, left: window.scrollX }));
+      } catch (e) { /* 保存できなくても、操作は続ける */ }
+    }
+    box.addEventListener('submit', save, true);
+    box.addEventListener('click', function (e) {
+      if (e.target.closest('a.js-event-window-link')) save();
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+
+/* 知らせの「×」（js-alert-close）。知らせが消えた分だけ中身が動かないように、見ていた位置を保つ。 */
+document.addEventListener('click', function (e) {
+  var button = e.target.closest && e.target.closest('.js-alert-close');
+  if (!button) return;
+  var alert = button.closest('.app-alert');
+  var box = alert.parentElement;
+  var gone = box.classList.contains('app-messages') && box.children.length === 1 ? box : alert;
+  var windowBody = button.closest('.app-modal__body');
+  var scroller = windowBody || document.scrollingElement;
+  var anchor = gone.nextElementSibling;
+  var scrolled = scroller.scrollTop > 0;
+  var before = anchor ? anchor.getBoundingClientRect().top : 0;
+  scroller.style.overflowAnchor = 'none';  // ブラウザの自動の位置合わせと、二重に動かさない
+  gone.remove();
+  if (scrolled && anchor) scroller.scrollTop += anchor.getBoundingClientRect().top - before;
+  scroller.style.overflowAnchor = '';
+  if (windowBody) {  // 押したボタンが消えるので、フォーカスはウインドウの「×」へ
+    var close = windowBody.closest('.app-modal').querySelector('.app-modal__header [data-action="close-modal"]');
+    if (close) close.focus({ preventScroll: true });
+  }
+});

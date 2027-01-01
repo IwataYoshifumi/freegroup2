@@ -155,3 +155,38 @@ def send_task_deleted(operator, snapshot, descendant_count: int) -> MailResult:
         body="\n".join(lines),
         task_id=snapshot.pk,
     )
+
+
+def send_template_used(operator, template_name: str, entries) -> MailResult:
+    """テンプレートから作ったときの通知。参加者ごとに1通（その人のタスクの一覧。§8）。
+
+    entries は [(参加者の ID, タスクの ID, 件名, 期限)]。
+
+    [性質] 副作用あり（メール送信・ActionLog）
+    """
+    by_user = {}
+    for user_id, task_id, title, due_date in entries:
+        by_user.setdefault(user_id, []).append((task_id, title, due_date))
+    sent = failed = 0
+    for user in find_recipients(operator, by_user):
+        items = by_user[user.pk]
+        lines = [
+            f"{_name(operator)}さんが、テンプレート「{_line(template_name)}」からタスクを登録しました。",
+            "",
+            f"あなたが参加者のタスク（{len(items)}件）：",
+        ]
+        for task_id, title, due_date in items:
+            lines += ["", f"・{_line(title)}（期限：{_due(due_date)}）", calc_task_url(task_id)]
+        lines += ["", "タスクを開くには、ログインが必要です。"]
+        subject = f"【タスクの登録】{_line(template_name)}（{len(items)}件）"
+        if send_mail_safely(to=user.email, subject=subject, body="\n".join(lines)):
+            sent += 1
+        else:
+            failed += 1
+    if sent or failed:
+        ActionLog.record(
+            user=operator,
+            action="task_mail_sent",
+            data={"kind": "template", "sent": sent, "failed": failed},
+        )
+    return MailResult(sent, failed)

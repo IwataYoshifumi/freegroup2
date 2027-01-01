@@ -1,6 +1,6 @@
 from django.urls import path
 
-from tasks import views
+from tasks import template_views, views
 
 app_name = "tasks"
 
@@ -17,4 +17,15 @@ urlpatterns = [
     path("<uuid:pk>/reorder/", views.TaskReorderView.as_view(), name="task_reorder"),
     path("<uuid:pk>/change-list/", views.TaskChangeListView.as_view(), name="task_change_list"),
     path("<uuid:pk>/change-owner/", views.TaskChangeOwnerView.as_view(), name="task_change_owner"),
+    # テンプレート（§11.5）
+    path("templates/", template_views.TemplateListView.as_view(), name="template_list"),
+    path("templates/create/", template_views.TemplateCreateView.as_view(), name="template_create"),
+    path("templates/<uuid:pk>/", template_views.TemplateDetailView.as_view(), name="template_detail"),
+    path("templates/<uuid:pk>/edit/", template_views.TemplateUpdateView.as_view(), name="template_update"),
+    path("templates/<uuid:pk>/delete/", template_views.TemplateDeleteView.as_view(), name="template_delete"),
+    path("templates/<uuid:pk>/use/", template_views.TemplateUseView.as_view(), name="template_use"),
+    path("templates/<uuid:pk>/items/create/", template_views.ItemCreateView.as_view(), name="template_item_create"),
+    path("templates/items/<uuid:pk>/edit/", template_views.ItemUpdateView.as_view(), name="template_item_update"),
+    path("templates/items/<uuid:pk>/delete/", template_views.ItemDeleteView.as_view(), name="template_item_delete"),
+    path("templates/items/<uuid:pk>/reorder/", template_views.ItemReorderView.as_view(), name="template_item_reorder"),
 ]

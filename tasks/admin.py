@@ -10,8 +10,8 @@ from permissions.admin import (
 )
 from persons.models import Person
 
-from . import services
-from .models import Task, TaskList, TaskPerson, TaskUser
+from . import services, template_services
+from .models import Task, TaskList, TaskPerson, TaskTemplate, TaskTemplateItem, TaskUser
 
 
 @admin.register(TaskList)
@@ -122,3 +122,59 @@ class TaskAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
             # 親を消すと子も消えるので、残っているものだけを消す
             if Task.objects.filter(pk=task_id).exists():
                 services.delete_task(task_id, operator=request.user)
+
+
+class TaskTemplateAdminForm(forms.ModelForm):
+    class Meta:
+        model = TaskTemplate
+        fields = ["name", "description"]
+
+
+class TaskTemplateItemInline(_ReadOnlyInline):
+    """項目は、画面から直す（木の形・段数・操作ログを通すため）。"""
+
+    model = TaskTemplateItem
+    fields = ("title", "parent", "participant", "due_offset_days", "is_sequential", "sort_order")
+    readonly_fields = fields
+
+    # 画面の呼び名は「参加者」（モデルの項目名は assignee のまま）
+    @admin.display(description="参加者")
+    def participant(self, obj):
+        return obj.assignee
+
+
+@admin.register(TaskTemplate)
+class TaskTemplateAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
+    """テンプレートの追加はできない。置き場と項目は、画面から直す（§5.6）。"""
+
+    form = TaskTemplateAdminForm
+    list_display = ("name", "task_list", "created_by", "updated_at")
+    list_filter = (("task_list", AccessScopedRelatedListFilter),)
+    search_fields = ("name",)
+    inlines = [TaskTemplateItemInline]
+    readonly_fields = ("task_list", "created_by", "updated_by", "created_at", "updated_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        if not getattr(request.user, "is_superuser", False):
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def save_model(self, request, obj, form, change):
+        data = form.cleaned_data
+        template_services.update_template(
+            obj.pk,
+            operator=request.user,
+            name=data["name"],
+            task_list=obj.task_list,
+            description=data["description"],
+        )
+
+    def delete_model(self, request, obj):
+        template_services.delete_template(obj.pk, operator=request.user)
+
+    def delete_queryset(self, request, queryset):
+        for template_id in list(queryset.values_list("pk", flat=True)):
+            template_services.delete_template(template_id, operator=request.user)

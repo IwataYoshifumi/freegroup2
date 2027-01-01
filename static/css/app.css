@@ -4705,6 +4705,22 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-task-tree__branch { margin-right: 6px; color: var(--app-muted); }
 .app-task-tree__number { margin-right: 6px; font-weight: 600; }
 .app-task-tree__title { font-weight: 600; overflow-wrap: anywhere; }
+/* テンプレートの項目の表・作る前の確認の表：表の共通の最小幅（760px）を使わず、右の列が隠れないようにする */
+.app-table.app-template-table { min-width: 0; }
+.app-template-table .app-task-tree { min-width: 10em; }
+.app-template-table th { white-space: nowrap; }
+/* 表のある中身を出すウインドウ。前の中身の幅に固定されていても広げる */
+.app-modal--window.app-modal--wide > .app-modal__panel { width: min(1200px, 100%) !important; max-width: 100%; }
+/* 途中の位置を保って入れ替えても、知らせが見えるようにする */
+[data-keeps-scroll] > .app-messages { position: sticky; top: 0; z-index: 4; }
+/* 狭い画面：項目は、件名を先頭に、期限・担当者、操作のアイコンの順に詰めて並べる */
+@media (max-width: 760px) {
+  .app-template-items.app-table--stack tr { display: flex; flex-wrap: wrap; align-items: flex-start; }
+  .app-template-items.app-table--stack td[data-label="件名"] { order: -3; flex: 0 0 100%; }
+  .app-template-items.app-table--stack td[data-label="期限"] { order: -2; flex: 0 0 7em; }
+  .app-template-items.app-table--stack td[data-label="参加者"] { order: -1; flex: 1 0 calc(100% - 7em); }
+}
+
 .app-task-row.is-context .app-task-tree__title { font-weight: 400; color: var(--app-muted); }
 .app-task-row.is-done .app-task-tree__title { text-decoration: line-through; color: var(--app-muted); }
 .app-task-overdue { display: inline-block; margin-left: 6px; padding: 0 8px; border: 1px solid currentColor; border-radius: 999px; color: var(--app-color-danger, #b91c1c); font-weight: 700; white-space: nowrap; }
@@ -4712,6 +4728,9 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-task-check.app-icon-btn { font-size: 22px; }
 .app-alert--action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--app-space-sm); }
 .app-alert--action form { margin: 0; }
+/* 閉じるボタンのある知らせ：文は左、×は右上（動きは app.js の js-alert-close） */
+.app-alert--closable { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--app-space-sm); overflow-wrap: anywhere; }
+.app-alert__close { flex-shrink: 0; margin: -4px -6px -4px 0; }
 .app-main > .app-messages:has(.app-alert--action) { position: sticky; top: calc(var(--app-topbar-height) + 8px); z-index: 5; }
 .app-task-row { scroll-margin-top: calc(var(--app-topbar-height) + 90px); }
 .app-task-board .app-icon-btn:disabled, .app-task-row .app-icon-btn:disabled { opacity: .35; cursor: default; }

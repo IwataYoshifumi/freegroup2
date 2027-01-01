@@ -1,0 +1,8 @@
+{# ウインドウの中身。内容と操作は、テンプレートの詳細画面と同じ。 #}
+<div data-window-title="テンプレートの詳細" data-detail-url="{{ detail_url }}" data-window-wide data-keeps-scroll="{{ template.pk }}">
+  {% include "tasks/_messages.html" with closable=True %}
+  {# 開いたあとで、ウインドウのタイトルの行の右上へ移す（schedules_calendar.js） #}
+  <div data-window-actions>{% include "tasks/_template_actions.html" %}</div>
+  {% include "tasks/_template_detail_body.html" %}
+  {% include "tasks/_template_modals.html" %}
+</div>

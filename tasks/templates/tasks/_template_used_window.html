@@ -1,0 +1,14 @@
+{# テンプレートから作ったあとのウインドウ #}
+{% load back_tags %}
+<div data-window-title="タスクを作りました">
+  {% include "tasks/_messages.html" %}
+  <section class="app-card">
+    <p style="margin:0 0 8px;">作った最上位のタスク：</p>
+    <ul style="margin:0 0 16px; padding-left:20px; line-height:1.9;">
+      {% for item in roots %}
+        <li><a href="{{ item.url }}" class="js-event-window-link" style="overflow-wrap:anywhere;">{{ item.task.title }}</a>{% if item.task.due_date %}（期限 {{ item.task.due_date|date:"Y-m-d" }}）{% endif %}</li>
+      {% endfor %}
+    </ul>
+    <a href="{{ list_url }}" class="app-btn app-btn--secondary">タスクの一覧を開く</a>
+  </section>
+</div>

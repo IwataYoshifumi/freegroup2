@@ -1,0 +1,32 @@
+{% extends "tasks/app_base.html" %}
+{% load back_tags %}
+{% load static %}
+
+{% block title %}テンプレート: {{ template.name }} — FreeGroup2{% endblock %}
+
+{% block page_messages %}
+  {% include "tasks/_messages.html" with closable=True %}
+{% endblock %}
+
+{% block content %}
+{# 並べ替え・削除などで画面が読み直されても、見ていた位置に戻す（app.js） #}
+<div data-keeps-page-scroll="{{ template.pk }}">
+<div style="max-width:900px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>テンプレートの詳細</h1></div>
+    <div class="app-action-area">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        <a href="{% url 'tasks:template_list' %}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% include "tasks/_template_detail_body.html" %}
+</div>
+
+{% include "tasks/_template_modals.html" %}
+</div>
+{% endblock %}
