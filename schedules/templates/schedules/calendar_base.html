@@ -2,12 +2,12 @@
 {% load back_tags %}
 {% load static %}
 
-{% block title %}予定 {{ period_label }} — FreeGroup2{% endblock %}
+{% block title %}スケジュール {{ period_label }} — FreeGroup2{% endblock %}
 
 {% block content %}
 <div style="width:100%;">
   <div class="app-page-header" style="margin-bottom:8px;">
-    <div><h1 style="margin:0; font-size:20px; font-weight:700;">予定</h1></div>
+    <div><h1 style="margin:0; font-size:20px; font-weight:700;">スケジュール</h1></div>
     <div class="app-action-area">
       {% back_all_link back %}
       {% back_link back %}
@@ -44,10 +44,10 @@
 <div id="calendarActions" data-quick-url="{{ quick_create_url }}" hidden></div>
 <button type="button" id="quickEventOpener" data-action="open-modal" data-target="quickEventModal" hidden></button>
 <div class="app-modal app-modal--sheet app-calendar-preview" id="quickEventModal" hidden data-confirm-unsaved role="dialog" aria-modal="true" aria-labelledby="quickEventModalTitle">
-  <div class="app-modal__panel" style="width:min(520px, 95vw); max-height:85vh;">
+  <div class="app-modal__panel" style="width:min(680px, 95vw); max-height:85vh;">
     <div class="app-modal__header">
       <h2 id="quickEventModalTitle" style="font-size:16px; margin:0;">予定の登録</h2>
-      <button type="button" class="app-btn app-btn--sm app-btn--secondary" data-action="close-modal">閉じる</button>
+      <div class="app-event-actions"><button type="button" class="app-icon-btn" data-action="close-modal" title="閉じる" aria-label="閉じる"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div>
     </div>
     <div class="app-modal__body" style="overflow-y:auto;"></div>
   </div>
@@ -57,5 +57,5 @@
 {% if mode != "day" %}{% include "schedules/_calendar_move_modal.html" %}{% endif %}
 
 {% include "schedules/_picker_scripts.html" %}
-<script src="{% static 'js/schedules_calendar.js' %}?v=20270101c" defer></script>
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270101g" defer></script>
 {% endblock %}

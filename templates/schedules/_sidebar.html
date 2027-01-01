@@ -1,6 +1,6 @@
 {# 予定サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
-<nav class="app-sidebar" aria-label="予定メニュー">
-  <div class="app-sidebar__section-title">予定</div>
+<nav class="app-sidebar" aria-label="スケジュールメニュー">
+  <div class="app-sidebar__section-title">スケジュール</div>
   <a href="{% url 'schedules:month' %}" {% if active_menu == 'schedules:month' %}class="is-active"{% endif %}>月</a>
   <a href="{% url 'schedules:week' %}" {% if active_menu == 'schedules:week' %}class="is-active"{% endif %}>週</a>
   <a href="{% url 'schedules:day' %}" {% if active_menu == 'schedules:day' %}class="is-active"{% endif %}>日</a>
@@ -16,9 +16,9 @@
       <div class="app-sidebar__section-title">カレンダー</div>
       {% for calendar in calendar_choices %}
         <div class="app-calendar-sidebar__row">
-          <label class="app-calendar-sidebar__item">
-            <span class="app-calendar-sidebar__name"><span class="app-list-badge" data-calendar-label="{{ calendar.pk }}" style="background-color: {{ calendar.background_color }}; color: {{ calendar.text_color }};">{{ calendar.label }}</span>{% if calendar.is_disabled %}（無効）{% endif %}</span>
+          <label class="app-calendar-sidebar__item" title="{{ calendar.label }}{% if calendar.is_disabled %}（無効）{% endif %}">
             <input type="checkbox" class="js-calendar-toggle" value="{{ calendar.pk }}" autocomplete="off" {% if calendar.checked %}checked{% endif %}>
+            <span class="app-calendar-sidebar__name"><span class="app-list-badge" data-calendar-label="{{ calendar.pk }}" style="background-color: {{ calendar.background_color }}; color: {{ calendar.text_color }};">{{ calendar.label }}</span>{% if calendar.is_disabled %}（無効）{% endif %}</span>
           </label>
           <button type="button" class="app-calendar-sidebar__setting js-calendar-setting"
                   data-action="open-modal" data-target="calendarPrefModal"
@@ -26,7 +26,7 @@
                   data-bg="{{ calendar.own_background_color }}" data-fg="{{ calendar.own_text_color }}"
                   data-default-bg="{{ calendar.default_background_color }}" data-default-fg="{{ calendar.default_text_color }}"
                   data-save-url="{{ calendar.save_url }}"
-                  title="色・表示名の設定" aria-label="「{{ calendar.label }}」の色・表示名の設定"><i class="bi bi-gear" aria-hidden="true"></i></button>
+                  title="色・表示名の設定" aria-label="「{{ calendar.label }}」の色・表示名の設定"><i class="bi bi-gear-fill" aria-hidden="true"></i></button>
         </div>
       {% empty %}
         <div class="app-calendar-sidebar__item app-muted">表示できるカレンダーがありません。</div>

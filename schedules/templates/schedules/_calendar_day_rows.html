@@ -1,9 +1,10 @@
+{% load event_tags %}
 {% for item in items %}
   <tr data-date="{{ anchor|date:'Y-m-d' }}" data-user="{{ user_id }}">
     {% if forloop.first %}<th scope="row" rowspan="{{ items|length }}" class="app-calendar-day__name">{{ name }}</th>{% endif %}
     <td>
       <button type="button" class="app-calendar__bar" style="background-color: {{ item.background_color }}; color: {{ item.text_color }};"
-              data-action="open-event-window" data-window-url="{{ item.preview_url }}" data-menu-url="{{ item.menu_url }}" data-calendar="{{ item.event.calendar_id }}" aria-label="{{ item.aria_text }}">
+              data-action="open-event-window" data-window-url="{{ item.preview_url }}" data-menu-url="{{ item.menu_url }}" data-calendar="{{ item.event.calendar_id }}" title="{{ item.event|event_period }}&#10;{{ item.event.title }}" aria-label="{{ item.aria_text }}">
         <span class="app-calendar__bar-title">{{ item.event.title }}</span>
       </button>
     </td>

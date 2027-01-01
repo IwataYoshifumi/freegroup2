@@ -335,12 +335,17 @@
       discardModal.innerHTML =
         '<div class="app-modal__panel" style="width:min(440px, 100%);">' +
         '<div class="app-modal__header"><h2 id="appDiscardModalTitle">入力を破棄しますか？</h2></div>' +
-        '<div class="app-modal__body"><p style="margin:0;">保存していない入力があります。閉じると、入力は失われます。</p></div>' +
+        '<div class="app-modal__body"><p style="margin:0;"></p></div>' +
         '<div class="app-modal__footer">' +
         '<button type="button" class="app-btn app-btn--secondary" data-action="close-modal">入力に戻る</button>' +
-        '<button type="button" class="app-btn app-btn--danger" data-action="discard-modal">破棄して閉じる</button>' +
+        '<button type="button" class="app-btn app-btn--danger" data-action="discard-modal"></button>' +
         '</div></div>';
     }
+    /* 閉じたあとの動きが違うダイアログは、data-discard-label / data-discard-message で言い方を変える。 */
+    discardModal.querySelector('.app-modal__body p').textContent =
+      modal.getAttribute('data-discard-message') || '保存していない入力があります。閉じると、入力は失われます。';
+    discardModal.querySelector('[data-action="discard-modal"]').textContent =
+      modal.getAttribute('data-discard-label') || '破棄して閉じる';
     document.body.appendChild(discardModal);
     discardTarget = modal;
     showModal(discardModal);
@@ -353,7 +358,7 @@
     if (!target) return;
     target.querySelectorAll('form').forEach(function (form) { form.reset(); });
     delete target.dataset.dirty;
-    dismissModal(target);
+    closeByUser(target);
   }
 
   let unloadAllowed = false;
@@ -435,10 +440,15 @@
       return;
     }
     if (activeModal) {
-      dismissModal(activeModal);
+      closeByUser(activeModal);
     } else if (modalBackdrop) {
       modalBackdrop.hidden = true;
     }
+  }
+
+  /* 閉じるボタン・背景・Esc で閉じる直前に知らせる。画面ごとの JS が preventDefault すると閉じない。 */
+  function closeByUser(modal) {
+    if (modal.dispatchEvent(new CustomEvent('app:modal-closing', { cancelable: true }))) dismissModal(modal);
   }
 
   /* 指定したダイアログを、確認を出さずに閉じる（保存できたあとなど）。 */

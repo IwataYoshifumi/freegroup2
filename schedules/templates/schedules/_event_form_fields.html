@@ -12,35 +12,28 @@
       </div>
       <div class="app-form__group">
         <span class="app-form__label">日時 <span style="color:var(--app-color-danger, #ef4444);">*</span></span>
-        <div class="app-radio-toggle" style="margin-bottom:8px;"><label>{{ form.is_all_day }} 終日</label></div>
-        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-          <div style="width:170px;">{{ form.start_date }}</div>
-          <div style="width:130px;" class="js-time-field">{{ form.start_time }}</div>
-          <span class="app-muted">〜</span>
-          <div style="width:170px;">{{ form.end_date }}</div>
-          <div style="width:130px;" class="js-time-field">{{ form.end_time }}</div>
-        </div>
+        {% include "schedules/_event_period_fields.html" %}
         {{ form.start_date.errors }}{{ form.start_time.errors }}{{ form.end_date.errors }}{{ form.end_time.errors }}
+      </div>
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.place.id_for_label }}">{{ form.place.label }}</label>
+        {{ form.place }}
+        {{ form.place.errors }}
+      </div>
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.memo.id_for_label }}">{{ form.memo.label }}</label>
+        {{ form.memo }}
+        {{ form.memo.errors }}
       </div>
     </section>
 
     <div class="app-collapsible{% if folded_open %} is-open{% endif %}">
       <button type="button" class="app-collapsible__header" data-action="toggle-collapsible" aria-expanded="{{ folded_open|yesno:'true,false' }}">
-        <span>そのほかの項目（場所・メモ・参加者・相手・案件{% if form.allow_files %}・添付{% endif %}）</span>
+        <span>参加者・相手・案件{% if form.allow_files %}・添付{% endif %}</span>
         <span class="app-collapsible__icon">{% if folded_open %}▾{% else %}▸{% endif %}</span>
       </button>
       <div class="app-collapsible-body">
         <section class="app-card" style="display:flex; flex-direction:column; gap:16px;">
-          <div class="app-form__group">
-            <label class="app-form__label" for="{{ form.place.id_for_label }}">{{ form.place.label }}</label>
-            {{ form.place }}
-            {{ form.place.errors }}
-          </div>
-          <div class="app-form__group">
-            <label class="app-form__label" for="{{ form.memo.id_for_label }}">{{ form.memo.label }}</label>
-            {{ form.memo }}
-            {{ form.memo.errors }}
-          </div>
           <div class="app-form__group">
             <span class="app-form__label">{{ form.participants.label }}</span>
             {% include "schedules/_user_picker.html" with picker_id="eventParticipant" field_name="participants" choices=form.participant_choices empty_label="（参加者なし）" modal_title="参加者を選択" open_label="参加者を選択 / 変更" %}

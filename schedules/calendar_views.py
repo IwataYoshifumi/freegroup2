@@ -241,7 +241,7 @@ def _grid_rows(row_count: int) -> str:
 
 class MonthView(CalendarBoardView):
     mode = "month"
-    title = "予定（月）"
+    title = "スケジュール（月）"
     template_name = "schedules/calendar_month.html"
 
     def get_period(self, anchor):
@@ -302,7 +302,7 @@ class MonthView(CalendarBoardView):
 
 class WeekView(CalendarBoardView):
     mode = "week"
-    title = "予定（週）"
+    title = "スケジュール（週）"
     template_name = "schedules/calendar_week.html"
 
     def get_period(self, anchor):
@@ -355,7 +355,7 @@ class WeekView(CalendarBoardView):
 
 class DayView(CalendarBoardView):
     mode = "day"
-    title = "予定（日）"
+    title = "スケジュール（日）"
     template_name = "schedules/calendar_day.html"
 
     def get_period(self, anchor):

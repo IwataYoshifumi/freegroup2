@@ -58,7 +58,7 @@ LIST_FILTER_KEYS = [
     "per_page",
     "page",
 ]
-FOLDED_FIELDS = ("place", "memo", "participants", "persons", "deal", "attachment_memo")
+FOLDED_FIELDS = ("participants", "persons", "deal", "attachment_memo")
 
 
 def _parse_date(value):
@@ -101,6 +101,14 @@ def _detail_url(event):
 
 def _in_window(request) -> bool:
     return request.headers.get(WINDOW_HEADER) == "1"
+
+
+def _saved_response(request, event) -> JsonResponse:
+    """
+    [性質] 準関数（ウインドウで保存できたときの応答。保存した予定の詳細の取得先を添える）
+    """
+    url = reverse("schedules:event_fragment", kwargs={"pk": event.pk})
+    return JsonResponse({"ok": True, "fragment_url": BackNavigator(request).append_url(url)})
 
 
 def render_window(request, template_name, context):
@@ -399,7 +407,7 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         if event is not None:
             messages.success(request, "予定を登録しました。")
             if _in_window(request):
-                return JsonResponse({"ok": True})
+                return _saved_response(request, event)
             return _redirect_with_back(request, _detail_url(event))
         return self._render(request, form, source)
 
@@ -582,9 +590,9 @@ def _folded_open(form) -> bool:
         return True
     if form.is_bound:
         return any(
-            form.data.get(form.add_prefix(name)) for name in ("place", "memo", "deal", "persons")
+            form.data.get(form.add_prefix(name)) for name in ("deal", "persons")
         )
-    return any(form.initial.get(name) for name in ("place", "memo", "deal", "persons"))
+    return any(form.initial.get(name) for name in ("deal", "persons"))
 
 
 def event_detail_context(request, event, back) -> dict:
@@ -748,7 +756,7 @@ class EventUpdateView(LoginRequiredMixin, View):
             return self._render(request, event, form)
         messages.success(request, "予定を更新しました。")
         if _in_window(request):
-            return JsonResponse({"ok": True})
+            return _saved_response(request, event)
         back = BackNavigator(request)
         return redirect(back.redirect_to_detail(_detail_url(event)))
 

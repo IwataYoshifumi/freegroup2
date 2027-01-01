@@ -76,6 +76,19 @@
       .catch(function () { status.textContent = '保存に失敗しました'; });
   });
 
+  /* ---- 削除の確認を閉じたら、開いた削除アイコンへ戻る（詳細画面とウインドウで共通） ----
+     閉じた合図は上へ伝わらないので、下る途中（capture）で受ける。 */
+  var deleteOpener = null;
+  document.addEventListener('click', function (e) {
+    var button = e.target.closest('[data-target="eventDeleteModal"]');
+    if (button) deleteOpener = button;
+  }, true);
+  document.addEventListener('app:modal-closed', function (e) {
+    if (e.target.id !== 'eventDeleteModal' || !deleteOpener) return;
+    if (document.contains(deleteOpener)) deleteOpener.focus();
+    deleteOpener = null;
+  }, true);
+
   /* ---- 詳細画面：右クリックの「削除」から来たら、確認のダイアログを開く ---- */
   if (window.location.hash === '#delete') {
     var deleteButton = document.querySelector('[data-target="eventDeleteModal"]');
@@ -231,20 +244,133 @@
     });
   }
 
+  var CLOSE_ICON = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
+
+  /* 詳細の中身が持つ操作のアイコンを、タイトルの行の「×」の左へ移す。入力の中身では「×」だけになる。 */
+  function placeWindowActions(modal) {
+    var box = modal.querySelector(':scope > .app-modal__panel > .app-modal__header > .app-event-actions');
+    var close = box.querySelector('[data-action="close-modal"]');
+    while (box.firstChild !== close) box.removeChild(box.firstChild);
+    var source = windowBody(modal).querySelector('[data-window-actions]');
+    if (!source) return;
+    var actions = source.querySelector('.app-event-actions');
+    while (actions && actions.firstChild) box.insertBefore(actions.firstChild, close);
+    source.remove();
+  }
+
+  /* 中身を入れ替えても、ウインドウの左上と幅が動かないように固定する（高さは中身に合わせる）。
+     画面いっぱいに開いているときは、何もしない。 */
+  function pinWindow(modal) {
+    if (window.matchMedia && window.matchMedia('(max-width: 640px)').matches) return;
+    var panel = modal.querySelector(':scope > .app-modal__panel');
+    var rect = panel.getBoundingClientRect();
+    var top = rect.top - (parseFloat(panel.style.top) || 0);  // ドラッグで動かした分を除いた位置
+    panel.style.width = rect.width + 'px';
+    panel.style.marginTop = (top - parseFloat(window.getComputedStyle(modal).paddingTop)) + 'px';
+    panel.style.maxHeight = Math.min(window.innerHeight * 0.9, window.innerHeight - rect.top - 8) + 'px';
+    modal.style.alignItems = 'flex-start';
+  }
+
+  /* 画面の大きさが変わったら、固定をやめて中央に戻す。 */
+  window.addEventListener('resize', function () {
+    document.querySelectorAll('.js-event-window').forEach(function (modal) {
+      var panel = modal.querySelector(':scope > .app-modal__panel');
+      panel.style.width = panel.style.marginTop = panel.style.maxHeight = '';
+      modal.style.alignItems = '';
+    });
+  });
+
+  /* 入力の中身を閉じると詳細へ戻るときは、破棄の確認の言い方も「戻る」にする。 */
+  function setDiscardWords(modal) {
+    var returns = !!modal.fg2DetailUrl && !!windowBody(modal).querySelector(':scope > [data-window-input]');
+    if (returns) {
+      modal.setAttribute('data-discard-label', '破棄して戻る');
+      modal.setAttribute('data-discard-message', '保存していない入力があります。戻ると、入力は失われます。');
+    } else {
+      modal.removeAttribute('data-discard-label');
+      modal.removeAttribute('data-discard-message');
+    }
+  }
+
   function fillWindow(modal, html, dirty) {
     closeNested(modal);
+    if (modal.fg2Filled) pinWindow(modal);
+    modal.fg2Filled = true;
     var body = windowBody(modal);
     body.innerHTML = html;
     var content = body.firstElementChild;
+    if (content && content.getAttribute('data-detail-url')) {
+      modal.fg2DetailUrl = content.getAttribute('data-detail-url');  // 入力をやめたときに戻る先
+    }
     if (content && content.getAttribute('data-window-title')) {
       modal.querySelector('.app-modal__header h2').textContent = content.getAttribute('data-window-title');
     }
+    placeWindowActions(modal);
+    setDiscardWords(modal);
     if (window.initEventPickers) window.initEventPickers(body);
     setUpPeriodFields(body.querySelector('.js-event-form'));
     window.appModal.markClean(modal);
     if (dirty) modal.dataset.dirty = '1';
     body.scrollTop = 0;
     (body.querySelector('input[name="title"]') || modal.querySelector('[data-action="close-modal"]')).focus();
+  }
+
+  /* 開いているウインドウの中身を入れ替える。読み込みの間は、今の内容を残す。 */
+  function switchWindow(modal, url, onFail) {
+    if (modal.fg2Busy) return;
+    modal.fg2Busy = true;
+    requestWindow(url, {})
+      .then(function (result) {
+        modal.fg2Busy = false;
+        if (!document.contains(modal)) return;
+        if (result.html !== undefined) fillWindow(modal, result.html);
+        else if (result.data) showWindowError(modal, result.data.message || result.data.error);
+      })
+      .catch(function (error) {
+        modal.fg2Busy = false;
+        if (!document.contains(modal)) return;
+        showWindowError(modal, errorText(error.message));
+        if (onFail) onFail();
+      });
+  }
+
+  /* 表の帯を、画面を移らずに取り直す（表の中のスクロール位置は変わらない）。 */
+  var markDraggable = function () {};
+
+  function refreshBoard() {
+    return fetch(window.location.href, { credentials: 'same-origin' })
+      .then(function (resp) {
+        if (!resp.ok || resp.redirected) throw new Error('HTTP ' + resp.status);
+        return resp.text();
+      })
+      .then(function (html) {
+        var next = new DOMParser().parseFromString(html, 'text/html');
+        var replaced = false;
+        ['.app-calendar-scroll', '.app-calendar-day'].forEach(function (selector) {
+          var now = document.querySelector(selector);
+          var fresh = next.querySelector(selector);
+          if (!now || !fresh) return;
+          now.innerHTML = fresh.innerHTML;
+          replaced = true;
+        });
+        if (!replaced) throw new Error('no board');
+        markDraggable();
+      });
+  }
+
+  /* 編集・複製を保存できた：同じウインドウに保存後の詳細を出し、帯にも反映する。
+     出せないとき（見られなくなったなど）は、画面を読み直す。 */
+  function showSaved(modal, url) {
+    modal.fg2Busy = true;
+    window.appModal.markClean(modal);
+    requestWindow(url, {})
+      .then(function (result) {
+        if (result.html === undefined) throw new Error('no content');
+        modal.fg2Busy = false;
+        if (document.contains(modal)) fillWindow(modal, result.html);
+        return refreshBoard().then(function () { stale = false; });
+      })
+      .catch(reloadKeepingScroll);
   }
 
   /* options: opener（閉じたら戻る所）、body（POST で開くときの内容）、dirty、then（'delete'） */
@@ -262,16 +388,32 @@
     modal.innerHTML =
       '<div class="app-modal__panel">' +
       '<div class="app-modal__header"><h2 id="' + titleId + '" style="font-size:16px; margin:0;">予定</h2>' +
-      '<button type="button" class="app-btn app-btn--sm app-btn--secondary" data-action="close-modal">閉じる</button></div>' +
+      '<div class="app-event-actions"><button type="button" class="app-icon-btn" data-action="close-modal"' +
+      ' title="閉じる" aria-label="閉じる">' + CLOSE_ICON + '</button></div></div>' +
       '<div class="app-modal__body"><p>読み込み中…</p></div></div>';
     document.body.appendChild(modal);
+    /* 詳細から開いた編集・複製で「キャンセル」「×」などを押したら、閉じずに詳細へ戻る。
+       右クリックの「編集」「複製」から直接開いたときは、戻る先がないので閉じる。 */
+    modal.addEventListener('app:modal-closing', function (e) {
+      if (!modal.fg2DetailUrl || !windowBody(modal).querySelector(':scope > [data-window-input]')) return;
+      e.preventDefault();
+      switchWindow(modal, modal.fg2DetailUrl, function () {
+        modal.fg2DetailUrl = '';  // 戻れないときは、次の操作で閉じる
+        setDiscardWords(modal);
+      });
+    });
     modal.addEventListener('app:modal-closed', function () {
       modal.remove();
       if (stale && !document.querySelector('.js-event-window')) {
         reloadKeepingScroll();
         return;
       }
-      if (options.opener && document.contains(options.opener)) options.opener.focus();
+      var opener = options.opener;
+      if (opener && !document.contains(opener) && opener.getAttribute('data-window-url')) {
+        // 帯を取り直したあとは、同じ予定の帯へ戻る
+        opener = document.querySelector('[data-window-url="' + opener.getAttribute('data-window-url') + '"]');
+      }
+      if (opener && document.contains(opener)) opener.focus();
     });
     window.appModal.open(modal);
 
@@ -284,7 +426,7 @@
         }
         fillWindow(modal, result.html, options.dirty);
         if (options.then === 'delete') {
-          var button = windowBody(modal).querySelector('[data-target="eventDeleteModal"]');
+          var button = modal.querySelector('[data-target="eventDeleteModal"]');
           if (button) button.click();
         }
       })
@@ -308,13 +450,16 @@
     var forAttachments = !!form.querySelector('[name="next"]');
     var forOwner = !!form.querySelector('[name="new_owner"]');
     var wasDirty = window.appModal.isDirty(modal);
+    var input = windowBody(modal).querySelector(':scope > [data-window-input]');
+    var kind = input ? input.getAttribute('data-window-input') : '';
     modal.fg2Busy = true;
     requestWindow(action, { method: 'POST', body: data })
       .then(function (result) {
         modal.fg2Busy = false;
         if (result.data) {
-          if (result.data.ok) reloadKeepingScroll();
-          else showWindowError(modal, result.data.message || result.data.error);
+          if (!result.data.ok) showWindowError(modal, result.data.message || result.data.error);
+          else if ((kind === 'edit' || kind === 'duplicate') && result.data.fragment_url) showSaved(modal, result.data.fragment_url);
+          else reloadKeepingScroll();
           return;
         }
         if (result.html === undefined) return;
@@ -336,7 +481,7 @@
       });
   });
 
-  /* 帯・「新規予定」・ウインドウの中の「編集」「複製」は、ウインドウで開く。 */
+  /* 帯と「新規予定」はウインドウで開く。ウインドウの中の「編集」「複製」は、中身を入れ替える。 */
   document.addEventListener('click', function (e) {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     var bar = e.target.closest('[data-action="open-event-window"]');
@@ -347,7 +492,9 @@
     var link = e.target.closest('.js-event-window .js-event-window-link, a.js-open-window');
     if (link) {
       e.preventDefault();
-      openWindow(link.getAttribute('href'), { opener: link });
+      var current = link.closest('.js-event-window');
+      if (current) switchWindow(current, link.getAttribute('href'));
+      else openWindow(link.getAttribute('href'), { opener: link });
     }
   });
 
@@ -511,6 +658,8 @@
       document.querySelectorAll('[data-calendar-label="' + calendarId + '"]').forEach(function (label) {
         paint(label, bg, fg);
         label.textContent = data.label;
+        var item = label.closest('.app-calendar-sidebar__item[title]');
+        if (item) item.title = label.parentNode.textContent;  // 名前が切れたときのキャプション
       });
       document.querySelectorAll('.js-calendar-setting[data-calendar-id="' + calendarId + '"]').forEach(function (button) {
         button.setAttribute('data-bg', data.background_color);
@@ -705,9 +854,12 @@
     var pending = null;
     var target = null;
 
-    document.querySelectorAll('.app-calendar__bar[data-move-url]').forEach(function (bar) {
-      bar.draggable = true;
-    });
+    markDraggable = function () {
+      document.querySelectorAll('.app-calendar__bar[data-move-url]').forEach(function (bar) {
+        bar.draggable = true;
+      });
+    };
+    markDraggable();
 
     /* 画面のその位置にある日のマス。固定の見出しの下に隠れたマスは、対象にしない。 */
     function cellAt(x, y) {

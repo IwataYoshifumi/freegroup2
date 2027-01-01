@@ -124,7 +124,7 @@ class EventForm(forms.Form):
     memo = forms.CharField(
         label="メモ",
         required=False,
-        widget=forms.Textarea(attrs={"class": "app-textarea app-input", "rows": 5}),
+        widget=forms.Textarea(attrs={"class": "app-textarea app-input app-textarea--event-memo", "rows": 3}),
     )
     deal = forms.ModelChoiceField(
         label="案件",

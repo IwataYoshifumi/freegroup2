@@ -1,6 +1,6 @@
 {# 予定の登録・編集・複製のウインドウの中身。検証と保存は、同じビューを通る。 #}
 {% load back_tags %}
-<div data-window-title="{{ heading }}">
+<div data-window-title="{{ heading }}" data-window-input="{% if not is_create %}edit{% elif source_event %}duplicate{% else %}create{% endif %}">
   {% include "schedules/_event_form_alerts.html" %}
   <form method="post" action="{{ action_url }}" {% if is_create %}enctype="multipart/form-data"{% endif %} class="js-event-form">
     {% csrf_token %}

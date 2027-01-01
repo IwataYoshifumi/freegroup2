@@ -16,25 +16,13 @@
     </div>
   </div>
 
-  {% if can_duplicate or can_delete %}
-    <div class="app-action-area" style="justify-content:flex-start; margin-bottom:16px;">
-      {% if can_duplicate %}
-        {% url 'schedules:event_duplicate' pk=event.pk as duplicate_url %}
-        <a href="{% append_back_url duplicate_url back %}" class="app-btn app-btn--secondary">複製</a>
-      {% endif %}
-      {% if can_delete %}
-        <button type="button" class="app-btn app-btn--secondary" data-action="open-modal" data-target="eventDeleteModal">削除</button>
-      {% endif %}
-    </div>
-  {% endif %}
-
   {% include "schedules/_event_detail_body.html" %}
 </div>
 
 {% include "schedules/_event_detail_modals.html" %}
 
 {# 右クリックの「削除」から来たとき（#delete）に、確認のダイアログを開く #}
-<script src="{% static 'js/schedules_calendar.js' %}?v=20270101c" defer></script>
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270101g" defer></script>
 <script>
 /* 添付の操作のあとは添付の欄へ戻るので、結果の知らせも、その欄の中に出す。 */
 (function () {

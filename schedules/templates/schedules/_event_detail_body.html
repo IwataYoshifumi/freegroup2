@@ -3,11 +3,11 @@
 {% load list_pref_tags %}
 {% load event_tags %}
   <section class="app-card">
-    <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">
-      <h2 style="margin:0; font-size:20px; word-break:break-word;">{{ event.title }}</h2>
-      {% if can_edit %}
-        {% url 'schedules:event_update' pk=event.pk as edit_url %}
-        <a href="{% append_back_url edit_url back %}" class="app-icon-btn js-event-window-link" title="予定を編集" aria-label="予定を編集"><i class="bi bi-pencil-fill" aria-hidden="true"></i></a>
+    <div style="display:flex; align-items:flex-start; gap:8px; margin-bottom:12px;">
+      <h2 style="margin:0; min-width:0; font-size:20px; word-break:break-word;">{{ event.title }}</h2>
+      {# ウインドウでは、同じ操作をタイトルの行の右上に置く（_event_window.html） #}
+      {% if not in_window %}
+        {% include "schedules/_event_actions.html" %}
       {% endif %}
     </div>
     <div class="app-detail-grid">

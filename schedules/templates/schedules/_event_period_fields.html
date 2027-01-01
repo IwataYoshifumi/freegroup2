@@ -1,0 +1,13 @@
+{# 日時の欄（入力画面と登録ダイアログで共通）。開始 〜 終了・終日 を 1 行に並べ、幅が足りないときは組ごとに折り返す。 #}
+<div class="app-period">
+  <div class="app-period__group">
+    <div class="app-period__date">{{ form.start_date }}</div>
+    <div class="app-period__time js-time-field">{{ form.start_time }}</div>
+  </div>
+  <div class="app-period__group">
+    <span class="app-muted">〜</span>
+    <div class="app-period__date">{{ form.end_date }}</div>
+    <div class="app-period__time js-time-field">{{ form.end_time }}</div>
+  </div>
+  <label class="app-period__all-day">{{ form.is_all_day }} 終日</label>
+</div>

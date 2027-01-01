@@ -4111,6 +4111,14 @@ label.app-calendar-sidebar__item { cursor: pointer; }
 label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-calendar-sidebar__name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .app-calendar-sidebar__item input { flex-shrink: 0; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+/* カレンダー名は 1 行。長いときは「…」（全文はキャプションで出す） */
+.app-calendar-sidebar__row .app-calendar-sidebar__name { overflow: hidden; white-space: nowrap; }
+.app-calendar-sidebar__row .app-list-badge {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
 .app-calendar-sidebar__row { display: flex; align-items: center; padding-right: 4px; }
 .app-calendar-sidebar__row .app-calendar-sidebar__item { flex: 1 1 auto; min-width: 0; padding-right: 4px; }
 .app-calendar-sidebar__setting {
@@ -4198,7 +4206,7 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
   font-weight: 700;
   line-height: 1.35;
   text-align: left;
-  overflow-wrap: anywhere;
+  overflow: hidden;
   cursor: pointer;
 }
 .app-calendar__bar:focus-visible { outline: 3px solid var(--app-color-primary); outline-offset: 1px; }
@@ -4206,14 +4214,14 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-calendar__bar[draggable="true"] { cursor: grab; }
 .app-calendar__bar.is-dragging { opacity: 0.45; }
 .app-calendar__cell.is-drop-target { background: #fef3c7; box-shadow: inset 0 0 0 3px #d97706; }
-/* 時刻と件名を続けて書き、月は 2 行、週は 3 行まで折り返す */
-.app-calendar__bar-text {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+/* 帯は 1 行。時刻と件名を続けて書き、入りきらない分は「…」（全文はキャプションで出す） */
+.app-calendar__bar-text,
+.app-calendar-day .app-calendar__bar-title {
+  display: block;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.app-calendar--week .app-calendar__bar-text { -webkit-line-clamp: 3; }
 .app-calendar__bar-time { font-size: var(--app-font-size-sm); white-space: nowrap; margin-right: 2px; }
 .app-calendar__more { position: relative; z-index: 1; padding: 0 6px 2px; font-weight: 700; }
 
@@ -4236,9 +4244,35 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-calendar__head .app-calendar-week__rowhead { background: #f8fafc; text-align: left; }
 .app-calendar-week__dept { font-size: 12px; font-weight: 400; color: var(--app-muted); }
 
+/* 日の表は列の幅を固定し、長い件名で列が広がらないようにする */
+.app-calendar-day { table-layout: fixed; }
 .app-calendar-day .app-calendar__bar { width: 100%; margin: 0; }
 .app-calendar-day .app-calendar-day__dept th { background: #eef2ff; color: #1e3a8a; }
 .app-calendar-day .app-calendar-day__name { vertical-align: top; color: var(--app-text); }
+
+/* 予定の入力のメモ：ウインドウに縦スクロールが出にくい高さにする（手で広げられる） */
+.app-textarea--event-memo { min-height: 64px; }
+
+/* 予定の日時の欄：開始 〜 終了・終日 を 1 行に。幅が足りないときは組ごとに折り返す */
+.app-period,
+.app-period__group { display: flex; flex-wrap: wrap; align-items: center; }
+.app-period { gap: var(--app-space-sm); }
+.app-period__group { gap: 6px; }
+.app-period__date { width: 142px; }
+.app-period__time { width: 104px; }
+.app-period__all-day { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.app-period__all-day input { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+@media (pointer: coarse) {
+  .app-period__date { width: 170px; }
+  .app-period__time { width: 130px; }
+}
+
+/* 予定の詳細の操作：右上にアイコンを並べる */
+.app-event-actions { display: flex; flex-shrink: 0; align-items: center; gap: var(--app-space-xs); margin-left: auto; }
+.app-event-actions .app-icon-btn { font-size: 18px; text-decoration: none; }
+.app-event-actions .app-icon-btn:focus-visible { outline: 3px solid var(--app-color-primary); }
+/* 閉じる（右端）は、ほかの操作と間を空けて、押し間違いを防ぐ */
+.app-event-actions [data-action="close-modal"] { margin-left: var(--app-space-md); }
 
 /* 帯を押した小窓：画面が低くても、「詳細」「編集」は下に残して、中身をスクロールする */
 .app-calendar-preview .app-modal__body { flex: 1 1 auto; min-height: 0; }
@@ -4316,6 +4350,17 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 @media (max-width: 520px) {
   .app-calendar-narrow { display: block; }
   .app-calendar-scroll { display: none; }
+}
+
+/* マウスで操作する画面：ウインドウの幅が狭くなっても、月・週の 7 日分を横に収める
+   （指で操作する画面は、最小の幅と横スクロールのまま） */
+@media not all and (pointer: coarse) {
+  .app-calendar--month,
+  .app-calendar--week { min-width: 0; }
+  .app-calendar__headcell { min-width: 0; padding-right: 2px; padding-left: 2px; overflow-wrap: anywhere; }
+  .app-calendar__date { min-width: 0; padding-right: 2px; padding-left: 4px; }
+  .app-calendar__more { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .app-calendar-week__row { grid-template-columns: clamp(104px, 18%, 160px) minmax(0, 1fr); }
 }
 
 /* ========== Table：狭い画面では 1 行を縦に積む ========== */
