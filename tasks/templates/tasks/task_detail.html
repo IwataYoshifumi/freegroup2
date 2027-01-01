@@ -1,0 +1,38 @@
+{% extends "tasks/app_base.html" %}
+{% load back_tags %}
+{% load static %}
+
+{% block title %}タスク詳細 — {{ task.title }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:1040px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>タスク詳細</h1></div>
+    <div class="app-action-area">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        <a href="{% url 'tasks:task_list' %}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% include "tasks/_task_detail_body.html" %}
+</div>
+
+{% include "tasks/_task_modals.html" %}
+{# 添付のメモと、削除の確認の人数は、予定の画面と同じ処理 #}
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270103d" defer></script>
+<script>
+/* 添付の操作のあとは添付の欄へ戻るので、結果の知らせも、その欄の中に出す。 */
+(function () {
+  if (window.location.hash !== '#attachments') return;
+  var section = document.getElementById('attachments');
+  var notices = document.querySelector('.app-messages');
+  if (!section || !notices) return;
+  section.insertBefore(notices, section.firstChild);
+  section.scrollIntoView();
+})();
+</script>
+{% endblock %}

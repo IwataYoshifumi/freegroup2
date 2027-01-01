@@ -234,6 +234,7 @@ def _filter_known_admin_queryset(model, user, qs):
         from deals.models import Deal
         from quotations.permissions import visible_invoices_for, visible_quotations_for
         from schedules.permissions import visible_events_for
+        from tasks.permissions import visible_tasks_for
 
         visible_deals = Deal.objects.visible_for(user).values("pk")
         visible_acts = visible_activities_for(user).values("pk")
@@ -246,6 +247,7 @@ def _filter_known_admin_queryset(model, user, qs):
             | Q(invoice_id__in=visible_invs)
             | Q(quotation_item__quotation_id__in=visible_quots)
             | Q(event_id__in=visible_events_for(user).values("pk"))
+            | Q(task_id__in=visible_tasks_for(user).values("pk"))
         )
 
     if key == ("quotations", "quotation"):
@@ -317,6 +319,14 @@ def _filter_known_admin_queryset(model, user, qs):
         return qs.filter(pk__in=admin_reservations_for(user).values("pk"))
     if key == ("tasks", "tasklist"):
         return qs.filter(pk__in=AccessListService.accessible_task_list_ids(user))
+    if key == ("tasks", "task"):
+        from tasks.permissions import visible_tasks_for
+
+        return qs.filter(pk__in=visible_tasks_for(user).values("pk"))
+    if key in {("tasks", "taskuser"), ("tasks", "taskperson")}:
+        from tasks.permissions import visible_tasks_for
+
+        return qs.filter(task_id__in=visible_tasks_for(user).values("pk"))
 
     return None
 
@@ -427,6 +437,14 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
         from schedules.permissions import can_edit_event
 
         return obj.event_id is not None and can_edit_event(user, obj.event)
+    if key == ("tasks", "task"):
+        from tasks.permissions import can_edit_task
+
+        return can_edit_task(user, obj)
+    if key in {("tasks", "taskuser"), ("tasks", "taskperson")}:
+        from tasks.permissions import can_edit_task
+
+        return obj.task_id is not None and can_edit_task(user, obj.task)
     if key == ("facilities", "facility"):
         from facilities.permissions import can_change_facility
 
@@ -528,8 +546,10 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
         return campaign is not None and can_delete_campaign(user, campaign)
     if key == ("mailings", "campaignlist"):
         return True
-    # 予定の削除は、スーパーユーザーだけ（上で True を返している）
+    # 予定・タスクの削除は、スーパーユーザーだけ（上で True を返している）
     if key in {("schedules", "event"), ("schedules", "eventuser"), ("schedules", "eventperson")}:
+        return False
+    if key in {("tasks", "task"), ("tasks", "taskuser"), ("tasks", "taskperson")}:
         return False
     if key == ("facilities", "facility"):
         from facilities.permissions import can_delete_facility

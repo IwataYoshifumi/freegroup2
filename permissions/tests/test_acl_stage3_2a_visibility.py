@@ -65,7 +65,7 @@ from quotations.models import Invoice, InvoiceItem, Quotation, QuotationItem, Qu
 from quotations.permissions import can_edit_quotation
 from facilities.models import Facility, FacilityList, Reservation
 from schedules.models import Calendar, Event
-from tasks.models import TaskList
+from tasks.models import Task, TaskList
 from tags.models import Tag, TagAssignment, TagCategory
 
 User = get_user_model()
@@ -502,6 +502,7 @@ class AclStage32aVisibilityTests(TestCase):
             Facility,
             Reservation,
             TaskList,
+            Task,
         }
         for model in expected_scoped_models:
             self.assertIn(model, admin.site._registry)

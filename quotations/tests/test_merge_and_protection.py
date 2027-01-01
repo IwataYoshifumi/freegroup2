@@ -379,6 +379,7 @@ class QuotationInvoiceMergeTransferTests(TestCase):
                 "deal_persons_restored_count",
                 "activity_persons_restored_count",
                 "event_persons_restored_count",
+                "task_persons_restored_count",
             },
         )
 

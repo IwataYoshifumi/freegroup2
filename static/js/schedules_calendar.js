@@ -579,15 +579,17 @@
     } catch (e) { /* 何もしない */ }
   })();
 
-  /* ---- サイドバーのカレンダー ----
+  /* ---- サイドバーのカレンダー（タスクの一覧では、タスクリスト） ----
      チェック（表示・非表示）と順番は、利用者の設定。変えたらすぐ保存して、帯を取り直す。
-     サイドバーはスマホのドロワーにも同じものがあるので、両方をそろえる。 */
+     サイドバーはスマホのドロワーにも同じものがあるので、両方をそろえる。
+     data-order-url がないサイドバーは、順番を入れ替えない。 */
   (function () {
     var sidebar = document.querySelector('.js-calendar-sidebar');
     if (!sidebar) return;
     var ROW = '.app-calendar-sidebar__row';
     var NAME = ROW + ' .app-calendar-sidebar__name';
     var orderUrl = sidebar.getAttribute('data-order-url');
+    var field = sidebar.getAttribute('data-field') || 'calendar';  // 送るリストの項目名
     var visibilityUrl = sidebar.getAttribute('data-visibility-url');
     var token = sidebar.querySelector('[name="csrfmiddlewaretoken"]').value;
     var queue = Promise.resolve();
@@ -676,7 +678,7 @@
       var checked = box.checked;
       toggles(id).forEach(function (other) { other.checked = checked; });
       var data = new FormData();
-      data.append('calendar', id);
+      data.append(field, id);
       data.append('shown', checked ? '1' : '0');
       save(visibilityUrl, data, function () {
         toggles(id).forEach(function (other) { other.defaultChecked = checked; });
@@ -701,7 +703,7 @@
 
     /* キーボード：行の中（チェック・設定アイコン）で Alt+上下キー。 */
     document.addEventListener('keydown', function (e) {
-      if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      if (!orderUrl || !e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
       var row = e.target.closest && e.target.closest(ROW);
       if (!row) return;
       e.preventDefault();
@@ -722,7 +724,7 @@
     });
 
     /* 名前のドラッグで順番を入れ替える（マウスで操作する画面だけ）。 */
-    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+    if (!orderUrl || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) return;
     var dragRow = null;
     var overRow = null;
     var dropAfter = false;
@@ -1142,7 +1144,7 @@
         if (mine !== refreshCount) return;
         var next = new DOMParser().parseFromString(html, 'text/html');
         var replaced = false;
-        ['.app-calendar-scroll', '.app-calendar-day'].forEach(function (selector) {
+        ['.app-calendar-scroll', '.app-calendar-day', '.app-task-board'].forEach(function (selector) {
           var now = document.querySelector(selector);
           var fresh = next.querySelector(selector);
           if (!now || !fresh) return;
@@ -1263,7 +1265,8 @@
     if (e.submitter && e.submitter.name) data.append(e.submitter.name, e.submitter.value);
     var action = form.getAttribute('action');
     var forAttachments = !!form.querySelector('[name="next"]');
-    var forOwner = !!form.querySelector('[name="new_owner"]');
+    // 詳細の中身が返る操作（担当者の変更・タスクの完了など）。閉じたときに画面を読み直す
+    var forOwner = !!form.querySelector('[name="new_owner"]') || form.hasAttribute('data-keeps-window');
     var wasDirty = window.appModal.isDirty(modal);
     var input = windowBody(modal).querySelector(':scope > [data-window-input]');
     var kind = input ? input.getAttribute('data-window-input') : '';

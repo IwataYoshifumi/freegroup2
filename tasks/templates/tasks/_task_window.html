@@ -1,0 +1,8 @@
+{# ウインドウの中身。内容と操作は、タスクの詳細画面と同じ。 #}
+<div data-window-title="タスクの詳細" data-detail-url="{{ attachment_next }}">
+  {% include "tasks/_messages.html" %}
+  {# 開いたあとで、ウインドウのタイトルの行の右上へ移す（schedules_calendar.js） #}
+  <div data-window-actions>{% include "tasks/_task_actions.html" %}</div>
+  {% include "tasks/_task_detail_body.html" %}
+  {% include "tasks/_task_modals.html" %}
+</div>

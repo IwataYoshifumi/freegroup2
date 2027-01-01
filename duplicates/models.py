@@ -678,6 +678,7 @@ class PersonMergeLog(models.Model):
         from contacts.models import Contact  # 循環 import を避けるため遅延 import
         from deals.models import DealPerson  # 循環 import を避けるため遅延 import
         from schedules.models import EventPerson  # 循環 import を避けるため遅延 import
+        from tasks.models import TaskPerson  # 循環 import を避けるため遅延 import
 
         contacts_to_restore = Contact.objects.filter(
             person=self.surviving_person,
@@ -701,6 +702,11 @@ class PersonMergeLog(models.Model):
             person=self.surviving_person,
             previous_person=self.merged_person,
         ).count()
+        # タスクも同じ理由で、件数だけ
+        task_persons_to_restore_count = TaskPerson.objects.filter(
+            person=self.surviving_person,
+            previous_person=self.merged_person,
+        ).count()
         return {
             "merged_person": self.merged_person,
             "contacts_to_restore": contacts_to_restore,
@@ -710,6 +716,7 @@ class PersonMergeLog(models.Model):
             "deal_persons_to_restore_count": deal_persons_to_restore.count(),
             "activity_persons_to_restore_count": activity_persons_to_restore.count(),
             "event_persons_to_restore_count": event_persons_to_restore_count,
+            "task_persons_to_restore_count": task_persons_to_restore_count,
         }
 
     def record_merge_action(self, user):

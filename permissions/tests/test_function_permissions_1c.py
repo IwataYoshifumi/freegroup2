@@ -42,9 +42,10 @@ def _run_migration_forward():
 
 class GroupTests(TestCase):
     def test_new_groups_have_attachment_and_event_permissions(self):
-        """添付の権限（段階1c）に加えて、予定の権限（段階2a）と施設・予約の権限（段階5a）を持つ。
+        """添付の権限（段階1c）に加えて、予定の権限（段階2a）、施設・予約の権限（段階5a）、
+        タスクの権限（段階6）を持つ。
 
-        仕様書 §5.5。閲覧のみの Group は view だけ。タスクの権限は、タスクの段階で足す。
+        仕様書 §5.5。閲覧のみの Group は view だけ。テンプレートの権限は、段階7で足す。
         """
         editor = {
             ("attachments", f"{action}_attachment")
@@ -64,6 +65,10 @@ class GroupTests(TestCase):
             ("facilities", "view_facility"),
             ("facilities", "view_reservation"),
         }
+        task_editor = {
+            ("tasks", f"{action}_task")
+            for action in ("view", "add", "change", "delete")
+        }
         self.assertEqual(
             _group_perms("schedule_editor"), editor | event_editor | facility_editor
         )
@@ -71,8 +76,10 @@ class GroupTests(TestCase):
             _group_perms("schedule_viewer"),
             viewer | {("schedules", "view_event")} | facility_viewer,
         )
-        self.assertEqual(_group_perms("task_editor"), editor)
-        self.assertEqual(_group_perms("task_viewer"), viewer)
+        self.assertEqual(_group_perms("task_editor"), editor | task_editor)
+        self.assertEqual(
+            _group_perms("task_viewer"), viewer | {("tasks", "view_task")}
+        )
 
     def test_roles_get_the_groups_of_their_level(self):
         new = set(NEW_GROUPS)

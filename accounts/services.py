@@ -560,6 +560,8 @@ def retire_user(user, successor, *, operator=None):
             "original_images_owned": user.owned_original_images.update(owner=successor),
             # 予定の担当者。参加者・作成者は事実の記録なので付け替えない
             "events_owned": user.owned_events.update(owner=successor),
+            # 最上位のタスクの担当者（子は担当者を持たない）。参加者・作成者・完了者は付け替えない
+            "tasks_owned": user.owned_tasks.update(owner=successor),
         }
         # 施設の予約者（単独の予約と、予定に付いた予約。予定の担当者の付け替えに合わせる）
         if apps.is_installed("facilities"):

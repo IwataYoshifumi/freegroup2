@@ -174,6 +174,36 @@ def _post_values(request, *skip):
     ]
 
 
+def search_visible_persons(user, q: str) -> list:
+    """相手の検索結果。user が見られる有効なパーソンだけ（予定とタスクで同じ）。
+
+    [性質] 準関数（DB読み取り）
+    [出力] [{id, name, company}]
+    """
+    q = q.strip()
+    if not q:
+        return []
+    persons = (
+        Person.objects.visible_for(user)
+        .filter(status=Person.Status.ACTIVE)
+        .filter(
+            Q(primary_contact__full_name__icontains=q)
+            | Q(primary_contact__first_name__icontains=q)
+            | Q(primary_contact__last_name__icontains=q)
+            | Q(primary_contact__company__organization__icontains=q)
+            | Q(primary_contact__organization__icontains=q)
+            | Q(primary_contact__email__icontains=q)
+        )
+        .select_related("primary_contact__company")
+        .order_by("primary_contact__last_name", "pk")[:PERSON_SEARCH_LIMIT]
+    )
+    return [
+        {"id": str(person.pk), "name": person.display_name, "company": person.effective_company_name}
+        for person in persons
+        if can_view_person(user, person)
+    ]
+
+
 class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
     """予定の一覧・検索。非表示にしたカレンダーの予定も出す（§4.1）。"""
 
@@ -1340,30 +1370,6 @@ class EventPersonSearchView(LoginRequiredMixin, PermissionRequiredMixin, View):
     permission_required = "schedules.view_event"
 
     def get(self, request):
-        q = request.GET.get("q", "").strip()
-        results = []
-        if q:
-            persons = (
-                Person.objects.visible_for(request.user)
-                .filter(status=Person.Status.ACTIVE)
-                .filter(
-                    Q(primary_contact__full_name__icontains=q)
-                    | Q(primary_contact__first_name__icontains=q)
-                    | Q(primary_contact__last_name__icontains=q)
-                    | Q(primary_contact__company__organization__icontains=q)
-                    | Q(primary_contact__organization__icontains=q)
-                    | Q(primary_contact__email__icontains=q)
-                )
-                .select_related("primary_contact__company")
-                .order_by("primary_contact__last_name", "pk")[:PERSON_SEARCH_LIMIT]
-            )
-            results = [
-                {
-                    "id": str(person.pk),
-                    "name": person.display_name,
-                    "company": person.effective_company_name,
-                }
-                for person in persons
-                if can_view_person(request.user, person)
-            ]
-        return JsonResponse({"results": results})
+        return JsonResponse(
+            {"results": search_visible_persons(request.user, request.GET.get("q", ""))}
+        )

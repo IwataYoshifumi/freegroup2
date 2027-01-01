@@ -279,3 +279,12 @@ class FeedContentTests(FeedTestBase):
         self.assertTrue(text.startswith("BEGIN:VCALENDAR\r\n"))
         self.assertTrue(text.endswith("END:VCALENDAR\r\n"))
         self.assertEqual(ics.to_ics_text(None), "")
+
+
+class FeedSettingsTextTests(FeedTestBase):
+    def test_the_screen_says_that_tasks_are_included(self):
+        self.client.force_login(self.editor)
+        response = self.client.get(settings_url())
+        self.assertContains(response, "FG2 の予定とタスクを見られます")
+        self.assertContains(response, "タスクは、自分が参加者で、未完で、期限が30日前から1年先までのものが載ります。")
+        self.assertContains(response, "ログインしなくても予定とタスクを読めます。")

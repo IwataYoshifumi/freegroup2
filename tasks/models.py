@@ -1,8 +1,10 @@
-"""タスクリストと、その表示設定（スケジュール・タスク仕様書 §4.1）。"""
+"""タスクリスト・表示設定・タスク・参加者・相手（スケジュール・タスク仕様書 §4.1・§4.5）。"""
+
+import uuid
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 
 from permissions.models import BaseColoredAccessScopedList, BaseNamedListPreference
 
@@ -72,3 +74,184 @@ class TaskListPreference(BaseNamedListPreference):
 
     def __str__(self):
         return f"{self.user} / {self.task_list}"
+
+
+class Task(models.Model):
+    """タスク（§4.5）。親を指す自己参照の木。
+
+    タスクリストと担当者は、最上位のタスクにだけ値がある。子・孫は空で、ルートの値を使う。
+    「完了」は completed_at の有無で表す。
+    """
+
+    # 最上位を1段目として、5段目まで（§11.1）
+    MAX_DEPTH = 5
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    task_list = models.ForeignKey(
+        TaskList,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="tasks",
+        verbose_name="タスクリスト",
+    )
+    root = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        related_name="tree_tasks",
+        verbose_name="最上位のタスク",
+    )
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="children",
+        verbose_name="親タスク",
+    )
+    title = models.CharField("件名", max_length=255)
+    memo = models.TextField("メモ", blank=True, default="")
+    due_date = models.DateField("期限", null=True, blank=True)
+    is_sequential = models.BooleanField("順番どおりに行う", default=False)
+    sort_order = models.PositiveIntegerField("並び順", default=0)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="owned_tasks",
+        verbose_name="担当者",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="作成者",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="更新者",
+    )
+    completed_at = models.DateTimeField("完了日時", null=True, blank=True)
+    completed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="完了者",
+    )
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        ordering = ["sort_order", "created_at", "id"]
+        verbose_name = "タスク"
+        verbose_name_plural = "タスク"
+        constraints = [
+            # 親が空 ⇔ タスクリストと担当者がある ⇔ root が自分自身
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        parent__isnull=True,
+                        task_list__isnull=False,
+                        owner__isnull=False,
+                        root=F("id"),
+                    )
+                    | (
+                        Q(parent__isnull=False, task_list__isnull=True, owner__isnull=True)
+                        & ~Q(root=F("id"))
+                        & ~Q(parent=F("id"))
+                    )
+                ),
+                name="tasks_task_root_or_child",
+            ),
+        ]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def is_completed(self) -> bool:
+        return self.completed_at is not None
+
+
+class TaskUser(models.Model):
+    """タスクの参加者（社内）。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name="task_users",
+        verbose_name="タスク",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="task_participations",
+        verbose_name="ユーザー",
+    )
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = "タスクの参加者"
+        verbose_name_plural = "タスクの参加者"
+        constraints = [
+            models.UniqueConstraint(fields=["task", "user"], name="tasks_taskuser_unique"),
+        ]
+        indexes = [
+            models.Index(fields=["user", "task"], name="tasks_taskuser_user_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.task} / {self.user}"
+
+
+class TaskPerson(models.Model):
+    """タスクの社外の相手（パーソン）。付け替え方式は ActivityPerson と同じ（§14.3）。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name="task_persons",
+        verbose_name="タスク",
+    )
+    person = models.ForeignKey(
+        "persons.Person",
+        on_delete=models.CASCADE,
+        related_name="task_persons",
+        verbose_name="パーソン",
+    )
+    previous_person = models.ForeignKey(
+        "persons.Person",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="付け替え前のパーソン",
+    )
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = "タスクの相手"
+        verbose_name_plural = "タスクの相手"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["task", "person"],
+                condition=Q(previous_person__isnull=True),
+                name="tasks_taskperson_unique",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.task} / {self.person}"

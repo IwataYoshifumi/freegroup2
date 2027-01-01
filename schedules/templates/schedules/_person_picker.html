@@ -1,10 +1,11 @@
 {% comment %}
 社外の相手（パーソン）の検索と選択。<form> の中で include する。
 必要な値：picker_id, field_name, selected（選択中のパーソンの一覧）
+search_url を渡すと、検索先を変える（予定以外の画面が使う）。
 heading を渡すと、タイトル行（見出し・右端の「＋」）を上に出し、下のボタンは出さない。
 _picker_scripts.html を同じ画面で 1 回 include すること。
 {% endcomment %}
-<div class="js-person-picker" data-field="{{ field_name }}" data-search-url="{% url 'schedules:person_search' %}">
+<div class="js-person-picker" data-field="{{ field_name }}" data-search-url="{% if search_url %}{{ search_url }}{% else %}{% url 'schedules:person_search' %}{% endif %}">
   {% if heading %}
     <div class="app-form__band">
       <span class="app-form__label">{{ heading }}</span>

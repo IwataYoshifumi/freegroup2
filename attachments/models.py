@@ -53,6 +53,7 @@ ATTACHMENT_PARENT_FIELDS = (
     "invoice",
     "quotation_item",
     "event",
+    "task",
 )
 
 
@@ -111,6 +112,13 @@ class Attachment(models.Model):
         blank=True,
         related_name="attachments",
     )
+    task = models.ForeignKey(
+        "tasks.Task",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="attachments",
+    )
     auto_generated_kind = models.CharField(
         "自動保存の種類",
         max_length=30,
@@ -155,12 +163,13 @@ class Attachment(models.Model):
                 self.invoice_id,
                 self.quotation_item_id,
                 self.event_id,
+                self.task_id,
             )
             if val is not None
         )
         if parent_count != 1:
             raise ValidationError(
-                "添付先は案件・活動・見積書・請求書・見積項目・予定のいずれか 1 つだけを指定してください。"
+                "添付先は案件・活動・見積書・請求書・見積項目・予定・タスクのいずれか 1 つだけを指定してください。"
             )
         if self.quotation_item_id is not None and self.quotation_item.item_type != "heading":
             raise ValidationError("見積項目に添付できるのは見出し行だけです。")

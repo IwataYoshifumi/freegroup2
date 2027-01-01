@@ -1,0 +1,17 @@
+{# 一覧の行の完了ボタン。必要な値：task, can_complete, blocked_reason（できない理由）, return_to #}
+{% if can_complete %}
+  <form method="post" action="{% if task.is_completed %}{% url 'tasks:task_reopen' pk=task.pk %}{% else %}{% url 'tasks:task_complete' pk=task.pk %}{% endif %}">
+    {% csrf_token %}
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <input type="hidden" name="anchor" value="task-{{ task.pk }}">
+    {% if task.is_completed %}
+      <button type="submit" class="app-icon-btn app-icon-btn--lg app-task-check is-done" {% if blocked_reason %}disabled title="{{ blocked_reason }}"{% else %}title="完了を取り消す"{% endif %} aria-label="「{{ task.title }}」の完了を取り消す{% if blocked_reason %}（できません：{{ blocked_reason }}）{% endif %}"><i class="bi bi-check-square-fill" aria-hidden="true"></i></button>
+    {% else %}
+      <button type="submit" class="app-icon-btn app-icon-btn--lg app-task-check" {% if blocked_reason %}disabled title="{{ blocked_reason }}"{% else %}title="完了にする"{% endif %} aria-label="「{{ task.title }}」を完了にする{% if blocked_reason %}（できません：{{ blocked_reason }}）{% endif %}"><i class="bi bi-square" aria-hidden="true"></i></button>
+    {% endif %}
+  </form>
+{% elif task.is_completed %}
+  <span title="完了"><i class="bi bi-check-square-fill" aria-hidden="true"></i><span class="app-visually-hidden">完了</span></span>
+{% else %}
+  <span class="app-muted" title="未完">-</span>
+{% endif %}

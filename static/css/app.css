@@ -4698,3 +4698,22 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-feed-url__label { font-weight: 600; }
 .app-feed-url__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-sm); margin-top: var(--app-space-xs); }
 .app-feed-url__text { flex: 1 1 280px; min-width: 0; padding: 8px 10px; border: 1px solid var(--app-border); border-radius: 8px; overflow-wrap: anywhere; user-select: all; }
+
+/* ---- タスク（一覧の木・完了ボタン・期限切れ） ---- */
+.app-task-col-check { width: 1%; white-space: nowrap; text-align: center; }
+.app-task-tree { padding-left: calc(var(--task-level, 0) * 24px); min-width: 14em; }
+.app-task-tree__branch { margin-right: 6px; color: var(--app-muted); }
+.app-task-tree__number { margin-right: 6px; font-weight: 600; }
+.app-task-tree__title { font-weight: 600; overflow-wrap: anywhere; }
+.app-task-row.is-context .app-task-tree__title { font-weight: 400; color: var(--app-muted); }
+.app-task-row.is-done .app-task-tree__title { text-decoration: line-through; color: var(--app-muted); }
+.app-task-overdue { display: inline-block; margin-left: 6px; padding: 0 8px; border: 1px solid currentColor; border-radius: 999px; color: var(--app-color-danger, #b91c1c); font-weight: 700; white-space: nowrap; }
+.app-task-crumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--app-space-sm); overflow-wrap: anywhere; }
+.app-task-check.app-icon-btn { font-size: 22px; }
+.app-alert--action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--app-space-sm); }
+.app-alert--action form { margin: 0; }
+.app-main > .app-messages:has(.app-alert--action) { position: sticky; top: calc(var(--app-topbar-height) + 8px); z-index: 5; }
+.app-task-row { scroll-margin-top: calc(var(--app-topbar-height) + 90px); }
+.app-task-board .app-icon-btn:disabled, .app-task-row .app-icon-btn:disabled { opacity: .35; cursor: default; }
+.app-task-board .app-icon-btn { text-decoration: none; }
+.app-event-actions form { display: contents; }

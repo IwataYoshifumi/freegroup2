@@ -15,6 +15,9 @@
 {% if perms.schedules.view_event %}
   <a href="{% url 'schedules:month' %}" class="{% if active_app == 'schedules' or '/schedules/' in request.path %}is-active active{% endif %}">スケジュール</a>
 {% endif %}
+{% if perms.tasks.view_task %}
+  <a href="{% url 'tasks:task_list' %}" class="{% if active_app == 'tasks' or '/tasks/' in request.path %}is-active active{% endif %}">タスク</a>
+{% endif %}
 {% if perms.facilities.view_facility %}
   <a href="{% url 'facilities:reservation_week' %}" class="{% if active_app == 'facilities' or '/facilities/' in request.path %}is-active active{% endif %}">施設予約</a>
 {% endif %}

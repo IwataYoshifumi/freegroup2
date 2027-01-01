@@ -39,6 +39,8 @@ from deals.models import Deal
 from deals.permissions import can_edit_deal
 from schedules.models import Event
 from schedules.permissions import can_edit_event
+from tasks.models import Task
+from tasks.permissions import can_edit_task
 
 MODEL_REGISTRY = {
     "attachments": (Attachment, "attachments.view_attachment"),
@@ -70,6 +72,7 @@ class ProtectedFileDownloadView(LoginRequiredMixin, PermissionRequiredMixin, Vie
                 "deal",
                 "activity",
                 "event__calendar",
+                "task__task_list",
             )
             obj = get_object_or_404(qs, pk=pk)
         else:
@@ -115,6 +118,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             request.POST.get("quotation_item_id") or request.GET.get("quotation_item_id")
         )
         event_id = request.POST.get("event_id") or request.GET.get("event_id")
+        task_id = request.POST.get("task_id") or request.GET.get("task_id")
 
         provided = [
             x
@@ -125,12 +129,13 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 invoice_id,
                 quotation_item_id,
                 event_id,
+                task_id,
             )
             if x
         ]
         redirect_url = reverse("home")
         if len(provided) == 0:
-            messages.error(request, "添付先の案件・活動・帳票・見積項目・予定が指定されていません。")
+            messages.error(request, "添付先の案件・活動・帳票・見積項目・予定・タスクが指定されていません。")
             return redirect(redirect_url)
         if len(provided) > 1:
             messages.error(request, "添付先は 1 つだけ指定してください。")
@@ -142,6 +147,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
         invoice = None
         quotation_item = None
         event = None
+        task = None
 
         if deal_id:
             deal = get_object_or_404(Deal, pk=deal_id)
@@ -190,6 +196,15 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
             if not can_edit_event(request.user, event):
                 raise PermissionDenied
             redirect_url = reverse("schedules:event_detail", kwargs={"pk": event.pk})
+        elif task_id:
+            try:
+                task_id = uuid.UUID(str(task_id))
+            except ValueError:
+                raise Http404
+            task = get_object_or_404(Task, pk=task_id)
+            if not can_edit_task(request.user, task):
+                raise PermissionDenied
+            redirect_url = reverse("tasks:task_detail", kwargs={"pk": task.pk})
 
         redirect_url = resolve_safe_next_url(request, redirect_url)
 
@@ -236,6 +251,7 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     invoice_id=invoice.pk if invoice else None,
                     quotation_item_id=quotation_item_id or None,
                     event_id=event.pk if event else None,
+                    task_id=task.pk if task else None,
                 )
                 if quotation_item_id:
                     from quotations.models import Quotation, QuotationItem
@@ -259,6 +275,8 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     target_type, target_id = "invoice", str(invoice.id)
                 elif event:
                     target_type, target_id = "event", str(event.id)
+                elif task:
+                    target_type, target_id = "task", str(task.id)
                 else:
                     target_type, target_id = "quotation_item", str(quotation_item.id)
 
@@ -281,6 +299,8 @@ class AttachmentUploadView(LoginRequiredMixin, PermissionRequiredMixin, View):
                         attachment.quotation_item = quotation_item
                     elif event:
                         attachment.event = event
+                    elif task:
+                        attachment.task = task
                     attachment.save()
                     created_attachments.append(attachment)
 
@@ -328,6 +348,8 @@ class AttachmentDeleteView(LoginRequiredMixin, View):
             fallback = reverse("quotations:quotation_detail", kwargs={"pk": self.attachment.quotation_item.quotation_id})
         elif self.attachment.event_id:
             fallback = reverse("schedules:event_detail", kwargs={"pk": self.attachment.event_id})
+        elif self.attachment.task_id:
+            fallback = reverse("tasks:task_detail", kwargs={"pk": self.attachment.task_id})
         else:
             fallback = reverse("home")
         return resolve_safe_next_url(self.request, fallback)
@@ -377,6 +399,7 @@ class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View
                     invoice_id=attachment.invoice_id,
                     quotation_item_id=attachment.quotation_item_id,
                     event_id=attachment.event_id,
+                    task_id=attachment.task_id,
                 )
         except ValidationError as exc:
             msg = format_validation_error(exc)
@@ -395,6 +418,8 @@ class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View
                 return redirect("quotations:quotation_detail", pk=attachment.quotation_item.quotation_id)
             if attachment.event_id:
                 return redirect("schedules:event_detail", pk=attachment.event_id)
+            if attachment.task_id:
+                return redirect("tasks:task_detail", pk=attachment.task_id)
             return redirect("home")
 
         form = AttachmentMemoUpdateForm(request.POST, instance=attachment)
@@ -420,5 +445,7 @@ class AttachmentMemoUpdateView(LoginRequiredMixin, PermissionRequiredMixin, View
             return redirect("quotations:quotation_detail", pk=attachment.quotation_item.quotation_id)
         elif attachment.event_id:
             return redirect("schedules:event_detail", pk=attachment.event_id)
+        elif attachment.task_id:
+            return redirect("tasks:task_detail", pk=attachment.task_id)
         return redirect("home")
 

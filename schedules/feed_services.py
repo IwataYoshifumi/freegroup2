@@ -20,6 +20,7 @@ from permissions.services import AccessListService
 from schedules import ics
 from schedules.models import CalendarFeedToken
 from schedules.permissions import visible_events_for
+from tasks.permissions import visible_tasks_for
 
 PAST_DAYS = 30
 FUTURE_DAYS = 365
@@ -100,9 +101,11 @@ def calc_feed_window(now: datetime.datetime):
 
 
 def get_feed_text(user, *, base_url: str, now: datetime.datetime | None = None) -> str:
-    """購読URLの本文。持ち主が今見られる予定のうち、非表示にしていないカレンダーのもの。
+    """購読URLの本文。持ち主が今見られる予定のうち、非表示にしていないカレンダーのものと、
+    持ち主が参加者の未完のタスク（期限があり、非表示にしていないタスクリストのもの）。
 
     載せるのは、件名・日時・場所・カレンダー名・メモ・詳細画面へのリンクだけ。
+    タスクは、件名（頭に「[タスク]」）・期限（終日）・メモ・リンクだけ。
     参加者・相手先・添付・案件は載せない。
 
     [性質] 準関数（DB読み取り）
@@ -142,4 +145,39 @@ def get_feed_text(user, *, base_url: str, now: datetime.datetime | None = None) 
                 "description": "\n".join(description),
             }
         )
+    entries += _calc_task_entries(user, start=start, end=end, base=base, domain=domain)
     return ics.to_ics_calendar(entries, name=CALENDAR_NAME)
+
+
+def _calc_task_entries(user, *, start, end, base: str, domain: str) -> list[dict]:
+    """[性質] 準関数（DB読み取り）"""
+    pref_map = AccessListService.get_task_list_pref_map(user)
+    hidden = [pk for pk, pref in pref_map.items() if pref["is_hidden"]]
+    tasks = (
+        visible_tasks_for(user)
+        .filter(
+            task_users__user=user,
+            completed_at__isnull=True,
+            due_date__gte=timezone.localtime(start).date(),
+            due_date__lt=timezone.localtime(end).date(),
+        )
+        .exclude(root__task_list_id__in=hidden)
+        .order_by("due_date", "id")
+    )
+    entries = []
+    for task in tasks:
+        link = base + reverse("tasks:task_detail", kwargs={"pk": task.pk})
+        due = timezone.make_aware(datetime.datetime.combine(task.due_date, datetime.time(0, 0)))
+        entries.append(
+            {
+                "uid": f"task-{task.pk}@{domain}",
+                "updated_at": task.updated_at,
+                "start_at": due,
+                "end_at": due + datetime.timedelta(days=1),
+                "is_all_day": True,
+                "summary": f"[タスク]{task.title}",
+                "location": "",
+                "description": "\n".join([part for part in (task.memo, f"FG2：{link}") if part]),
+            }
+        )
+    return entries

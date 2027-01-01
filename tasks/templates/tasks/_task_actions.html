@@ -1,0 +1,28 @@
+{# タスクの詳細の操作（右上のアイコン）。詳細の画面とウインドウで共通。並びは 完了・編集・子を足す・削除。「閉じる」はウインドウだけが持つ。 #}
+{% load back_tags %}
+<div class="app-event-actions">
+  {% if can_complete %}
+    <form method="post" action="{% if task.is_completed %}{% url 'tasks:task_reopen' pk=task.pk %}{% else %}{% url 'tasks:task_complete' pk=task.pk %}{% endif %}" data-keeps-window>
+      {% csrf_token %}
+      {% hidden_back_field back %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      {% if task.is_completed %}
+        <button type="submit" class="app-icon-btn" {% if blocked_reason %}disabled title="{{ blocked_reason }}"{% else %}title="完了を取り消す"{% endif %} aria-label="タスクの完了を取り消す"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button>
+      {% else %}
+        <button type="submit" class="app-icon-btn" {% if blocked_reason %}disabled title="{{ blocked_reason }}"{% else %}title="完了にする"{% endif %} aria-label="タスクを完了にする"><i class="bi bi-check-circle-fill" aria-hidden="true"></i></button>
+      {% endif %}
+    </form>
+  {% endif %}
+  {% if can_edit %}
+    {% url 'tasks:task_update' pk=task.pk as edit_url %}
+    <a href="{% append_back_url edit_url back %}" class="app-icon-btn js-event-window-link" title="編集" aria-label="タスクを編集"><i class="bi bi-pencil-fill" aria-hidden="true"></i></a>
+    {% if add_block %}
+      <button type="button" class="app-icon-btn" disabled title="{{ add_block }}" aria-label="子を足す（できません：{{ add_block }}）"><i class="bi bi-node-plus-fill" aria-hidden="true"></i></button>
+    {% else %}
+      <a href="{% url 'tasks:task_create' %}?parent={{ task.pk }}" class="app-icon-btn js-event-window-link" title="子を足す" aria-label="子のタスクを足す"><i class="bi bi-node-plus-fill" aria-hidden="true"></i></a>
+    {% endif %}
+  {% endif %}
+  {% if can_delete %}
+    <button type="button" class="app-icon-btn" data-action="open-modal" data-target="eventDeleteModal" title="削除" aria-label="タスクを削除"><i class="bi bi-trash-fill" aria-hidden="true"></i></button>
+  {% endif %}
+</div>

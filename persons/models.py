@@ -172,12 +172,13 @@ class Person(models.Model):
         """自身（merged_person）に紐づく Deal / Activity / 予定の関連を surviving_person に付け替える（仕様書 v1.16 §8.1）。
 
         - 状態を問わず QuerySet.update() で付け替え、行は削除しない。
-        - DealPerson / ActivityPerson / EventPerson は previous_person に self を記録し、
+        - DealPerson / ActivityPerson / EventPerson / TaskPerson は previous_person に self を記録し、
           統合先に同じ人がいても 2 行並べる（role・memo の混合や is_primary の変更はしない）。
         """
         from activities.models import ActivityPerson
         from deals.models import DealPerson
         from schedules.models import EventPerson
+        from tasks.models import TaskPerson
 
         # 1. DealPerson の付け替え（previous_person に self を記録、is_primary・role・memo 不変）
         DealPerson.objects.filter(person=self).update(
@@ -197,7 +198,13 @@ class Person(models.Model):
             previous_person=self,
         )
 
-        # 4. 見積書・請求書の相手先担当者付け替え（previous_person に self を記録、§12.4）
+        # 4. TaskPerson（タスクの相手）の付け替え（同 §14.3）
+        TaskPerson.objects.filter(person=self).update(
+            person=surviving_person,
+            previous_person=self,
+        )
+
+        # 5. 見積書・請求書の相手先担当者付け替え（previous_person に self を記録、§12.4）
         from quotations.services.merge_transfer import (
             transfer_quotations_and_invoices_for_person,
         )

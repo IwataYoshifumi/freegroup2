@@ -168,6 +168,11 @@
             <p class="app-muted">対象なし</p>
           {% endif %}
         </div>
+        {% if undo_preview.task_persons_to_restore_count %}
+          <div class="app-form__group">
+            <h3>タスクの相手（{{ undo_preview.task_persons_to_restore_count }}件）</h3>
+          </div>
+        {% endif %}
       </div>
     </section>
   {% endif %}

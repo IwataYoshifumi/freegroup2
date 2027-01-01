@@ -87,6 +87,13 @@ class OwnerMigrationListView(LoginRequiredMixin, View):
         for item in all_items:
             counts_by_kind[item.kind] = counts_by_kind.get(item.kind, 0) + 1
 
+        # 「タスク」は、該当がある（または絞り込んでいる）ときだけ出す。該当がなければ今の画面のまま
+        kind_choices = tuple(
+            (k, label)
+            for k, label in OWNER_KIND_CHOICES
+            if k != "task" or counts_by_kind.get("task") or kind_filter == "task"
+        )
+
         can_view_roleless = bool(
             getattr(request.user, "is_superuser", False)
             or request.user.has_perm("accounts.retire_user")
@@ -104,9 +111,9 @@ class OwnerMigrationListView(LoginRequiredMixin, View):
             "items": items,
             "total_problematic_count": len(all_items),
             "counts_by_kind": [
-                (k, label, counts_by_kind.get(k, 0)) for k, label in OWNER_KIND_CHOICES
+                (k, label, counts_by_kind.get(k, 0)) for k, label in kind_choices
             ],
-            "kind_choices": OWNER_KIND_CHOICES,
+            "kind_choices": kind_choices,
             "issue_choices": tuple(ISSUE_REASON_LABELS.items()),
             "kind_filter": kind_filter,
             "issue_filter": issue_filter,
