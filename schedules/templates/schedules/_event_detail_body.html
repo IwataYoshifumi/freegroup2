@@ -18,9 +18,14 @@
       <div class="app-detail-item">
         <span class="app-detail-label">カレンダー</span>
         <div class="app-detail-value">
-          {% calendar_badge event.calendar calendar_pref_map %}
           {% calendar_original_name event.calendar calendar_pref_map as original_name %}
-          {% if original_name %}<span style="color: var(--app-text); font-size:12px; margin-left:8px;">元の名前：{{ original_name }}</span>{% endif %}
+          {% if original_name %}
+            {# 表示名を付けたカレンダーは、名札に元の名前のキャプション（乗せる・キーボードで選ぶ・押すと出る） #}
+            <button type="button" class="app-tip-target js-info-tip" data-tooltip="元の名前：{{ original_name }}" aria-describedby="eventCalendarOriginalName">{% calendar_badge event.calendar calendar_pref_map %}</button>
+            <span id="eventCalendarOriginalName" hidden>元の名前：{{ original_name }}</span>
+          {% else %}
+            {% calendar_badge event.calendar calendar_pref_map %}
+          {% endif %}
         </div>
       </div>
       <div class="app-detail-item">
@@ -41,7 +46,7 @@
         <div class="app-detail-value">
           {{ event.owner.display_name|default:event.owner.username }}
           {% if can_change_owner %}
-            <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="eventOwnerModal" style="margin-left:8px;">担当者を変える</button>
+            <button type="button" class="app-icon-btn app-icon-btn--lg" data-action="open-modal" data-target="eventOwnerModal" title="担当者を変える" aria-label="担当者を変える" style="margin-left:4px; vertical-align:middle;"><i class="bi bi-person-fill-gear" aria-hidden="true"></i></button>
           {% endif %}
         </div>
       </div>
@@ -59,7 +64,7 @@
   </section>
 
   <section class="app-card">
-    <div class="app-section__header"><h2>参加者（{{ participants|length }}名）</h2></div>
+    <div class="app-section__header app-form__band"><h2>参加者（{{ participants|length }}名）</h2></div>
     <div class="app-table-wrapper">
       <table class="app-table app-table--stack">
         <thead><tr><th>氏名</th><th>部署</th></tr></thead>
@@ -75,7 +80,7 @@
   </section>
 
   <section class="app-card">
-    <div class="app-section__header"><h2>相手（社外）</h2></div>
+    <div class="app-section__header app-form__band"><h2>相手（社外）</h2></div>
     <div class="app-table-wrapper">
       <table class="app-table app-table--stack">
         <thead><tr><th>氏名</th><th>会社名</th></tr></thead>
@@ -95,10 +100,10 @@
   </section>
 
   <section class="app-card" id="attachments" style="scroll-margin-top:72px;">
-    <div class="app-section__header">
+    <div class="app-section__header app-form__band">
       <h2>添付ファイル</h2>
       {% if can_upload %}
-        <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="open-modal" data-target="eventUploadModal">ファイルをアップロード</button>
+        <button type="button" class="app-icon-btn app-icon-btn--lg app-form__band-action" data-action="open-modal" data-target="eventUploadModal" title="ファイルをアップロード" aria-label="ファイルをアップロード"><i class="bi bi-cloud-arrow-up-fill" aria-hidden="true"></i></button>
       {% endif %}
     </div>
     <div class="app-table-wrapper">
@@ -110,10 +115,17 @@
               <td data-label="ファイル名">{% include "attachments/_preview_icon.html" with attachment=att %}</td>
               <td data-label="メモ">
                 {% if can_edit_memo %}
-                  <form method="post" action="{% url 'attachments:attachment_update_memo' pk=att.pk %}" class="js-attachment-memo" style="display:flex; gap:6px; align-items:center;">
+                  {# ふだんは文字。押すと入力欄と「保存」になる（schedules_calendar.js） #}
+                  <form method="post" action="{% url 'attachments:attachment_update_memo' pk=att.pk %}" class="js-attachment-memo" data-name="{{ att.original_filename }}">
                     {% csrf_token %}
-                    <input type="text" name="memo" value="{{ att.memo }}" class="app-input" maxlength="255" aria-label="{{ att.original_filename }} のメモ">
-                    <button type="submit" class="app-btn app-btn--secondary app-btn--sm" style="white-space:nowrap;">保存</button>
+                    <button type="button" class="app-inline-edit__open js-memo-open" title="{% if att.memo %}メモを編集{% else %}メモを追加{% endif %}" aria-label="{{ att.original_filename }} のメモを{% if att.memo %}編集：{{ att.memo }}{% else %}追加{% endif %}">
+                      <span class="js-memo-text">{{ att.memo|default:"メモを追加" }}</span>
+                      <i class="bi bi-pencil-fill js-memo-icon" aria-hidden="true"{% if att.memo %} hidden{% endif %}></i>
+                    </button>
+                    <div class="app-inline-edit__form js-memo-edit" hidden>
+                      <input type="text" name="memo" value="{{ att.memo }}" class="app-input" maxlength="255" aria-label="{{ att.original_filename }} のメモ">
+                      <button type="submit" class="app-btn app-btn--success app-btn--sm" style="white-space:nowrap;">保存</button>
+                    </div>
                     <span class="app-muted js-attachment-memo-status" aria-live="polite" style="white-space:nowrap;"></span>
                   </form>
                 {% else %}
@@ -122,7 +134,7 @@
               </td>
               <td data-label="アップロード者">{{ att.uploaded_by|default:"-" }}</td>
               <td data-label="日時" style="white-space:nowrap;">{{ att.created_at|date:"Y-m-d H:i" }}</td>
-              <td data-label="操作">{% include "attachments/_attachment_actions.html" with attachment=att can_delete=att.can_delete back=back next_url=attachment_next %}</td>
+              <td data-label="操作">{% include "attachments/_attachment_actions.html" with attachment=att can_delete=att.can_delete back=back next_url=attachment_next fill_trash=True %}</td>
             </tr>
           {% empty %}
             <tr><td colspan="5" class="app-muted">添付ファイルはありません。</td></tr>

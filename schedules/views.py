@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Case, Exists, IntegerField, OuterRef, Q, Value, When
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -29,6 +29,8 @@ from schedules.forms import (
     DEFAULT_END_TIME,
     DEFAULT_START_TIME,
     EventForm,
+    deal_label,
+    get_selectable_deals,
     to_form_period,
     to_period,
 )
@@ -47,6 +49,7 @@ from schedules.permissions import (
 WINDOW_HEADER = "X-App-Window"
 PER_PAGE_CHOICES = [20, 50, 100]
 PERSON_SEARCH_LIMIT = 30
+DEAL_SEARCH_LIMIT = 20
 LIST_FILTER_KEYS = [
     "date_from",
     "date_to",
@@ -58,7 +61,6 @@ LIST_FILTER_KEYS = [
     "per_page",
     "page",
 ]
-FOLDED_FIELDS = ("participants", "persons", "deal", "attachment_memo")
 
 
 def _parse_date(value):
@@ -349,7 +351,7 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             )
         return initial
 
-    def _render(self, request, form, source, *, open_folded=False):
+    def _render(self, request, form, source):
         action_url = request.path
         respond, template_name = render, self.template_name
         if _in_window(request):
@@ -363,7 +365,6 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "is_create": True,
                 "action_url": action_url,
                 "source_event": source,
-                "folded_open": open_folded or _folded_open(form),
                 "back": BackNavigator(request),
                 "cancel_url": _detail_url(source) if source else reverse("schedules:event_list"),
                 "active_menu": "schedules:event_list",
@@ -398,10 +399,7 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         if request.POST.get("from_quick"):
             initial = _initial_from_quick(request)
             form = EventForm(user=request.user, allow_files=True, initial=initial)
-            # 参加者を引き継いだときは、畳んだ欄を開いて見せる
-            return self._render(
-                request, form, source, open_folded=bool(initial["participants"])
-            )
+            return self._render(request, form, source)
         form = EventForm(request.POST, request.FILES, user=request.user, allow_files=True)
         event = _create_event_from_form(request, form)
         if event is not None:
@@ -584,17 +582,6 @@ class EventDuplicateView(EventCreateView):
         return initial
 
 
-def _folded_open(form) -> bool:
-    """畳んである欄を開いて見せるか（エラーがあるとき、または何か入っているとき）。"""
-    if any(name in form.errors for name in FOLDED_FIELDS) or form.non_field_errors():
-        return True
-    if form.is_bound:
-        return any(
-            form.data.get(form.add_prefix(name)) for name in ("deal", "persons")
-        )
-    return any(form.initial.get(name) for name in ("deal", "persons"))
-
-
 def event_detail_context(request, event, back) -> dict:
     """詳細画面と、帯を押したときのウインドウで使う内容。権限の判定も、ここで揃える。
 
@@ -692,7 +679,6 @@ class EventUpdateView(LoginRequiredMixin, View):
                 "heading": "予定の変更",
                 "is_create": False,
                 "action_url": request.path,
-                "folded_open": _folded_open(form),
                 "back": BackNavigator(request),
                 "cancel_url": _detail_url(event),
                 "active_menu": "schedules:event_list",
@@ -804,6 +790,70 @@ class EventChangeOwnerView(LoginRequiredMixin, View):
             )
         back = BackNavigator(request)
         return redirect(back.redirect_to_detail(_detail_url(event)))
+
+
+class EventDealSearchView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """案件の検索。予定の入力欄の検証と同じ範囲の案件を返す。
+
+    相手（person）の会社の案件を先に、その中では更新の新しい順に並べる。
+    event を渡すと、その予定に今付いている案件（アーカイブ済みを含む）も候補にする。
+    """
+
+    permission_required = "schedules.view_event"
+
+    def get(self, request):
+        user = request.user
+        deals = get_selectable_deals(user, self._current_deal_ids(user))
+        for word in request.GET.get("q", "").split():
+            deals = deals.filter(
+                Q(name__icontains=word) | Q(company__organization__icontains=word)
+            )
+        company_ids = list(
+            Person.objects.visible_for(user)
+            .filter(
+                pk__in=_parse_uuids(request.GET.getlist("person")),
+                primary_contact__company__isnull=False,
+            )
+            .values_list("primary_contact__company_id", flat=True)
+        )
+        rows = list(
+            deals.annotate(
+                other_company=Case(
+                    When(company_id__in=company_ids, then=Value(0)),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                )
+            )
+            .select_related("company", "owner__person__primary_contact")
+            .order_by("other_company", "-updated_at", "pk")[: DEAL_SEARCH_LIMIT + 1]
+        )
+        results = [
+            {
+                "id": str(deal.pk),
+                "name": deal.name,
+                "label": deal_label(deal),
+                "company": deal.company.organization if deal.company_id else "",
+                "stage": deal.get_stage_display(),
+                "owner": (deal.owner.display_name or deal.owner.username) if deal.owner else "",
+            }
+            for deal in rows[:DEAL_SEARCH_LIMIT]
+        ]
+        return JsonResponse({"results": results, "more": len(rows) > DEAL_SEARCH_LIMIT})
+
+    def _current_deal_ids(self, user) -> list:
+        """変更する予定に今付いている案件（見られるときだけ）。"""
+        event_ids = _parse_uuids([self.request.GET.get("event", "")])
+        if not event_ids:
+            return []
+        deal_id = (
+            visible_events_for(user)
+            .filter(pk=event_ids[0])
+            .values_list("deal_id", flat=True)
+            .first()
+        )
+        if deal_id is None or not visible_deals_for(user).filter(pk=deal_id).exists():
+            return []
+        return [deal_id]
 
 
 class EventPersonSearchView(LoginRequiredMixin, PermissionRequiredMixin, View):

@@ -11,6 +11,7 @@ urlpatterns = [
     path("list/", views.EventListView.as_view(), name="event_list"),
     path("create/", views.EventCreateView.as_view(), name="event_create"),
     path("person-search/", views.EventPersonSearchView.as_view(), name="person_search"),
+    path("deal-search/", views.EventDealSearchView.as_view(), name="deal_search"),
     path("quick-create/", views.EventQuickCreateView.as_view(), name="event_quick_create"),
     path("<uuid:pk>/", views.EventDetailView.as_view(), name="event_detail"),
     path(

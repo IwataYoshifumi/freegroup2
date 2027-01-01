@@ -440,7 +440,7 @@ class QuickCreateTests(BoardTestBase):
         self.assertContains(response, "終了日：終了は、開始より後にしてください。")
         self.assertFalse(Event.objects.exists())
 
-    def test_full_form_takes_the_changed_dates_and_opens_the_folded_fields(self):
+    def test_full_form_takes_the_changed_dates(self):
         self.client.force_login(self.editor)
         response = self.client.post(
             url("event_create"),
@@ -448,15 +448,17 @@ class QuickCreateTests(BoardTestBase):
         )
         self.assertContains(response, 'name="start_date" value="2027-01-20"')
         self.assertContains(response, 'name="end_date" value="2027-01-22"')
-        self.assertTrue(response.context["folded_open"])
-        self.assertContains(response, 'class="app-collapsible is-open"')
 
-    def test_folded_fields_stay_closed_without_anything_taken_over(self):
+    def test_participants_persons_and_deal_are_always_shown(self):
         self.client.force_login(self.editor)
-        response = self.client.post(url("event_create"), self.data(participants=[], from_quick="1"))
-        self.assertFalse(response.context["folded_open"])
-        # 「新規予定」から開いた登録画面は、今までどおり閉じている
-        self.assertFalse(self.client.get(url("event_create")).context["folded_open"])
+        # 引き継ぐものがない「詳しく入力」と、「新規予定」から開いた登録画面
+        for response in (
+            self.client.post(url("event_create"), self.data(participants=[], from_quick="1")),
+            self.client.get(url("event_create")),
+        ):
+            for heading in ("参加者（社内）", "相手（社外）", "案件", "添付ファイル"):
+                self.assertContains(response, heading)
+            self.assertNotContains(response, "app-collapsible-body")
 
     def test_creates_the_event(self):
         response = self.post(self.data(participants=[str(self.editor2.pk)]))

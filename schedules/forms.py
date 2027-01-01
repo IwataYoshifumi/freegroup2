@@ -5,6 +5,7 @@ from pathlib import Path
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
 
@@ -65,6 +66,29 @@ def to_form_period(start_at, end_at, is_all_day) -> dict:
     }
 
 
+def get_selectable_deals(user, include_ids=()):
+    """予定に付けられる案件。見られるアーカイブしていない案件と、include_ids の案件。
+
+    入力欄の検証と、案件の検索が、同じ範囲を使う。include_ids には、呼ぶ側で見られることを
+    確かめた案件（今選んである案件）だけを渡す。
+
+    [性質] 準関数（DB読み取り）
+    """
+    query = Q(pk__in=visible_deals_for(user).filter(is_archived=False).values("pk"))
+    for deal_id in include_ids:
+        if deal_id is not None:
+            query |= Q(pk=deal_id)
+    return Deal.objects.filter(query)
+
+
+def deal_label(deal) -> str:
+    """選んだ案件の名札の表示。
+
+    [性質] 準関数（会社を読むことがある）
+    """
+    return f"{deal.name}（{deal.company.organization}）" if deal.company_id else deal.name
+
+
 class _LabeledModelMultipleChoiceField(forms.ModelMultipleChoiceField):
     def label_from_instance(self, obj):
         return str(obj)
@@ -82,7 +106,7 @@ class EventForm(forms.Form):
     title = forms.CharField(
         label="件名",
         max_length=255,
-        widget=forms.TextInput(attrs={"class": "app-input"}),
+        widget=forms.TextInput(attrs={"class": "app-input", "autofocus": True}),
     )
     is_all_day = forms.BooleanField(label="終日", required=False)
     start_date = forms.DateField(
@@ -130,8 +154,7 @@ class EventForm(forms.Form):
         label="案件",
         queryset=Deal.objects.none(),
         required=False,
-        empty_label="（なし）",
-        widget=forms.Select(attrs={"class": "app-select app-input"}),
+        widget=forms.HiddenInput,  # 画面の欄は _deal_picker.html（検索して選ぶ）
     )
     participants = _LabeledModelMultipleChoiceField(
         label="参加者（社内）",
@@ -192,19 +215,32 @@ class EventForm(forms.Form):
                 self.deal_locked = True
                 del self.fields["deal"]
                 return
-        query = Q(pk__in=visible_deals_for(self.user).filter(is_archived=False).values("pk"))
-        for deal_id in (
+        include_ids = (
             self.event.deal_id if self.event is not None else None,
             getattr(self.initial.get("deal"), "pk", None),
-        ):
-            if deal_id is not None:
-                query |= Q(pk=deal_id)
+        )
         self.fields["deal"].queryset = (
-            Deal.objects.filter(query).select_related("company").order_by("name", "pk")
+            get_selectable_deals(self.user, include_ids)
+            .select_related("company")
+            .order_by("name", "pk")
         )
-        self.fields["deal"].label_from_instance = lambda deal: (
-            f"{deal.name}（{deal.company.organization}）" if deal.company_id else deal.name
-        )
+
+    def selected_deal(self):
+        """今の画面で選ばれている案件（選べないものは含めない）。
+
+        [性質] 準関数（DB読み取り）
+        [出力] {pk, label} | None
+        """
+        if "deal" not in self.fields:
+            return None
+        value = self["deal"].value()
+        if not value:
+            return None
+        try:
+            deal = self.fields["deal"].queryset.filter(pk=value).first()
+        except (ValueError, ValidationError):
+            return None
+        return None if deal is None else {"pk": deal.pk, "label": deal_label(deal)}
 
     def _setup_participants(self):
         query = Q(is_active=True)

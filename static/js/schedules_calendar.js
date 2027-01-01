@@ -52,12 +52,52 @@
   }
   setUpPeriodFields(document.querySelector('.js-event-form'));
 
-  /* ---- 添付のメモ：画面を移らずに保存する（詳細画面とウインドウで共通） ---- */
+  /* ---- 添付のメモ（詳細画面とウインドウで共通） ----
+     ふだんは文字。押すと入力欄と「保存」になり、画面を移らずに保存する。Esc は取り消して文字に戻す。 */
+  function setMemoEditing(form, editing) {
+    form.querySelector('.js-memo-open').hidden = editing;
+    form.querySelector('.js-memo-edit').hidden = !editing;
+  }
+
+  function showMemo(form, memo) {
+    var open = form.querySelector('.js-memo-open');
+    var name = form.getAttribute('data-name');
+    form.querySelector('.js-memo-text').textContent = memo || 'メモを追加';
+    form.querySelector('.js-memo-icon').hidden = !!memo;
+    open.title = memo ? 'メモを編集' : 'メモを追加';
+    open.setAttribute('aria-label', name + (memo ? ' のメモを編集：' + memo : ' のメモを追加'));
+  }
+
+  document.addEventListener('click', function (e) {
+    var open = e.target.closest && e.target.closest('.js-memo-open');
+    if (!open) return;
+    var form = open.closest('.js-attachment-memo');
+    form.querySelector('.js-attachment-memo-status').textContent = '';
+    setMemoEditing(form, true);
+    form.querySelector('[name="memo"]').focus();
+  });
+
+  /* ウインドウを閉じないよう、共通の Esc の処理より先に受ける。 */
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    var edit = e.target.closest && e.target.closest('.js-memo-edit');
+    if (!edit) return;
+    e.preventDefault();
+    var form = edit.closest('.js-attachment-memo');
+    var input = form.querySelector('[name="memo"]');
+    input.value = input.defaultValue;
+    form.querySelector('.js-attachment-memo-status').textContent = '';
+    setMemoEditing(form, false);
+    form.querySelector('.js-memo-open').focus();
+  }, true);
+
   document.addEventListener('submit', function (e) {
     var form = e.target.closest && e.target.closest('.js-attachment-memo');
     if (!form) return;
     e.preventDefault();
     var status = form.querySelector('.js-attachment-memo-status');
+    var input = form.querySelector('[name="memo"]');
+    var sent = input.value;
     status.textContent = '';
     fetch(form.getAttribute('action'), {
       method: 'POST',
@@ -69,9 +109,18 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
       })
-      .then(function () {
+      .then(function (data) {
+        input.defaultValue = data.memo;
+        showMemo(form, data.memo);
         status.textContent = '保存しました';
+        if (input.value !== sent) return;  // 保存の間に打ち足したときは、入力欄のまま
+        var editing = !form.querySelector('.js-memo-edit').hidden;
+        var here = form.contains(document.activeElement) || document.activeElement === document.body;
+        input.value = data.memo;
         if (window.appModal) window.appModal.markFormClean(form);
+        if (!editing) return;
+        setMemoEditing(form, false);
+        if (here) form.querySelector('.js-memo-open').focus();
       })
       .catch(function () { status.textContent = '保存に失敗しました'; });
   });
@@ -280,10 +329,16 @@
     });
   });
 
-  /* 入力の中身を閉じると詳細へ戻るときは、破棄の確認の言い方も「戻る」にする。 */
+  /* 詳細から開いた入力の中身を「キャンセル」でやめるときだけ、閉じずに詳細へ戻る。
+     右上の「×」・Esc・背景は、ウインドウを閉じる。 */
+  function returnsToDetail(modal) {
+    return !!modal.fg2Cancel && !!modal.fg2DetailUrl &&
+      !!windowBody(modal).querySelector(':scope > [data-window-input]');
+  }
+
+  /* 詳細へ戻るときは、破棄の確認の言い方も「戻る」にする。 */
   function setDiscardWords(modal) {
-    var returns = !!modal.fg2DetailUrl && !!windowBody(modal).querySelector(':scope > [data-window-input]');
-    if (returns) {
+    if (returnsToDetail(modal)) {
       modal.setAttribute('data-discard-label', '破棄して戻る');
       modal.setAttribute('data-discard-message', '保存していない入力があります。戻ると、入力は失われます。');
     } else {
@@ -392,10 +447,16 @@
       ' title="閉じる" aria-label="閉じる">' + CLOSE_ICON + '</button></div></div>' +
       '<div class="app-modal__body"><p>読み込み中…</p></div></div>';
     document.body.appendChild(modal);
-    /* 詳細から開いた編集・複製で「キャンセル」「×」などを押したら、閉じずに詳細へ戻る。
+    /* 何を押して閉じようとしたかを、app.js が閉じ始める前（下る途中）に覚える。
+       破棄の確認のダイアログはウインドウの外にあるので、そこを押しても変わらない。 */
+    modal.addEventListener('click', function (e) {
+      modal.fg2Cancel = !!e.target.closest('.js-window-cancel');
+      setDiscardWords(modal);
+    }, true);
+    /* 詳細から開いた編集・複製の「キャンセル」は、詳細へ戻る。
        右クリックの「編集」「複製」から直接開いたときは、戻る先がないので閉じる。 */
     modal.addEventListener('app:modal-closing', function (e) {
-      if (!modal.fg2DetailUrl || !windowBody(modal).querySelector(':scope > [data-window-input]')) return;
+      if (!returnsToDetail(modal)) return;
       e.preventDefault();
       switchWindow(modal, modal.fg2DetailUrl, function () {
         modal.fg2DetailUrl = '';  // 戻れないときは、次の操作で閉じる
@@ -436,6 +497,15 @@
         showWindowError(modal, errorText(error.message));
       });
   }
+
+  /* Esc は「キャンセル」ではないので、詳細へは戻らない（app.js より先に受ける）。 */
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.js-event-window').forEach(function (modal) {
+      modal.fg2Cancel = false;
+      setDiscardWords(modal);
+    });
+  }, true);
 
   /* ウインドウの中の送信（保存・削除・担当者の変更・添付）は、すべて画面を移らずに送る。 */
   document.addEventListener('submit', function (e) {

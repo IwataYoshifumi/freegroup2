@@ -17,16 +17,16 @@
   {% endif %}
 
   <div class="app-form__group">
-    <label class="app-form__label" for="{{ form.calendar.id_for_label }}">{{ form.calendar.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
-    {{ form.calendar }}
-  </div>
-  <div class="app-form__group">
     <label class="app-form__label" for="{{ form.title.id_for_label }}">{{ form.title.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
     {{ form.title }}
   </div>
   <div class="app-form__group">
     <span class="app-form__label">日時 <span style="color:var(--app-color-danger, #ef4444);">*</span></span>
     {% include "schedules/_event_period_fields.html" %}
+  </div>
+  <div class="app-form__group">
+    <label class="app-form__label" for="{{ form.calendar.id_for_label }}">{{ form.calendar.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+    {{ form.calendar }}
   </div>
 
   <div class="app-action-area app-calendar-preview__actions">

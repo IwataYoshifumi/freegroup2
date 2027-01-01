@@ -842,18 +842,24 @@
   applyFilter();
 })();
 
-/* PC向けツールチップ。テーブルのoverflowに邪魔されないようbody直下に表示する。 */
+/* ツールチップ。テーブルのoverflowに邪魔されないようbody直下に表示する。
+   マウスを乗せて出すのは PC だけ。説明の「ⓘ」（.js-info-tip）は、キーボードで選んだときと押したときにも出す。 */
 (function () {
   const canHover = window.matchMedia && window.matchMedia('(hover: hover)').matches;
-  if (!canHover) return;
 
   let tooltip = null;
+  let owner = null;
 
   function removeTooltip() {
     if (tooltip) {
       tooltip.remove();
       tooltip = null;
     }
+    owner = null;
+  }
+
+  function isInfoOpen() {
+    return !!owner && owner.classList.contains('js-info-tip');
   }
 
   function showTooltip(target) {
@@ -862,8 +868,10 @@
     removeTooltip();
     tooltip = document.createElement('div');
     tooltip.className = 'app-floating-tooltip';
+    if (target.classList.contains('js-info-tip')) tooltip.classList.add('app-floating-tooltip--info');
     tooltip.textContent = text;
     document.body.appendChild(tooltip);
+    owner = target;
     const rect = target.getBoundingClientRect();
     const tipRect = tooltip.getBoundingClientRect();
     let left = rect.left;
@@ -875,17 +883,47 @@
     tooltip.style.top = top + 'px';
   }
 
-  document.addEventListener('mouseover', function (event) {
-    const target = event.target.closest('[data-tooltip]');
-    if (target) showTooltip(target);
-  });
+  if (canHover) {
+    document.addEventListener('mouseover', function (event) {
+      const target = event.target.closest('[data-tooltip]');
+      if (target) showTooltip(target);
+    });
 
-  document.addEventListener('mouseout', function (event) {
-    if (event.target.closest('[data-tooltip]')) removeTooltip();
-  });
+    document.addEventListener('mouseout', function (event) {
+      if (event.target.closest('[data-tooltip]')) removeTooltip();
+    });
+  }
 
-  /* overflow:scroll要素内も拾いやすいよう、windowではなくdocumentのキャプチャフェーズで監視する。 */
-  document.addEventListener('scroll', removeTooltip, true);
+  function infoTipOf(event) {
+    return event.target.closest ? event.target.closest('.js-info-tip') : null;
+  }
+
+  document.addEventListener('focusin', function (event) {
+    const tip = infoTipOf(event);
+    if (tip) showTooltip(tip);
+  });
+  document.addEventListener('focusout', function (event) {
+    if (infoTipOf(event)) removeTooltip();
+  });
+  /* 指で押したときは、フォーカスが移らない端末があるので、押したことでも出す。ほかを押すと消える。 */
+  document.addEventListener('click', function (event) {
+    const tip = infoTipOf(event);
+    if (tip) showTooltip(tip);
+    else if (isInfoOpen()) removeTooltip();
+  });
+  /* 説明が出ている間の Esc は、説明だけを消す（ウインドウは閉じない）。 */
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || event.isComposing || !isInfoOpen()) return;
+    event.preventDefault();
+    removeTooltip();
+  }, true);
+
+  /* overflow:scroll要素内も拾いやすいよう、windowではなくdocumentのキャプチャフェーズで監視する。
+     キーボードで「ⓘ」へ移ったときに画面が送られた場合は、消さずに位置を合わせ直す。 */
+  document.addEventListener('scroll', function () {
+    if (isInfoOpen() && document.activeElement === owner) showTooltip(owner);
+    else removeTooltip();
+  }, true);
   window.addEventListener('resize', removeTooltip);
 })();
 

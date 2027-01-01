@@ -400,6 +400,34 @@ a { color: inherit; text-decoration: none; }
   margin-bottom: 6px;
 }
 
+/* 長い入力欄の区切りになる、薄い背景の横いっぱいのタイトル行（HIG 7.11）。
+   見出しのすぐ右に「ⓘ」（説明）、右端に「＋」（追加）を置ける。 */
+.app-form__band {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-xs);
+  min-height: 36px;
+  padding: 2px var(--app-space-xs) 2px 10px;
+  margin-bottom: var(--app-space-sm);
+  background: #eef2f7;
+  border-radius: var(--app-radius-sm);
+}
+.app-form__band:last-child { margin-bottom: 0; }
+.app-form__band .app-form__label { margin: 0; color: var(--app-text); font-weight: 700; }
+.app-form__band-action { margin-left: auto; }
+.app-form__band h2 { margin: 0; color: var(--app-text); font-size: var(--app-font-size-lg); font-weight: 700; }
+
+/* 押すと説明が出る名札（.js-info-tip）。ボタンの見た目は出さない。 */
+.app-tip-target { display: inline-flex; padding: 0; border: 0; border-radius: var(--app-radius-sm); background: none; font: inherit; cursor: help; }
+.app-tip-target:focus-visible { outline: 3px solid var(--app-color-primary); outline-offset: 2px; }
+
+/* 表の中で、文字を押して直す欄（予定の添付のメモ） */
+.app-inline-edit__open { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-left: -8px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--app-radius-sm); background: none; color: var(--app-text); font: inherit; text-align: left; word-break: break-word; cursor: pointer; }
+.app-inline-edit__open:hover { background: #eef2ff; border-color: #c7d2fe; }
+.app-inline-edit__open:focus-visible { outline: 3px solid var(--app-color-primary); }
+.app-inline-edit__form { display: flex; align-items: center; gap: 6px; }
+.app-inline-edit__open[hidden], .app-inline-edit__form[hidden] { display: none; }
+
 /* 派生フィールドの自動（淡色読み取り）表示。値の隣に鉛筆アイコン（HIG 3.5/3.7）。 */
 .app-derived-display {
   display: inline-block;
@@ -1397,6 +1425,15 @@ a { color: inherit; text-decoration: none; }
   white-space: normal;
   box-shadow: 0 8px 20px rgba(15, 23, 42, .18);
   pointer-events: none;
+}
+
+/* 見出しの「ⓘ」の説明文は、本文と同じ大きさで、はっきりした色にする。 */
+.app-floating-tooltip--info {
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 10px 12px;
+  background: var(--app-text);
+  font-size: var(--app-font-size);
+  line-height: 1.7;
 }
 
 .app-pagination__button {
@@ -4273,6 +4310,20 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-event-actions .app-icon-btn:focus-visible { outline: 3px solid var(--app-color-primary); }
 /* 閉じる（右端）は、ほかの操作と間を空けて、押し間違いを防ぐ */
 .app-event-actions [data-action="close-modal"] { margin-left: var(--app-space-md); }
+
+/* 大きめのアイコンボタン（見出しの横の操作） */
+.app-icon-btn--lg { font-size: 18px; }
+.app-icon-btn--lg:focus-visible { outline: 3px solid var(--app-color-primary); }
+
+/* 検索して選ぶ欄：候補は欄の下に続けて出し、選んだものは名札にする */
+.app-combobox__list { list-style: none; margin: var(--app-space-xs) 0 0; padding: var(--app-space-xs); max-height: 280px; overflow-y: auto; background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); }
+.app-combobox__option { padding: 6px 10px; border-radius: 6px; cursor: pointer; word-break: break-word; }
+.app-combobox__option:hover,
+.app-combobox__option.is-active { background: #eef2ff; }
+.app-combobox__sub { font-size: var(--app-font-size-sm); color: var(--app-muted); }
+.app-chip { display: inline-flex; align-items: center; gap: var(--app-space-xs); max-width: 100%; padding: 2px 4px 2px 12px; border: 1px solid var(--app-border); border-radius: 999px; background: var(--app-surface); }
+.app-chip[hidden] { display: none; }
+.app-chip:focus { outline: 3px solid var(--app-color-primary); }
 
 /* 帯を押した小窓：画面が低くても、「詳細」「編集」は下に残して、中身をスクロールする */
 .app-calendar-preview .app-modal__body { flex: 1 1 auto; min-height: 0; }

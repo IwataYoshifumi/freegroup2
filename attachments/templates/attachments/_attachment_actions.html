@@ -17,7 +17,7 @@
               aria-label="削除"
               onclick="return confirm('この添付ファイルを削除しますか？');"
               style="color: var(--app-text, #0f172a); font-size: 16px; line-height: 1; padding: 2px 4px; background: none; border: none; cursor: pointer; display: inline-flex; align-items: center;">
-        <i class="bi bi-trash" aria-hidden="true"></i>
+        <i class="bi {% if fill_trash %}bi-trash-fill{% else %}bi-trash{% endif %}" aria-hidden="true"></i>
       </button>
     </form>
   {% endif %}
