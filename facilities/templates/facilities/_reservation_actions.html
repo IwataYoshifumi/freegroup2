@@ -1,0 +1,11 @@
+{# 予約の操作（右上のアイコン）。詳細の画面とウインドウで共通。並びは 編集・削除。 #}
+{% load back_tags %}
+<div class="app-event-actions">
+  {% if can_change %}
+    {% url 'facilities:reservation_update' pk=reservation.pk as edit_url %}
+    <a href="{% append_back_url edit_url back %}" class="app-icon-btn js-event-window-link" title="編集" aria-label="予約を編集"><i class="bi bi-pencil-fill" aria-hidden="true"></i></a>
+  {% endif %}
+  {% if can_cancel %}
+    <button type="button" class="app-icon-btn" data-action="open-modal" data-target="eventDeleteModal" title="削除" aria-label="予約を削除"><i class="bi bi-trash-fill" aria-hidden="true"></i></button>
+  {% endif %}
+</div>

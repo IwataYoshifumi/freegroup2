@@ -6,7 +6,7 @@
   /* ---- 予定の日時の欄（登録画面と登録ダイアログで共通） ----
      終日なら時刻を隠す。開始を変えると、終了も同じ長さのまま動く。終了を直したあとは動かさない。 */
   function setUpPeriodFields(form) {
-    if (!form) return;
+    if (!form || !form.querySelector('[name="is_all_day"]')) return;  // 日時の欄がない入力（施設など）
     var allDay = form.querySelector('[name="is_all_day"]');
     var startDate = form.querySelector('[name="start_date"]');
     var startTime = form.querySelector('[name="start_time"]');
@@ -60,6 +60,7 @@
     var interval = form.querySelector('[name="repeat_interval"]');
     var until = form.querySelector('[name="repeat_until"]');
     var note = form.querySelector('.js-attachment-note');
+    var facilityNote = form.querySelector('.js-facility-note');
 
     function update() {
       var on = !!type.value;
@@ -73,6 +74,9 @@
         if (on) group.querySelectorAll('input[type="file"]').forEach(function (input) { input.value = ''; });
       });
       if (note) note.hidden = !on;
+      // 繰り返しの予定には、施設を予約しない。欄は隠すだけで、選んだ内容は残す（サーバーが予約から外す）
+      form.querySelectorAll('.js-facility-fields').forEach(function (group) { group.hidden = on; });
+      if (facilityNote) facilityNote.hidden = !on;
     }
 
     type.addEventListener('change', update);
@@ -799,7 +803,8 @@
 
   function errorText(status) {
     if (status === '403') return 'この操作をする権限がありません。画面を更新してください。';
-    if (status === '404') return '予定が見つかりません。画面を更新してください。';
+    // 予定以外の画面（施設予約）では、文言を画面の側で指定する
+    if (status === '404') return (config && config.getAttribute('data-not-found')) || '予定が見つかりません。画面を更新してください。';
     return '処理できませんでした。通信の状態を確かめて、もう一度お試しください。';
   }
 
@@ -955,6 +960,8 @@
   function showSaved(modal, url) {
     modal.fg2Busy = true;
     window.appModal.markClean(modal);
+    // 表だけを取り直すので、画面の上の知らせ（前の件名の登録メッセージなど）は自分で消す
+    document.querySelectorAll('.app-main > .app-messages').forEach(function (box) { box.remove(); });
     requestWindow(url, {})
       .then(function (result) {
         if (result.html === undefined) throw new Error('no content');
@@ -1090,7 +1097,8 @@
       });
   });
 
-  /* 帯と「新規予定」はウインドウで開く。ウインドウの中の「編集」「複製」は、中身を入れ替える。 */
+  /* 帯と「新規予定」はウインドウで開く。ウインドウの中の「編集」「複製」と、予約の詳細の予定名は、
+     中身を入れ替える（ウインドウの取得先が画面と違うリンクは data-window-url に持つ）。 */
   document.addEventListener('click', function (e) {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     var bar = e.target.closest('[data-action="open-event-window"]');
@@ -1102,7 +1110,7 @@
     if (link) {
       e.preventDefault();
       var current = link.closest('.js-event-window');
-      if (current) switchWindow(current, link.getAttribute('href'));
+      if (current) switchWindow(current, link.getAttribute('data-window-url') || link.getAttribute('href'));
       else openWindow(link.getAttribute('href'), { opener: link });
     }
   });
@@ -1129,6 +1137,7 @@
     var url = new URL(quickUrl, window.location.origin);
     url.searchParams.set('date', target.getAttribute('data-date'));
     if (target.hasAttribute('data-user')) url.searchParams.set('user', target.getAttribute('data-user'));
+    if (target.hasAttribute('data-facility')) url.searchParams.set('facility', target.getAttribute('data-facility'));
     showMessage('読み込み中…');
     quickOpener.click();
     fetch(url.toString(), { credentials: 'same-origin' })
@@ -1411,7 +1420,7 @@
     var items = [];
     if (quickUrl) {
       items.push({
-        label: '新規予定',
+        label: config.getAttribute('data-new-label') || '新規予定',
         action: function () { delete returnFocus.quickEventModal; openQuick(target); }
       });
     }

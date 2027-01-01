@@ -35,6 +35,17 @@
         <span class="app-detail-label">場所</span>
         <div class="app-detail-value">{{ event.place|default:"-" }}</div>
       </div>
+      {% if show_facilities %}
+        <div class="app-detail-item">
+          <span class="app-detail-label">施設</span>
+          <div class="app-detail-value">
+            {% for item in facility_rows %}
+              <div>{{ item.name }}{% if item.list_name %}<span class="app-muted">（{{ item.list_name }}）</span>{% endif %}</div>
+            {% empty %}-{% endfor %}
+            {% if facility_locked_message and can_edit %}<div class="app-muted">{{ facility_locked_message }}</div>{% endif %}
+          </div>
+        </div>
+      {% endif %}
       <div class="app-detail-item">
         <span class="app-detail-label">案件</span>
         <div class="app-detail-value">

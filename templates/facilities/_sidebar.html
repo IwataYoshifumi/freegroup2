@@ -1,0 +1,11 @@
+{# 施設予約サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
+<nav class="app-sidebar" aria-label="施設予約メニュー">
+  <div class="app-sidebar__section-title">施設予約</div>
+  <a href="{% url 'facilities:reservation_week' %}" {% if active_menu == 'facilities:reservation_board' %}class="is-active" aria-current="page"{% endif %}>予約表</a>
+  <a href="{% url 'facilities:facility_list' %}" {% if active_menu == 'facilities:facility_list' %}class="is-active" aria-current="page"{% endif %}>施設の一覧</a>
+  {% for item in list_nav_items %}
+    {% if item.key == "facility_list" %}
+      <a href="{% url item.url_name %}">施設リスト</a>
+    {% endif %}
+  {% endfor %}
+</nav>

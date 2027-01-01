@@ -307,6 +307,14 @@ def _filter_known_admin_queryset(model, user, qs):
         return qs.filter(pk__in=AccessListService.accessible_calendar_list_ids(user))
     if key == ("facilities", "facilitylist"):
         return qs.filter(pk__in=AccessListService.accessible_facility_list_ids(user))
+    if key == ("facilities", "facility"):
+        return qs.filter(
+            facility_list_id__in=AccessListService.accessible_facility_list_ids(user)
+        )
+    if key == ("facilities", "reservation"):
+        from facilities.permissions import admin_reservations_for
+
+        return qs.filter(pk__in=admin_reservations_for(user).values("pk"))
     if key == ("tasks", "tasklist"):
         return qs.filter(pk__in=AccessListService.accessible_task_list_ids(user))
 
@@ -419,6 +427,14 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
         from schedules.permissions import can_edit_event
 
         return obj.event_id is not None and can_edit_event(user, obj.event)
+    if key == ("facilities", "facility"):
+        from facilities.permissions import can_change_facility
+
+        return can_change_facility(user, obj)
+    if key == ("facilities", "reservation"):
+        from facilities.permissions import can_change_reservation
+
+        return can_change_reservation(user, obj)
     # リストの管理者かどうかは、BaseAccessScopedListAdmin が確かめる
     if key in {("schedules", "calendar"), ("facilities", "facilitylist"), ("tasks", "tasklist")}:
         return True
@@ -515,6 +531,14 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
     # 予定の削除は、スーパーユーザーだけ（上で True を返している）
     if key in {("schedules", "event"), ("schedules", "eventuser"), ("schedules", "eventperson")}:
         return False
+    if key == ("facilities", "facility"):
+        from facilities.permissions import can_delete_facility
+
+        return can_delete_facility(user, obj)
+    if key == ("facilities", "reservation"):
+        from facilities.permissions import can_cancel_reservation
+
+        return can_cancel_reservation(user, obj)
     if key in {("schedules", "calendar"), ("facilities", "facilitylist"), ("tasks", "tasklist")}:
         return True
 

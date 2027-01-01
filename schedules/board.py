@@ -93,6 +93,8 @@ class BoardItem:
     move_url: str = ""
     # 動かしたときにメールで知らせる相手の人数（move_url があるときだけ）
     mail_count: int = 0
+    # 編集できるのに動かせないときの理由（帯のキャプションに添える）
+    lock_note: str = ""
 
     @property
     def updated_at_text(self) -> str:

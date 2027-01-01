@@ -61,6 +61,7 @@ LIST_FILTER_KEYS = [
     "participant",
     "deal",
     "person",
+    "facility",
     "per_page",
     "page",
 ]
@@ -195,6 +196,7 @@ class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
             "participant_ids": _parse_ints(params.getlist("participant")),
             "deal_ids": _parse_uuids(params.getlist("deal")),
             "person_ids": _parse_uuids(params.getlist("person")),
+            "facility_ids": _parse_uuids(params.getlist("facility")),
         }
 
     def get_queryset(self):
@@ -253,6 +255,9 @@ class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
                     )
                 )
             )
+        facility_services = services.get_facility_services()
+        if filters["facility_ids"] and facility_services is not None:
+            qs = facility_services.filter_events_by_facility(user, qs, filters["facility_ids"])
         return (
             qs.select_related("calendar", "deal")
             .prefetch_related("event_users__user__person__primary_contact")
@@ -304,6 +309,12 @@ class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
             else []
         )
 
+        facility_services = services.get_facility_services()
+        facility_choices = (
+            facility_services.find_event_filter_facilities(user)
+            if facility_services is not None
+            else []
+        )
         query_params = self.request.GET.copy()
         query_params.pop("page", None)
         context.update(
@@ -316,6 +327,8 @@ class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
                 "selected_deal_ids": set(filters["deal_ids"]),
                 "participant_choices": participant_choices,
                 "selected_persons": selected_persons,
+                "facility_choices": facility_choices,
+                "selected_facility_ids": set(filters["facility_ids"]),
                 "current_q": filters["q"],
                 "date_from": filters["date_from"],
                 "date_to": filters["date_to"],
@@ -325,6 +338,7 @@ class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
                     filters["participant_ids"]
                     or filters["deal_ids"]
                     or filters["person_ids"]
+                    or filters["facility_ids"]
                     or "per_page" in self.request.GET
                     and self.get_paginate_by(None) != PER_PAGE_CHOICES[0]
                 ),
@@ -478,7 +492,7 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             return self._render_repeat_confirm(request, form, periods, repeat_text)
 
         values = form.event_values()
-        del values["start_at"], values["end_at"]
+        del values["start_at"], values["end_at"], values["facility_ids"]
         try:
             events = services.create_event_series(
                 operator=request.user, periods=periods, **values
@@ -624,7 +638,9 @@ class EventMenuView(LoginRequiredMixin, View):
             items.append(
                 {"label": "複製", "url": url("event_duplicate"), "window": url("event_duplicate")}
             )
-        if can_delete_event(user, event):
+        if can_delete_event(user, event) and not _facility_detail_context(user, event).get(
+            "facility_locked_message"
+        ):
             # 削除の確認は、詳細のダイアログ（画面では #delete で開く）
             items.append(
                 {
@@ -723,20 +739,52 @@ def _delete_dialog_context(user, event, participants) -> dict:
     """
     mailable = notifications.get_mailable_user_ids(user)
     context = {"mail_count": len(mailable & {participant.pk for participant in participants})}
+    facility_services = services.get_facility_services()
+    if facility_services is not None:
+        context["reserved_facility_names"] = facility_services.calc_reserved_facility_names(
+            user, [event]
+        )
     if event.repeat_group is None:
         return context
     series = services.find_series_events_from(event)
     series_participants = set(
         EventUser.objects.filter(event__in=series).values_list("user_id", flat=True)
     )
+    facility_locked = bool(
+        facility_services is not None
+        and facility_services.find_locked_reservations(user, series)
+    )
     context["series"] = {
         "count": len(series),
         "first": series[0],
         "last": series[-1],
-        "deletable": can_delete_events(user, series),
+        "facility_locked": facility_locked,
+        "deletable": can_delete_events(user, series) and not facility_locked,
         "mail_count": len(mailable & series_participants),
+        "reserved_facility_names": (
+            facility_services.calc_reserved_facility_names(user, series)
+            if facility_services is not None
+            else []
+        ),
     }
     return context
+
+
+def _facility_detail_context(user, event) -> dict:
+    """詳細の「施設」の欄と、施設の予約のために削除できないときの理由。
+
+    [性質] 準関数（DB読み取り）
+    """
+    facility_services = services.get_facility_services()
+    if facility_services is None:
+        return {}
+    rows = facility_services.get_event_facility_rows(user, event)
+    locked = bool(facility_services.find_locked_reservations(user, [event]))
+    return {
+        "show_facilities": bool(rows) or user.has_perm("facilities.view_facility"),
+        "facility_rows": rows,
+        "facility_locked_message": facility_services.LOCKED_MESSAGE if locked else "",
+    }
 
 
 def event_detail_context(request, event, back) -> dict:
@@ -765,6 +813,7 @@ def event_detail_context(request, event, back) -> dict:
     delete_context = _delete_dialog_context(user, event, participants) if can_delete else {}
     return {
         **delete_context,
+        **_facility_detail_context(user, event),
         "event": event,
         "back": back,
         "calendar_pref_map": AccessListService.get_calendar_list_pref_map(user),
@@ -968,6 +1017,14 @@ class EventUpdateView(LoginRequiredMixin, View):
         except ValueError:
             opened_at = None
         values = form.event_values()
+        if values["facility_ids"] is not None and set(values["facility_ids"]) != set(
+            event.reservations.values_list("facility_id", flat=True)
+        ):
+            form.add_error(
+                None,
+                "施設の変更は、まとめて反映できません。「この予定だけ」を選んで変更してください。",
+            )
+            return self._render(request, event, form)
         try:
             plan = services.plan_series_update(
                 request.user, event, values=values, expected_updated_at=opened_at
@@ -1076,7 +1133,14 @@ class EventDeleteView(LoginRequiredMixin, View):
                     notifications.send_series_deleted(request.user, snapshots),
                 )
         else:
-            snapshot = services.delete_event(event.pk, operator=request.user)
+            try:
+                snapshot = services.delete_event(event.pk, operator=request.user)
+            except ValidationError as exc:
+                message = format_validation_error(exc)
+                if _in_window(request):
+                    return JsonResponse({"ok": False, "message": message})
+                messages.error(request, message)
+                return _redirect_with_back(request, detail_url)
             messages.success(request, f"予定「{title}」を削除しました。")
             if notify:
                 _report_mail(

@@ -1,6 +1,7 @@
 """予定の登録・変更フォーム（スケジュール・タスク仕様書 §6.1）。"""
 
 import datetime
+import uuid
 from pathlib import Path
 
 from django import forms
@@ -18,7 +19,7 @@ from persons.models import Person
 from schedules import notifications, ordering, recurrence
 from schedules.models import Calendar
 from schedules.permissions import editable_calendar_list_ids
-from schedules.services import get_visible_event_persons
+from schedules.services import get_facility_services, get_visible_event_persons
 
 DEFAULT_START_TIME = datetime.time(9, 0)
 DEFAULT_END_TIME = datetime.time(10, 0)
@@ -198,6 +199,12 @@ class EventForm(forms.Form):
         ),
     )
     notify = forms.BooleanField(label="参加者にメールで知らせる", required=False)
+    facilities = forms.MultipleChoiceField(
+        label="施設",
+        required=False,
+        widget=forms.MultipleHiddenInput,  # 画面の欄は _facility_picker.html
+        error_messages={"invalid_choice": "この施設は予約できません。"},
+    )
 
     def __init__(
         self, *args, user, event=None, allow_files=False, allow_repeat=False, **kwargs
@@ -215,6 +222,7 @@ class EventForm(forms.Form):
         self._setup_deal()
         self._setup_participants()
         self._setup_persons()
+        self._setup_facilities()
 
     def _setup_calendar(self):
         query = Q(pk__in=editable_calendar_list_ids(self.user))
@@ -299,6 +307,66 @@ class EventForm(forms.Form):
             "primary_contact__company"
         )
 
+    def _setup_facilities(self):
+        """施設の欄（施設予約アプリがあるときだけ。§3.1・§6.1）。
+
+        選べる施設も、外せない予約もないときは、欄を出さない。外せない予約（操作者が
+        その施設リストの編集者以上でない）があるときは、日時の欄を変えられなくする。
+        """
+        self.facility_options, self.locked_facilities = [], []
+        facility_services = get_facility_services()
+        if facility_services is not None:
+            self.facility_options, locked = facility_services.get_event_form_facilities(
+                self.user, self.event
+            )
+            self.locked_facilities = locked
+        if not self.facility_options and not self.locked_facilities:
+            del self.fields["facilities"]
+            return
+        self.fields["facilities"].choices = [
+            (str(f.pk), f.name) for f in self.facility_options
+        ]
+        if self.event is not None:
+            reserved = {
+                str(pk)
+                for pk in self.event.reservations.values_list("facility_id", flat=True)
+            }
+            self.initial.setdefault(
+                "facilities",
+                [str(f.pk) for f in self.facility_options if str(f.pk) in reserved],
+            )
+        if self.locked_facilities:
+            # 送られた値は使わず、今の日時のままにする
+            for name, value in to_form_period(
+                self.event.start_at, self.event.end_at, self.event.is_all_day
+            ).items():
+                self.initial[name] = value
+                self.fields[name].disabled = True
+            self.initial["is_all_day"] = self.event.is_all_day
+            self.fields["is_all_day"].disabled = True
+
+    @property
+    def facility_locked(self) -> bool:
+        return bool(getattr(self, "locked_facilities", None))
+
+    def locked_facility_labels(self) -> list:
+        """[性質] 準関数（DB読み取り）"""
+        if not self.facility_locked:
+            return []
+        return get_facility_services().calc_facility_labels(self.user, self.locked_facilities)
+
+    def facility_locked_message(self) -> str:
+        """[性質] 純関数（DB操作なし・副作用なし）"""
+        return get_facility_services().LOCKED_MESSAGE if self.facility_locked else ""
+
+    def facility_choices(self) -> list:
+        """施設の選択の一覧（施設, 選ばれているか）。
+
+        [性質] 純関数（DB操作なし・副作用なし）
+        """
+        ids = self.selected_values("facilities")
+        return [(f, str(f.pk) in ids) for f in self.facility_options]
+
     def selected_values(self, name) -> set[str]:
         """今の画面で選ばれている参加者・相手の ID（文字列）。
 
@@ -341,6 +409,10 @@ class EventForm(forms.Form):
             self._clean_files()
         if "repeat_type" in self.fields:
             self._clean_repeat(cleaned)
+            # 繰り返しの予定には、施設をまとめて予約しない。画面で選んだ内容は残るので、
+            # 「繰り返さない」に戻せばそのまま予約できる
+            if cleaned.get("repeat_type") and "facilities" in cleaned:
+                cleaned["facilities"] = []
         return cleaned
 
     def _clean_repeat(self, cleaned):
@@ -455,7 +527,12 @@ class EventForm(forms.Form):
         [性質] 純関数（DB操作なし・副作用なし）
         """
         data = self.cleaned_data
+        facility_ids = None  # 欄がないときは、今の予約を変えない
+        if "facilities" in self.fields:
+            facility_ids = [uuid.UUID(value) for value in data["facilities"]]
+            facility_ids += [f.pk for f in self.locked_facilities]
         return {
+            "facility_ids": facility_ids,
             "calendar": data["calendar"],
             "title": data["title"],
             "start_at": data["start_at"],

@@ -65,7 +65,7 @@
 
       <div class="app-collapsible{% if detail_open %} is-open{% endif %}">
         <button type="button" class="app-collapsible__header" data-action="toggle-collapsible" aria-expanded="{{ detail_open|yesno:'true,false' }}">
-          <span>詳しい条件（参加者・案件・相手先・表示件数）</span>
+          <span>詳しい条件（参加者・案件・相手先{% if facility_choices %}・施設{% endif %}・表示件数）</span>
           <span class="app-collapsible__icon">{% if detail_open %}▾{% else %}▸{% endif %}</span>
         </button>
         <div class="app-collapsible-body">
@@ -87,6 +87,17 @@
               <span class="app-form__label">相手先</span>
               {% include "schedules/_person_picker.html" with picker_id="filterPerson" field_name="person" selected=selected_persons %}
             </div>
+            {% if facility_choices %}
+              <div class="app-form__group">
+                <label class="app-form__label" for="filter-facility">施設</label>
+                <select id="filter-facility" name="facility" class="app-select app-input">
+                  <option value="">（指定なし）</option>
+                  {% for f in facility_choices %}
+                    <option value="{{ f.pk }}" {% if f.pk in selected_facility_ids %}selected{% endif %}>{{ f.name }}（{{ f.facility_list.name }}）</option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endif %}
             <div class="app-form__group">
               <label class="app-form__label" for="filter-per-page">表示件数</label>
               <select id="filter-per-page" name="per_page" class="app-select app-input" style="max-width:140px;">

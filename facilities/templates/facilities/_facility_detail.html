@@ -1,0 +1,30 @@
+{# 施設の内容（詳細画面とウインドウで共通） #}
+  <section class="app-card">
+    <div style="display:flex; align-items:flex-start; gap:8px; margin-bottom:12px;">
+      <h2 style="margin:0; min-width:0; font-size:20px; word-break:break-word;">{{ facility.name }}</h2>
+      {% if not in_window %}
+        {% include "facilities/_facility_actions.html" %}
+      {% endif %}
+    </div>
+    <div class="app-detail-grid">
+      <div class="app-detail-item">
+        <span class="app-detail-label">施設リスト</span>
+        <div class="app-detail-value">{{ facility.facility_list.name }}</div>
+      </div>
+      <div class="app-detail-item">
+        <span class="app-detail-label">状態</span>
+        <div class="app-detail-value">{% if facility.is_active %}受付中{% else %}受付停止{% endif %}</div>
+      </div>
+      <div class="app-detail-item app-form__group--full">
+        <span class="app-detail-label">説明</span>
+        <div class="app-detail-value" style="white-space:pre-wrap;">{{ facility.description|default:"-" }}</div>
+      </div>
+    </div>
+    {% if can_delete and has_reservations %}
+      <p class="app-muted" style="margin:12px 0 0;">予約がある施設は削除できません。無効にしてください。</p>
+    {% endif %}
+    <div class="app-muted" style="display:flex; justify-content:flex-end; flex-wrap:wrap; gap:16px; margin-top:12px; font-size:12px;">
+      <span>登録日時: {{ facility.created_at|date:"Y-m-d H:i" }}</span>
+      <span>更新日時: {{ facility.updated_at|date:"Y-m-d H:i" }}</span>
+    </div>
+  </section>

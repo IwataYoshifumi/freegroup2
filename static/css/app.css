@@ -609,6 +609,9 @@ a { color: inherit; text-decoration: none; }
   white-space: nowrap;
 }
 
+/* 文の中や詳細の値の中で、押せることが分かるリンク（既定の a は地の文と同じ見た目） */
+.app-text-link { color: var(--app-color-primary); text-decoration: underline; font-weight: 600; }
+
 .app-sort-link:hover {
   text-decoration: underline;
 }
@@ -4326,6 +4329,10 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
   white-space: nowrap;
 }
 .app-calendar__bar-time { font-size: var(--app-font-size-sm); white-space: nowrap; margin-right: 2px; }
+/* 施設の週の予約表は、1 行目に開始と終了の時刻、2 行目に件名（文字の大きさはほかの帯と同じ） */
+.app-calendar__bar--stacked .app-calendar__bar-time { display: block; white-space: normal; }
+.app-calendar__bar--stacked .app-calendar__bar-time > span { display: inline-block; white-space: nowrap; }
+.app-calendar__bar--stacked .app-calendar__bar-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-calendar__more { position: relative; z-index: 1; padding: 0 6px 2px; font-weight: 700; }
 .app-calendar__bar[hidden],
 .app-calendar__more[hidden] { display: none; }
@@ -4402,6 +4409,9 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-calendar-day__note-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-calendar-day__col--place .app-calendar-day__note { max-width: min(16em, 17cqw); }
 .app-calendar-day__note--inline { display: none; }
+/* 施設予約の日の表は 3 列なので、予約の列が残りの幅を取る */
+.app-calendar-day.app-calendar-day--facility .app-calendar-day__event { width: 100%; white-space: normal; }
+.app-calendar-day.app-calendar-day--facility .app-calendar__bar { max-width: 100%; }
 /* 予定が 1 件もない日は、内容で列の幅が決まらないので、列の見出しが左に固まらない幅を決める */
 @container (min-width: 861px) {
   .app-calendar-day--empty .app-calendar-day__dept .app-calendar-day__time { width: 12%; }
@@ -4443,6 +4453,7 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-event-actions { display: flex; flex-shrink: 0; align-items: center; gap: var(--app-space-xs); margin-left: auto; }
 .app-event-actions .app-icon-btn { font-size: 18px; text-decoration: none; }
 .app-event-actions .app-icon-btn:focus-visible { outline: 3px solid var(--app-color-primary); }
+.app-event-actions .app-icon-btn:disabled { opacity: .35; cursor: default; }
 /* 閉じる（右端）は、ほかの操作と間を空けて、押し間違いを防ぐ */
 .app-event-actions [data-action="close-modal"] { margin-left: var(--app-space-md); }
 
@@ -4610,6 +4621,8 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-series-scope .app-check-line__label { align-items: flex-start; }
 .app-series-scope .app-check-line__label input { margin-top: 3px; }
 .app-series-scope input:disabled { cursor: default; }
+/* 選択肢の下に添える注意（何が一緒に削除されるか） */
+.app-series-scope__note { margin: 0 0 0 24px; line-height: 1.6; }
 .app-series-scope label:has(input:disabled) { color: var(--app-muted); cursor: default; }
 .app-form__group .app-series-scope { margin-bottom: 0; }
 .app-series-value { white-space: pre-wrap; overflow-wrap: anywhere; }

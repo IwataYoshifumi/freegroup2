@@ -9,7 +9,9 @@
     {% url 'schedules:event_duplicate' pk=event.pk as duplicate_url %}
     <a href="{% append_back_url duplicate_url back %}" class="app-icon-btn js-event-window-link" title="複製" aria-label="予定を複製"><i class="bi bi-stickies-fill" aria-hidden="true"></i></a>
   {% endif %}
-  {% if can_delete %}
+  {% if can_delete and facility_locked_message %}
+    <button type="button" class="app-icon-btn" disabled title="{{ facility_locked_message }}" aria-label="予定を削除（できません）"><i class="bi bi-trash-fill" aria-hidden="true"></i></button>
+  {% elif can_delete %}
     <button type="button" class="app-icon-btn" data-action="open-modal" data-target="eventDeleteModal" title="削除" aria-label="予定を削除"><i class="bi bi-trash-fill" aria-hidden="true"></i></button>
   {% endif %}
 </div>

@@ -1,0 +1,47 @@
+{% extends "facilities/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}施設の一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:1040px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>施設の一覧</h1></div>
+    <div class="app-action-area">
+      {% if can_add %}
+        {% url 'facilities:facility_create' as create_url %}
+        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary js-open-window">新規施設</a>
+      {% endif %}
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% for group in groups %}
+    <section class="app-card">
+      <div class="app-section__header app-form__band"><h2>{{ group.facility_list.name }}{% if group.facility_list.is_disabled %}（無効）{% endif %}</h2></div>
+      <div class="app-table-wrapper">
+        <table class="app-table app-table--stack">
+          <thead><tr><th>名前</th><th>説明</th><th>状態</th></tr></thead>
+          <tbody>
+            {% for facility in group.facilities %}
+              {% url 'facilities:facility_detail' pk=facility.pk as detail_url %}
+              <tr>
+                <td data-label="名前"><a href="{% append_back_url detail_url back %}" class="js-open-window">{{ facility.name }}</a></td>
+                <td data-label="説明" style="white-space:pre-wrap;">{{ facility.description|default:"-" }}</td>
+                <td data-label="状態">{% if facility.is_active %}受付中{% else %}受付停止{% endif %}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="3" class="app-muted">施設はありません。</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% empty %}
+    <section class="app-card"><p class="app-muted" style="margin:0;">表示できる施設リストがありません。</p></section>
+  {% endfor %}
+</div>
+
+{% include "facilities/_window_setup.html" %}
+{% endblock %}

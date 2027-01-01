@@ -1,0 +1,9 @@
+{% load event_tags %}{# 週の予約表の帯。schedules/_event_bar.html と同じ操作で、終了時刻まで出す（ドラッグはしない） #}
+<button type="button" class="app-calendar__bar app-calendar__bar--stacked{% if band.span > 1 %} app-calendar__bar--multi{% endif %}"
+        style="grid-column: {{ band.col }} / span {{ band.span }}; grid-row: {{ band.row }}; background-color: {{ band.item.background_color }}; color: {{ band.item.text_color }};"
+        data-action="open-event-window" data-window-url="{{ band.item.preview_url }}" data-menu-url="{{ band.item.menu_url }}"
+        data-calendar="{{ band.item.event.calendar_id }}" data-col="{{ band.col }}" data-span="{{ band.span }}" data-lane="{{ band.lane }}"
+        title="{{ band.item.event|event_period }}&#10;{{ band.item.event.title }}" aria-label="{{ band.item.event.title }}、{{ band.item.event|event_period }}">
+  <span class="app-calendar__bar-time">{% for part in band.range_parts %}<span>{{ part }}</span>{% endfor %}</span>
+  <span class="app-calendar__bar-title">{{ band.item.event.title }}</span>
+</button>

@@ -182,9 +182,19 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
             if self.mode != "day"
             else set()
         )
+        # 変更できない施設の予約がある予定は、日付を動かせない（§13.5）
+        facility_services = services.get_facility_services()
+        locked_ids = (
+            facility_services.get_locked_event_ids(user, movable_ids)
+            if facility_services is not None
+            else set()
+        )
+        movable_ids = movable_ids - locked_ids
         # ドラッグの確認に出す「N人にメールを送ります」の人数
         mailable = notifications.get_mailable_user_ids(user) if movable_ids else set()
         for item in items:
+            if item.event.pk in locked_ids:
+                item.lock_note = "施設の予約があるため、日付は動かせません"
             if item.event.pk in movable_ids:
                 item.move_url = reverse("schedules:event_move", kwargs={"pk": item.event.pk})
                 item.mail_count = len(mailable & item.participant_ids)

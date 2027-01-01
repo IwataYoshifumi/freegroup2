@@ -1,5 +1,7 @@
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.core.exceptions import ValidationError
+from django.shortcuts import redirect
 
 from permissions.admin import (
     AccessScopedAdminMixin,
@@ -110,6 +112,23 @@ class EventAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        # 施設が空いていない・施設の予約を変えられないときは、理由を出して取り消す
+        try:
+            return super().changeform_view(request, object_id, form_url, extra_context)
+        except ValidationError as exc:
+            self.message_user(request, " ".join(exc.messages), messages.ERROR)
+            return redirect(request.get_full_path())
+
+    def get_deleted_objects(self, objs, request):
+        deleted, model_count, perms_needed, protected = super().get_deleted_objects(
+            objs, request
+        )
+        # 予約の画面からは予定の予約を消せないが、予定の削除（スーパーユーザー）では一緒に消える
+        if request.user.is_superuser:
+            perms_needed.discard("予約")
+        return deleted, model_count, perms_needed, protected
 
     def has_delete_permission(self, request, obj=None):
         if not getattr(request.user, "is_superuser", False):

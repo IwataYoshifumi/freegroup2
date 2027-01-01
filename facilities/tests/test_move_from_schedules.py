@@ -103,13 +103,14 @@ class FreshDatabaseTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             FacilityList.objects.filter(pk=second.pk).update(is_default=True)
 
-    def test_facility_menu_is_not_shown_yet(self):
+    def test_facility_menu_is_shown(self):
+        # 段階5aで、上のメニューに「施設予約」を足した
         user = User.objects.create_superuser(
             username="menu_su", email="menu_su@example.jp", password="pw"
         )
         self.client.force_login(user)
         response = self.client.get(reverse("schedules:month"))
-        self.assertNotContains(response, ">施設予約</a>")
+        self.assertContains(response, ">施設予約</a>")
         self.assertContains(response, ">スケジュール</a>")
 
 

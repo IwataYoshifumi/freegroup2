@@ -9,6 +9,7 @@ import hashlib
 import uuid
 from typing import NamedTuple
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -130,14 +131,27 @@ def _require(condition, message):
         raise PermissionDenied(message)
 
 
-def lock_event_for_write(event_id) -> Event:
-    """更新・削除の対象の予定をロックして返す。transaction の中で呼ぶ。
+def get_facility_services():
+    """施設予約のサービス。施設予約アプリを入れていないときは None（§3.1）。
 
-    ロックの順番は「予定の行 → 施設の行（ID 順）」（§10.1）。施設の予約を足す段階では、
-    _lock_facilities_for_event() にロックを書く。
+    schedules は facilities をモジュールの先頭で読み込まない。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    """
+    if not apps.is_installed("facilities"):
+        return None
+    from facilities import services as facility_services
+
+    return facility_services
+
+
+def lock_event_for_write(event_id, *, facility_ids=()) -> Event:
+    """更新・削除の対象の予定と、その施設をロックして返す。transaction の中で呼ぶ。
+
+    ロックの順番は「予定の行 → 施設の行（ID 順）」（§10.1）。
 
     [性質] 副作用あり（行ロック）
-    [入力] event_id: UUID
+    [入力] event_id: UUID, facility_ids: これから予定に付ける施設（今付いている施設は自動で含む）
     [出力] Event（calendar を読み込み済み）
     """
     event = (
@@ -145,13 +159,18 @@ def lock_event_for_write(event_id) -> Event:
         .select_related("calendar")
         .get(pk=event_id)
     )
-    _lock_facilities_for_event(event)
+    _lock_facilities_for_events([event], facility_ids)
     return event
 
 
-def _lock_facilities_for_event(event) -> None:
-    """[性質] 副作用あり（行ロック）。予約のモデルが無い段階では、ロックする行がない。"""
-    return None
+def _lock_facilities_for_events(events, facility_ids=()) -> None:
+    """予定の行をロックしたあとで呼ぶ。
+
+    [性質] 副作用あり（行ロック）
+    """
+    facility_services = get_facility_services()
+    if facility_services is not None:
+        facility_services.lock_facilities_of_events(events, facility_ids)
 
 
 def _group_event_person_rows(event) -> list[EventPerson]:
@@ -352,12 +371,16 @@ def create_event(
     persons=(),
     files=(),
     file_memo="",
+    facility_ids=(),
 ) -> Event:
     """予定を登録する。担当者と作成者は operator。
 
-    [性質] 副作用あり（DB書き込み・ファイル保存・ActionLog）
+    施設を付けるときは、予定の日時がそのまま予約の時間になる。空いていない施設があれば、
+    予定も作らない。
+
+    [性質] 副作用あり（DB書き込み・ファイル保存・ActionLog。ValidationError を raise）
     [入力] operator: User、予定の項目、participants: 社内ユーザー、persons: 社外のパーソン、
-           files: 添付するアップロードファイル
+           files: 添付するアップロードファイル、facility_ids: 予約する施設の ID
     [出力] Event
     """
     participants = list(participants)
@@ -385,6 +408,14 @@ def create_event(
             memo=memo,
             deal=deal,
         )
+        added_facilities = []
+        facility_services = get_facility_services()
+        if facility_services is not None and facility_ids:
+            # 予定の行は、この transaction で作ったので、ほかからは見えない。次は施設のロック
+            facility_services.lock_facilities(facility_ids)
+            added_facilities, _ = facility_services.apply_event_reservations(
+                event, operator=operator, facility_ids=facility_ids, times_changed=False
+            )
         _create_attachments(event, files, operator=operator, memo=file_memo)
         ActionLog.record(
             user=operator,
@@ -399,6 +430,7 @@ def create_event(
                 "participant_count": len({user.pk for user in participants}),
                 "person_count": len({person.pk for person in persons}),
                 "attachment_count": len(files),
+                "facility_ids": [str(pk) for pk in added_facilities],
             },
         )
     return event
@@ -521,19 +553,25 @@ def update_event(
     deal,
     participants,
     persons,
+    facility_ids=None,
 ) -> Event:
     """予定を変更する。
 
     operator に見えない案件と相手は、渡された値にかかわらず、そのまま残す。
+    施設の予約は、予定の日時に合わせて動かす。operator が変更できない施設の予約を
+    動かす・外すことになる変更と、空いていない日時への変更は、全体を取り消す（§5.3）。
 
-    [性質] 副作用あり（DB書き込み・ActionLog）
-    [入力] event_id: UUID、operator: User、予定の項目、participants、persons
+    [性質] 副作用あり（DB書き込み・ActionLog。ValidationError を raise）
+    [入力] event_id: UUID、operator: User、予定の項目、participants、persons、
+           facility_ids: 変更後に付ける施設の ID（None は今のまま）
     [出力] Event
     """
     participants = list(participants)
     persons = list(persons)
+    if facility_ids is not None:
+        facility_ids = list(facility_ids)
     with transaction.atomic():
-        event = lock_event_for_write(event_id)
+        event = lock_event_for_write(event_id, facility_ids=facility_ids or ())
         _require(can_edit_event(operator, event), "この予定を編集する権限がありません。")
 
         old_calendar = event.calendar
@@ -559,6 +597,7 @@ def update_event(
         ]
         if (deal.pk if deal else None) != event.deal_id:
             changed_fields.append("deal")
+        times_changed = (event.start_at, event.end_at) != (start_at, end_at)
         for name, value in new_values.items():
             setattr(event, name, value)
         event.deal = deal
@@ -569,6 +608,20 @@ def update_event(
 
         added_users, removed_users = _sync_participants(event, participants)
         added_persons, removed_persons = _sync_persons(event, persons, operator=operator)
+        added_facilities, removed_facilities = [], []
+        facility_services = get_facility_services()
+        if facility_services is not None:
+            added_facilities, removed_facilities = facility_services.apply_event_reservations(
+                event,
+                operator=operator,
+                facility_ids=facility_ids,
+                times_changed=times_changed,
+            )
+            # 件名を変えた保存だけ（ほかの項目の保存では、予約の件名を書き換えない）
+            if "title" in changed_fields:
+                facility_services.follow_event_title(event)
+        if added_facilities or removed_facilities:
+            changed_fields.append("facilities")
 
         if calendar_changed:
             ActionLog.record(
@@ -593,6 +646,8 @@ def update_event(
                     "participants_removed": removed_users,
                     "persons_added": added_persons,
                     "persons_removed": removed_persons,
+                    "facilities_added": [str(pk) for pk in added_facilities],
+                    "facilities_removed": [str(pk) for pk in removed_facilities],
                 },
             )
     return event
@@ -710,8 +765,10 @@ def delete_events_from(event_id, *, operator) -> list:
             can_delete_events(operator, targets),
             "削除できない予定が含まれるため、まとめて削除できません。",
         )
-        for event in targets:
-            _lock_facilities_for_event(event)
+        _lock_facilities_for_events(targets)
+        facility_services = get_facility_services()
+        if facility_services is not None:
+            facility_services.check_event_delete(operator, targets)
         snapshots = [build_event_snapshot(event) for event in targets]
         ActionLog.record(
             user=operator,
@@ -974,6 +1031,7 @@ def update_events_from(
         base = next((row for row in rows if row.pk == event_id), None)
         if base is None:
             raise Event.DoesNotExist
+        _lock_facilities_for_events(rows)
         plan = plan_series_update(
             operator, base, values=values, expected_updated_at=expected_updated_at
         )
@@ -1017,6 +1075,9 @@ def delete_event(event_id, *, operator) -> EventSnapshot:
     with transaction.atomic():
         event = lock_event_for_write(event_id)
         _require(can_delete_event(operator, event), "この予定を削除する権限がありません。")
+        facility_services = get_facility_services()
+        if facility_services is not None:
+            facility_services.check_event_delete(operator, [event])
         ActionLog.record(
             user=operator,
             action="event_deleted",
@@ -1086,6 +1147,9 @@ def change_event_owner(event_id, *, operator, new_owner) -> Event:
         event.owner = new_owner
         event.updated_by = operator
         event.save(update_fields=["owner", "updated_by", "updated_at"])
+        facility_services = get_facility_services()
+        if facility_services is not None:
+            facility_services.follow_event_owner(event)
         ActionLog.record(
             user=operator,
             action="owner_changed",

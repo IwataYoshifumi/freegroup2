@@ -1,0 +1,41 @@
+{# 予約の登録・変更の入力（画面とウインドウで共通） #}
+{% load back_tags %}
+  {% if form.non_field_errors %}
+    <div class="app-alert app-alert--danger" role="alert">{% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}</div>
+  {% elif form.errors %}
+    <div class="app-alert app-alert--danger" role="alert">入力内容を確認してください。</div>
+  {% endif %}
+  <form method="post" action="{{ action_url }}" class="js-event-form">
+    {% csrf_token %}
+    {% hidden_back_field back %}
+    <section class="app-card" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.title.id_for_label }}">{{ form.title.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+        {{ form.title }}
+        {% for error in form.title.errors %}<div class="app-form__error">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.facility.id_for_label }}">{{ form.facility.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+        {{ form.facility }}
+        {% for error in form.facility.errors %}<div class="app-form__error">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="app-form__group">
+        <span class="app-form__label">日時 <span style="color:var(--app-color-danger, #ef4444);">*</span></span>
+        {% include "schedules/_event_period_fields.html" %}
+        {% for error in form.start_date.errors %}<div class="app-form__error">{{ error }}</div>{% endfor %}
+        {% for error in form.start_time.errors %}<div class="app-form__error">{{ error }}</div>{% endfor %}
+        {% for error in form.end_date.errors %}<div class="app-form__error">{{ error }}</div>{% endfor %}
+        {% for error in form.end_time.errors %}<div class="app-form__error">{{ error }}</div>{% endfor %}
+      </div>
+    </section>
+    <div class="app-action-area{% if in_window %} app-calendar-preview__actions{% endif %}">
+      {% if in_window %}
+        <button type="button" class="app-btn app-btn--secondary js-window-cancel" data-action="close-modal">キャンセル</button>
+      {% elif back.back_exist %}
+        {% back_link back %}
+      {% else %}
+        <a href="{{ cancel_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+      <button type="submit" class="app-btn {{ submit_class }}">{{ submit_label }}</button>
+    </div>
+  </form>

@@ -1,0 +1,30 @@
+{% extends "facilities/app_base.html" %}
+{% load back_tags %}
+{% load static %}
+
+{% block title %}{{ heading }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:820px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>{{ heading }}</h1></div>
+    <div class="app-action-area">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% elif cancel_url %}
+        <a href="{{ cancel_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% else %}
+        <a href="{% if facility %}{% url 'facilities:facility_list' %}{% else %}{% url 'facilities:reservation_week' %}{% endif %}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% include body_template %}
+</div>
+
+{% if modals_template %}{% include modals_template %}{% endif %}
+
+{# 日時の欄の動きと、右クリックの「削除」（#delete）は、予定の画面と同じ処理 #}
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270101v" defer></script>
+{% endblock %}

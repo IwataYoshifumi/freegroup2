@@ -1,5 +1,6 @@
 from urllib.parse import urlencode
 
+from django.apps import apps
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Max
@@ -560,6 +561,11 @@ def retire_user(user, successor, *, operator=None):
             # 予定の担当者。参加者・作成者は事実の記録なので付け替えない
             "events_owned": user.owned_events.update(owner=successor),
         }
+        # 施設の予約者（単独の予約と、予定に付いた予約。予定の担当者の付け替えに合わせる）
+        if apps.is_installed("facilities"):
+            handover_counts["reservations_owned"] = user.owned_reservations.update(
+                owner=successor
+            )
         user.is_active = False
         user.save(update_fields=["is_active"])
 
