@@ -42,7 +42,10 @@ def _run_migration_forward():
 
 class GroupTests(TestCase):
     def test_new_groups_have_attachment_and_event_permissions(self):
-        """添付の権限（段階1c）に加えて、予定の権限（段階2a）を持つ。タスクは段階4で足す。"""
+        """添付の権限（段階1c）に加えて、予定の権限（段階2a）と施設・予約の権限（段階5a）を持つ。
+
+        仕様書 §5.5。閲覧のみの Group は view だけ。タスクの権限は、タスクの段階で足す。
+        """
         editor = {
             ("attachments", f"{action}_attachment")
             for action in ("view", "add", "change", "delete")
@@ -52,9 +55,21 @@ class GroupTests(TestCase):
             ("schedules", f"{action}_event")
             for action in ("view", "add", "change", "delete")
         }
-        self.assertEqual(_group_perms("schedule_editor"), editor | event_editor)
+        facility_editor = {
+            ("facilities", f"{action}_{model}")
+            for model in ("facility", "reservation")
+            for action in ("view", "add", "change", "delete")
+        }
+        facility_viewer = {
+            ("facilities", "view_facility"),
+            ("facilities", "view_reservation"),
+        }
         self.assertEqual(
-            _group_perms("schedule_viewer"), viewer | {("schedules", "view_event")}
+            _group_perms("schedule_editor"), editor | event_editor | facility_editor
+        )
+        self.assertEqual(
+            _group_perms("schedule_viewer"),
+            viewer | {("schedules", "view_event")} | facility_viewer,
         )
         self.assertEqual(_group_perms("task_editor"), editor)
         self.assertEqual(_group_perms("task_viewer"), viewer)
