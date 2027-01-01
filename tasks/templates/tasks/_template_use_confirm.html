@@ -6,6 +6,7 @@
   {% hidden_back_field back %}
   <input type="hidden" name="start_date" value="{{ start_date|date:'Y-m-d' }}">
   <input type="hidden" name="task_list" value="{{ task_list.pk }}">
+  <input type="hidden" name="deal" value="{{ deal.pk|default:'' }}">
   {% if notify %}<input type="hidden" name="notify" value="on">{% endif %}
   <input type="hidden" name="token" value="{{ token }}">
   <input type="hidden" name="version" value="{{ plan.version }}">
@@ -14,6 +15,7 @@
   <section class="app-card">
     <p style="margin:0 0 8px; overflow-wrap:anywhere;">テンプレート「{{ template.name }}」から、<strong>{{ plan.rows|length }}件</strong>のタスクを作ります。まだ作っていません。</p>
     <p style="margin:0 0 8px;">開始日：{{ start_date|date:"Y-m-d" }}／作り先：{{ task_list_label }}</p>
+    <p style="margin:0 0 8px; overflow-wrap:anywhere;">案件：{% if deal %}{{ deal_name }}（すべてのタスクに付けます）{% else %}なし{% endif %}</p>
     <p class="app-muted" style="margin:0 0 8px;">担当者はあなたです（子のタスクは、最上位のタスクの担当者になります）。</p>
     <p style="margin:0 0 12px;">{% if notify %}{% if mail_count %}{{ mail_count }}人にメールを送ります。{% else %}メールを送る相手はいません。{% endif %}{% else %}メールは送りません。{% endif %}</p>
     {% if skipped %}
@@ -43,8 +45,9 @@
   </section>
 
   <div class="app-action-area{% if in_window %} app-calendar-preview__actions{% endif %}">
+    {# 作るボタンは左端。入力の画面の「作るタスクを確認する」（右端）と重ねず、ダブルクリックで作らないように #}
+    <button type="submit" class="app-btn app-btn--primary" style="flex:0 0 auto; margin-right:auto;">{{ plan.rows|length }}件のタスクを作る</button>
     {% include "tasks/_template_cancel.html" %}
     <button type="submit" name="back" value="1" class="app-btn app-btn--secondary">入力に戻る</button>
-    <button type="submit" class="app-btn app-btn--primary">{{ plan.rows|length }}件のタスクを作る</button>
   </div>
 </form>

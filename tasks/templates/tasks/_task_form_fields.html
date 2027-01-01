@@ -53,6 +53,16 @@
         {% include "schedules/_person_picker.html" with picker_id="taskPerson" field_name="persons" selected=form.selected_persons heading=form.persons.label search_url=search_url %}
         {{ form.persons.errors }}
       </div>
+      {% if "deal" in form.fields %}
+        <div class="app-form__group">
+          <div class="app-form__band">
+            <label class="app-form__label" for="{{ form.deal.id_for_label }}">{{ form.deal.label }}</label>
+          </div>
+          {% url 'tasks:deal_search' as deal_search_url %}
+          {% include "schedules/_deal_picker.html" with search_url=deal_search_url record_param="task" record_id=task.pk %}
+          {{ form.deal.errors }}
+        </div>
+      {% endif %}
       {% if form.allow_files %}
         <div class="app-form__group">
           <div class="app-form__band">

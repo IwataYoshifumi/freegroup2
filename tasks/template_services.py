@@ -15,6 +15,7 @@ from django.db import transaction
 
 from actionlogs.models import ActionLog
 from tasks.models import Task, TaskTemplate, TaskTemplateItem, TaskUser
+from tasks.services import validate_task_deal
 from tasks.permissions import (
     can_create_template,
     can_delete_template,
@@ -395,11 +396,12 @@ def _task_id(token: uuid.UUID, item_id) -> uuid.UUID:
 
 
 def create_tasks_from_template(
-    template_id, *, operator, task_list, start_date, token, version
+    template_id, *, operator, task_list, start_date, token, version, deal=None
 ) -> tuple[TaskTemplate, Plan, list]:
     """テンプレートからタスクを一括で作る。1つの transaction で、途中で失敗したら1件も作らない。
 
     作った人が、最上位のタスクの担当者になる。テンプレートの項目の参加者（assignee）は、参加者に入れる。
+    deal（任意）は、作るタスクの全部に付ける。
     bulk_create を使うので、ID・root・並び順・作成者は、ここで明示して入れる（§17.1）。
 
     [性質] 副作用あり（DB書き込み・ActionLog。ValidationError を raise）
@@ -415,6 +417,7 @@ def create_tasks_from_template(
             "このテンプレートからタスクを作る権限がありません。",
         )
         _check_editable_list(operator, task_list)
+        validate_task_deal(operator, deal)
         plan = build_plan(template, task_list, start_date)
         if not plan.rows:
             raise ValidationError(NO_ITEMS_MESSAGE)
@@ -445,6 +448,7 @@ def create_tasks_from_template(
                     memo=item.memo,
                     due_date=row.due_date,
                     is_sequential=item.is_sequential,
+                    deal=deal,
                     sort_order=orders[item.parent_id],
                     created_by=operator,
                     updated_by=operator,
@@ -461,6 +465,7 @@ def create_tasks_from_template(
             {
                 "count": len(tasks),
                 "task_list_id": str(task_list.pk),
+                "deal_id": str(deal.pk) if deal else None,
                 "start_date": start_date.isoformat(),
                 "root_ids": [str(task.pk) for task in tasks if task.parent_id is None],
             },

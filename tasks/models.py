@@ -114,6 +114,14 @@ class Task(models.Model):
     due_date = models.DateField("期限", null=True, blank=True)
     is_sequential = models.BooleanField("順番どおりに行う", default=False)
     sort_order = models.PositiveIntegerField("並び順", default=0)
+    deal = models.ForeignKey(
+        "deals.Deal",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tasks",
+        verbose_name="案件",
+    )
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

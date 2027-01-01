@@ -73,7 +73,12 @@ def calc_change_lines(before, after) -> list:
         lines.append("・メモが変わりました（内容は FG2 で確認してください）")
     if before.participant_ids != after.participant_ids:
         lines.append("・参加者が変わりました")
-    if (before.is_sequential, before.person_ids) != (after.is_sequential, after.person_ids):
+    # 案件名は、見られない人がいるので書かない
+    if (before.is_sequential, before.person_ids, before.deal_id) != (
+        after.is_sequential,
+        after.person_ids,
+        after.deal_id,
+    ):
         lines.append("・そのほかの項目が変わりました")
     return lines
 

@@ -1,5 +1,6 @@
 {% load back_tags %}
 {% load event_tags %}
+{% load list_pref_tags %}
 {% if show %}
   <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
     <div class="qt-detail-card-header qt-detail-card-header--md">
@@ -10,11 +11,19 @@
         <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
         <span>予定・タスク</span>
       </button>
-      {% if create_url %}
-        <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary app-btn--sm">この案件で予定を作る</a>
+      {% if create_url or task_create_url %}
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          {% if create_url %}
+            <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary app-btn--sm">この案件で予定を作る</a>
+          {% endif %}
+          {% if task_create_url %}
+            <a href="{% append_back_url task_create_url back %}" class="app-btn app-btn--primary app-btn--sm">この案件でタスクを作る</a>
+          {% endif %}
+        </div>
       {% endif %}
     </div>
     <div class="app-collapsible-body">
+    {% if show_events %}
       <div class="app-table-wrapper">
         <table class="app-table app-table--stack" style="font-size: 14px;">
           <thead><tr><th>日時</th><th>件名</th><th>カレンダー</th></tr></thead>
@@ -35,6 +44,29 @@
       {% if has_more %}
         <p style="margin: 8px 0 0;"><a href="{% append_back_url list_url back %}">これより先の予定を一覧で見る</a></p>
       {% endif %}
+    {% endif %}
+    {% if show_tasks %}
+      <div class="app-table-wrapper"{% if show_events %} style="margin-top:16px;"{% endif %}>
+        <table class="app-table app-table--stack" style="font-size: 14px;">
+          <thead><tr><th>期限</th><th>タスク</th><th>タスクリスト</th></tr></thead>
+          <tbody>
+            {% for row in task_rows %}
+              {% url 'tasks:task_detail' pk=row.task.pk as task_url %}
+              <tr>
+                <td data-label="期限" style="white-space:nowrap;">{{ row.task.due_date|date:"Y-m-d"|default:"期限なし" }}{% if row.overdue %} <span class="app-task-overdue">期限切れ</span>{% endif %}</td>
+                <td data-label="タスク"><a href="{% append_back_url task_url back %}">{{ row.task.title }}</a></td>
+                <td data-label="タスクリスト">{% list_badge row.task_list task_pref_map row.list_label %}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="3" class="app-muted" style="text-align:center; padding:16px;">未完のタスクはありません。</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if has_more_tasks %}
+        <p style="margin: 8px 0 0;"><a href="{% append_back_url task_list_url back %}">ほかのタスクも一覧で見る</a></p>
+      {% endif %}
+    {% endif %}
     </div>
   </section>
 {% endif %}

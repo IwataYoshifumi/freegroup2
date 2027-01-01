@@ -31,10 +31,18 @@ from common.list_colors import (
     calc_effective_list_colors,
 )
 from common.urls import resolve_safe_next_url
+from deals.models import Deal
+from deals.permissions import can_view_deal, visible_deals_for
 from permissions.list_pref_services import sanitize_hex_color, set_list_visibility
 from permissions.services import AccessListService
 from schedules import ordering
-from schedules.views import _in_window, _report_mail, render_window, search_visible_persons
+from schedules.views import (
+    EventDealSearchView,
+    _in_window,
+    _report_mail,
+    render_window,
+    search_visible_persons,
+)
 from tasks import notifications, services
 from tasks.forms import TaskForm, sorted_task_lists
 from tasks.models import Task, TaskList, TaskUser
@@ -59,7 +67,7 @@ DUE_CHOICES = [
     ("month", "今月まで"),
     ("none", "期限なし"),
 ]
-LIST_FILTER_KEYS = ["mine", "status", "due", "task_list", "per_page", "page"]
+LIST_FILTER_KEYS = ["mine", "status", "due", "task_list", "deal", "per_page", "page"]
 
 
 def _parse_uuid(value):
@@ -158,6 +166,7 @@ class TaskListView(LoginRequiredMixin, PermissionRequiredMixin, View):
             "status": status if status in dict(STATUS_CHOICES) else "open",
             "due": due if due in dict(DUE_CHOICES) else "",
             "task_list": _parse_uuid(params.get("task_list")),
+            "deal": _parse_uuid(params.get("deal")),
             "per_page": (
                 int(per_page)
                 if per_page.isdigit() and int(per_page) in PER_PAGE_CHOICES
@@ -171,9 +180,14 @@ class TaskListView(LoginRequiredMixin, PermissionRequiredMixin, View):
         tasks = visible_tasks_for(user)
         if conditions["task_list"]:
             tasks = tasks.filter(root__task_list_id=conditions["task_list"])
-        else:
+        elif not conditions["deal"]:
             hidden = [pk for pk, pref in pref_map.items() if pref["is_hidden"]]
             tasks = tasks.exclude(root__task_list_id__in=hidden)
+        if conditions["deal"]:
+            # 見えない案件で絞り込めると、結びつきが分かってしまうので、見えるものだけで絞る
+            tasks = tasks.filter(
+                deal_id__in=visible_deals_for(user).filter(pk=conditions["deal"]).values("pk")
+            )
         if conditions["mine"]:
             tasks = tasks.filter(
                 Exists(TaskUser.objects.filter(task_id=OuterRef("pk"), user_id=user.pk))
@@ -268,6 +282,11 @@ class TaskListView(LoginRequiredMixin, PermissionRequiredMixin, View):
         query.pop(BackNavigator.PARAM_NAME, None)
         can_create = can_create_task(user)
         choices = _task_list_choices(pref_map)
+        deal_choices = Deal.objects.filter(
+            pk__in=visible_deals_for(user)
+            .filter(pk__in=visible_tasks_for(user).values("deal_id"))
+            .values("pk")
+        ).order_by("name", "pk")
         return render(
             request,
             self.template_name,
@@ -278,6 +297,7 @@ class TaskListView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "page_obj": page,
                 "query_params": query.urlencode(),
                 "task_list_choices": choices,
+                "deal_choices": deal_choices,
                 "show_task_sidebar": True,
                 "task_pref_map": pref_map,
                 "status_choices": STATUS_CHOICES,
@@ -360,6 +380,7 @@ def task_detail_context(request, task, back) -> dict:
         "persons": services.get_visible_task_persons(user, node),
         "attachments": attachments,
         "root_task": root,
+        "can_view_related_deal": node.deal_id is not None and can_view_deal(user, node.deal),
         "task_list": root.task_list,
         "task_list_label": list_name,
         "task_pref_map": pref_map,
@@ -496,6 +517,12 @@ class TaskCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         initial = {"participants": [request.user]}
         if parent is not None:
             initial["parent"] = str(parent.pk)
+        # 案件の詳細の「この案件でタスクを作る」から来たとき
+        deal_id = _parse_uuid(request.GET.get("deal"))
+        if deal_id:
+            initial["deal"] = (
+                visible_deals_for(request.user).filter(pk=deal_id, is_archived=False).first()
+            )
         form = TaskForm(user=request.user, parent_rows=rows, allow_files=True, initial=initial)
         return self._render(request, form, parent)
 
@@ -519,6 +546,7 @@ class TaskCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     is_sequential=data["is_sequential"],
                     participants=data["participants"],
                     persons=data["persons"],
+                    deal=data.get("deal"),
                     files=form.uploads,
                     attachment_memo=data["attachment_memo"],
                 )
@@ -559,6 +587,7 @@ class TaskUpdateView(LoginRequiredMixin, View):
             "memo": task.memo,
             "participants": [row.user for row in task.task_users.select_related("user")],
             "persons": services.get_visible_task_persons(request.user, task),
+            "deal": task.deal,
         }
         if task.parent_id:
             initial["parent"] = str(task.parent_id)
@@ -614,6 +643,7 @@ class TaskUpdateView(LoginRequiredMixin, View):
                     participants=data["participants"],
                     persons=data["persons"],
                     parent_id=form.parent_id() if rows is not None else None,
+                    deal=data["deal"] if "deal" in form.fields else services.KEEP_DEAL,
                     files=form.uploads,
                     attachment_memo=data["attachment_memo"],
                 )
@@ -753,6 +783,23 @@ class TaskChangeOwnerView(_TaskActionView):
         )
         services.change_task_owner(task.pk, operator=request.user, new_owner=new_owner)
         messages.success(request, "担当者を変えました。")
+
+
+class TaskDealSearchView(EventDealSearchView):
+    """案件の検索。予定の欄と同じ範囲・並び。task を渡すと、今付いている案件も候補にする。"""
+
+    permission_required = "tasks.view_task"
+
+    def _current_deal_ids(self, user) -> list:
+        task_id = _parse_uuid(self.request.GET.get("task"))
+        if task_id is None:
+            return []
+        deal_id = (
+            visible_tasks_for(user).filter(pk=task_id).values_list("deal_id", flat=True).first()
+        )
+        if deal_id is None or not visible_deals_for(user).filter(pk=deal_id).exists():
+            return []
+        return [deal_id]
 
 
 class TaskPersonSearchView(LoginRequiredMixin, PermissionRequiredMixin, View):

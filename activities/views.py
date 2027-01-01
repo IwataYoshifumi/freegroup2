@@ -45,6 +45,7 @@ from companies.models import Company
 from deals.models import PersonRole, UserRole
 from mailings.models import Campaign
 from persons.models import Person
+from schedules import activity_report
 
 
 def _is_wizard_request(request):
@@ -593,12 +594,24 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
             ):
                 raise PermissionDenied("選択したキャンペーンを編集する権限がありません。")
 
+    def _load_source_event(self):
+        """予定の「活動報告を書く」から来たときの予定（?from_event=。なければ None）。
+
+        画面を開くときも保存のときも、予定の閲覧権限を確かめ直す。
+        """
+        raw = self.request.POST.get("from_event") or self.request.GET.get("from_event")
+        self.source_event = (
+            activity_report.get_report_source_event(self.request.user, raw) if raw else None
+        )
+
     def get(self, request, *args, **kwargs):
         self._validate_target_access()
+        self._load_source_event()
         return super().get(request, *args, **kwargs)
 
     def post(self, request, *args, **kwargs):
         self._validate_target_access()
+        self._load_source_event()
         return super().post(request, *args, **kwargs)
 
     def _get_target_company(self):
@@ -639,6 +652,10 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         campaign_id = self.request.GET.get("campaign") or self.request.GET.get("campaign_id")
         if campaign_id:
             initial["campaign"] = campaign_id
+        if self.source_event is not None:
+            initial.update(
+                activity_report.get_report_initial(self.request.user, self.source_event)
+            )
         return initial
 
     def get_form_kwargs(self):
@@ -714,6 +731,13 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
             except (Person.DoesNotExist, ValueError):
                 pass
 
+        # 予定の相手と参加者（案件からの引き継ぎのあと。重なる人は案件の役割を残す）
+        if self.source_event is not None:
+            for warning in activity_report.create_activity_members_from_event(
+                activity, self.source_event, self.request.user
+            ):
+                messages.warning(self.request, warning)
+
         ActionLog.record(
             user=self.request.user,
             action="activity_created",
@@ -750,6 +774,12 @@ class ActivityCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView
         if company:
             context["selected_company"] = company
             context["company_id"] = str(company.id)
+
+        if self.source_event is not None:
+            context["source_event"] = self.source_event
+            context["source_event_notes"] = activity_report.get_report_notes(
+                self.request.user, self.source_event
+            )
 
         context["back"] = BackNavigator(self.request)
         context["active_menu"] = "activities:activity_list"

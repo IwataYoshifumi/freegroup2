@@ -20,6 +20,7 @@ from django.views.decorators.cache import never_cache
 from back_navigator.back_navigator import BackNavigator
 from common.archive import format_validation_error
 from permissions.services import AccessListService
+from schedules.forms import deal_label
 from schedules.views import _in_window, _report_mail, render_window
 from tasks import notifications, template_services
 from tasks.models import TaskTemplate, TaskTemplateItem
@@ -533,6 +534,8 @@ class TemplateUseView(LoginRequiredMixin, View):
                 "token": uuid.uuid4(),
                 "start_date": data["start_date"],
                 "task_list": data["task_list"],
+                "deal": data["deal"],
+                "deal_name": deal_label(data["deal"]) if data["deal"] else "",
                 "task_list_label": pref_map.get(data["task_list"].pk, {}).get("label")
                 or data["task_list"].name,
                 "notify": data["notify"],
@@ -570,6 +573,7 @@ class TemplateUseView(LoginRequiredMixin, View):
                 operator=request.user,
                 task_list=data["task_list"],
                 start_date=data["start_date"],
+                deal=data["deal"],
                 token=token,
                 version=request.POST.get("version", ""),
             )

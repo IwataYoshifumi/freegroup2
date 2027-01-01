@@ -1,9 +1,11 @@
 {% comment %}
-案件の検索と選択。予定の入力欄の <form> の中で include する（動きは _picker_scripts.html）。
+案件の検索と選択。予定とタスクの入力欄の <form> の中で include する（動きは _picker_scripts.html）。
 選べる範囲と検証は form の deal 欄が持ち、検索（deal_search）も同じ範囲を返す。
+タスクは search_url・record_param="task"・record_id を渡す（省くと予定の欄）。
 {% endcomment %}
 {% with chosen=form.selected_deal %}
-<div class="js-deal-picker" data-search-url="{% url 'schedules:deal_search' %}" data-event="{{ event.pk|default:'' }}">
+{% url 'schedules:deal_search' as event_search_url %}
+<div class="js-deal-picker" data-search-url="{{ search_url|default:event_search_url }}" data-record-param="{{ record_param|default:'event' }}" data-record="{% if record_param %}{{ record_id|default:'' }}{% else %}{{ event.pk|default:'' }}{% endif %}">
   <input type="hidden" name="{{ form.deal.html_name }}" value="{{ chosen.pk|default:'' }}">
   <span class="app-chip js-deal-picker-chip" tabindex="-1"{% if not chosen %} hidden{% endif %}>
     <span class="js-deal-picker-label">{{ chosen.label|default:'' }}</span>

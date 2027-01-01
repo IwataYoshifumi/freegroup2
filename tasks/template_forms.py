@@ -8,8 +8,9 @@ from django.utils import timezone
 
 from permissions.services import AccessListService
 from schedules import notifications
+from schedules.forms import get_selectable_deals
 from tasks import template_services
-from tasks.forms import sorted_task_lists
+from tasks.forms import SelectedDealMixin, build_deal_field, sorted_task_lists
 from tasks.models import TaskList, TaskTemplateItem
 from tasks.permissions import editable_task_list_ids
 
@@ -122,11 +123,12 @@ class ItemForm(forms.Form):
         return uuid.UUID(value) if value else None
 
 
-class UseTemplateForm(forms.Form):
+class UseTemplateForm(SelectedDealMixin, forms.Form):
     start_date = forms.DateField(
         label="開始日",
         widget=forms.DateInput(attrs={**TEXT, "type": "date"}, format="%Y-%m-%d"),
     )
+    deal = build_deal_field()
     task_list = _task_list_field("作り先のタスクリスト")
     notify = forms.BooleanField(label="参加者にメールで知らせる", required=False)
 
@@ -138,6 +140,10 @@ class UseTemplateForm(forms.Form):
         self.user = user
         super().__init__(*args, **kwargs)
         _setup_task_list(self.fields["task_list"], user)
+        # 選べるのは、タスクの入力と同じ（見られる、アーカイブしていない案件）
+        self.fields["deal"].queryset = (
+            get_selectable_deals(user).select_related("company").order_by("name", "pk")
+        )
 
     def mail_count(self, tree) -> int:
         """知らせると、メールが届く人数（項目の参加者のうち、送れる人）。

@@ -51,7 +51,8 @@
         <div class="app-detail-value">
           {% if can_view_related_deal %}
             {% url 'deals:deal_detail' pk=event.deal_id as deal_url %}
-            <a href="{% append_back_url deal_url back %}">{{ event.deal.name }}</a>
+            {{ event.deal.name }}
+            <a href="{% append_back_url deal_url back %}" class="app-icon-btn app-icon-btn--lg" title="案件の詳細" aria-label="案件の詳細" style="margin-left:4px; vertical-align:middle; color:var(--app-text);"><i class="bi bi-search" aria-hidden="true"></i></a>
           {% else %}-{% endif %}
         </div>
       </div>

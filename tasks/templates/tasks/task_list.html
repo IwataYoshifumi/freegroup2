@@ -49,6 +49,15 @@
           </select>
         </div>
         <div class="app-form__group">
+          <label class="app-form__label" for="filter-deal">案件</label>
+          <select id="filter-deal" name="deal" class="app-select app-input">
+            <option value="">（指定なし）</option>
+            {% for item in deal_choices %}
+              <option value="{{ item.pk }}" {% if item.pk == deal %}selected{% endif %}>{{ item.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="app-form__group">
           <label class="app-form__label" for="filter-per-page">表示件数（最上位のタスク）</label>
           <select id="filter-per-page" name="per_page" class="app-select app-input">
             {% for n in per_page_choices %}

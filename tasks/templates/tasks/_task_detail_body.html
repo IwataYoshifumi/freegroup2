@@ -49,6 +49,16 @@
         </div>
       </div>
       <div class="app-detail-item">
+        <span class="app-detail-label">案件</span>
+        <div class="app-detail-value">
+          {% if can_view_related_deal %}
+            {% url 'deals:deal_detail' pk=task.deal_id as deal_url %}
+            {{ task.deal.name }}
+            <a href="{% append_back_url deal_url back %}" class="app-icon-btn app-icon-btn--lg" title="案件の詳細" aria-label="案件の詳細" style="margin-left:4px; vertical-align:middle; color:var(--app-text);"><i class="bi bi-search" aria-hidden="true"></i></a>
+          {% else %}-{% endif %}
+        </div>
+      </div>
+      <div class="app-detail-item">
         <span class="app-detail-label">担当者</span>
         <div class="app-detail-value">
           {{ root_task.owner.display_name|default:root_task.owner.username }}

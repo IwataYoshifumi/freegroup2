@@ -39,7 +39,7 @@ class TemplateTestBase(TaskTestBase):
             **fields,
         )
 
-    def use(self, template, *, operator=None, task_list=None, token=None, version=None):
+    def use(self, template, *, operator=None, task_list=None, token=None, version=None, deal=None):
         task_list = task_list or self.task_list
         if version is None:
             version = template_services.build_plan(template, task_list, START).version
@@ -47,6 +47,7 @@ class TemplateTestBase(TaskTestBase):
             template.pk,
             operator=operator or self.editor,
             task_list=task_list,
+            deal=deal,
             start_date=START,
             token=token or uuid.uuid4(),
             version=version,

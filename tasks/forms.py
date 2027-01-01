@@ -5,13 +5,17 @@ from pathlib import Path
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db.models import Q
 
 from attachments.forms import BLOCKED_EXTENSIONS, MAX_ATTACHMENT_SIZE
 from contacts.services.permissions import can_view_person
+from deals.models import Deal
+from deals.permissions import visible_deals_for
 from permissions.services import AccessListService
 from persons.models import Person
 from schedules import notifications, ordering
+from schedules.forms import deal_label, get_selectable_deals
 from tasks import services
 from tasks.models import TaskList
 from tasks.permissions import editable_task_list_ids
@@ -40,7 +44,41 @@ def sorted_task_lists(task_lists, pref_map) -> list:
     )
 
 
-class TaskForm(forms.Form):
+def build_deal_field():
+    """案件の欄。画面の欄は schedules/_deal_picker.html（検索して選ぶ）。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    """
+    return forms.ModelChoiceField(
+        label="案件",
+        queryset=Deal.objects.none(),
+        required=False,
+        widget=forms.HiddenInput,
+    )
+
+
+class SelectedDealMixin:
+    """案件の欄があるフォームの、画面に出す「選ばれている案件」。"""
+
+    def selected_deal(self):
+        """今の画面で選ばれている案件（選べないものは含めない）。
+
+        [性質] 準関数（DB読み取り）
+        [出力] {pk, label} | None
+        """
+        if "deal" not in self.fields:
+            return None
+        value = self["deal"].value()
+        if not value:
+            return None
+        try:
+            deal = self.fields["deal"].queryset.filter(pk=value).first()
+        except (ValueError, ValidationError):
+            return None
+        return None if deal is None else {"pk": deal.pk, "label": deal_label(deal)}
+
+
+class TaskForm(SelectedDealMixin, forms.Form):
     """タスクの登録・変更。
 
     登録は、親がなければ「タスクリスト」を、子を足すときは「親タスク」を出す。
@@ -84,6 +122,7 @@ class TaskForm(forms.Form):
         required=False,
         widget=forms.MultipleHiddenInput,
     )
+    deal = build_deal_field()
     attachment_memo = forms.CharField(
         label="添付のメモ",
         max_length=255,
@@ -114,6 +153,7 @@ class TaskForm(forms.Form):
             del self.fields["task_list"]
         self._setup_participants()
         self._setup_persons()
+        self._setup_deal()
 
     def _setup_task_list(self):
         pref_map = AccessListService.get_task_list_pref_map(self.user)
@@ -149,6 +189,19 @@ class TaskForm(forms.Form):
             )
         self.fields["persons"].queryset = Person.objects.filter(query).select_related(
             "primary_contact__company"
+        )
+
+    def _setup_deal(self):
+        # 今の案件が見えない利用者には、欄を出さない（サービス層で、そのまま残す）
+        current = self.task.deal_id if self.task is not None else None
+        if current is not None and not visible_deals_for(self.user).filter(pk=current).exists():
+            del self.fields["deal"]
+            return
+        include_ids = (current, getattr(self.initial.get("deal"), "pk", None))
+        self.fields["deal"].queryset = (
+            get_selectable_deals(self.user, include_ids)
+            .select_related("company")
+            .order_by("name", "pk")
         )
 
     def parent_options(self) -> list:

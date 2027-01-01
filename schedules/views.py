@@ -879,6 +879,11 @@ def event_detail_context(request, event, back) -> dict:
         "can_edit_memo": can_edit and user.has_perm("attachments.change_attachment"),
         "can_delete": can_delete,
         "can_duplicate": can_create_event(user),
+        "report_url": (
+            f"{reverse('activities:activity_create')}?from_event={event.pk}"
+            if user.has_perm("activities.add_activity")
+            else ""
+        ),
         "can_change_owner": can_change_owner,
         "owner_candidates": (
             services.get_event_owner_candidates(event) if can_change_owner else []

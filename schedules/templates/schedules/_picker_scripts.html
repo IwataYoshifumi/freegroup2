@@ -387,7 +387,10 @@
       var mine = ++latest;
       var params = new URLSearchParams();
       params.set('q', input.value.trim());
-      if (root.getAttribute('data-event')) params.set('event', root.getAttribute('data-event'));
+      /* 変更する予定（タスク）に今付いている案件を、候補に残すための指定 */
+      if (root.getAttribute('data-record')) {
+        params.set(root.getAttribute('data-record-param'), root.getAttribute('data-record'));
+      }
       var form = root.closest('form');
       form.querySelectorAll('.js-person-picker-item').forEach(function (item) {
         params.append('person', item.getAttribute('data-id'));

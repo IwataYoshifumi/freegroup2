@@ -8,6 +8,7 @@ urlpatterns = [
     path("", views.TaskListView.as_view(), name="task_list"),
     path("create/", views.TaskCreateView.as_view(), name="task_create"),
     path("person-search/", views.TaskPersonSearchView.as_view(), name="person_search"),
+    path("deal-search/", views.TaskDealSearchView.as_view(), name="deal_search"),
     path("list-visibility/", views.TaskListVisibilityView.as_view(), name="list_visibility"),
     path("<uuid:pk>/", views.TaskDetailView.as_view(), name="task_detail"),
     path("<uuid:pk>/edit/", views.TaskUpdateView.as_view(), name="task_update"),

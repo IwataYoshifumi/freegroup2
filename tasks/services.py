@@ -17,6 +17,7 @@ from django.utils import timezone
 from actionlogs.models import ActionLog
 from attachments.models import Attachment
 from contacts.services.permissions import can_view_person
+from deals.permissions import can_view_deal, visible_deals_for
 from permissions.models import AccessListUserRole, AclRole
 from permissions.services import AccessListService
 from persons.models import Person
@@ -31,6 +32,9 @@ from tasks.permissions import (
 )
 from tasks.tree import TaskTree
 
+# update_task で「案件は変えない」を表す値（None は「案件を外す」）
+KEEP_DEAL = object()
+
 
 class TaskSnapshot(NamedTuple):
     """通知メールに使う、ある時点のタスクの内容（削除のあとも読める）。"""
@@ -44,6 +48,7 @@ class TaskSnapshot(NamedTuple):
     parent_title: str
     participant_ids: frozenset
     person_ids: frozenset
+    deal_id: object = None
 
 
 def build_task_snapshot(task) -> TaskSnapshot:
@@ -70,6 +75,7 @@ def build_task_snapshot(task) -> TaskSnapshot:
         person_ids=frozenset(
             TaskPerson.objects.filter(task_id=task.pk).values_list("person_id", flat=True)
         ),
+        deal_id=task.deal_id,
     )
 
 
@@ -129,6 +135,18 @@ def get_visible_task_persons(user, task) -> list:
     return [
         row.person for row in _group_task_person_rows(task) if can_view_person(user, row.person)
     ]
+
+
+def validate_task_deal(operator, deal) -> None:
+    """タスクに新しく付ける案件は、見られて、アーカイブされていないものだけ（§12.1）。
+
+    [性質] 準関数（DB読み取り。条件に合わないとき ValidationError）
+    [入力] operator: User, deal: Deal | None
+    """
+    if deal is None:
+        return
+    if deal.is_archived or not visible_deals_for(operator).filter(pk=deal.pk).exists():
+        raise ValidationError({"deal": "この案件は選べません。"})
 
 
 def _validate_new_participants(users):
@@ -191,6 +209,7 @@ def create_task(
     is_sequential=False,
     participants=(),
     persons=(),
+    deal=None,
     files=(),
     attachment_memo="",
 ) -> Task:
@@ -213,6 +232,7 @@ def create_task(
             "memo": memo,
             "due_date": due_date,
             "is_sequential": is_sequential,
+            "deal": deal,
             "created_by": operator,
             "updated_by": operator,
         }
@@ -235,6 +255,7 @@ def create_task(
                 **values,
             )
             task.full_clean()
+        validate_task_deal(operator, deal)
         _validate_new_participants(participants)
         _validate_new_persons(operator, persons)
         if files:
@@ -307,12 +328,13 @@ def update_task(
     participants,
     persons,
     parent_id=None,
+    deal=KEEP_DEAL,
     files=(),
     attachment_memo="",
 ) -> Task:
     """タスクを変更する。parent_id を渡すと、同じ木の中で親を付け替える（子孫ごと動く）。
 
-    operator に見えない相手は、渡された値にかかわらず、そのまま残す。
+    operator に見えない相手と案件は、渡された値にかかわらず、そのまま残す。
     files は添付に足す（今の添付は、そのまま）。
 
     [性質] 副作用あり（DB書き込み・ActionLog。ValidationError を raise）
@@ -345,6 +367,13 @@ def update_task(
                 raise ValidationError({"is_sequential": reason})
         for name, value in new_values.items():
             setattr(task, name, value)
+
+        if deal is not KEEP_DEAL and (deal.pk if deal else None) != task.deal_id:
+            # 今の案件が見えない人の保存では、案件を変えない
+            if task.deal_id is None or can_view_deal(operator, task.deal):
+                validate_task_deal(operator, deal)
+                task.deal = deal
+                changed_fields.append("deal")
 
         old_parent_id = task.parent_id
         if parent_id is not None and parent_id != task.parent_id:
