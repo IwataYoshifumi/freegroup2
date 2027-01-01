@@ -429,14 +429,35 @@ LOGGING = {
             "format": "{levelname} {message}",
             "style": "{",
         },
+        "server": {
+            "()": "django.utils.log.ServerFormatter",
+            "format": "[{server_time}] {message}",
+            "style": "{",
+        },
+    },
+    # 購読URLのトークンは、どのログにも残さない
+    "filters": {
+        "feed_token": {"()": "config.logging_filters.FeedTokenFilter"},
     },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "verbose",
+            "filters": ["feed_token"],
+        },
+        # runserver のアクセスログ（Django の既定と同じ形に、伏せる処理を足す）
+        "server": {
+            "class": "logging.StreamHandler",
+            "formatter": "server",
+            "filters": ["feed_token"],
         },
     },
     "loggers": {
+        "django.server": {
+            "handlers": ["server"],
+            "level": "INFO",
+            "propagate": False,
+        },
         # Django フレームワーク全体
         "django": {
             "handlers": ["console"],

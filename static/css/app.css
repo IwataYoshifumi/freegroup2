@@ -4614,3 +4614,13 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-form__group .app-series-scope { margin-bottom: 0; }
 .app-series-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 .app-form__group[hidden] { display: none; }
+
+/* 「カレンダーを購読する」 */
+.app-feed-page { max-width: 760px; }
+.app-feed-page .app-card { margin-bottom: var(--app-space-md); }
+.app-feed-page__title { margin: 0; font-size: 16px; }
+.app-feed-page__subtitle { margin: var(--app-space-md) 0 0; font-size: var(--app-font-size); }
+.app-feed-url { margin: var(--app-space-md) 0; }
+.app-feed-url__label { font-weight: 600; }
+.app-feed-url__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-sm); margin-top: var(--app-space-xs); }
+.app-feed-url__text { flex: 1 1 280px; min-width: 0; padding: 8px 10px; border: 1px solid var(--app-border); border-radius: 8px; overflow-wrap: anywhere; user-select: all; }

@@ -316,3 +316,29 @@ class UserDisplayPreference(models.Model):
 
     def __str__(self):
         return f"{self.user} / {self.target_user}"
+
+
+class CalendarFeedToken(models.Model):
+    """スマホのカレンダー用の購読URL（§4.4）。1人1本。
+
+    トークンは保存せず、SHA-256 のハッシュだけを持つ。管理画面には出さない。
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="calendar_feed_token",
+        verbose_name="ユーザー",
+    )
+    token_hash = models.CharField("トークンのハッシュ", max_length=64, unique=True)
+    issued_at = models.DateTimeField("発行日時")
+
+    class Meta:
+        verbose_name = "購読URL"
+        verbose_name_plural = "購読URL"
+        # 権限で配るものはない（本人が自分の分だけを発行する）
+        default_permissions = ()
+
+    def __str__(self):
+        return "購読URL"

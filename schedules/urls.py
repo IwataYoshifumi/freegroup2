@@ -1,6 +1,6 @@
 from django.urls import path
 
-from schedules import calendar_views, display_views, views
+from schedules import calendar_views, display_views, feed_views, views
 
 app_name = "schedules"
 
@@ -20,6 +20,7 @@ urlpatterns = [
         display_views.CalendarVisibilityView.as_view(),
         name="calendar_visibility",
     ),
+    path("feed/settings/", feed_views.FeedSettingsView.as_view(), name="feed_settings"),
     path("create/", views.EventCreateView.as_view(), name="event_create"),
     path("person-search/", views.EventPersonSearchView.as_view(), name="person_search"),
     path("deal-search/", views.EventDealSearchView.as_view(), name="deal_search"),

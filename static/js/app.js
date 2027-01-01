@@ -525,11 +525,27 @@
     const targetId = trigger.getAttribute('data-target');
     const el = targetId ? document.getElementById(targetId) : null;
     if (!el) return;
-    navigator.clipboard.writeText(el.textContent).then(function () {
-      const original = trigger.textContent;
-      trigger.textContent = 'コピーしました';
-      setTimeout(function () { trigger.textContent = original; }, 1500);
-    });
+    const original = trigger.textContent;
+    function say(text) {
+      trigger.textContent = text;
+      setTimeout(function () { trigger.textContent = original; }, 2000);
+    }
+    // http の画面などでは clipboard が使えないので、文字を選んでコピーする
+    function copySelection() {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+      say(copied ? 'コピーしました' : '選択しました。コピーしてください');
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(el.textContent).then(function () { say('コピーしました'); }, copySelection);
+    } else {
+      copySelection();
+    }
   }
 
   const actions = {

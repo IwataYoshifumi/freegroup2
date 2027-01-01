@@ -3,6 +3,7 @@
   <div class="app-sidebar__section-title">スケジュール</div>
   <a href="{% url 'schedules:month' %}" {% if active_menu == 'schedules:month' %}class="is-active" aria-current="page"{% endif %}>月表示</a>
   <a href="{% url 'schedules:event_list' %}" {% if active_menu == 'schedules:event_list' %}class="is-active"{% endif %}>一覧・検索</a>
+  <a href="{% url 'schedules:feed_settings' %}" {% if active_menu == 'schedules:feed_settings' %}class="is-active" aria-current="page"{% endif %}>カレンダーを購読する</a>
   {% for item in list_nav_items %}
     {% if item.key == "calendar_list" %}
       <a href="{% url item.url_name %}">カレンダーの管理</a>
