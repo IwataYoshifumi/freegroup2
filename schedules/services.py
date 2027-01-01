@@ -61,6 +61,7 @@ class SeriesDateChangedError(Exception):
 SERIES_ITEM_LABELS = {
     "title": "件名",
     "time": "時刻・終日",
+    "facilities": "施設",
     "place": "場所",
     "memo": "メモ",
     "calendar": "カレンダー",
@@ -84,6 +85,10 @@ class SeriesPlan(NamedTuple):
     participant_ids: frozenset  # 変更後の参加者（対象の全部）
     differing: dict  # 項目 → この回と違う内容になっていて、上書きされる件数
     token: str  # 確認した内容のしるし。対象が変わると、値も変わる
+    conflicts: list  # 施設が空いていない回（1件でもあれば、全部を保存しない）
+    reservation_changes: tuple  # (作る予約の件数, 消す予約の件数, 外せない予約を残すか)
+    after: dict  # 項目 → 変更後の内容（比べる形）
+    currents: list  # [(予定, 項目 → 今の内容（比べる形）)]。targets と同じ順
 
 
 class EventSnapshot(NamedTuple):
@@ -448,13 +453,16 @@ def create_event_series(
     deal=None,
     participants=(),
     persons=(),
+    facility_ids=(),
 ) -> list:
     """繰り返しの予定をまとめて登録する（§7）。日時だけが違う予定に、同じ repeat_group を付ける。
 
-    添付は付けない。1件でも保存できなければ、全部を取り消す。
+    添付は付けない。施設は、全部の回で予約する。1件でも保存できなければ、全部を取り消す。
 
-    [性質] 副作用あり（DB書き込み・ActionLog。ValidationError を raise）
-    [入力] operator: User、periods: [(start_at, end_at), ...]（開始の順）、予定の項目
+    [性質] 副作用あり（DB書き込み・ActionLog。ValidationError を raise。施設が空いていない回が
+           あるときは facilities の ReservationConflictError）
+    [入力] operator: User、periods: [(start_at, end_at), ...]（開始の順）、予定の項目、
+           facility_ids: 予約する施設の ID
     [出力] list[Event]
     """
     periods = list(periods)
@@ -490,6 +498,23 @@ def create_event_series(
             )
             for start_at, end_at in periods
         ]
+        added_facilities = []
+        facility_services = get_facility_services()
+        if facility_services is not None and facility_ids:
+            # 予定の行は、この transaction で作ったので、ほかからは見えない。施設をまとめて
+            # ロックしてから、全部の回の空きを確かめる（§10.1）
+            facility_services.lock_facilities(facility_ids)
+            facility_services.check_series_create(
+                operator,
+                facility_ids,
+                periods,
+                is_all_day=is_all_day,
+                event_ids=[event.pk for event in events],
+            )
+            for event in events:
+                added_facilities, _ = facility_services.apply_event_reservations(
+                    event, operator=operator, facility_ids=facility_ids, times_changed=False
+                )
         ActionLog.record(
             user=operator,
             action="event_series_created",
@@ -503,6 +528,7 @@ def create_event_series(
                 "last_start_at": events[-1].start_at.isoformat(),
                 "participant_count": len({user.pk for user in participants}),
                 "person_count": len({person.pk for person in persons}),
+                "facility_ids": [str(pk) for pk in added_facilities],
             },
         )
     return events
@@ -554,6 +580,7 @@ def update_event(
     participants,
     persons,
     facility_ids=None,
+    ignore_reservation_ids=(),
 ) -> Event:
     """予定を変更する。
 
@@ -563,7 +590,8 @@ def update_event(
 
     [性質] 副作用あり（DB書き込み・ActionLog。ValidationError を raise）
     [入力] event_id: UUID、operator: User、予定の項目、participants、persons、
-           facility_ids: 変更後に付ける施設の ID（None は今のまま）
+           facility_ids: 変更後に付ける施設の ID（None は今のまま）、
+           ignore_reservation_ids: 重なりを見ない予約（まとめて変更が、先に調べた分）
     [出力] Event
     """
     participants = list(participants)
@@ -616,6 +644,7 @@ def update_event(
                 operator=operator,
                 facility_ids=facility_ids,
                 times_changed=times_changed,
+                ignore_reservation_ids=ignore_reservation_ids,
             )
             # 件名を変えた保存だけ（ほかの項目の保存では、予約の件名を書き換えない）
             if "title" in changed_fields:
@@ -819,11 +848,15 @@ def _text_item(value) -> str:
     return str(value or "").replace("\r\n", "\n").strip()
 
 
-def _series_items(operator, event) -> dict:
-    """予定の今の内容を、比べられる形にする。相手は、operator に名前を出せる分だけ。"""
+def _series_items(operator, event, facility_ids) -> dict:
+    """予定の今の内容を、比べられる形にする。相手は、operator に名前を出せる分だけ。
+
+    facility_ids は、この予定の予約の施設のうち、operator が変えられる分。
+    """
     return {
         "title": event.title,
         "time": _time_item(event.start_at, event.end_at, event.is_all_day),
+        "facilities": facility_ids,
         "place": event.place,
         "memo": _text_item(event.memo),
         "calendar": event.calendar_id,
@@ -895,8 +928,24 @@ def plan_series_update(operator, event, *, values, expected_updated_at) -> Serie
     ) != calc_form_dates(event.start_at, event.end_at, event.is_all_day):
         raise SeriesDateChangedError
 
-    before = _series_items(operator, event)
+    facility_services = get_facility_services()
+    # 予定ごとの (operator が変えられる施設, 外せない施設)
+    reserved = (
+        facility_services.split_event_facility_ids(operator, targets)
+        if facility_services is not None
+        else {}
+    )
+
+    def facilities_of(target):
+        return reserved.get(target.pk, (frozenset(), frozenset()))
+
+    before = _series_items(operator, event, facilities_of(event)[0])
     after = _submitted_items(values)
+    # 施設の欄がないときは比べない。外せない施設は、どの回もそのまま残す
+    if values.get("facility_ids") is None:
+        after["facilities"] = before["facilities"]
+    else:
+        after["facilities"] = frozenset(values["facility_ids"]) - facilities_of(event)[1]
     # 見られない案件の予定では、画面に案件の欄がない。案件は比べない
     if event.deal_id is not None and not can_view_deal(operator, event.deal):
         after["deal"] = before["deal"]
@@ -914,11 +963,15 @@ def plan_series_update(operator, event, *, values, expected_updated_at) -> Serie
         if deal is not None and any(t.deal_id != deal.pk for t in targets):
             validate_event_deal(operator, deal)
 
-    updates, periods, participant_ids = [], [], set()
+    updates, periods, participant_ids, reservation_items = [], [], set(), []
+    currents = []
     differing = dict.fromkeys(changed, 0)
     for target in targets:
         is_base = target.pk == event.pk
-        current = before if is_base else _series_items(operator, target)
+        current = (
+            before if is_base else _series_items(operator, target, facilities_of(target)[0])
+        )
+        currents.append((target, current))
         if "calendar" in changed and target.calendar_id != calendar.pk:
             validate_event_calendar_move(operator, target, calendar)
         if is_base and "time" in changed:
@@ -944,6 +997,10 @@ def plan_series_update(operator, event, *, values, expected_updated_at) -> Serie
             persons = values["persons"]
 
         periods.append(period)
+        facility_ids = (
+            new["facilities"] | facilities_of(target)[1] if "facilities" in changed else None
+        )
+        reservation_items.append((target, period, facility_ids))
         participant_ids.update(new["participants"])
         for key in changed:
             if current[key] != before[key] and current[key] != new[key]:
@@ -964,14 +1021,31 @@ def plan_series_update(operator, event, *, values, expected_updated_at) -> Serie
                     "deal": deal if "deal" in changed else target.deal,
                     "participants": users,
                     "persons": persons,
+                    "facility_ids": facility_ids,
                 },
             )
+        )
+
+    conflicts, reservation_changes = [], (0, 0, False)
+    if facility_services is not None:
+        conflicts, reservation_changes = facility_services.calc_series_reservation_plan(
+            operator, reservation_items
         )
 
     marks = [f"{t.pk}:{t.updated_at.isoformat()}" for t in targets]
     token = hashlib.sha256("|".join(marks + list(changed)).encode()).hexdigest()
     return SeriesPlan(
-        targets, changed, updates, periods, frozenset(participant_ids), differing, token
+        targets,
+        changed,
+        updates,
+        periods,
+        frozenset(participant_ids),
+        differing,
+        token,
+        conflicts,
+        reservation_changes,
+        after,
+        currents,
     )
 
 
@@ -1031,7 +1105,7 @@ def update_events_from(
         base = next((row for row in rows if row.pk == event_id), None)
         if base is None:
             raise Event.DoesNotExist
-        _lock_facilities_for_events(rows)
+        _lock_facilities_for_events(rows, values.get("facility_ids") or ())
         plan = plan_series_update(
             operator, base, values=values, expected_updated_at=expected_updated_at
         )
@@ -1039,8 +1113,20 @@ def update_events_from(
             raise EventConflictError(
                 "確認のあとで予定が変わりました。もう一度保存して、内容を確かめてください。"
             )
+        facility_services = get_facility_services()
+        ignored = []
+        if facility_services is not None:
+            if plan.conflicts:
+                raise facility_services.ReservationConflictError(plan.conflicts)
+            # 変更後の内容どうしの重なりは、確かめ済み。今の日時の予約とは比べない
+            ignored = [r.pk for r in facility_services.get_event_reservations(plan.targets)]
         for target, target_values in plan.updates:
-            update_event(target.pk, operator=operator, **target_values)
+            update_event(
+                target.pk,
+                operator=operator,
+                ignore_reservation_ids=ignored,
+                **target_values,
+            )
         ActionLog.record(
             user=operator,
             action="event_series_updated",

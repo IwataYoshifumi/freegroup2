@@ -409,10 +409,6 @@ class EventForm(forms.Form):
             self._clean_files()
         if "repeat_type" in self.fields:
             self._clean_repeat(cleaned)
-            # 繰り返しの予定には、施設をまとめて予約しない。画面で選んだ内容は残るので、
-            # 「繰り返さない」に戻せばそのまま予約できる
-            if cleaned.get("repeat_type") and "facilities" in cleaned:
-                cleaned["facilities"] = []
         return cleaned
 
     def _clean_repeat(self, cleaned):

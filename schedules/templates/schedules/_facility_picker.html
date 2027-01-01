@@ -5,7 +5,7 @@
 <div class="js-user-picker" data-empty-label="">
   <div class="app-form__band">
     <span class="app-form__label">{{ form.facilities.label }}</span>
-    {% include "schedules/_info_tip.html" with text="予定の日時で予約します。予約できる施設だけを選べます。" %}
+    {% include "schedules/_info_tip.html" with text="予定の日時で予約します。繰り返しの予定は、全部の回を予約します。予約できる施設だけを選べます。" %}
     {% if form.facility_options %}
       <button type="button" class="app-icon-btn app-icon-btn--lg app-form__band-action" data-action="open-modal" data-target="eventFacilityModal" title="施設を追加" aria-label="施設を追加"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i></button>
     {% endif %}

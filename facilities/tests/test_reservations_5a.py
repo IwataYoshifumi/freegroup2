@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
 from django.test import TransactionTestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.services import retire_user
 from actionlogs.models import ActionLog
@@ -555,7 +556,7 @@ class ReservationScreenTests(FacilitySetupMixin, EventViewTestBase):
         listed = self.client.get(url("event_list"), {"facility": str(self.room.pk)})
         self.assertEqual(list(listed.context["events"]), [event])
 
-    def test_repeat_keeps_the_selection_but_reserves_nothing(self):
+    def test_repeat_keeps_the_selection_and_books_it(self):
         data = self.post_data(
             facilities=[str(self.room.pk)],
             repeat_type="week",
@@ -575,8 +576,7 @@ class ReservationScreenTests(FacilitySetupMixin, EventViewTestBase):
 
         response = self.client.post(url("event_create"), {**data, "confirm_repeat": "2"})
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(Event.objects.count(), 2)
-        self.assertFalse(Reservation.objects.exists())
+        self.assertEqual([self.booked(e) for e in Event.objects.all()], [["第1会議室"]] * 2)
 
     def test_delete_confirmation_names_the_reserved_facilities(self):
         event = self.book_event(facilities=[self.room, self.car])
@@ -664,6 +664,217 @@ class ReservationScreenTests(FacilitySetupMixin, EventViewTestBase):
 
         self.client.post(url("event_delete", event))
         self.assertTrue(Event.objects.filter(pk=event.pk).exists())
+
+
+class RecurringReservationTests(FacilitySetupMixin, EventViewTestBase):
+    """繰り返しの予定の施設予約（§7。段階5b）。1/10・17・24 の毎週の予定。"""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.editor)
+
+    def series_data(self, **kwargs):
+        data = self.post_data(
+            facilities=[str(self.room.pk)],
+            repeat_type="week",
+            repeat_interval="1",
+            repeat_until="2027-01-24",
+        )
+        data.update(kwargs)
+        return data
+
+    def make_series(self, facilities=()):
+        return schedule_services.create_event_series(
+            operator=self.editor,
+            periods=[(at(day, 9), at(day, 10)) for day in (10, 17, 24)],
+            calendar=self.calendar,
+            title="定例",
+            participants=[self.editor],
+            facility_ids=[f.pk for f in facilities],
+        )
+
+    def lock_third(self, event):
+        """editor が外せない施設の予約を、editor2 が足す。"""
+        self.change_event(
+            event,
+            operator=self.editor2,
+            participants=[self.editor],
+            facility_ids=[self.room.pk, self.limited.pk],
+        )
+
+    def edit_data(self, event, **kwargs):
+        event.refresh_from_db()
+        day = timezone.localtime(event.start_at).date().isoformat()
+        facilities = Reservation.objects.filter(event=event, facility__in=[self.room, self.car])
+        data = self.post_data(
+            title=event.title,
+            start_date=day,
+            end_date=day,
+            facilities=[str(r.facility_id) for r in facilities],
+            scope="from_here",
+            base_updated_at=event.updated_at.isoformat(),
+        )
+        data.update(kwargs)
+        return data
+
+    def open_confirm(self, event, data):
+        return self.client.post(url("event_update", event), data, **WINDOW)
+
+    def confirm_and_save(self, event, data):
+        confirm = self.open_confirm(event, data)
+        response = self.client.post(
+            url("event_update", event),
+            {**data, "confirm_series": confirm.context["series_token"]},
+            **WINDOW,
+        )
+        return confirm, response
+
+    def reserved(self, events):
+        return [self.booked(event) for event in events]
+
+    def starts(self):
+        rows = Reservation.objects.filter(event__isnull=False).order_by("start_at")
+        return [r.start_at for r in rows]
+
+    def test_every_occurrence_is_booked(self):
+        data = self.series_data(facilities=[str(self.room.pk), str(self.car.pk)])
+        confirm = self.client.post(url("event_create"), data)
+        self.assertContains(confirm, "全部の回を予約します")
+        self.assertNotContains(confirm, "空いていない回")
+        self.assertFalse(Reservation.objects.exists())
+        self.client.post(url("event_create"), {**data, "confirm_repeat": "3"})
+        events = list(Event.objects.order_by("start_at"))
+        self.assertEqual(self.reserved(events), [["社用車", "第1会議室"]] * 3)
+        log = ActionLog.objects.get(action="event_series_created")
+        self.assertEqual(len(log.data["facility_ids"]), 2)
+
+    def test_busy_dates_are_listed_and_nothing_is_saved(self):
+        self.reserve(title="来客", start=at(17, 9, 30), end=at(17, 11))
+        private = self.make_calendar(
+            "非公開", self.make_acl("非公開ACL", admins=[self.superuser])
+        )
+        schedule_services.create_event(
+            operator=self.superuser,
+            calendar=private,
+            title="秘密の件名",
+            start_at=at(24, 8),
+            end_at=at(24, 12),
+            facility_ids=[self.room.pk],
+        )
+        data = self.series_data()
+        confirm = self.client.post(url("event_create"), data, **WINDOW)
+        self.assertContains(confirm, "重なり（2件）")
+        self.assertContains(confirm, "来客（s_editor）")
+        self.assertContains(confirm, "予約済み（s_super）")
+        self.assertNotContains(confirm, "秘密の件名")
+        self.assertContains(confirm, 'disabled title="施設が空いていない回があります"')
+        # 確認のボタンを押せなくても、直接送れば同じ確認が出て、1件も保存しない
+        response = self.client.post(url("event_create"), {**data, "confirm_repeat": "3"})
+        self.assertContains(response, "重なり（2件）")
+        self.assertFalse(Event.objects.filter(title="訪問").exists())
+        self.assertEqual(Reservation.objects.count(), 2)
+
+    def test_occurrences_overlapping_each_other_are_refused(self):
+        with self.assertRaises(services.ReservationConflictError) as caught:
+            schedule_services.create_event_series(
+                operator=self.editor,
+                periods=[(at(10, 22), at(12, 2)), (at(11, 22), at(13, 2))],
+                calendar=self.calendar,
+                title="夜間",
+                facility_ids=[self.room.pk],
+            )
+        self.assertIn("この繰り返しの1/10（日）の回と重なります", caught.exception.messages[0])
+        self.assertFalse(Event.objects.exists())
+        self.assertFalse(Reservation.objects.exists())
+
+    def test_only_reservable_facilities_are_accepted(self):
+        with self.assertRaisesMessage(ValidationError, services.NOT_RESERVABLE_MESSAGE):
+            self.make_series([self.limited])
+        self.assertFalse(Event.objects.exists())
+        response = self.client.post(
+            url("event_create"), self.series_data(facilities=[str(self.limited.pk)])
+        )
+        self.assertContains(response, "この施設は予約できません。")
+
+    def test_change_of_facilities_reaches_this_and_later(self):
+        events = self.make_series([self.room])
+        self.lock_third(events[2])
+        data = self.edit_data(events[1], facilities=[str(self.car.pk)])
+        confirm, response = self.confirm_and_save(events[1], data)
+        self.assertContains(confirm, "2件を作り、2件を削除します")
+        self.assertContains(confirm, "各回にそのまま残ります")
+        item = confirm.context["items"][0]
+        self.assertFalse(item["varies"])
+        self.assertEqual((item["before"][0]["value"], item["after"]), ("第1会議室", "社用車"))
+        self.assertTrue(response.json()["ok"])
+        # 前の回は変えない。外せない施設の予約は残る
+        self.assertEqual(
+            self.reserved(events), [["第1会議室"], ["社用車"], ["応接室", "社用車"]]
+        )
+
+    def test_confirm_shows_facilities_that_differ_between_occurrences(self):
+        events = self.make_series([self.room])
+        self.change_event(events[2], participants=[self.editor], facility_ids=[self.car.pk])
+        data = self.edit_data(
+            events[0], facilities=[str(self.room.pk), str(self.car.pk)]
+        )
+        confirm = self.open_confirm(events[0], data)
+        self.assertContains(confirm, "変更前（回によって違います）")
+        item = confirm.context["items"][0]
+        self.assertEqual(item["after"], "社用車、第1会議室")
+        self.assertEqual(
+            [(g["value"], g["days"]) for g in item["before"]],
+            [("第1会議室", "1/10（日）、1/17（日）"), ("社用車", "1/24（日）")],
+        )
+
+    def test_busy_list_writes_each_date_once(self):
+        self.reserve(title="来客", start=at(17, 9, 30), end=at(17, 11))
+        self.reserve(self.car, title="点検", start=at(17, 9, 30), end=at(17, 11))
+        data = self.series_data(facilities=[str(self.room.pk), str(self.car.pk)])
+        confirm = self.client.post(url("event_create"), data, **WINDOW)
+        self.assertContains(confirm, "重なり（2件）")
+        self.assertContains(confirm, "2027-01-17", count=1)
+        self.assertContains(confirm, "第1会議室：来客（s_editor）")
+        self.assertContains(confirm, "社用車：点検（s_editor）")
+        self.assertContains(confirm, "09:30 〜 11:00", count=1)
+        self.assertContains(confirm, "上と同じ時間", count=1)
+
+    def test_change_of_time_lists_busy_dates(self):
+        events = self.make_series([self.room])
+        self.reserve(title="先約1", start=at(17, 13), end=at(17, 14))
+        self.reserve(title="先約2", start=at(24, 13), end=at(24, 14))
+        data = self.edit_data(events[0], start_time="13:00", end_time="14:00")
+        confirm, response = self.confirm_and_save(events[0], data)
+        for page in (confirm, response):
+            self.assertContains(page, "重なり（2件）")
+            self.assertContains(page, "先約2（s_editor）")
+            self.assertContains(page, "disabled title=")
+        self.assertEqual(self.starts(), [at(day, 9) for day in (10, 17, 24)])
+
+        data = self.edit_data(events[0], start_time="15:00", end_time="16:00")
+        confirm, response = self.confirm_and_save(events[0], data)
+        self.assertTrue(response.json()["ok"])
+        self.assertEqual(self.starts(), [at(day, 15) for day in (10, 17, 24)])
+
+    def test_change_of_time_stops_at_a_locked_reservation(self):
+        events = self.make_series([self.room])
+        self.lock_third(events[2])
+        data = self.edit_data(events[0], start_time="15:00", end_time="16:00")
+        response = self.open_confirm(events[0], data)
+        self.assertContains(response, services.LOCKED_MESSAGE)
+        self.assertContains(response, "1/24（日）の回")
+        self.assertNotIn("series_token", response.context)
+        self.assertEqual({timezone.localtime(s).hour for s in self.starts()}, {9})
+
+    def test_one_occurrence_and_delete_from_here(self):
+        events = self.make_series([self.room])
+        self.change_event(events[1], participants=[self.editor], facility_ids=[self.car.pk])
+        self.assertEqual(self.reserved(events), [["第1会議室"], ["社用車"], ["第1会議室"]])
+        schedule_services.delete_events_from(events[1].pk, operator=self.editor)
+        self.assertEqual(
+            [(r.event_id, r.facility.name) for r in Reservation.objects.all()],
+            [(events[0].pk, "第1会議室")],
+        )
 
 
 class ReservationAdminTests(FacilitySetupMixin, ScheduleTestBase):
@@ -803,6 +1014,73 @@ class ConcurrentReservationTests(TransactionTestCase):
             start_at=at(10, 9),
             end_at=at(10, 10),
             facility_ids=[f.pk for f in facilities],
+        )
+
+    def book_series(self, facilities, *, hour=9):
+        return schedule_services.create_event_series(
+            operator=self.admin_user,
+            calendar=self.calendar,
+            title="定例",
+            periods=[(at(day, hour), at(day, hour + 1)) for day in (3, 10, 17)],
+            facility_ids=[f.pk for f in facilities],
+        )
+
+    def test_series_then_single_reservation(self):
+        waited, error = self.race(
+            lambda: self.book_series([self.room]), lambda: self.reserve("後")
+        )
+        self.assertTrue(waited)
+        self.assertIsInstance(error, ValidationError)
+        self.assertEqual(Reservation.objects.count(), 3)
+
+    def test_single_reservation_then_series(self):
+        waited, error = self.race(
+            lambda: self.reserve("先"), lambda: self.book_series([self.room])
+        )
+        self.assertTrue(waited)
+        self.assertIsInstance(error, services.ReservationConflictError)
+        self.assertFalse(Event.objects.exists())
+        self.assertEqual(Reservation.objects.count(), 1)
+
+    def test_two_series_with_facilities_in_reverse_order(self):
+        waited, error = self.race(
+            lambda: self.book_series([self.room, self.limited_room]),
+            lambda: self.book_series([self.limited_room, self.room]),
+        )
+        self.assertTrue(waited)
+        self.assertIsInstance(error, services.ReservationConflictError)
+        self.assertEqual(Event.objects.count(), 3)
+        self.assertEqual(Reservation.objects.count(), 6)
+
+    def test_single_reservation_then_series_time_change(self):
+        events = self.book_series([self.room], hour=13)
+        values = {
+            "calendar": self.calendar,
+            "title": "定例",
+            "start_at": at(3, 9),
+            "end_at": at(3, 10),
+            "is_all_day": False,
+            "place": "",
+            "memo": "",
+            "deal": None,
+            "participants": [],
+            "persons": [],
+        }
+
+        def move():
+            base = Event.objects.get(pk=events[0].pk)
+            opened = {"values": values, "expected_updated_at": base.updated_at}
+            plan = schedule_services.plan_series_update(self.admin_user, base, **opened)
+            schedule_services.update_events_from(
+                base.pk, operator=self.admin_user, expected_token=plan.token, **opened
+            )
+
+        waited, error = self.race(lambda: self.reserve("先"), move)
+        self.assertTrue(waited)
+        self.assertIsInstance(error, services.ReservationConflictError)
+        self.assertEqual(
+            [r.start_at for r in Reservation.objects.filter(event__isnull=False).order_by("start_at")],
+            [at(day, 13) for day in (3, 10, 17)],
         )
 
     def test_two_reservations(self):

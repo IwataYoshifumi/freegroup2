@@ -47,6 +47,7 @@ from schedules.permissions import (
     can_view_event_deal,
     visible_events_for,
 )
+from schedules.templatetags.event_tags import WEEKDAYS
 
 # 月・週・日の画面のウインドウからの要求。画面全体ではなく、中身だけを返す
 WINDOW_HEADER = "X-App-Window"
@@ -492,12 +493,19 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             return self._render_repeat_confirm(request, form, periods, repeat_text)
 
         values = form.event_values()
-        del values["start_at"], values["end_at"], values["facility_ids"]
+        del values["start_at"], values["end_at"]
+        values["facility_ids"] = values["facility_ids"] or ()
         try:
             events = services.create_event_series(
                 operator=request.user, periods=periods, **values
             )
         except ValidationError as exc:
+            conflicts = getattr(exc, "conflicts", None)
+            if conflicts:
+                # 確認のあとで、他の人が予約した。空いていない回を出し直す
+                return self._render_repeat_confirm(
+                    request, form, periods, repeat_text, conflicts
+                )
             form.add_error(None, format_validation_error(exc))
             return self._render(request, form, source)
         messages.success(request, f"予定を{len(events)}件登録しました。")
@@ -514,7 +522,18 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             )
         return self._created_response(request, events[0])
 
-    def _render_repeat_confirm(self, request, form, periods, repeat_text):
+    def _render_repeat_confirm(self, request, form, periods, repeat_text, conflicts=None):
+        facility_ids = form.event_values()["facility_ids"] or []
+        facility_services = services.get_facility_services()
+        if conflicts is None and facility_ids:
+            conflicts = facility_services.find_series_conflicts(
+                request.user,
+                [
+                    (start_at, end_at, form.cleaned_data["is_all_day"], set(facility_ids), set())
+                    for start_at, end_at in periods
+                ],
+            )
+
         def preview(period):
             return Event(
                 start_at=period[0],
@@ -539,6 +558,10 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "repeat_count": len(periods),
                 "first_event": preview(periods[0]),
                 "last_event": preview(periods[-1]),
+                "facility_names": [
+                    f.name for f in getattr(form, "facility_options", []) if f.pk in facility_ids
+                ],
+                "conflicts": conflicts,
                 "mail_count": mail_count,
                 "hidden_values": _post_values(request, "confirm_repeat"),
                 "action_url": request.path,
@@ -948,28 +971,100 @@ class EventUpdateView(LoginRequiredMixin, View):
             },
         )
 
-    def _render_series_confirm(self, request, event, form, plan):
+    def _series_changes(self, plan, pref_map):
+        """上書きする項目ごとの「変更前 → 変更後」。回によって変更前が違えば、内容ごとに分ける。"""
+        rows = [current for _, current in plan.currents] + [plan.after]
+
+        def ids(key):
+            if key not in plan.changed:
+                return set()
+            return set().union(*(row[key] for row in rows))
+
+        facility_ids = ids("facilities")
+        facility_names = (
+            services.get_facility_services().get_facility_names(facility_ids)
+            if facility_ids
+            else {}
+        )
+        users = {
+            u.pk: u.display_name or u.username
+            for u in get_user_model().objects.filter(pk__in=ids("participants"))
+        }
+        persons = {p.pk: p.display_name for p in Person.objects.filter(pk__in=ids("persons"))}
+        calendars, deals = {}, {}
+        if "calendar" in plan.changed:
+            calendars = {
+                c.pk: _calendar_label(c, pref_map)
+                for c in Calendar.objects.filter(pk__in=[row["calendar"] for row in rows])
+            }
+        if "deal" in plan.changed:
+            deals = {
+                d.pk: deal_label(d)
+                for d in Deal.objects.filter(
+                    pk__in=[row["deal"] for row in rows if row["deal"]]
+                ).select_related("company")
+            }
+
+        def names(values, table):
+            return "、".join(sorted(table[pk] for pk in values if pk in table)) or "（なし）"
+
+        def text(key, value):
+            if key == "time":
+                return "終日" if value[0] else f"{value[1]}〜{value[2]}"
+            if key == "facilities":
+                return "、".join(n for pk, n in facility_names.items() if pk in value) or "（なし）"
+            if key == "calendar":
+                return calendars[value]
+            if key == "participants":
+                return names(value, users)
+            if key == "persons":
+                return names(value, persons)
+            if key == "deal":
+                return deals.get(value, "（なし）")
+            return value or "（なし）"
+
+        days = [timezone.localtime(target.start_at).date() for target, _ in plan.currents]
+        with_year = len({d.year for d in days}) > 1
+
+        def day_list(items):
+            shown = [
+                f"{f'{d.year}/' if with_year else ''}{d.month}/{d.day}（{WEEKDAYS[d.weekday()]}）"
+                for d in items[:5]
+            ]
+            rest = len(items) - len(shown)
+            return "、".join(shown) + (f" ほか{rest}件" if rest else "")
+
+        changes = []
+        for key in plan.changed:
+            groups = {}
+            for day, (_, current) in zip(days, plan.currents):
+                groups.setdefault(current[key], []).append(day)
+            after = plan.after[key]
+            changes.append(
+                {
+                    "label": services.SERIES_ITEM_LABELS[key],
+                    "after": "（空にします）"
+                    if key in ("place", "memo") and not after
+                    else text(key, after),
+                    "before": [
+                        {
+                            "value": text(key, value),
+                            "count": len(items),
+                            "days": day_list(items),
+                            "same": value == after,
+                        }
+                        for value, items in groups.items()
+                    ],
+                    "varies": len(groups) > 1,
+                    "differing": plan.differing[key],
+                }
+            )
+        return changes
+
+    def _render_series_confirm(self, request, event, form, plan, conflicts=None):
         """まとめて変更の確認。件数と初日・最終日、上書きする項目を出す。"""
         values = form.event_values()
         pref_map = AccessListService.get_calendar_list_pref_map(request.user)
-
-        def names(rows, name):
-            return "、".join(name(row) for row in rows) or "（なし）"
-
-        start = timezone.localtime(values["start_at"])
-        end = timezone.localtime(values["end_at"])
-        texts = {
-            "title": lambda: values["title"],
-            "time": lambda: "終日" if values["is_all_day"] else f"{start:%H:%M}〜{end:%H:%M}",
-            "place": lambda: values["place"] or "（空にします）",
-            "memo": lambda: values["memo"] or "（空にします）",
-            "calendar": lambda: _calendar_label(values["calendar"], pref_map),
-            "participants": lambda: names(
-                values["participants"], lambda u: u.display_name or u.username
-            ),
-            "persons": lambda: names(values["persons"], lambda p: p.display_name),
-            "deal": lambda: deal_label(values["deal"]) if values["deal"] else "（なし）",
-        }
 
         def preview(period):
             return SimpleNamespace(start_at=period[0], end_at=period[1], is_all_day=period[2])
@@ -992,15 +1087,11 @@ class EventUpdateView(LoginRequiredMixin, View):
                 "series_count": len(plan.targets),
                 "first_event": preview(plan.periods[0]),
                 "last_event": preview(plan.periods[-1]),
-                "items": [
-                    {
-                        "label": services.SERIES_ITEM_LABELS[key],
-                        "value": texts[key](),
-                        "differing": plan.differing[key],
-                    }
-                    for key in plan.changed
-                ],
+                "items": self._series_changes(plan, pref_map),
                 "diff": diff,
+                "conflicts": plan.conflicts if conflicts is None else conflicts,
+                "facility_changed": "facilities" in plan.changed,
+                "reservation_changes": plan.reservation_changes,
                 "mail_count": mail_count,
                 "series_token": plan.token,
                 "hidden_values": _post_values(request, "confirm_series"),
@@ -1017,20 +1108,13 @@ class EventUpdateView(LoginRequiredMixin, View):
         except ValueError:
             opened_at = None
         values = form.event_values()
-        if values["facility_ids"] is not None and set(values["facility_ids"]) != set(
-            event.reservations.values_list("facility_id", flat=True)
-        ):
-            form.add_error(
-                None,
-                "施設の変更は、まとめて反映できません。「この予定だけ」を選んで変更してください。",
-            )
-            return self._render(request, event, form)
         try:
             plan = services.plan_series_update(
                 request.user, event, values=values, expected_updated_at=opened_at
             )
-            if request.POST.get("confirm_series") != plan.token:
+            if request.POST.get("confirm_series") != plan.token or plan.conflicts:
                 return self._render_series_confirm(request, event, form, plan)
+            opened_plan = plan
             plan, snapshots = services.update_events_from(
                 event.pk,
                 operator=request.user,
@@ -1049,6 +1133,12 @@ class EventUpdateView(LoginRequiredMixin, View):
             form.add_error(None, str(exc))
             return self._render(request, event, form)
         except ValidationError as exc:
+            conflicts = getattr(exc, "conflicts", None)
+            if conflicts:
+                # 確認のあとで、他の人が予約した。空いていない回を出し直す
+                return self._render_series_confirm(
+                    request, event, form, opened_plan, conflicts
+                )
             form.add_error(None, format_validation_error(exc))
             return self._render(request, event, form)
         messages.success(request, f"{len(plan.targets)}件の予定を更新しました。")

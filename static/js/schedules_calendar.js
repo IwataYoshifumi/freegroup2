@@ -60,7 +60,6 @@
     var interval = form.querySelector('[name="repeat_interval"]');
     var until = form.querySelector('[name="repeat_until"]');
     var note = form.querySelector('.js-attachment-note');
-    var facilityNote = form.querySelector('.js-facility-note');
 
     function update() {
       var on = !!type.value;
@@ -74,9 +73,6 @@
         if (on) group.querySelectorAll('input[type="file"]').forEach(function (input) { input.value = ''; });
       });
       if (note) note.hidden = !on;
-      // 繰り返しの予定には、施設を予約しない。欄は隠すだけで、選んだ内容は残す（サーバーが予約から外す）
-      form.querySelectorAll('.js-facility-fields').forEach(function (group) { group.hidden = on; });
-      if (facilityNote) facilityNote.hidden = !on;
     }
 
     type.addEventListener('change', update);

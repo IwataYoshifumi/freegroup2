@@ -1,5 +1,7 @@
 {# 繰り返しの登録の確認の内容（画面とウインドウで共通） #}
 {% load event_tags %}
+  {% include "schedules/_series_conflicts.html" with blocked_text="登録できません" details_label="登録の内容" %}
+  <div class="app-confirm-fit__details">
   <section class="app-card">
     <div class="app-hform__row">
       <span class="app-hform__label">予定</span>
@@ -15,12 +17,18 @@
     </div>
     <div class="app-hform__row">
       <span class="app-hform__label">初日</span>
-      <div class="app-hform__control">{{ first_event|event_period }}</div>
+      <div class="app-hform__control">{{ first_event|event_period|keep_dates }}</div>
     </div>
     <div class="app-hform__row">
       <span class="app-hform__label">最終日</span>
-      <div class="app-hform__control">{{ last_event|event_period }}</div>
+      <div class="app-hform__control">{{ last_event|event_period|keep_dates }}</div>
     </div>
+    {% if facility_names %}
+      <div class="app-hform__row">
+        <span class="app-hform__label">施設</span>
+        <div class="app-hform__control">{{ facility_names|join:"、" }}（全部の回を予約します）</div>
+      </div>
+    {% endif %}
     {% if mail_count is not None %}
       <div class="app-hform__row">
         <span class="app-hform__label">メール</span>
@@ -28,3 +36,4 @@
       </div>
     {% endif %}
   </section>
+  </div>

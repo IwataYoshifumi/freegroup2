@@ -51,11 +51,6 @@
           {% include "schedules/_facility_picker.html" %}
           {{ form.facilities.errors }}
         </div>
-        {% if "repeat_type" in form.fields %}
-          <div class="app-form__group js-facility-note" hidden>
-            <span class="app-muted">繰り返しの予定には、施設をまとめて予約できません。登録のあとで、1件ずつ追加してください。</span>
-          </div>
-        {% endif %}
       {% endif %}
       <div class="app-form__group">
         <label class="app-form__label" for="{{ form.calendar.id_for_label }}">{{ form.calendar.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>

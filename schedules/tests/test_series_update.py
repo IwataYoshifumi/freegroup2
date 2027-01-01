@@ -126,9 +126,33 @@ class SeriesSaveTests(SeriesUpdateTestBase):
         Event.objects.filter(pk=self.third.pk).update(title="3回目だけの件名", place="別の場所")
         response = self.post(self.data(title="再訪問"))
         self.assertContains(response, "この回と内容が違う1件も上書きします")
+        self.assertContains(response, "変更前（回によって違います）")
         self.assertEqual([item["label"] for item in response.context["items"]], ["件名"])
+        item = response.context["items"][0]
+        self.assertEqual(item["after"], "再訪問")
+        self.assertEqual(
+            [(g["value"], g["count"], g["days"]) for g in item["before"]],
+            [("訪問", 2, "1/17（日）、1/31（日）"), ("3回目だけの件名", 1, "1/24（日）")],
+        )
         self.save(self.data(title="再訪問"))
         self.assertEqual(self.titles(), ["訪問", "再訪問", "再訪問", "再訪問"])
+
+    def test_confirm_shows_before_and_after_of_each_item(self):
+        Event.objects.filter(pk=self.third.pk).update(place="応接")
+        data = self.data(
+            title="再訪問", start_time="13:00", end_time="14:00", place="応接", memo="持ち物"
+        )
+        items = self.post(data).context["items"]
+        shown = {
+            item["label"]: ([g["value"] for g in item["before"]], item["after"]) for item in items
+        }
+        self.assertEqual(shown["件名"], (["訪問"], "再訪問"))
+        self.assertEqual(shown["時刻・終日"], (["09:00〜10:00"], "13:00〜14:00"))
+        self.assertEqual(shown["メモ"], (["（なし）"], "持ち物"))
+        # 元から変更後と同じ回は、「変わりません」と分かる
+        self.assertEqual(shown["場所"], (["（なし）", "応接"], "応接"))
+        place = next(item for item in items if item["label"] == "場所")
+        self.assertEqual([g["same"] for g in place["before"]], [False, True])
 
     def test_time_is_applied_and_each_date_stays(self):
         # 3回目は深夜に直した回（0時に終わる）。時刻は上書きするが、翌日には延びない

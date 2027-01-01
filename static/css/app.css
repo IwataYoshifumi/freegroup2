@@ -4626,6 +4626,49 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-series-scope label:has(input:disabled) { color: var(--app-muted); cursor: default; }
 .app-form__group .app-series-scope { margin-bottom: 0; }
 .app-series-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* まとめて変更の確認：項目ごとの「変更前 → 変更後」 */
+.app-series-change { padding: var(--app-space-sm) 0; border-top: 1px solid var(--app-border); line-height: 1.6; }
+.app-series-change__label { margin: 0 0 var(--app-space-xs); font-size: var(--app-font-size); }
+.app-series-change__pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--app-space-sm); align-items: start; }
+.app-series-change__befores { margin: 0; padding: 0; list-style: none; }
+.app-series-change__befores li + li { margin-top: var(--app-space-xs); }
+.app-series-change__arrow { align-self: center; color: var(--app-muted); }
+.app-series-change__new { font-weight: 600; }
+@media (max-width: 640px) {
+  .app-series-change__pair { grid-template-columns: minmax(0, 1fr); gap: var(--app-space-xs); }
+  .app-series-change__arrow { display: none; }
+}
+/* 繰り返しの確認の「重なり」：長いときは一覧だけをスクロールする */
+.app-conflict-list { margin: 0; padding: 0; list-style: none; }
+.app-conflict-list:focus-visible { outline: 3px solid var(--app-color-primary); }
+.app-conflict-list__item { padding: var(--app-space-sm) 0; border-top: 1px solid var(--app-border); line-height: 1.6; }
+.app-conflict-list__date { font-weight: 600; }
+.app-nowrap { white-space: nowrap; }
+/* 重なりがある確認：下の内容はたたみ、チェックで一覧と入れ替える */
+.app-confirm-fit__switch { margin: var(--app-space-sm) 0; }
+.app-confirm-fit:not(:has(.app-confirm-fit__toggle:checked)) > .app-confirm-fit__details,
+.app-confirm-fit:has(.app-confirm-fit__toggle:checked) > .app-confirm-fit__conflicts { display: none; }
+/* 重なりがある確認：本体はスクロールさせず、余った高さを一覧が受け持つ（下のボタンは常に見える）。
+   とても低い画面（高さ 560px 以下）は収まらないので、一覧を縮めず、本体だけをスクロールする */
+@media (min-height: 561px) {
+  .app-modal__body:has(> .app-confirm-fit) { display: flex; flex-direction: column; }
+  .app-confirm-fit { display: flex; flex-direction: column; min-height: 0; }
+  .app-confirm-fit > * { flex-shrink: 0; }
+  .app-confirm-fit > .app-confirm-fit,
+  .app-confirm-fit > .app-confirm-fit__conflicts,
+  .app-confirm-fit > .app-confirm-fit__details { flex: 0 1 auto; min-height: 0; }
+  .app-confirm-fit > .app-confirm-fit__conflicts { display: flex; flex-direction: column; min-height: 160px; }
+  .app-confirm-fit__conflicts > * { flex-shrink: 0; }
+  .app-confirm-fit__conflicts > .app-conflict-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  .app-confirm-fit > .app-confirm-fit__details { overflow-y: auto; }
+  /* ウインドウを使わない確認の画面：画面の高さに収める */
+  .app-confirm-fit--page { max-height: calc(100dvh - var(--app-topbar-height) - 2 * var(--app-space-lg)); }
+}
+@media (min-height: 561px) and (max-width: 760px) {
+  .app-confirm-fit--page { max-height: calc(100dvh - var(--app-topbar-height) - 2 * var(--app-space-md)); }
+}
+/* ウインドウを使わない確認の画面でも、下のボタンを画面に残す */
+.app-confirm-actions { position: sticky; bottom: 0; z-index: 3; padding: var(--app-space-sm) 0; background: var(--app-bg); border-top: 1px solid var(--app-border); }
 .app-form__group[hidden] { display: none; }
 
 /* 「カレンダーを購読する」 */

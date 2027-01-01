@@ -257,6 +257,8 @@ def _series_change_lines(snapshot, changed) -> list:
         lines.append(f"・場所：{_line(snapshot.place)}")
     if "memo" in changed:
         lines.append("・メモが変わりました（内容は FG2 で確認してください）")
+    if "facilities" in changed:
+        lines.append("・施設が変わりました")
     if "participants" in changed:
         lines.append("・参加者が変わりました")
     if "calendar" in changed:

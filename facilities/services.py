@@ -7,6 +7,7 @@
 
 import datetime
 import uuid
+from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -40,6 +41,14 @@ NOT_RESERVABLE_MESSAGE = "この施設は予約できません。"
 
 class FacilityLockedError(ValidationError):
     """予定の変更が、操作者が変更できない施設の予約を動かす・消すことになる。"""
+
+
+class ReservationConflictError(ValidationError):
+    """繰り返しの予定の予約に、空いていない回がある。conflicts に一覧を持つ。"""
+
+    def __init__(self, conflicts):
+        self.conflicts = conflicts
+        super().__init__([row["message"] for row in conflicts])
 
 
 def _require(condition, message):
@@ -204,7 +213,9 @@ def check_event_delete(operator, events) -> None:
         raise FacilityLockedError(LOCKED_MESSAGE)
 
 
-def apply_event_reservations(event, *, operator, facility_ids, times_changed) -> tuple[list, list]:
+def apply_event_reservations(
+    event, *, operator, facility_ids, times_changed, ignore_reservation_ids=()
+) -> tuple[list, list]:
     """予定の内容に合わせて、予約を作る・動かす・消す（§5.3 の差分の判定と、重なりの確認）。
 
     予定の行と、関係する施設の行をロックしたあとで、予定を保存してから呼ぶ。1つでも条件に
@@ -213,7 +224,9 @@ def apply_event_reservations(event, *, operator, facility_ids, times_changed) ->
     [性質] 副作用あり（DB書き込み。ValidationError / FacilityLockedError を raise）
     [入力] event: Event（変更後の日時）, operator: User,
            facility_ids: 変更後に付ける施設の ID（None は今のまま）,
-           times_changed: 予定の開始・終了が変わったか
+           times_changed: 予定の開始・終了が変わったか,
+           ignore_reservation_ids: 重なりを見ない予約（まとめて変更で、これから動かす・消すもの。
+           変更後の内容どうしの重なりは、呼ぶ側が先に調べる）
     [出力] (足した施設の ID の一覧, 外した施設の ID の一覧)
     """
     current = {r.facility_id: r for r in get_event_reservations([event])}
@@ -245,7 +258,7 @@ def apply_event_reservations(event, *, operator, facility_ids, times_changed) ->
                 facility,
                 event.start_at,
                 event.end_at,
-                exclude_ids=[r.pk for r in kept],
+                exclude_ids=[*(r.pk for r in kept), *ignore_reservation_ids],
             )
             reservation.start_at = event.start_at
             reservation.end_at = event.end_at
@@ -255,7 +268,13 @@ def apply_event_reservations(event, *, operator, facility_ids, times_changed) ->
         _check_reservable(operator, added)
         facilities = Facility.objects.select_related("facility_list").filter(pk__in=added)
         for facility in sorted(facilities, key=lambda f: (f.name, str(f.pk))):
-            _check_free(operator, facility, event.start_at, event.end_at)
+            _check_free(
+                operator,
+                facility,
+                event.start_at,
+                event.end_at,
+                exclude_ids=ignore_reservation_ids,
+            )
             Reservation.objects.create(
                 facility=facility,
                 start_at=event.start_at,
@@ -287,6 +306,197 @@ def follow_event_title(event) -> None:
     Reservation.objects.filter(event_id=event.pk).exclude(title=event.title).update(
         title=event.title, updated_at=timezone.now()
     )
+
+
+# ---- 繰り返しの予定の予約 ----
+
+
+def _day(value) -> str:
+    """「1/17（日）」の形。"""
+    local = timezone.localtime(value)
+    return f"{local.month}/{local.day}（{'月火水木金土日'[local.weekday()]}）"
+
+
+def _period(start_at, end_at, is_all_day) -> SimpleNamespace:
+    """画面の event_period フィルタに渡す形。"""
+    return SimpleNamespace(start_at=start_at, end_at=end_at, is_all_day=is_all_day)
+
+
+def _is_whole_days(start_at, end_at) -> bool:
+    return all(
+        timezone.localtime(value).time() == datetime.time(0, 0) for value in (start_at, end_at)
+    )
+
+
+def find_series_conflicts(user, rows, *, exclude_event_ids=()) -> list:
+    """繰り返しの予定の予約のうち、空いていない回を全部返す（§7）。
+
+    ほかの予約との重なりと、この繰り返しの回どうしの重なりを調べる。予定を見られない人には、
+    件名を出さない（§10.1）。保存の前に調べるときは、施設の行をロックしてから呼ぶ。
+
+    [性質] 準関数（DB読み取り）
+    [入力] user, rows: 回ごとの (開始, 終了, 終日, 調べる施設の ID の集合, 変えない施設の ID の集合),
+           exclude_event_ids: まとめて変更する予定（その予約は rows の内容で比べる）
+    [出力] [{"period", "facility", "reserved"（相手の予約の日時）, "who", "message"}]
+           回の開始の順
+    """
+    ids = set().union(*(row[3] for row in rows))
+    if not ids:
+        return []
+    facilities = {f.pk: f for f in Facility.objects.filter(pk__in=ids)}
+    existing = {pk: [] for pk in ids}
+    for reservation in (
+        Reservation.objects.filter(
+            facility_id__in=ids,
+            start_at__lt=max(row[1] for row in rows),
+            end_at__gt=min(row[0] for row in rows),
+        )
+        .exclude(event_id__in=list(exclude_event_ids))
+        .select_related("owner", "event__calendar")
+        .order_by("start_at", "id")
+    ):
+        existing[reservation.facility_id].append(reservation)
+
+    found, visible = [], {}
+
+    def add(row, facility, reserved, who, sentence):
+        found.append(
+            (
+                (row[0], facility.name, reserved.start_at),
+                {
+                    "period": _period(row[0], row[1], row[2]),
+                    "facility": facility.name,
+                    "reserved": reserved,
+                    "who": who,
+                    "message": f"{_day(row[0])}「{facility.name}」：{sentence}",
+                },
+            )
+        )
+
+    def can_view(reservation):
+        if reservation.event_id not in visible:
+            visible[reservation.event_id] = can_view_event(user, reservation.event)
+        return visible[reservation.event_id]
+
+    for row in rows:
+        for pk in row[3]:
+            for reservation in existing[pk]:
+                if not (reservation.start_at < row[1] and reservation.end_at > row[0]):
+                    continue
+                owner = _user_name(reservation.owner)
+                if reservation.event_id and not can_view(reservation):
+                    who = f"{HIDDEN_LABEL}（{owner}）"
+                    sentence = f"その時間は予約済みです（{owner}さん）"
+                else:
+                    who = f"{reservation.title}（{owner}）"
+                    sentence = f"その時間は{owner}さん（{reservation.title}）が予約しています"
+                reserved = _period(
+                    reservation.start_at,
+                    reservation.end_at,
+                    _is_whole_days(reservation.start_at, reservation.end_at),
+                )
+                add(row, facilities[pk], reserved, who, sentence)
+
+    # 回どうしの重なり（何日もかかる予定を毎日作る、など）
+    for pk in ids:
+        items = sorted(
+            (row for row in rows if pk in row[3] or pk in row[4]), key=lambda row: row[:2]
+        )
+        active = []
+        for row in items:
+            active = [other for other in active if other[1] > row[0]]
+            other = next((o for o in active if pk in o[3] or pk in row[3]), None)
+            if other is not None:
+                who = f"この繰り返しの{_day(other[0])}の回"
+                add(row, facilities[pk], _period(*other[:3]), who, f"{who}と重なります")
+            active.append(row)
+
+    return [conflict for _, conflict in sorted(found, key=lambda item: item[0])]
+
+
+def check_series_create(operator, facility_ids, periods, *, is_all_day, event_ids) -> None:
+    """繰り返しの予定に付ける予約が、全部の回で作れるかを確かめる。
+
+    施設の行をロックしたあとで呼ぶ。1回でも空いていなければ、全部を取りやめる（§7）。
+
+    [性質] 準関数（DB読み取り。ValidationError / ReservationConflictError を raise）
+    """
+    ids = {_as_uuid(pk) for pk in facility_ids}
+    _check_reservable(operator, ids)
+    rows = [(start_at, end_at, is_all_day, ids, set()) for start_at, end_at in periods]
+    conflicts = find_series_conflicts(operator, rows, exclude_event_ids=event_ids)
+    if conflicts:
+        raise ReservationConflictError(conflicts)
+
+
+def split_event_facility_ids(user, events) -> dict:
+    """予定ごとの予約の施設を、user が変えられるものと、外せないものに分ける。
+
+    [性質] 準関数（DB読み取り）
+    [出力] {event_id: (変えられる施設の ID の frozenset, 外せない施設の ID の frozenset)}
+    """
+    editable = None if user.is_superuser else get_editor_list_ids(user)
+    result = {event.pk: (set(), set()) for event in events}
+    for reservation in get_event_reservations(events):
+        ok = editable is None or reservation.facility.facility_list_id in editable
+        result[reservation.event_id][0 if ok else 1].add(reservation.facility_id)
+    return {pk: (frozenset(a), frozenset(b)) for pk, (a, b) in result.items()}
+
+
+def calc_series_reservation_plan(operator, items) -> tuple[list, tuple]:
+    """「これ以降もまとめて変更」で、予約がどう変わるかを調べる。
+
+    どれか1回でも、変更できない施設の予約を動かす・消すとき、受け付けていない施設の予約を
+    動かすとき、予約できない施設を足すときは、ここで止める。空いていない回は一覧で返す。
+
+    [性質] 準関数（DB読み取り。ValidationError / FacilityLockedError を raise）
+    [入力] operator: User,
+           items: [(予定, (変更後の開始, 終了, 終日), 変更後の施設の ID（None は今のまま）)]
+    [出力] (空いていない回の一覧, (作る予約の件数, 消す予約の件数, 外せない予約を残すか))
+    """
+    events = [item[0] for item in items]
+    current = {event.pk: {} for event in events}
+    for reservation in get_event_reservations(events):
+        current[reservation.event_id][reservation.facility_id] = reservation
+    editable = None if operator.is_superuser else get_editor_list_ids(operator)
+
+    rows, locked_days, closed, added_ids = [], [], set(), set()
+    added_count = removed_count = 0
+    keeps_locked = False
+    for event, (start_at, end_at, is_all_day), facility_ids in items:
+        have = current[event.pk]
+        wanted = set(have) if facility_ids is None else {_as_uuid(pk) for pk in facility_ids}
+        added, removed, kept = wanted - set(have), set(have) - wanted, wanted & set(have)
+        moved = (start_at, end_at) != (event.start_at, event.end_at)
+        touched = removed | (kept if moved else set())
+        if editable is not None and any(
+            have[pk].facility.facility_list_id not in editable for pk in touched
+        ):
+            locked_days.append(_day(event.start_at))
+        if moved:
+            closed.update(have[pk].facility.name for pk in kept if _is_closed(have[pk].facility))
+        added_ids |= added
+        keeps_locked = keeps_locked or (
+            editable is not None
+            and any(have[pk].facility.facility_list_id not in editable for pk in kept)
+        )
+        added_count += len(added)
+        removed_count += len(removed)
+        checked = added | kept if moved else added
+        rows.append((start_at, end_at, is_all_day, checked, wanted - checked))
+
+    if locked_days:
+        raise FacilityLockedError(f"{LOCKED_MESSAGE}（{'、'.join(locked_days)}の回）")
+    if closed:
+        raise ValidationError(
+            f"「{'」「'.join(sorted(closed))}」は現在、予約を受け付けていないため、"
+            "日時を変更できません。施設を外すと変更できます。"
+        )
+    _check_reservable(operator, added_ids)
+    conflicts = find_series_conflicts(
+        operator, rows, exclude_event_ids=[event.pk for event in events]
+    )
+    return conflicts, (added_count, removed_count, keeps_locked)
 
 
 # ---- 単独の予約 ----
@@ -626,6 +836,15 @@ def get_event_form_facilities(user, event) -> tuple[list, list]:
         sorted(options.values(), key=lambda f: (f.facility_list.name, f.name, str(f.pk))),
         locked,
     )
+
+
+def get_facility_names(ids) -> dict:
+    """施設の ID から名前を引く。見せてよい施設の ID だけを渡す。
+
+    [性質] 準関数（DB読み取り）
+    [出力] {id: 名前}（施設の表示の順）
+    """
+    return dict(Facility.objects.filter(pk__in=list(ids)).values_list("pk", "name"))
 
 
 def calc_facility_labels(user, facilities) -> list:

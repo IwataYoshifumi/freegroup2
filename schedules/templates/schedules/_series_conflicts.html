@@ -1,0 +1,22 @@
+{# 繰り返しの確認で、施設が空いていない回の一覧（登録とまとめて変更で共通）。conflicts・blocked_text・details_label を渡す #}
+{% load event_tags %}
+{% if conflicts %}
+  <div class="app-alert app-alert--danger" role="alert">施設が空いていない回があるため、{{ blocked_text }}。1回でも空いていないと、全部の回を取りやめます。「入力に戻る」で、施設・時刻などを変えてください。</div>
+  <section class="app-card app-confirm-fit__conflicts">
+    <h2 style="font-size:16px; margin:0 0 8px;">重なり（{{ conflicts|length }}件）</h2>
+    <p class="app-muted" style="margin:0 0 8px;">回ごとに、施設と、重なる予約（件名と予約者）・その時間を出します。</p>
+    {# 長いときは一覧だけをスクロールする。幅の狭いウインドウでも切れないように、表にしない #}
+    <ul class="app-conflict-list" tabindex="0" aria-label="重なりの一覧">
+      {% for group in conflicts|conflict_groups %}
+        <li class="app-conflict-list__item">
+          <div class="app-conflict-list__date">{{ group.period|event_period|keep_dates }}</div>
+          {% for row in group.rows %}
+            <div>{{ row.facility }}：{{ row.who|keep_dates }}　<span class="app-muted{% if row.time|length <= 24 %} app-nowrap{% endif %}">{{ row.time|keep_dates }}</span></div>
+          {% endfor %}
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {# 一覧を出している間は、下の内容をたたむ（スクロールするのを一覧だけにする） #}
+  <label class="app-check-line__label app-confirm-fit__switch"><input type="checkbox" class="app-confirm-fit__toggle"> {{ details_label }}を表示する（重なりの一覧と入れ替えます）</label>
+{% endif %}
