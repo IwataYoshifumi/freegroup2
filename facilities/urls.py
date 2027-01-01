@@ -18,6 +18,11 @@ urlpatterns = [
     ),
     path("reservations/day/", board_views.ReservationDayView.as_view(), name="reservation_day"),
     path(
+        "reservations/visibility/",
+        board_views.FacilityListVisibilityView.as_view(),
+        name="reservation_visibility",
+    ),
+    path(
         "reservations/create/",
         views.ReservationCreateView.as_view(),
         name="reservation_create",

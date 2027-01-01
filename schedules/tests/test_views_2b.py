@@ -161,7 +161,7 @@ class SidebarAndBarTests(BoardTestBase):
         return (
             f'class="js-calendar-toggle" value="{self.calendar.pk}" autocomplete="off" '
             'aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" '
-            + ("checked>" if checked else ">")
+            + ("checked disabled>" if checked else " disabled>")  # JavaScript が押せるようにする
         )
 
     def test_calendar_list_is_in_the_sidebar(self):
@@ -177,6 +177,11 @@ class SidebarAndBarTests(BoardTestBase):
         self.set_pref(is_hidden=True)
         response = self.get("month")
         self.assertContains(response, self.checkbox(False))
+
+    def test_board_is_not_cached(self):
+        """「戻る」で、チェックを切り替える前の画面をブラウザに使わせない。"""
+        for name in ("month", "week", "day"):
+            self.assertIn("no-store", self.get(name)["Cache-Control"], name)
 
     def test_list_screen_has_no_calendar_toggle(self):
         self.assertNotContains(self.get("event_list"), "js-calendar-toggle")

@@ -538,6 +538,30 @@ def toggle_list_visibility(*, user, kind: str, target_list) -> tuple[object, boo
     return pref, should_warn
 
 
+def set_list_visibility(*, user, kind: str, target_list, is_hidden: bool):
+    """本人用の表示・非表示を、指定の値にする（色は変えない）。
+
+    切り替え（反転）ではないので、画面のチェックの状態をそのまま保存できる。
+
+    [性質] 副作用あり（DB書き込み。PermissionDenied を raise）
+    [入力] user, kind, target_list, is_hidden
+    [出力] 保存した表示設定
+    """
+    spec = _validate_target_access(user, kind, target_list)
+
+    def _apply(pref):
+        pref.is_hidden = is_hidden
+        pref.save(update_fields=["is_hidden", "updated_at"])
+
+    return _upsert_preference(
+        user=user,
+        spec=spec,
+        target_list=target_list,
+        updater=_apply,
+        create_defaults={"background_color": "", "text_color": "", "is_hidden": is_hidden},
+    )
+
+
 def save_list_preference(
     *,
     user,

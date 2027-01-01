@@ -387,6 +387,38 @@
     window.location.reload();
   }
 
+  /* サイドバーの表示の切り替えで、保存の途中に画面を移ると、次の画面が保存の前の状態で作られ、
+     続けて操作した分は送られない。リンクを押したら、保存が終わるまで待ってから移る。
+     busy() は保存の途中か、last() は今の保存の列を返す。 */
+  function createLeaveGate(busy, last) {
+    var destination = '';  // 保存を待ってから移る先
+
+    function leave() {
+      last().then(function () {
+        if (!destination) return;
+        if (busy()) { leave(); return; }
+        var to = destination;
+        destination = '';
+        window.location.assign(to);
+      });
+    }
+
+    // window で受けるので、ほかの処理がウインドウを開いたリンク（defaultPrevented）は対象にならない
+    window.addEventListener('click', function (e) {
+      if (!busy() || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      var link = e.target.closest && e.target.closest('a[href]');
+      if (!link || link.target === '_blank' || link.getAttribute('href').charAt(0) === '#') return;
+      e.preventDefault();
+      destination = link.href;
+      leave();
+    });
+
+    return {
+      waiting: function () { return !!destination; },  // 移るのを待っている
+      cancel: function () { destination = ''; }
+    };
+  }
+
   /* 保存の途中のカレンダーの設定が終わるのを待つ（下のサイドバーの処理が差し替える） */
   var pendingSaves = function () { return Promise.resolve(); };
 
@@ -562,6 +594,7 @@
     var waiting = 0;  // 保存の途中の数
     var latestOrder = 0;
     pendingSaves = function () { return queue; };
+    var gate = createLeaveGate(function () { return waiting > 0; }, pendingSaves);
 
     function rowId(row) {
       return row.querySelector('.js-calendar-toggle').value;
@@ -620,12 +653,13 @@
           })
           .then(done)
           .catch(function () {
+            gate.cancel();  // 移らずに、保存できなかったことを知らせる
             failed();
             showError('保存できませんでした。画面を読み直してから、もう一度お試しください。');
           })
           .then(function () {
             waiting -= 1;
-            if (!waiting) refreshBoard().catch(reloadKeepingScroll);
+            if (!waiting && !gate.waiting()) refreshBoard().catch(reloadKeepingScroll);
           });
       });
     }
@@ -650,6 +684,8 @@
         toggles(id).forEach(function (other) { other.checked = other.defaultChecked; });
       });
     });
+    // 押した内容が捨てられないように、チェックはここまでは押せない
+    document.querySelectorAll('.js-calendar-toggle').forEach(function (box) { box.disabled = false; });
 
     function saveOrder(ids) {
       var number = ++latestOrder;
@@ -741,6 +777,175 @@
       if (next.join() !== current.join()) saveOrder(next);
     });
     document.addEventListener('dragend', finishDrag);
+  })();
+
+  /* ---- 予約表のサイドバー：表示する施設 ----
+     施設リストの表示・非表示は、利用者の表示設定に保存する。施設ごとの表示・非表示は Cookie に
+     （表はサーバーが組み立てるので）、見出しの開閉は localStorage に覚える。
+     サイドバーはスマホのドロワーにも同じものがあるので、両方をそろえる。 */
+  (function () {
+    var sidebar = document.querySelector('.js-facility-sidebar');
+    if (!sidebar) return;
+    var url = sidebar.getAttribute('data-visibility-url');
+    var cookie = sidebar.getAttribute('data-cookie');
+    var token = sidebar.querySelector('[name="csrfmiddlewaretoken"]').value;
+    var CLOSED_KEY = 'fg2FacilityListsClosed';
+    var queue = Promise.resolve();
+    var waiting = 0;
+    var gate = createLeaveGate(function () { return waiting > 0; }, function () { return queue; });
+
+    function groups(id) {
+      return document.querySelectorAll('.js-facility-group[data-list="' + id + '"]');
+    }
+
+    function facilityIds(group) {
+      return Array.prototype.map.call(group.querySelectorAll('.js-facility-toggle'), function (box) { return box.value; });
+    }
+
+    function readHidden() {
+      var found = document.cookie.split('; ').filter(function (part) { return part.indexOf(cookie + '=') === 0; })[0];
+      return found ? found.slice(cookie.length + 1).split('.').filter(Boolean) : [];
+    }
+
+    function writeHidden(ids) {
+      var age = ids.length ? 60 * 60 * 24 * 365 : 0;
+      document.cookie = cookie + '=' + ids.join('.') + '; path=/facilities/; max-age=' + age + '; SameSite=Lax';
+    }
+
+    /* 施設リストの表示設定と、Cookie の内容を、チェックに反映する。 */
+    function render() {
+      var hidden = readHidden();
+      document.querySelectorAll('.js-facility-group').forEach(function (group) {
+        var listHidden = group.hasAttribute('data-hidden');
+        var boxes = group.querySelectorAll('.js-facility-toggle');
+        var shown = 0;
+        boxes.forEach(function (box) {
+          box.checked = !listHidden && hidden.indexOf(box.value) < 0;
+          box.disabled = false;
+          if (box.checked) shown += 1;
+        });
+        var all = group.querySelector('.js-facility-list-toggle');
+        all.disabled = false;  // 押した内容が捨てられないように、ここまでは押せない
+        all.checked = shown > 0 && shown === boxes.length;
+        all.indeterminate = shown > 0 && shown < boxes.length;
+      });
+    }
+
+    function showError(text) {
+      document.querySelectorAll('.js-facility-sidebar').forEach(function (list) {
+        var box = list.querySelector('.js-facility-error');
+        if (!box) {
+          box = document.createElement('div');
+          box.className = 'app-alert app-alert--danger js-facility-error';
+          box.setAttribute('role', 'alert');
+          list.insertBefore(box, list.querySelector('.js-facility-group'));
+        }
+        box.textContent = text;
+        box.hidden = !text;
+      });
+    }
+
+    function refresh() {
+      if (!waiting && !gate.waiting()) refreshBoard().catch(reloadKeepingScroll);
+    }
+
+    function setListHidden(id, hidden) {
+      groups(id).forEach(function (group) { group.toggleAttribute('data-hidden', hidden); });
+    }
+
+    /* 施設リストの表示・非表示を保存する。続けて押しても、押した順に送る。 */
+    function saveList(id, shown) {
+      setListHidden(id, !shown);
+      var data = new FormData();
+      data.append('csrfmiddlewaretoken', token);
+      data.append('facility_list', id);
+      data.append('shown', shown ? '1' : '0');
+      waiting += 1;
+      queue = queue.then(function () {
+        return fetch(url, {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          body: data
+        })
+          .then(function (res) {
+            if (!res.ok || res.redirected) throw new Error('HTTP ' + res.status);
+          })
+          .catch(function () {
+            gate.cancel();  // 移らずに、保存できなかったことを知らせる
+            setListHidden(id, shown);
+            render();
+            showError('保存できませんでした。画面を読み直してから、もう一度お試しください。');
+          })
+          .then(function () {
+            waiting -= 1;
+            refresh();
+          });
+      });
+    }
+
+    document.addEventListener('change', function (e) {
+      var box = e.target;
+      var whole = box.classList.contains('js-facility-list-toggle');
+      if (!whole && !box.classList.contains('js-facility-toggle')) return;
+      var group = box.closest('.js-facility-group');
+      var id = group.getAttribute('data-list');
+      var ids = facilityIds(group);
+      var listHidden = group.hasAttribute('data-hidden');
+      var checked = box.checked;
+      var hidden = readHidden();
+      showError('');
+      if (whole) {
+        // 見出しのチェックは、リストの全部を出す・隠す。施設ごとの指定は消す
+        hidden = hidden.filter(function (pk) { return ids.indexOf(pk) < 0; });
+      } else if (listHidden) {
+        // 隠しているリストで1つだけ選んだら、その施設だけを出す
+        hidden = hidden.filter(function (pk) { return ids.indexOf(pk) < 0; })
+          .concat(ids.filter(function (pk) { return pk !== box.value; }));
+      } else {
+        hidden = hidden.filter(function (pk) { return pk !== box.value; });
+        if (!checked) hidden.push(box.value);
+      }
+      writeHidden(hidden);
+      if (whole && checked === listHidden) saveList(id, checked);
+      else if (!whole && listHidden) saveList(id, true);
+      else if (!waiting) refresh();
+      render();
+    });
+
+    /* 見出しの開閉。閉じたリストをブラウザに覚える（最初は開いている）。 */
+    function readClosed() {
+      try {
+        return JSON.parse(window.localStorage.getItem(CLOSED_KEY)) || [];
+      } catch (e) { return []; }
+    }
+
+    function showOpen(id, open) {
+      groups(id).forEach(function (group) {
+        group.querySelector('.js-facility-items').hidden = !open;
+        group.querySelector('.js-facility-group-toggle').setAttribute('aria-expanded', String(open));
+      });
+    }
+
+    document.addEventListener('click', function (e) {
+      var button = e.target.closest('.js-facility-group-toggle');
+      if (!button) return;
+      var id = button.closest('.js-facility-group').getAttribute('data-list');
+      var open = button.getAttribute('aria-expanded') !== 'true';
+      showOpen(id, open);
+      var closed = readClosed().filter(function (other) { return other !== id; });
+      if (!open) closed.push(id);
+      try { window.localStorage.setItem(CLOSED_KEY, JSON.stringify(closed)); } catch (err) { /* この画面の中だけで開閉する */ }
+    });
+
+    readClosed().forEach(function (id) { showOpen(id, false); });
+    render();
+
+    /* ブラウザの「戻る」で戻ったときは、ほかの画面で変えた設定に合わせるために読み直す。 */
+    window.addEventListener('pageshow', function (e) {
+      if (e.persisted) reloadKeepingScroll();
+    });
   })();
 
   /* ---- ダイアログ：開いたら中へ、閉じたら元の所へ戻る（Tab を中で回すのは app.js） ---- */
@@ -1220,7 +1425,7 @@
     function updateSample() {
       var colors = shownColors();
       paint(sample, colors.bg, colors.fg);
-      sample.textContent = nameInput.value.trim() || current.name;
+      sample.textContent = (nameInput && nameInput.value.trim()) || current.name;
       bgInput.placeholder = current.defaultBg;
       fgInput.placeholder = current.defaultFg;
     }
@@ -1244,7 +1449,7 @@
       };
       current.effectiveBg = ownBg || current.defaultBg;
       current.effectiveFg = ownFg || current.defaultFg;
-      nameInput.value = button.getAttribute('data-display-name');
+      if (nameInput) nameInput.value = button.getAttribute('data-display-name');
       bgInput.value = ownBg;
       fgInput.value = ownFg;
       originalName.textContent = current.name;
@@ -1271,13 +1476,14 @@
       });
       document.querySelectorAll('[data-calendar-label="' + calendarId + '"]').forEach(function (label) {
         paint(label, bg, fg);
-        label.textContent = data.label;
+        if (data.label) label.textContent = data.label;  // 表示名のない種類は、名前を変えない
         var item = label.closest('.app-calendar-sidebar__item[title]');
         if (item) item.title = label.parentNode.textContent;  // 名前が切れたときのキャプション
       });
       document.querySelectorAll('.js-calendar-setting[data-calendar-id="' + calendarId + '"]').forEach(function (button) {
         button.setAttribute('data-bg', data.background_color);
         button.setAttribute('data-fg', data.text_color);
+        if (!data.label) return;
         button.setAttribute('data-display-name', data.display_name);
         button.setAttribute('aria-label', '「' + data.label + '」の色・表示名の設定');
       });

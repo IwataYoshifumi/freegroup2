@@ -4138,7 +4138,25 @@ ul.app-radio-list li label {
 .app-calendar-filter__toggle:focus-visible { outline: 3px solid var(--app-color-primary); }
 /* 開閉の印は aria-expanded に合わせる */
 .app-calendar-filter__mark::before { content: "▼"; }
-.app-calendar-filter__toggle[aria-expanded="false"] .app-calendar-filter__mark::before { content: "▶"; }
+.app-calendar-filter__toggle[aria-expanded="false"] .app-calendar-filter__mark::before,
+.app-facility-group__toggle[aria-expanded="false"] .app-calendar-filter__mark::before { content: "▶"; }
+/* 予約表のサイドバー「表示する施設」：施設リストの見出し（▼・チェック・名前・歯車）と、下の施設 */
+.app-facility-group__toggle { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 24px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--app-muted); font: inherit; font-size: var(--app-font-size-sm); cursor: pointer; }
+.app-facility-group__toggle:hover { background: #eef2ff; }
+.app-facility-group__toggle:focus-visible { outline: 3px solid var(--app-color-primary); }
+.app-facility-group__toggle + .app-calendar-sidebar__item { padding-left: 4px; }
+/* 施設リスト名の色の帯は、名前の長さによらず、歯車の手前までの同じ幅にする */
+.app-facility-group .app-calendar-sidebar__row .app-list-badge { display: block; }
+/* 施設のチェックは、施設リスト名の帯の左端にそろえる */
+.app-facility-group__items { padding-left: 40px; }
+.app-facility-group__items .app-calendar-sidebar__item { padding-top: 4px; padding-right: 4px; padding-bottom: 4px; }
+/* 施設名は1行。入らない分は「…」（全文はキャプションで出す） */
+.app-facility-group__items .app-calendar-sidebar__name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* 施設予約のサイドバー：名前が1行で読める幅にする（≡ のドロワーも同じ） */
+.app-sidebar--facilities { width: 350px; }
+.app-drawer:has(.app-sidebar--facilities) { width: min(350px, 94vw); left: calc(-10px - min(350px, 94vw)); }
+.app-drawer.is-open:has(.app-sidebar--facilities) { left: 0; }
+.app-drawer .app-sidebar--facilities { width: 100%; padding: 0; border-right: 0; }
 .app-calendar-filter__state { font-size: var(--app-font-size-sm); overflow-wrap: anywhere; }
 .app-calendar-filter__staff { display: contents; }
 /* 名札は縦に並べる */

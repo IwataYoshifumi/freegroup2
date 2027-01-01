@@ -7,7 +7,9 @@ from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMix
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.cache import never_cache
 
 from back_navigator.back_navigator import BackNavigator
 from common.list_colors import (
@@ -34,6 +36,8 @@ from schedules.views import (
 FILTER_KEYS = ["date", "f", "user", "person"]
 
 
+# 表示の切り替えや順番・色を変えたあとの「戻る」で、変える前の古い画面が出ないようにする
+@method_decorator(never_cache, name="dispatch")
 class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
     """月・週・日の共通部分（絞り込みの条件・サイドバーのカレンダー・期間の移動）。"""
 

@@ -422,8 +422,10 @@ class ReservationScreenTests(FacilitySetupMixin, EventViewTestBase):
             user=self.editor, facility_list=self.facility_list, is_hidden=True
         )
         response = self.client.get(furl("reservation_week"), {"date": "2027-01-10"})
-        self.assertNotContains(response, "第1会議室")
-        self.assertContains(response, "応接室")
+        # サイドバーには、戻せるようにチェックを外した状態で出る。表には出さない
+        self.assertEqual(
+            [row["facility"].name for row in response.context["rows"]], ["応接室"]
+        )
 
     def test_create_update_delete(self):
         response = self.client.get(

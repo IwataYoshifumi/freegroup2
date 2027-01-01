@@ -1,5 +1,5 @@
 {# 施設予約サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
-<nav class="app-sidebar" aria-label="施設予約メニュー">
+<nav class="app-sidebar app-sidebar--facilities" aria-label="施設予約メニュー">
   <div class="app-sidebar__section-title">施設予約</div>
   <a href="{% url 'facilities:reservation_week' %}" {% if active_menu == 'facilities:reservation_board' %}class="is-active" aria-current="page"{% endif %}>予約表</a>
   <a href="{% url 'facilities:facility_list' %}" {% if active_menu == 'facilities:facility_list' %}class="is-active" aria-current="page"{% endif %}>施設の一覧</a>
@@ -8,4 +8,39 @@
       <a href="{% url item.url_name %}">施設リスト</a>
     {% endif %}
   {% endfor %}
+  {% if facility_sidebar %}
+    {# 予約表（月・週・日）の、施設の表示の切り替えと色の説明。チェックは押すとすぐ反映する #}
+    {# 施設リストの表示・非表示は表示設定に保存し、施設ごとの分と見出しの開閉はブラウザに覚える #}
+    {# チェックは、JavaScript が動き出してから押せるようになる（その前に押すと保存されないため） #}
+    <div class="app-calendar-sidebar js-facility-sidebar" data-visibility-url="{% url 'facilities:reservation_visibility' %}" data-cookie="{{ facility_cookie }}">
+      {% csrf_token %}
+      <div class="app-sidebar__section-title">表示する施設<span class="app-visually-hidden">（チェックで予約表の表示を切り替えます）</span></div>
+      {% for group in facility_sidebar %}
+        <div class="app-facility-group js-facility-group" data-list="{{ group.facility_list.pk }}"{% if group.list_hidden %} data-hidden{% endif %}>
+          <div class="app-calendar-sidebar__row">
+            <button type="button" class="app-facility-group__toggle js-facility-group-toggle" aria-expanded="true" aria-controls="facilityGroup{% if in_drawer %}Drawer{% endif %}{{ forloop.counter }}" title="開閉" aria-label="「{{ group.facility_list.name }}」の施設の開閉"><span class="app-calendar-filter__mark" aria-hidden="true"></span></button>
+            <label class="app-calendar-sidebar__item" title="{{ group.facility_list.name }}">
+              <input type="checkbox" class="js-facility-list-toggle" autocomplete="off" disabled{% if group.state == "all" %} checked{% elif group.state == "some" %} data-mixed{% endif %}>
+              <span class="app-calendar-sidebar__name"><span class="app-list-badge" data-calendar-label="{{ group.facility_list.pk }}" style="background-color: {{ group.background_color }}; color: {{ group.text_color }};">{{ group.facility_list.name }}</span></span>
+            </label>
+            <button type="button" class="app-calendar-sidebar__setting js-calendar-setting"
+                    data-action="open-modal" data-target="calendarPrefModal"
+                    data-calendar-id="{{ group.facility_list.pk }}" data-name="{{ group.facility_list.name }}"
+                    data-bg="{{ group.own_background_color }}" data-fg="{{ group.own_text_color }}"
+                    data-default-bg="{{ default_background_color }}" data-default-fg="{{ default_text_color }}"
+                    data-save-url="{% url 'permissions:facility_list_pref_colors' group.facility_list.pk %}"
+                    title="色の設定" aria-label="「{{ group.facility_list.name }}」の色の設定"><i class="bi bi-gear-fill" aria-hidden="true"></i></button>
+          </div>
+          <div class="app-facility-group__items js-facility-items" id="facilityGroup{% if in_drawer %}Drawer{% endif %}{{ forloop.counter }}">
+            {% for row in group.facilities %}
+              <label class="app-calendar-sidebar__item" title="{{ row.facility.name }}{% if not row.facility.is_active %}（受付停止）{% endif %}">
+                <input type="checkbox" class="js-facility-toggle" value="{{ row.facility.pk.hex }}" autocomplete="off" disabled{% if row.shown %} checked{% endif %}>
+                <span class="app-calendar-sidebar__name">{{ row.facility.name }}{% if not row.facility.is_active %}（受付停止）{% endif %}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
 </nav>

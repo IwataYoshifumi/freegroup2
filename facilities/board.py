@@ -15,6 +15,9 @@ from schedules.board import BoardItem, calc_day_span
 from schedules.permissions import visible_events_for
 
 HIDDEN_TITLE = "予約済み"
+# 施設ごとの表示・非表示は、ブラウザ（Cookie）に覚える。利用者ごとに名前を分ける
+HIDDEN_COOKIE_PREFIX = "fg2_hidden_facilities_"
+HIDDEN_COOKIE_SEPARATOR = "."
 
 
 @dataclass
@@ -84,18 +87,74 @@ def calc_is_all_day(start_at, end_at) -> bool:
     )
 
 
-def find_board_facilities(user, pref_map) -> list:
-    """予約表に並べる施設（見られるもののうち、非表示にしていない施設リストの分）。
+def calc_hidden_cookie_name(user) -> str:
+    """[性質] 純関数（DB操作なし・副作用なし）"""
+    return f"{HIDDEN_COOKIE_PREFIX}{user.pk}"
+
+
+def calc_hidden_facility_ids(value) -> frozenset:
+    """Cookie の値から、非表示の施設の ID（ハイフンなしの16進）を取り出す。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    """
+    return frozenset(part for part in (value or "").split(HIDDEN_COOKIE_SEPARATOR) if part)
+
+
+def _visible_facilities(user):
+    return (
+        visible_facilities_for(user)
+        .select_related("facility_list")
+        .order_by("facility_list__name", "facility_list_id", "name", "id")
+    )
+
+
+def find_board_facilities(user, pref_map, hidden_ids=frozenset()) -> list:
+    """予約表に並べる施設。見られるもののうち、非表示の施設リストと、非表示の施設を除く。
 
     [性質] 準関数（DB読み取り）
+    [入力] user, pref_map, hidden_ids: 非表示の施設の ID（ハイフンなしの16進）
     """
-    hidden = [pk for pk, pref in pref_map.items() if pref["is_hidden"]]
-    return list(
-        visible_facilities_for(user)
-        .exclude(facility_list_id__in=hidden)
-        .select_related("facility_list")
-        .order_by("facility_list__name", "name", "id")
-    )
+    hidden_lists = [pk for pk, pref in pref_map.items() if pref["is_hidden"]]
+    return [
+        facility
+        for facility in _visible_facilities(user).exclude(facility_list_id__in=hidden_lists)
+        if facility.pk.hex not in hidden_ids
+    ]
+
+
+def find_sidebar_groups(user, pref_map, hidden_ids) -> list:
+    """サイドバーの「表示する施設」。非表示のものも、チェックを外した状態で出す。
+
+    [性質] 準関数（DB読み取り）
+    [出力] [{"facility_list", "list_hidden", "state": "all" | "some" | "none",
+             "own_background_color", "own_text_color", "background_color", "text_color",
+             "facilities": [{"facility", "shown"}]}]
+    """
+    groups = []
+    for facility in _visible_facilities(user):
+        if not groups or groups[-1]["facility_list"].pk != facility.facility_list_id:
+            pref = pref_map.get(facility.facility_list_id) or {}
+            own_background = pref.get("background_color") or ""
+            own_text = pref.get("text_color") or ""
+            groups.append(
+                {
+                    "facility_list": facility.facility_list,
+                    "list_hidden": bool(pref.get("is_hidden")),
+                    "own_background_color": own_background,
+                    "own_text_color": own_text,
+                    "background_color": own_background or FALLBACK_BACKGROUND_COLOR,
+                    "text_color": own_text or FALLBACK_TEXT_COLOR,
+                    "facilities": [],
+                }
+            )
+        shown = not groups[-1]["list_hidden"] and facility.pk.hex not in hidden_ids
+        groups[-1]["facilities"].append({"facility": facility, "shown": shown})
+    for group in groups:
+        count = sum(row["shown"] for row in group["facilities"])
+        group["state"] = (
+            "all" if count == len(group["facilities"]) else "some" if count else "none"
+        )
+    return groups
 
 
 def get_facility_list_pref_map(user) -> dict:

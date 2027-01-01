@@ -12,6 +12,7 @@
   {% if show_calendar_sidebar %}
     {# 月・週・日の画面の、カレンダーの選択と色の説明。チェックは表示・非表示の設定で、押すとすぐ保存する #}
     {# 順番は、名前のドラッグか Alt+上下キーで入れ替える #}
+    {# チェックは、JavaScript が動き出してから押せるようになる（その前に押すと保存されないため） #}
     <div class="app-calendar-sidebar js-calendar-sidebar" data-order-url="{% url 'schedules:calendar_order' %}" data-visibility-url="{% url 'schedules:calendar_visibility' %}">
       {% csrf_token %}
       <div class="app-sidebar__section-title">カレンダー<span class="app-visually-hidden">（チェックで表示を切り替えます。Alt+上下キーで順番を入れ替えます）</span></div>
@@ -19,7 +20,7 @@
       {% for calendar in calendar_choices %}
         <div class="app-calendar-sidebar__row">
           <label class="app-calendar-sidebar__item" title="{{ calendar.label }}{% if calendar.is_disabled %}（無効）{% endif %}">
-            <input type="checkbox" class="js-calendar-toggle" value="{{ calendar.pk }}" autocomplete="off" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" {% if calendar.checked %}checked{% endif %}>
+            <input type="checkbox" class="js-calendar-toggle" value="{{ calendar.pk }}" autocomplete="off" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" {% if calendar.checked %}checked{% endif %} disabled>
             <span class="app-calendar-sidebar__name"><span class="app-list-badge" data-calendar-label="{{ calendar.pk }}" style="background-color: {{ calendar.background_color }}; color: {{ calendar.text_color }};">{{ calendar.label }}</span>{% if calendar.is_disabled %}（無効）{% endif %}</span>
           </label>
           <button type="button" class="app-calendar-sidebar__setting js-calendar-setting"

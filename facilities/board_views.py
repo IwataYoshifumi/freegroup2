@@ -4,19 +4,53 @@ import dataclasses
 import datetime
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.cache import never_cache
 
 from back_navigator.back_navigator import BackNavigator
+from common.list_colors import FALLBACK_BACKGROUND_COLOR, FALLBACK_TEXT_COLOR
 from facilities import board
+from facilities.models import FacilityList
 from facilities.permissions import reservable_facilities_for
+from permissions.list_pref_services import accessible_list_ids_for_kind, set_list_visibility
 from schedules import board as calendar_board
 from schedules import calendar_views
 from schedules.views import _parse_date
 
 
+class FacilityListVisibilityView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """サイドバーの施設リストのチェックの保存。「リスト表示設定」の表示・非表示と同じ設定を書く。
+
+    施設ごとの表示・非表示は、ブラウザに覚えるので、ここでは扱わない。
+    """
+
+    permission_required = "facilities.view_facility"
+
+    def post(self, request):
+        shown = request.POST.get("shown")
+        if shown not in ("0", "1"):
+            return JsonResponse({"ok": False}, status=400)
+        ids = accessible_list_ids_for_kind(request.user, "facility_list")
+        wanted = request.POST.get("facility_list", "")
+        target = next(
+            (row for row in FacilityList.objects.filter(pk__in=ids) if str(row.pk) == wanted),
+            None,
+        )
+        if target is None:
+            return JsonResponse({"ok": False}, status=404)
+        set_list_visibility(
+            user=request.user, kind="facility_list", target_list=target, is_hidden=shown == "0"
+        )
+        return JsonResponse({"ok": True})
+
+
+# 表示の切り替えや色を変えたあとの「戻る」で、変える前の古い画面が出ないようにする
+@method_decorator(never_cache, name="dispatch")
 class ReservationBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
     """月・週・日の共通部分（期間の移動と、帯の行き先）。"""
 
@@ -49,7 +83,9 @@ class ReservationBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
         self.day_back = BackNavigator(request) if self.mode == "day" else back
 
         pref_map = board.get_facility_list_pref_map(user)
-        facilities = board.find_board_facilities(user, pref_map)
+        cookie_name = board.calc_hidden_cookie_name(user)
+        hidden_ids = board.calc_hidden_facility_ids(request.COOKIES.get(cookie_name))
+        facilities = board.find_board_facilities(user, pref_map, hidden_ids)
         items = board.find_reservation_items(
             user, facilities, pref_map, first_day=first_day, last_day=last_day
         )
@@ -96,6 +132,10 @@ class ReservationBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     else ""
                 ),
                 "has_facilities": bool(facilities),
+                "facility_sidebar": board.find_sidebar_groups(user, pref_map, hidden_ids),
+                "facility_cookie": cookie_name,
+                "default_background_color": FALLBACK_BACKGROUND_COLOR,
+                "default_text_color": FALLBACK_TEXT_COLOR,
                 "active_menu": "facilities:reservation_board",
             }
         )
