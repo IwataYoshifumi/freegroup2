@@ -1,3 +1,4 @@
+{% load back_tags %}
 {# 月・週・日の絞り込み（表の上）。条件は URL に入る。カレンダーの選択はサイドバーにある。 #}
 <form method="get" class="app-calendar-filter js-calendar-filter">
   <input type="hidden" name="f" value="1">
@@ -11,6 +12,8 @@
   <div class="app-calendar-filter__row">
     <span class="app-calendar-filter__label">社員・部署</span>
     {% include "schedules/_staff_picker.html" with picker_id="boardStaff" field_name="user" groups=staff_groups %}
+    {% url 'schedules:display_settings' as display_settings_url %}
+    <a href="{% append_back_url display_settings_url back %}" class="app-icon-btn app-icon-btn--lg" title="部署・社員の順番と非表示" aria-label="部署・社員の順番と非表示"><i class="bi bi-gear-fill" aria-hidden="true"></i></a>
     <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="toggle-collapsible" data-target="boardDetailFilter" aria-controls="boardDetailFilter" aria-expanded="{{ selected_persons|yesno:'true,false' }}">詳しい条件 <span class="app-collapsible__icon" aria-hidden="true">{% if selected_persons %}▾{% else %}▸{% endif %}</span></button>
     <button type="submit" class="app-btn app-btn--primary app-btn--sm">再表示</button>
     <a href="{{ reset_url }}" class="app-btn app-btn--secondary app-btn--sm">初期の条件に戻す</a>

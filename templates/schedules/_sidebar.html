@@ -13,7 +13,14 @@
   {% if show_calendar_sidebar %}
     {# 月・週・日の画面の、カレンダーの選択と色の説明（押すとすぐ反映する） #}
     <div class="app-calendar-sidebar js-calendar-sidebar">
-      <div class="app-sidebar__section-title">カレンダー</div>
+      <div class="app-calendar-sidebar__heading">
+        <div class="app-sidebar__section-title">カレンダー</div>
+        {% if calendar_order_rows %}
+          <button type="button" class="app-calendar-sidebar__setting js-calendar-order-open"
+                  data-action="open-modal" data-target="calendarOrderModal"
+                  title="カレンダーの並び順と表示" aria-label="カレンダーの並び順と表示"><span class="app-sort-stack" aria-hidden="true"><i class="bi bi-caret-up-fill"></i><i class="bi bi-caret-down-fill"></i></span></button>
+        {% endif %}
+      </div>
       {% for calendar in calendar_choices %}
         <div class="app-calendar-sidebar__row">
           <label class="app-calendar-sidebar__item" title="{{ calendar.label }}{% if calendar.is_disabled %}（無効）{% endif %}">

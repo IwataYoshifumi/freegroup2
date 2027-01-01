@@ -54,8 +54,9 @@
 </div>
 <div class="app-context-menu" id="calendarMenu" role="menu" hidden></div>
 {% include "schedules/_calendar_pref_modal.html" %}
+{% include "schedules/_calendar_order_modal.html" %}
 {% if mode != "day" %}{% include "schedules/_calendar_move_modal.html" %}{% endif %}
 
 {% include "schedules/_picker_scripts.html" %}
-<script src="{% static 'js/schedules_calendar.js' %}?v=20270101i" defer></script>
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270101k" defer></script>
 {% endblock %}

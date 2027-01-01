@@ -1,6 +1,6 @@
 from django.urls import path
 
-from schedules import calendar_views, views
+from schedules import calendar_views, display_views, views
 
 app_name = "schedules"
 
@@ -9,6 +9,12 @@ urlpatterns = [
     path("week/", calendar_views.WeekView.as_view(), name="week"),
     path("day/", calendar_views.DayView.as_view(), name="day"),
     path("list/", views.EventListView.as_view(), name="event_list"),
+    path(
+        "display-settings/",
+        display_views.DisplaySettingsView.as_view(),
+        name="display_settings",
+    ),
+    path("calendar-order/", display_views.CalendarOrderView.as_view(), name="calendar_order"),
     path("create/", views.EventCreateView.as_view(), name="event_create"),
     path("person-search/", views.EventPersonSearchView.as_view(), name="person_search"),
     path("deal-search/", views.EventDealSearchView.as_view(), name="deal_search"),

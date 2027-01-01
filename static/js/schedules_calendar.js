@@ -147,6 +147,92 @@
     }
   }
 
+  /* ---- 並び順の一覧（カレンダーの並び替えダイアログと、部署・社員の画面で共通） ---- */
+  function orderItems(list) {
+    return Array.prototype.filter.call(list.children, function (el) {
+      return el.classList.contains('js-order-item');
+    });
+  }
+
+  function refreshOrderButtons(list) {
+    var items = orderItems(list);
+    items.forEach(function (item, index) {
+      item.querySelectorAll('.js-order-move').forEach(function (button) {
+        var up = button.getAttribute('data-move') === 'up' || button.getAttribute('data-move') === 'top';
+        button.disabled = up ? index === 0 : index === items.length - 1;
+      });
+    });
+  }
+
+  /* 部署の順を変えたら、下の社員の見出しも同じ順にする（無効の部署と所属なしの位置は変えない）。 */
+  function followDepartmentOrder(list) {
+    var container = document.querySelector('.js-user-groups');
+    if (!container) return;
+    var ids = orderItems(list).map(function (item) { return item.getAttribute('data-department'); });
+    var groups = Array.prototype.slice.call(container.children);
+    var movable = groups.filter(function (g) { return ids.indexOf(g.getAttribute('data-department')) !== -1; });
+    movable.sort(function (a, b) {
+      return ids.indexOf(a.getAttribute('data-department')) - ids.indexOf(b.getAttribute('data-department'));
+    });
+    var next = 0;
+    groups.map(function (g) {
+      return ids.indexOf(g.getAttribute('data-department')) === -1 ? g : movable[next++];
+    }).forEach(function (g) { container.appendChild(g); });
+  }
+
+  document.addEventListener('click', function (e) {
+    var button = e.target.closest && e.target.closest('.js-order-move');
+    if (!button || button.disabled) return;
+    var item = button.closest('.js-order-item');
+    var list = item.parentNode;
+    var move = button.getAttribute('data-move');
+    if (move === 'up') list.insertBefore(item, item.previousElementSibling);
+    else if (move === 'down') list.insertBefore(item.nextElementSibling, item);
+    else if (move === 'top') list.insertBefore(item, list.firstElementChild);
+    else list.appendChild(item);
+    refreshOrderButtons(list);
+    if (list.classList.contains('js-department-list')) followDepartmentOrder(list);
+    /* 端まで来てボタンが押せなくなったら、反対向きのボタンへ移る。 */
+    var other = { up: 'down', down: 'up', top: 'bottom', bottom: 'top' }[move];
+    var target = button.disabled ? item.querySelector('[data-move="' + other + '"]') : button;
+    if (target) target.focus();
+    var status = list.closest('form').querySelector('.js-order-status');
+    if (status) {
+      status.textContent = '「' + item.getAttribute('data-name') + '」を' +
+        (orderItems(list).indexOf(item) + 1) + '番目にしました';
+    }
+  });
+
+  /* 目のアイコン：キャプションと、部署を隠したときの社員の欄を合わせる。 */
+  document.addEventListener('change', function (e) {
+    var box = e.target;
+    var label = box.closest && box.closest('.app-visibility-check');
+    if (!label) return;
+    label.title = box.checked ? '表示する' : '非表示にする';
+    if (box.name !== 'department_hidden') return;
+    var group = document.querySelector('.js-order-group[data-department="' + box.value + '"]');
+    if (group) group.classList.toggle('is-department-hidden', box.checked);
+  });
+
+  /* ---- 部署・社員の順番と非表示の画面：保存せずに離れるときは確認する ---- */
+  (function () {
+    var form = document.querySelector('.js-display-form');
+    if (!form) return;
+    function state() {
+      return Array.from(new FormData(form), function (pair) { return pair.join('='); }).join('&');
+    }
+    form.querySelectorAll('.js-order-list').forEach(refreshOrderButtons);
+    var saved = state();
+    var leaving = false;
+    form.addEventListener('submit', function () { leaving = true; });
+    document.querySelector('.js-display-reset').addEventListener('submit', function () { leaving = true; });
+    window.addEventListener('beforeunload', function (e) {
+      if (leaving || state() === saved) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
+  })();
+
   var config = document.getElementById('calendarActions');
   if (!config) return;
 
@@ -216,11 +302,14 @@
   var paletteModal = document.getElementById('colorPalette-calendarPrefBg');
   var prefModal = document.getElementById('calendarPrefModal');
   var moveModal = document.getElementById('moveEventModal');
-  var dialogs = [paletteModal, quickModal, prefModal, moveModal].filter(Boolean);
+  var orderModal = document.getElementById('calendarOrderModal');
+  var orderResetModal = document.getElementById('calendarOrderResetModal');
+  var dialogs = [paletteModal, quickModal, prefModal, moveModal, orderModal, orderResetModal].filter(Boolean);
   var returnFocus = {};
   document.addEventListener('click', function (e) {
     var button = e.target.closest('[data-action="open-modal"]');
-    if (button && (button.classList.contains('js-calendar-setting') || paletteModal &&
+    if (button && (button.classList.contains('js-calendar-setting') ||
+        button.classList.contains('js-calendar-order-open') || button.classList.contains('app-order-reset') || paletteModal &&
         button.getAttribute('data-target') === paletteModal.id)) {
       returnFocus[button.getAttribute('data-target')] = button;
     }
@@ -643,6 +732,212 @@
     window.appModal.dismiss(quickModal);
     openWindow(form.getAttribute('data-full-url'), { body: data, dirty: dirty });
   });
+
+  /* ---- カレンダーの並び順と表示 ----
+     保存したら画面を読み直し、サイドバー・帯・選択欄に反映する。 */
+  (function () {
+    if (!orderModal) return;
+    var form = orderModal.querySelector('form');
+    var list = form.querySelector('.js-order-list');
+    var error = form.querySelector('.js-order-error');
+    var submit = form.querySelector('[type="submit"]');
+    var initial = orderItems(list);
+    refreshOrderButtons(list);
+
+    /* 保存せずに閉じたら、開く前の並びとチェックに戻す。 */
+    new MutationObserver(function () {
+      if (!orderModal.hidden) return;
+      form.reset();
+      initial.forEach(function (item) {
+        list.appendChild(item);
+        var box = item.querySelector('input[type="checkbox"]');
+        item.querySelector('.app-visibility-check').title = box.checked ? '表示する' : '非表示にする';
+      });
+      refreshOrderButtons(list);
+      error.hidden = true;
+    }).observe(orderModal, { attributes: true, attributeFilter: ['hidden'] });
+
+    function send(data) {
+      submit.disabled = true;
+      error.hidden = true;
+      return fetch(form.getAttribute('action'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: data
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function (result) {
+          /* 非表示をやめたカレンダーは、絞り込み中の画面でもチェックした状態で出す。 */
+          var url = new URL(window.location.href);
+          if (url.searchParams.get('f') === '1') {
+            result.shown_again.forEach(function (id) { url.searchParams.append('calendar', id); });
+            window.history.replaceState(window.history.state, '', url.pathname + url.search);
+          }
+          reloadKeepingScroll();
+        })
+        .catch(function () {
+          submit.disabled = false;
+          error.textContent = '保存できませんでした。通信の状態を確かめて、もう一度お試しください。';
+          error.hidden = false;
+        });
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!submit.disabled) send(new FormData(form));
+    });
+    orderResetModal.querySelector('.js-order-reset-run').addEventListener('click', function () {
+      var data = new FormData();
+      data.append('csrfmiddlewaretoken', form.querySelector('[name="csrfmiddlewaretoken"]').value);
+      data.append('action', 'reset');
+      window.appModal.dismiss(orderResetModal);
+      send(data);
+    });
+
+    /* サイドバーのカレンダー名をドラッグして、順番を入れ替える（マウスで操作する画面だけ）。
+       非表示も含む全体の並び（ダイアログの一覧）を直して、順番だけを保存する。 */
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+    var ROW = '.app-calendar-sidebar__row';
+    var NAME = ROW + ' .app-calendar-sidebar__name';
+    var dragRow = null;
+    var overRow = null;
+    var dropAfter = false;
+    var queue = Promise.resolve();
+    var latest = 0;
+
+    function listIds() {
+      return orderItems(list).map(function (item) {
+        return item.querySelector('input[name="order"]').value;
+      });
+    }
+
+    function rowId(row) {
+      return row.querySelector('.js-calendar-toggle').value;
+    }
+
+    var savedIds = listIds();
+
+    /* ダイアログの一覧と、サイドバー（通常の列と引き出し）を、指定の順にする。 */
+    function applyOrder(ids) {
+      function position(id) { return ids.indexOf(id); }
+      orderItems(list).sort(function (a, b) {
+        return position(a.querySelector('input[name="order"]').value) -
+          position(b.querySelector('input[name="order"]').value);
+      }).forEach(function (item) { list.appendChild(item); });
+      initial = orderItems(list);
+      refreshOrderButtons(list);
+      document.querySelectorAll('.js-calendar-sidebar').forEach(function (sidebar) {
+        var rows = Array.prototype.slice.call(sidebar.querySelectorAll(ROW));
+        if (!rows.length) return;
+        var marker = rows[rows.length - 1].nextSibling;
+        rows.sort(function (a, b) { return position(rowId(a)) - position(rowId(b)); })
+          .forEach(function (row) { sidebar.insertBefore(row, marker); });
+      });
+    }
+
+    function showDragError(text) {
+      document.querySelectorAll('.js-calendar-sidebar').forEach(function (sidebar) {
+        var box = sidebar.querySelector('.js-order-drag-error');
+        if (!box) {
+          box = document.createElement('div');
+          box.className = 'app-alert app-alert--danger js-order-drag-error';
+          box.setAttribute('role', 'alert');
+          sidebar.insertBefore(box, sidebar.firstElementChild.nextSibling);
+        }
+        box.textContent = text;
+        box.hidden = !text;
+      });
+    }
+
+    function saveOrder(ids) {
+      var number = ++latest;
+      var data = new FormData();
+      data.append('csrfmiddlewaretoken', form.querySelector('[name="csrfmiddlewaretoken"]').value);
+      data.append('action', 'order');
+      ids.forEach(function (id) { data.append('order', id); });
+      showDragError('');
+      /* 続けて動かしても、送った順に保存されるように、前の保存を待つ。 */
+      queue = queue.then(function () {
+        return fetch(form.getAttribute('action'), {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          body: data
+        });
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function () {
+          savedIds = ids;
+          if (number === latest) applyOrder(ids);
+        })
+        .catch(function () {
+          applyOrder(savedIds);
+          showDragError('並び順を保存できませんでした。画面を読み直してから、もう一度お試しください。');
+        });
+    }
+
+    function mark(row, after) {
+      if (overRow) overRow.classList.remove('is-drop-before', 'is-drop-after');
+      overRow = row;
+      dropAfter = after;
+      if (row && row !== dragRow) row.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+    }
+
+    function finishDrag() {
+      mark(null, false);
+      if (dragRow) dragRow.classList.remove('is-dragging');
+      dragRow = null;
+    }
+
+    document.querySelectorAll(NAME).forEach(function (name) { name.draggable = true; });
+
+    document.addEventListener('dragstart', function (e) {
+      var name = e.target.closest && e.target.closest(NAME);
+      if (!name) return;
+      dragRow = name.closest(ROW);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('application/x-fg2-calendar', rowId(dragRow));
+      window.setTimeout(function () { if (dragRow) dragRow.classList.add('is-dragging'); }, 0);
+    });
+
+    document.addEventListener('dragover', function (e) {
+      if (!dragRow) return;
+      var row = e.target.closest && e.target.closest(ROW);
+      if (!row || row.parentNode !== dragRow.parentNode) {
+        mark(null, false);
+        return;
+      }
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      var rect = row.getBoundingClientRect();
+      mark(row, e.clientY > rect.top + rect.height / 2);
+    });
+
+    document.addEventListener('drop', function (e) {
+      if (!dragRow) return;
+      e.preventDefault();
+      var current = listIds();
+      var next = current.slice();
+      if (overRow && overRow !== dragRow) {
+        next.splice(next.indexOf(rowId(dragRow)), 1);
+        next.splice(next.indexOf(rowId(overRow)) + (dropAfter ? 1 : 0), 0, rowId(dragRow));
+      }
+      finishDrag();
+      if (next.join() !== current.join()) {
+        applyOrder(next);
+        saveOrder(next);
+      }
+    });
+    document.addEventListener('dragend', finishDrag);
+  })();
 
   /* ---- カレンダーの色・表示名の設定 ----
      保存はリスト表示設定と同じ所へ送る。保存したら、サイドバーと帯の色をその場で変える。 */

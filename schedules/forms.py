@@ -202,9 +202,17 @@ class EventForm(forms.Form):
         def order_key(calendar):
             return ordering.calc_calendar_sort_key(calendar.pk, pref_map, label(calendar))
 
+        calendars = sorted(field.queryset, key=order_key)
+        self.hidden_calendar_ids = {
+            pk for pk, pref in pref_map.items() if pref.get("is_hidden")
+        }
+        # 新しく作るとき（登録・複製）は、非表示のカレンダーを選択欄に出さない。
+        # 保存の検証は queryset のままなので、変わらない。変更では、全部を残す。
+        if self.event is None:
+            calendars = [c for c in calendars if c.pk not in self.hidden_calendar_ids]
+        self.calendar_choice_ids = [calendar.pk for calendar in calendars]
         field.choices = [("", field.empty_label)] + [
-            (calendar.pk, label(calendar))
-            for calendar in sorted(field.queryset, key=order_key)
+            (calendar.pk, label(calendar)) for calendar in calendars
         ]
 
     def _setup_deal(self):

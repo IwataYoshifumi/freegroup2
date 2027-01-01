@@ -1,0 +1,49 @@
+{# サイドバーの「カレンダー」の並び順と表示（仕様書 §4.8・§13.6）。「保存する」でまとめて保存する。 #}
+<div class="app-modal app-modal--compact app-calendar-preview" id="calendarOrderModal" hidden data-confirm-unsaved role="dialog" aria-modal="true" aria-labelledby="calendarOrderModalTitle">
+  <div class="app-modal__panel" style="width:min(480px, 95vw); max-height:90vh;">
+    <form method="post" action="{% url 'schedules:calendar_order' %}" class="js-calendar-order-form" style="display:flex; flex-direction:column; min-height:0; margin:0;">
+      {% csrf_token %}
+      <div class="app-modal__header">
+        <h2 id="calendarOrderModalTitle">カレンダーの並び順と表示</h2>
+        <div class="app-event-actions"><button type="button" class="app-icon-btn" data-action="close-modal" title="閉じる" aria-label="閉じる"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div>
+      </div>
+      <div class="app-modal__body">
+        <div class="app-alert app-alert--danger js-order-error" role="alert" hidden></div>
+        <ul class="app-order-list js-order-list">
+          {% for calendar in calendar_order_rows %}
+            <li class="app-order-list__item js-order-item" data-name="{{ calendar.label }}">
+              <input type="hidden" name="order" value="{{ calendar.pk }}">
+              <button type="button" class="app-icon-btn js-order-move" data-move="up" title="上へ" aria-label="「{{ calendar.label }}」を上へ"><i class="bi bi-caret-up-fill" aria-hidden="true"></i></button>
+              <button type="button" class="app-icon-btn js-order-move" data-move="down" title="下へ" aria-label="「{{ calendar.label }}」を下へ"><i class="bi bi-caret-down-fill" aria-hidden="true"></i></button>
+              <span class="app-order-list__name"><span class="app-list-badge" data-calendar-label="{{ calendar.pk }}" style="background-color: {{ calendar.background_color }}; color: {{ calendar.text_color }};">{{ calendar.label }}</span>{% if calendar.is_disabled %}（無効）{% endif %}<span class="app-order-list__off">非表示</span></span>
+              <label class="app-visibility-check" title="{% if calendar.is_hidden %}表示する{% else %}非表示にする{% endif %}">
+                <input type="checkbox" name="hidden" value="{{ calendar.pk }}" autocomplete="off" aria-label="「{{ calendar.label }}」を非表示にする" {% if calendar.is_hidden %}checked{% endif %}>
+                <i class="bi bi-eye-fill app-visibility-check__on" aria-hidden="true"></i><i class="bi bi-eye-slash-fill app-visibility-check__off" aria-hidden="true"></i>
+              </label>
+            </li>
+          {% endfor %}
+        </ul>
+        <p class="app-visually-hidden js-order-status" aria-live="polite"></p>
+      </div>
+      <div class="app-modal__footer">
+        <button type="button" class="app-btn app-btn--outline-secondary app-order-reset" data-action="open-modal" data-target="calendarOrderResetModal">並び順を既定に戻す</button>
+        <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">戻る</button>
+        <button type="submit" class="app-btn app-btn--success">保存する</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="app-modal app-modal--compact app-calendar-preview" id="calendarOrderResetModal" hidden role="alertdialog" aria-modal="true" aria-labelledby="calendarOrderResetTitle">
+  <div class="app-modal__panel" style="width:min(440px, 95vw);">
+    <div class="app-modal__header">
+      <h2 id="calendarOrderResetTitle">並び順を既定に戻しますか？</h2>
+    </div>
+    <div class="app-modal__body">
+      <p style="margin:0;">カレンダーの並びが名前の順に戻ります。色・表示名・表示と非表示は変わりません。</p>
+    </div>
+    <div class="app-modal__footer">
+      <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">戻る</button>
+      <button type="button" class="app-btn app-btn--warning js-order-reset-run">既定に戻す</button>
+    </div>
+  </div>
+</div>

@@ -4176,6 +4176,48 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-calendar-sidebar__setting:hover { background: #eef2ff; }
 .app-calendar-sidebar__setting:focus-visible { outline: 3px solid var(--app-color-primary); }
 
+/* 「カレンダー」の見出しと、右の並び替えのアイコン */
+.app-calendar-sidebar__heading { display: flex; align-items: center; justify-content: space-between; padding-right: 4px; }
+.app-sort-stack { display: inline-flex; flex-direction: column; align-items: center; font-size: 13px; line-height: .72; }
+
+/* カレンダー名をドラッグして、順番を入れ替える */
+.app-calendar-sidebar__name[draggable="true"] { cursor: grab; }
+.app-calendar-sidebar__row.is-dragging { opacity: .4; }
+.app-calendar-sidebar__row.is-drop-before { box-shadow: inset 0 3px 0 var(--app-color-primary); }
+.app-calendar-sidebar__row.is-drop-after { box-shadow: inset 0 -3px 0 var(--app-color-primary); }
+
+/* 並び順と表示を決める一覧（枠なし・1行ずつ） */
+.app-order-list { list-style: none; margin: 0; padding: 0; }
+.app-order-list__item { display: flex; align-items: center; gap: 2px; padding: 2px 0; border-bottom: 1px solid var(--app-border); }
+.app-order-list__item .app-icon-btn:disabled { opacity: .25; cursor: default; transform: none; background: none; border-color: transparent; color: inherit; }
+.app-order-list__item .app-icon-btn:focus-visible { outline: 3px solid var(--app-color-primary); }
+.app-order-list__name { flex: 1 1 auto; min-width: 0; padding-left: var(--app-space-sm); overflow-wrap: anywhere; }
+.app-order-list__off,
+.app-order-list__note { margin-left: var(--app-space-sm); color: var(--app-muted); font-size: var(--app-font-size-sm); }
+.app-order-list__off { display: none; }
+.app-order-list__item:has(input[type="checkbox"]:checked) .app-order-list__off { display: inline; }
+
+/* 目のアイコンで切り替える「非表示」。中身はチェックボックス（キーボードで押せる） */
+.app-visibility-check { position: relative; display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px; font-size: 17px; cursor: pointer; }
+.app-visibility-check input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.app-visibility-check:hover { background: #eef2ff; }
+.app-visibility-check:has(input:focus-visible) { outline: 3px solid var(--app-color-primary); }
+.app-visibility-check:has(input:disabled) { opacity: .25; cursor: default; background: none; }
+.app-visibility-check input:disabled { cursor: default; }
+.app-visibility-check__off { display: none; color: var(--app-muted); }
+.app-visibility-check:has(input:checked) .app-visibility-check__on { display: none; }
+.app-visibility-check:has(input:checked) .app-visibility-check__off { display: inline; }
+
+.app-order-reset { margin-right: auto; }
+.app-order-page { width: 100%; max-width: 640px; }
+.app-order-page__actions { margin-top: var(--app-space-lg); }
+.app-order-group__title { margin: var(--app-space-md) 0 var(--app-space-xs); font-size: var(--app-font-size); color: var(--app-muted); }
+.app-order-group__off { display: none; margin-left: var(--app-space-sm); font-size: var(--app-font-size-sm); font-weight: 400; }
+.app-order-group.is-department-hidden .app-order-group__off { display: inline; }
+.app-order-group.is-department-hidden .app-order-list { opacity: .55; }
+.app-icon--turn { display: inline-block; transform: rotate(90deg); }
+.app-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* 表の枠の中で、縦横にスクロールする（曜日の行と社員名の列は固定） */
 .app-calendar-scroll {
   overflow: auto;

@@ -24,7 +24,7 @@ from deals.models import Deal
 from deals.permissions import visible_deals_for
 from permissions.services import AccessListService
 from persons.models import Person
-from schedules import services
+from schedules import ordering, services
 from schedules.forms import (
     DEFAULT_END_TIME,
     DEFAULT_START_TIME,
@@ -241,7 +241,7 @@ class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         )
         for calendar in calendars:
             calendar.label = pref_map.get(calendar.pk, {}).get("label") or calendar.name
-        calendars.sort(key=lambda c: (c.label, str(c.pk)))
+        calendars.sort(key=lambda c: ordering.calc_calendar_sort_key(c.pk, pref_map, c.label))
 
         visible_deal_ids = set(
             visible_deals_for(user)
@@ -299,6 +299,13 @@ class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
             }
         )
         return context
+
+
+ALL_CALENDARS_HIDDEN_MESSAGE = (
+    "登録できるカレンダーが、すべて非表示になっています。月・週・日の画面で、"
+    "「カレンダー」の見出しの右の並び替えアイコン（カレンダーの並び順と表示）を開き、"
+    "登録するカレンダーを表示に戻してください。"
+)
 
 
 def _create_event_from_form(request, form):
@@ -371,8 +378,14 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             },
         )
 
-    def _no_calendar(self, request):
-        message = "予定を登録できるカレンダーがありません。カレンダーの編集者以上の権限が必要です。"
+    def adjust_initial(self, form, source):
+        """選択欄ができてから直す初期値（複製で使う）。"""
+
+    def _no_calendar(
+        self,
+        request,
+        message="予定を登録できるカレンダーがありません。カレンダーの編集者以上の権限が必要です。",
+    ):
         if _in_window(request):
             return render_window(
                 request,
@@ -389,6 +402,9 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         form = EventForm(
             user=request.user, allow_files=True, initial=self.get_initial(source)
         )
+        if not form.calendar_choice_ids:
+            return self._no_calendar(request, ALL_CALENDARS_HIDDEN_MESSAGE)
+        self.adjust_initial(form, source)
         return self._render(request, form, source)
 
     def post(self, request, *args, **kwargs):
@@ -466,6 +482,12 @@ class EventQuickCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "end_time": DEFAULT_END_TIME,
             },
         )
+        if not form.calendar_choice_ids:
+            return render(
+                request,
+                "schedules/_window_message.html",
+                {"heading": "予定の登録", "message": ALL_CALENDARS_HIDDEN_MESSAGE},
+            )
         return self._render(request, form)
 
     def post(self, request):
@@ -560,6 +582,11 @@ class EventDuplicateView(EventCreateView):
 
     def get_source(self):
         return _get_viewable_event(self.request, self.kwargs["pk"])
+
+    def adjust_initial(self, form, source):
+        # 複製元が非表示のカレンダーのときは、表示中の先頭を選んでおく
+        if source.calendar_id in form.hidden_calendar_ids:
+            form.initial["calendar"] = form.calendar_choice_ids[0]
 
     def get_initial(self, source):
         data = services.get_event_duplicate_initial(self.request.user, source)

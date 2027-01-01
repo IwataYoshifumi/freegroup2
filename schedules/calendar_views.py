@@ -18,7 +18,7 @@ from common.list_colors import (
 from permissions.list_pref_services import sanitize_hex_color
 from permissions.services import AccessListService
 from persons.models import Person
-from schedules import board, ordering, services
+from schedules import board, display_services, ordering, services
 from schedules.permissions import (
     can_create_event,
     get_editable_event_ids,
@@ -71,6 +71,7 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
             }
         requested = set(_parse_uuids(params.getlist("calendar")))
         user_ids, notices = board.get_selected_user_ids(params.getlist("user"))
+        user_ids = self._drop_hidden_users(user_ids, notices)
         return {
             "explicit": True,
             "calendar_ids": requested & set(available),
@@ -78,6 +79,18 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
             "person_ids": _parse_uuids(params.getlist("person")),
             "notices": notices,
         }
+
+    def _drop_hidden_users(self, user_ids, notices) -> list:
+        """非表示にした社員・部署の社員を、指定から外す（注意書きを足す）。"""
+        visible = {
+            user.pk
+            for user in ordering.calc_visible_users(
+                board.find_staff_users(user_ids), self.request.user, self.display_prefs
+            )
+        }
+        if len(visible) != len(user_ids):
+            notices.append("非表示にしている社員は、表示していません。")
+        return [pk for pk in user_ids if pk in visible]
 
     def _query(self, conditions, date):
         pairs = []
@@ -136,6 +149,7 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
         today = timezone.localdate()
         anchor = self._anchor(today)
         pref_map = AccessListService.get_calendar_list_pref_map(user)
+        self.display_prefs = display_services.get_display_preferences(user)
         conditions = self._conditions(pref_map)
         first_day, last_day, period_label, previous, following = self.get_period(anchor)
 
@@ -173,8 +187,24 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
         selected_users = set(conditions["user_ids"])
         staff_groups = [
             (department, [(u, u.pk in selected_users) for u in members])
-            for department, members in ordering.calc_grouped_users(board.find_staff_users())
+            for department, members in ordering.calc_grouped_users(
+                ordering.calc_visible_users(board.find_staff_users(), user, self.display_prefs),
+                self.display_prefs,
+            )
         ]
+        # 並び替えのダイアログは、非表示のカレンダーも出す（順番と表示を決められるように）
+        calendar_order_rows = [
+            {"pk": pk, **pref_map[pk]}
+            for pk in display_services.find_ordered_calendar_ids(pref_map)
+        ]
+        for row in calendar_order_rows:
+            row["background_color"] = (
+                sanitize_hex_color(row["effective_background_color"])
+                or FALLBACK_BACKGROUND_COLOR
+            )
+            row["text_color"] = (
+                sanitize_hex_color(row["effective_text_color"]) or FALLBACK_TEXT_COLOR
+            )
         selected_persons = (
             list(
                 Person.objects.visible_for(user)
@@ -203,6 +233,7 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     else ""
                 ),
                 "calendar_choices": calendar_choices,
+                "calendar_order_rows": calendar_order_rows,
                 # 登録できるカレンダーがなければ、登録のダイアログは開かない
                 "quick_create_url": (
                     back.append_url(reverse("schedules:event_quick_create"))
@@ -345,7 +376,7 @@ class WeekView(CalendarBoardView):
         rows = [row([i for i in items if not i.participant_ids])]
         shown = [i for i in items if not i.participant_ids]
         users = board.find_staff_users(conditions["user_ids"])
-        for department, members in ordering.calc_grouped_users(users):
+        for department, members in ordering.calc_grouped_users(users, self.display_prefs):
             for member in members:
                 row_items = [i for i in items if member.pk in i.participant_ids]
                 shown += row_items
@@ -369,7 +400,7 @@ class DayView(CalendarBoardView):
         shown = list(nobody)
         departments = []
         users = board.find_staff_users(conditions["user_ids"])
-        for department, members in ordering.calc_grouped_users(users):
+        for department, members in ordering.calc_grouped_users(users, self.display_prefs):
             rows = []
             for member in members:
                 row_items = [i for i in items if member.pk in i.participant_ids]

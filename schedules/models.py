@@ -244,3 +244,75 @@ class EventPerson(models.Model):
 
     def __str__(self):
         return f"{self.event} / {self.person}"
+
+
+class DepartmentPreference(models.Model):
+    """利用者ごとの部署の順番と非表示（§4.8）。月・週・日の画面の見た目だけで、権限は変えない。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="department_display_prefs",
+        verbose_name="ユーザー",
+    )
+    department = models.ForeignKey(
+        "accounts.Department",
+        on_delete=models.CASCADE,
+        related_name="display_prefs",
+        verbose_name="部署",
+    )
+    sort_order = models.PositiveIntegerField("順番")
+    is_hidden = models.BooleanField("非表示", default=False)
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        ordering = ["user", "sort_order"]
+        verbose_name = "部署の表示設定"
+        verbose_name_plural = "部署の表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "department"],
+                name="schedules_departmentpref_unique",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.department}"
+
+
+class UserDisplayPreference(models.Model):
+    """利用者ごとの社員の順番と非表示（§4.8）。順番は部署をまたいで 1 本で持つ。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="user_display_prefs",
+        verbose_name="ユーザー",
+    )
+    target_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="displayed_by_prefs",
+        verbose_name="社員",
+    )
+    sort_order = models.PositiveIntegerField("順番")
+    is_hidden = models.BooleanField("非表示", default=False)
+    created_at = models.DateTimeField("作成日時", auto_now_add=True)
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        ordering = ["user", "sort_order"]
+        verbose_name = "社員の表示設定"
+        verbose_name_plural = "社員の表示設定"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "target_user"],
+                name="schedules_userdisplaypref_unique",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.target_user}"
