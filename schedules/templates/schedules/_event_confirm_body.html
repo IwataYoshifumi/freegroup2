@@ -13,44 +13,17 @@
       <span class="app-hform__label">変更後</span>
       <div class="app-hform__control" style="font-weight:600;">{{ after_label }}</div>
     </div>
+    {% if mail_count is not None %}
+      <div class="app-hform__row">
+        <span class="app-hform__label">メール</span>
+        <div class="app-hform__control">{% if mail_count %}{{ mail_count }}人にメールを送ります{% else %}メールを送る相手はいません{% endif %}</div>
+      </div>
+    {% endif %}
   </section>
 
   <div class="app-alert app-alert--info" role="status">
     ※参加者は、カレンダーの権限がなくても予定を見られます。移したあとの参加者で数えています。スーパーユーザーは一覧に含めません。
   </div>
 
-  <section class="app-card">
-    <h2 style="font-size:16px; margin:0 0 8px;">この予定を見られなくなる人（{{ diff.lost_viewers|length }}名）</h2>
-    {% if diff.lost_viewers %}
-      <div class="app-table-wrapper" style="max-height:320px; overflow-y:auto;">
-        <table class="app-table" style="width:100%;">
-          <thead><tr><th>氏名</th><th>ログイン名</th><th>部署</th><th>元の権限レベル</th></tr></thead>
-          <tbody>
-            {% for row in diff.lost_viewers %}
-              <tr><td>{{ row.display_name }}</td><td>{{ row.username }}</td><td>{{ row.department_name }}</td><td>{{ row.role_label }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <p class="app-muted" style="margin:0;">見られなくなる人はいません（0名）。</p>
-    {% endif %}
-  </section>
-
-  <section class="app-card">
-    <h2 style="font-size:16px; margin:0 0 8px;">この予定を新たに見られるようになる人（{{ diff.gained_viewers|length }}名）</h2>
-    {% if diff.gained_viewers %}
-      <div class="app-table-wrapper" style="max-height:320px; overflow-y:auto;">
-        <table class="app-table" style="width:100%;">
-          <thead><tr><th>氏名</th><th>ログイン名</th><th>部署</th><th>新しい権限レベル</th></tr></thead>
-          <tbody>
-            {% for row in diff.gained_viewers %}
-              <tr><td>{{ row.display_name }}</td><td>{{ row.username }}</td><td>{{ row.department_name }}</td><td>{{ row.role_label }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <p class="app-muted" style="margin:0;">新たに見られるようになる人はいません（0名）。</p>
-    {% endif %}
-  </section>
+  {% include "schedules/_viewer_diff_table.html" with heading="この予定を見られなくなる人" rows=diff.lost_viewers empty_text="見られなくなる人はいません（0名）。" role_heading="元の権限レベル" %}
+  {% include "schedules/_viewer_diff_table.html" with heading="この予定を新たに見られるようになる人" rows=diff.gained_viewers empty_text="新たに見られるようになる人はいません（0名）。" role_heading="新しい権限レベル" %}

@@ -2,6 +2,7 @@
 
 import datetime
 import uuid
+from types import SimpleNamespace
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -24,7 +25,7 @@ from deals.models import Deal
 from deals.permissions import visible_deals_for
 from permissions.services import AccessListService
 from persons.models import Person
-from schedules import ordering, services
+from schedules import notifications, ordering, recurrence, services
 from schedules.forms import (
     DEFAULT_END_TIME,
     DEFAULT_START_TIME,
@@ -39,7 +40,9 @@ from schedules.permissions import (
     can_change_event_owner,
     can_create_event,
     can_delete_event,
+    can_delete_events,
     can_edit_event,
+    can_edit_events,
     can_view_event,
     can_view_event_deal,
     visible_events_for,
@@ -135,6 +138,38 @@ def _get_viewable_event(request, pk) -> Event:
     if not can_view_event(request.user, event):
         raise PermissionDenied
     return event
+
+
+def _report_mail(request, result) -> None:
+    """通知メールの結果を、画面に出す知らせにする。result が None は、変更がなく送らなかった。
+
+    [性質] 副作用あり（メッセージの追加）
+    """
+    if result is None:
+        messages.info(request, "変更がないので、メールは送りませんでした。")
+        return
+    if result.sent:
+        messages.success(request, f"{result.sent}人にメールを送りました。")
+    if result.failed:
+        messages.warning(request, f"メールを送れませんでした（{result.failed}人）。")
+    if not result.sent and not result.failed:
+        messages.info(request, "メールを送る相手はいませんでした。")
+
+
+def _count_mail_recipients(user, participant_ids) -> int:
+    """[性質] 準関数（DB読み取り）"""
+    return len(notifications.get_mailable_user_ids(user) & set(participant_ids))
+
+
+def _post_values(request, *skip):
+    """確認の画面から送り直す、入力の内容。"""
+    skip = {"csrfmiddlewaretoken", "return_to_form", BackNavigator.PARAM_NAME, *skip}
+    return [
+        (name, value)
+        for name, values in request.POST.lists()
+        if name not in skip
+        for value in values
+    ]
 
 
 class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
@@ -301,13 +336,6 @@ class EventListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         return context
 
 
-ALL_CALENDARS_HIDDEN_MESSAGE = (
-    "登録できるカレンダーが、すべて非表示になっています。月・週・日の画面で、"
-    "「カレンダー」の見出しの右の並び替えアイコン（カレンダーの並び順と表示）を開き、"
-    "登録するカレンダーを表示に戻してください。"
-)
-
-
 def _create_event_from_form(request, form):
     """登録のフォームの内容で予定を作る。作れなければ、フォームにエラーを足して None を返す。
 
@@ -336,6 +364,17 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
     permission_required = "schedules.add_event"
     template_name = "schedules/event_form.html"
     heading = "予定の登録"
+    # 繰り返しは、新しく登録するときだけ選べる（複製では出さない）
+    allow_repeat = True
+
+    def _form(self, *args, **kwargs):
+        return EventForm(
+            *args,
+            user=self.request.user,
+            allow_files=True,
+            allow_repeat=self.allow_repeat,
+            **kwargs,
+        )
 
     def get_source(self):
         """複製元の予定（登録のときはない）。"""
@@ -378,14 +417,8 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             },
         )
 
-    def adjust_initial(self, form, source):
-        """選択欄ができてから直す初期値（複製で使う）。"""
-
-    def _no_calendar(
-        self,
-        request,
-        message="予定を登録できるカレンダーがありません。カレンダーの編集者以上の権限が必要です。",
-    ):
+    def _no_calendar(self, request):
+        message = "予定を登録できるカレンダーがありません。カレンダーの編集者以上の権限が必要です。"
         if _in_window(request):
             return render_window(
                 request,
@@ -399,12 +432,7 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         source = self.get_source()
         if not can_create_event(request.user):
             return self._no_calendar(request)
-        form = EventForm(
-            user=request.user, allow_files=True, initial=self.get_initial(source)
-        )
-        if not form.calendar_choice_ids:
-            return self._no_calendar(request, ALL_CALENDARS_HIDDEN_MESSAGE)
-        self.adjust_initial(form, source)
+        form = self._form(initial=self.get_initial(source))
         return self._render(request, form, source)
 
     def post(self, request, *args, **kwargs):
@@ -414,16 +442,96 @@ class EventCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         # 登録ダイアログの「詳しく入力」：保存せず、入力した内容を入れた登録画面を出す
         if request.POST.get("from_quick"):
             initial = _initial_from_quick(request)
-            form = EventForm(user=request.user, allow_files=True, initial=initial)
+            form = self._form(initial=initial)
             return self._render(request, form, source)
-        form = EventForm(request.POST, request.FILES, user=request.user, allow_files=True)
+        form = self._form(request.POST, request.FILES)
+        # 繰り返しの確認の画面から、入力に戻る
+        if request.POST.get("return_to_form"):
+            return self._render(request, form, source)
+        if form.is_valid() and form.cleaned_data.get("repeat_periods"):
+            return self._post_series(request, form, source)
         event = _create_event_from_form(request, form)
         if event is not None:
             messages.success(request, "予定を登録しました。")
-            if _in_window(request):
-                return _saved_response(request, event)
-            return _redirect_with_back(request, _detail_url(event))
+            if form.cleaned_data["notify"]:
+                _report_mail(
+                    request,
+                    notifications.send_event_created(
+                        request.user, services.build_event_snapshot(event)
+                    ),
+                )
+            return self._created_response(request, event)
         return self._render(request, form, source)
+
+    def _created_response(self, request, event):
+        if _in_window(request):
+            return _saved_response(request, event)
+        return _redirect_with_back(request, _detail_url(event))
+
+    def _post_series(self, request, form, source):
+        """繰り返しの登録。1回目は作る件数の確認を出し、確認のあとで作る（§6.1 ④）。"""
+        periods = form.cleaned_data["repeat_periods"]
+        repeat_text = recurrence.calc_repeat_text(
+            form.cleaned_data["repeat_type"], form.cleaned_data["repeat_interval"]
+        )
+        if request.POST.get("confirm_repeat") != str(len(periods)):
+            return self._render_repeat_confirm(request, form, periods, repeat_text)
+
+        values = form.event_values()
+        del values["start_at"], values["end_at"]
+        try:
+            events = services.create_event_series(
+                operator=request.user, periods=periods, **values
+            )
+        except ValidationError as exc:
+            form.add_error(None, format_validation_error(exc))
+            return self._render(request, form, source)
+        messages.success(request, f"予定を{len(events)}件登録しました。")
+        if form.cleaned_data["notify"]:
+            _report_mail(
+                request,
+                notifications.send_series_created(
+                    request.user,
+                    services.build_event_snapshot(events[0]),
+                    services.build_event_snapshot(events[-1]),
+                    len(events),
+                    repeat_text,
+                ),
+            )
+        return self._created_response(request, events[0])
+
+    def _render_repeat_confirm(self, request, form, periods, repeat_text):
+        def preview(period):
+            return Event(
+                start_at=period[0],
+                end_at=period[1],
+                is_all_day=form.cleaned_data["is_all_day"],
+            )
+
+        mail_count = None
+        if form.cleaned_data["notify"]:
+            mail_count = _count_mail_recipients(
+                request.user, [u.pk for u in form.cleaned_data["participants"]]
+            )
+        respond, template_name = render, "schedules/event_repeat_confirm.html"
+        if _in_window(request):
+            respond, template_name = render_window, "schedules/_event_repeat_confirm_window.html"
+        return respond(
+            request,
+            template_name,
+            {
+                "event_title": form.cleaned_data["title"],
+                "repeat_text": repeat_text,
+                "repeat_count": len(periods),
+                "first_event": preview(periods[0]),
+                "last_event": preview(periods[-1]),
+                "mail_count": mail_count,
+                "hidden_values": _post_values(request, "confirm_repeat"),
+                "action_url": request.path,
+                "back": BackNavigator(request),
+                "active_menu": "schedules:event_list",
+            },
+        )
 
 
 def _initial_from_quick(request) -> dict:
@@ -482,12 +590,6 @@ class EventQuickCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "end_time": DEFAULT_END_TIME,
             },
         )
-        if not form.calendar_choice_ids:
-            return render(
-                request,
-                "schedules/_window_message.html",
-                {"heading": "予定の登録", "message": ALL_CALENDARS_HIDDEN_MESSAGE},
-            )
         return self._render(request, form)
 
     def post(self, request):
@@ -552,8 +654,10 @@ class EventMoveView(LoginRequiredMixin, View):
         if updated_at is None or timezone.is_naive(updated_at):
             return refused("移す日を確認してください。", 400)
 
+        notify = bool(request.POST.get("notify"))
         try:
             event = _get_viewable_event(request, pk)
+            before = services.build_event_snapshot(event) if notify else None
             event = services.move_event(
                 event.pk, operator=request.user, days=days, expected_updated_at=updated_at
             )
@@ -572,6 +676,13 @@ class EventMoveView(LoginRequiredMixin, View):
                 request,
                 f"予定「{event.title}」を{date.month}月{date.day}日へ移しました。",
             )
+            if notify:
+                _report_mail(
+                    request,
+                    notifications.send_event_updated(
+                        request.user, before, services.build_event_snapshot(event)
+                    ),
+                )
         return JsonResponse({"ok": True})
 
 
@@ -579,14 +690,10 @@ class EventDuplicateView(EventCreateView):
     """予定の複製（保存するまで、予定は作られない）。"""
 
     heading = "予定の複製"
+    allow_repeat = False
 
     def get_source(self):
         return _get_viewable_event(self.request, self.kwargs["pk"])
-
-    def adjust_initial(self, form, source):
-        # 複製元が非表示のカレンダーのときは、表示中の先頭を選んでおく
-        if source.calendar_id in form.hidden_calendar_ids:
-            form.initial["calendar"] = form.calendar_choice_ids[0]
 
     def get_initial(self, source):
         data = services.get_event_duplicate_initial(self.request.user, source)
@@ -609,6 +716,29 @@ class EventDuplicateView(EventCreateView):
         return initial
 
 
+def _delete_dialog_context(user, event, participants) -> dict:
+    """削除の確認のダイアログで使う内容（人数と、繰り返しの「これ以降」の件数）。
+
+    [性質] 準関数（DB読み取り）
+    """
+    mailable = notifications.get_mailable_user_ids(user)
+    context = {"mail_count": len(mailable & {participant.pk for participant in participants})}
+    if event.repeat_group is None:
+        return context
+    series = services.find_series_events_from(event)
+    series_participants = set(
+        EventUser.objects.filter(event__in=series).values_list("user_id", flat=True)
+    )
+    context["series"] = {
+        "count": len(series),
+        "first": series[0],
+        "last": series[-1],
+        "deletable": can_delete_events(user, series),
+        "mail_count": len(mailable & series_participants),
+    }
+    return context
+
+
 def event_detail_context(request, event, back) -> dict:
     """詳細画面と、帯を押したときのウインドウで使う内容。権限の判定も、ここで揃える。
 
@@ -625,23 +755,27 @@ def event_detail_context(request, event, back) -> dict:
     for attachment in attachments:
         attachment.can_delete = can_delete_attachment(user, attachment)
     can_change_owner = can_change_event_owner(user, event)
+    can_delete = can_delete_event(user, event)
+    participants = [
+        row.user
+        for row in event.event_users.select_related(
+            "user__department", "user__person__primary_contact"
+        )
+    ]
+    delete_context = _delete_dialog_context(user, event, participants) if can_delete else {}
     return {
+        **delete_context,
         "event": event,
         "back": back,
         "calendar_pref_map": AccessListService.get_calendar_list_pref_map(user),
         "can_view_related_deal": can_view_event_deal(user, event),
-        "participants": [
-            row.user
-            for row in event.event_users.select_related(
-                "user__department", "user__person__primary_contact"
-            )
-        ],
+        "participants": participants,
         "persons": persons,
         "attachments": attachments,
         "can_edit": can_edit,
         "can_upload": can_edit and user.has_perm("attachments.add_attachment"),
         "can_edit_memo": can_edit and user.has_perm("attachments.change_attachment"),
-        "can_delete": can_delete_event(user, event),
+        "can_delete": can_delete,
         "can_duplicate": can_create_event(user),
         "can_change_owner": can_change_owner,
         "owner_candidates": (
@@ -693,7 +827,24 @@ class EventUpdateView(LoginRequiredMixin, View):
         initial.update(to_form_period(event.start_at, event.end_at, event.is_all_day))
         return initial
 
-    def _render(self, request, event, form):
+    def _series_context(self, request, event, scope):
+        """繰り返しの予定で、「これ以降の予定もまとめて変更」を選ぶ欄の内容。"""
+        if event.repeat_group is None:
+            return None
+        available = can_edit_events(request.user, services.find_series_events_from(event))
+        start_date, end_date = services.calc_form_dates(
+            event.start_at, event.end_at, event.is_all_day
+        )
+        return {
+            "available": available,
+            "from_here": available and scope == "from_here",
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+            # 送り直すときは、画面を開いたときの値のまま
+            "updated_at": request.POST.get("base_updated_at") or event.updated_at.isoformat(),
+        }
+
+    def _render(self, request, event, form, scope=None):
         respond, template_name = render, self.template_name
         if _in_window(request):
             respond, template_name = render_window, "schedules/_event_form_window.html"
@@ -703,6 +854,9 @@ class EventUpdateView(LoginRequiredMixin, View):
             {
                 "form": form,
                 "event": event,
+                "series": self._series_context(
+                    request, event, scope or request.POST.get("scope")
+                ),
                 "heading": "予定の変更",
                 "is_create": False,
                 "action_url": request.path,
@@ -719,13 +873,11 @@ class EventUpdateView(LoginRequiredMixin, View):
             target_calendar=calendar,
             target_participants=form.cleaned_data["participants"],
         )
-        skip = {"csrfmiddlewaretoken", "confirm_calendar_change", "return_to_form"}
-        hidden_values = [
-            (name, value)
-            for name, values in request.POST.lists()
-            if name not in skip and name != BackNavigator.PARAM_NAME
-            for value in values
-        ]
+        mail_count = None
+        if form.cleaned_data["notify"]:
+            mail_count = _count_mail_recipients(
+                request.user, [u.pk for u in form.cleaned_data["participants"]]
+            )
         pref_map = AccessListService.get_calendar_list_pref_map(request.user)
         respond, template_name = render, "schedules/event_calendar_confirm.html"
         if _in_window(request):
@@ -739,12 +891,119 @@ class EventUpdateView(LoginRequiredMixin, View):
                 "diff": diff,
                 "before_label": _calendar_label(event.calendar, pref_map),
                 "after_label": _calendar_label(calendar, pref_map),
-                "hidden_values": hidden_values,
+                "hidden_values": _post_values(request, "confirm_calendar_change"),
+                "mail_count": mail_count,
                 "action_url": request.path,
                 "back": BackNavigator(request),
                 "active_menu": "schedules:event_list",
             },
         )
+
+    def _render_series_confirm(self, request, event, form, plan):
+        """まとめて変更の確認。件数と初日・最終日、上書きする項目を出す。"""
+        values = form.event_values()
+        pref_map = AccessListService.get_calendar_list_pref_map(request.user)
+
+        def names(rows, name):
+            return "、".join(name(row) for row in rows) or "（なし）"
+
+        start = timezone.localtime(values["start_at"])
+        end = timezone.localtime(values["end_at"])
+        texts = {
+            "title": lambda: values["title"],
+            "time": lambda: "終日" if values["is_all_day"] else f"{start:%H:%M}〜{end:%H:%M}",
+            "place": lambda: values["place"] or "（空にします）",
+            "memo": lambda: values["memo"] or "（空にします）",
+            "calendar": lambda: _calendar_label(values["calendar"], pref_map),
+            "participants": lambda: names(
+                values["participants"], lambda u: u.display_name or u.username
+            ),
+            "persons": lambda: names(values["persons"], lambda p: p.display_name),
+            "deal": lambda: deal_label(values["deal"]) if values["deal"] else "（なし）",
+        }
+
+        def preview(period):
+            return SimpleNamespace(start_at=period[0], end_at=period[1], is_all_day=period[2])
+
+        mail_count = None
+        if form.cleaned_data["notify"]:
+            mail_count = _count_mail_recipients(request.user, plan.participant_ids)
+        diff = None
+        if "calendar" in plan.changed:
+            diff = services.compute_series_calendar_diff(plan, values["calendar"])
+        respond, template_name = render, "schedules/event_series_confirm.html"
+        if _in_window(request):
+            respond, template_name = render_window, "schedules/_event_series_confirm_window.html"
+        return respond(
+            request,
+            template_name,
+            {
+                "event": event,
+                "event_title": values["title"],
+                "series_count": len(plan.targets),
+                "first_event": preview(plan.periods[0]),
+                "last_event": preview(plan.periods[-1]),
+                "items": [
+                    {
+                        "label": services.SERIES_ITEM_LABELS[key],
+                        "value": texts[key](),
+                        "differing": plan.differing[key],
+                    }
+                    for key in plan.changed
+                ],
+                "diff": diff,
+                "mail_count": mail_count,
+                "series_token": plan.token,
+                "hidden_values": _post_values(request, "confirm_series"),
+                "action_url": request.path,
+                "back": BackNavigator(request),
+                "active_menu": "schedules:event_list",
+            },
+        )
+
+    def _post_series(self, request, event, form):
+        """「これ以降の予定もまとめて変更」。確認の画面を通してから保存する。"""
+        try:
+            opened_at = parse_datetime(request.POST.get("base_updated_at", ""))
+        except ValueError:
+            opened_at = None
+        values = form.event_values()
+        try:
+            plan = services.plan_series_update(
+                request.user, event, values=values, expected_updated_at=opened_at
+            )
+            if request.POST.get("confirm_series") != plan.token:
+                return self._render_series_confirm(request, event, form, plan)
+            plan, snapshots = services.update_events_from(
+                event.pk,
+                operator=request.user,
+                values=values,
+                expected_updated_at=opened_at,
+                expected_token=plan.token,
+            )
+        except services.SeriesDateChangedError:
+            form.add_error(
+                None,
+                "日付を変えた場合は、この予定だけを変更します。「この予定だけ」にしました。"
+                "内容を確かめて、もう一度保存してください。",
+            )
+            return self._render(request, event, form, scope="one")
+        except (PermissionDenied, services.EventConflictError) as exc:
+            form.add_error(None, str(exc))
+            return self._render(request, event, form)
+        except ValidationError as exc:
+            form.add_error(None, format_validation_error(exc))
+            return self._render(request, event, form)
+        messages.success(request, f"{len(plan.targets)}件の予定を更新しました。")
+        if form.cleaned_data["notify"]:
+            _report_mail(
+                request,
+                notifications.send_series_updated(request.user, snapshots, plan.changed),
+            )
+        if _in_window(request):
+            return _saved_response(request, event)
+        back = BackNavigator(request)
+        return redirect(back.redirect_to_detail(_detail_url(event)))
 
     def get(self, request, pk):
         event = self._get_event(request, pk)
@@ -756,6 +1015,8 @@ class EventUpdateView(LoginRequiredMixin, View):
         form = EventForm(request.POST, user=request.user, event=event)
         if not form.is_valid() or request.POST.get("return_to_form"):
             return self._render(request, event, form)
+        if event.repeat_group and request.POST.get("scope") == "from_here":
+            return self._post_series(request, event, form)
 
         calendar = form.cleaned_data["calendar"]
         try:
@@ -763,11 +1024,22 @@ class EventUpdateView(LoginRequiredMixin, View):
                 services.validate_event_calendar_move(request.user, event, calendar)
                 if request.POST.get("confirm_calendar_change") != str(calendar.pk):
                     return self._render_confirm(request, event, form)
-            services.update_event(event.pk, operator=request.user, **form.event_values())
+            notify = form.cleaned_data["notify"]
+            before = services.build_event_snapshot(event) if notify else None
+            updated = services.update_event(
+                event.pk, operator=request.user, **form.event_values()
+            )
         except ValidationError as exc:
             form.add_error(None, format_validation_error(exc))
             return self._render(request, event, form)
         messages.success(request, "予定を更新しました。")
+        if notify:
+            _report_mail(
+                request,
+                notifications.send_event_updated(
+                    request.user, before, services.build_event_snapshot(updated)
+                ),
+            )
         if _in_window(request):
             return _saved_response(request, event)
         back = BackNavigator(request)
@@ -783,8 +1055,33 @@ class EventDeleteView(LoginRequiredMixin, View):
             raise PermissionDenied
         detail_url = _detail_url(event)
         title = event.title
-        services.delete_event(event.pk, operator=request.user)
-        messages.success(request, f"予定「{title}」を削除しました。")
+        notify = bool(request.POST.get("notify"))
+        if request.POST.get("scope") == "from_here":
+            try:
+                snapshots = services.delete_events_from(event.pk, operator=request.user)
+            except (PermissionDenied, ValidationError) as exc:
+                message = (
+                    format_validation_error(exc)
+                    if isinstance(exc, ValidationError)
+                    else str(exc)
+                )
+                if _in_window(request):
+                    return JsonResponse({"ok": False, "message": message})
+                messages.error(request, message)
+                return _redirect_with_back(request, detail_url)
+            messages.success(request, f"予定「{title}」を{len(snapshots)}件削除しました。")
+            if notify:
+                _report_mail(
+                    request,
+                    notifications.send_series_deleted(request.user, snapshots),
+                )
+        else:
+            snapshot = services.delete_event(event.pk, operator=request.user)
+            messages.success(request, f"予定「{title}」を削除しました。")
+            if notify:
+                _report_mail(
+                    request, notifications.send_event_deleted(request.user, snapshot)
+                )
         if _in_window(request):
             return JsonResponse({"ok": True})
         back = BackNavigator(request)

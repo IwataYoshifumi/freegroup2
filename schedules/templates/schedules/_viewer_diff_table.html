@@ -1,0 +1,18 @@
+{# カレンダーの移動で、見られる人がどう変わるかの1つ分の表。heading, rows, empty_text, role_heading を渡す #}
+  <section class="app-card">
+    <h2 style="font-size:16px; margin:0 0 8px;">{{ heading }}（{{ rows|length }}名）</h2>
+    {% if rows %}
+      <div class="app-table-wrapper" style="max-height:320px; overflow-y:auto;">
+        <table class="app-table" style="width:100%;">
+          <thead><tr><th>氏名</th><th>ログイン名</th><th>部署</th><th>{{ role_heading }}</th></tr></thead>
+          <tbody>
+            {% for row in rows %}
+              <tr><td>{{ row.display_name }}</td><td>{{ row.username }}</td><td>{{ row.department_name }}</td><td>{{ row.role_label }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="app-muted" style="margin:0;">{{ empty_text }}</p>
+    {% endif %}
+  </section>

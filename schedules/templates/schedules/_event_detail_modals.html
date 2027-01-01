@@ -62,8 +62,5 @@
 {% endif %}
 
 {% if can_delete %}
-  {% url 'schedules:event_delete' pk=event.pk as delete_url %}
-  {% with delete_body="予定「"|add:event.title|add:"」を削除します。参加者・相手・添付ファイルも一緒に削除され、元に戻せません。" %}
-    {% include "_unarchive_confirm_modal.html" with modal_id="eventDeleteModal" modal_title="予定を削除しますか？" modal_body=delete_body form_action=delete_url confirm_label="削除する" confirm_btn_class="app-btn--danger" back=back %}
-  {% endwith %}
+  {% include "schedules/_event_delete_modal.html" %}
 {% endif %}

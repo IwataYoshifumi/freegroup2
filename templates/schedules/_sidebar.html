@@ -1,9 +1,7 @@
 {# 予定サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
 <nav class="app-sidebar" aria-label="スケジュールメニュー">
   <div class="app-sidebar__section-title">スケジュール</div>
-  <a href="{% url 'schedules:month' %}" {% if active_menu == 'schedules:month' %}class="is-active"{% endif %}>月</a>
-  <a href="{% url 'schedules:week' %}" {% if active_menu == 'schedules:week' %}class="is-active"{% endif %}>週</a>
-  <a href="{% url 'schedules:day' %}" {% if active_menu == 'schedules:day' %}class="is-active"{% endif %}>日</a>
+  <a href="{% url 'schedules:month' %}" {% if active_menu == 'schedules:month' %}class="is-active" aria-current="page"{% endif %}>月表示</a>
   <a href="{% url 'schedules:event_list' %}" {% if active_menu == 'schedules:event_list' %}class="is-active"{% endif %}>一覧・検索</a>
   {% for item in list_nav_items %}
     {% if item.key == "calendar_list" %}
@@ -11,20 +9,16 @@
     {% endif %}
   {% endfor %}
   {% if show_calendar_sidebar %}
-    {# 月・週・日の画面の、カレンダーの選択と色の説明（押すとすぐ反映する） #}
-    <div class="app-calendar-sidebar js-calendar-sidebar">
-      <div class="app-calendar-sidebar__heading">
-        <div class="app-sidebar__section-title">カレンダー</div>
-        {% if calendar_order_rows %}
-          <button type="button" class="app-calendar-sidebar__setting js-calendar-order-open"
-                  data-action="open-modal" data-target="calendarOrderModal"
-                  title="カレンダーの並び順と表示" aria-label="カレンダーの並び順と表示"><span class="app-sort-stack" aria-hidden="true"><i class="bi bi-caret-up-fill"></i><i class="bi bi-caret-down-fill"></i></span></button>
-        {% endif %}
-      </div>
+    {# 月・週・日の画面の、カレンダーの選択と色の説明。チェックは表示・非表示の設定で、押すとすぐ保存する #}
+    {# 順番は、名前のドラッグか Alt+上下キーで入れ替える #}
+    <div class="app-calendar-sidebar js-calendar-sidebar" data-order-url="{% url 'schedules:calendar_order' %}" data-visibility-url="{% url 'schedules:calendar_visibility' %}">
+      {% csrf_token %}
+      <div class="app-sidebar__section-title">カレンダー<span class="app-visually-hidden">（チェックで表示を切り替えます。Alt+上下キーで順番を入れ替えます）</span></div>
+      <p class="app-visually-hidden js-calendar-status" aria-live="polite"></p>
       {% for calendar in calendar_choices %}
         <div class="app-calendar-sidebar__row">
           <label class="app-calendar-sidebar__item" title="{{ calendar.label }}{% if calendar.is_disabled %}（無効）{% endif %}">
-            <input type="checkbox" class="js-calendar-toggle" value="{{ calendar.pk }}" autocomplete="off" {% if calendar.checked %}checked{% endif %}>
+            <input type="checkbox" class="js-calendar-toggle" value="{{ calendar.pk }}" autocomplete="off" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" {% if calendar.checked %}checked{% endif %}>
             <span class="app-calendar-sidebar__name"><span class="app-list-badge" data-calendar-label="{{ calendar.pk }}" style="background-color: {{ calendar.background_color }}; color: {{ calendar.text_color }};">{{ calendar.label }}</span>{% if calendar.is_disabled %}（無効）{% endif %}</span>
           </label>
           <button type="button" class="app-calendar-sidebar__setting js-calendar-setting"
@@ -44,5 +38,7 @@
         </div>
       {% endif %}
     </div>
+    {# 月・週・日の絞り込み。フォームは1つだけで、狭い画面では JavaScript がドロワーの側へ移す #}
+    <div class="js-calendar-filter-slot">{% if not in_drawer %}{% include "schedules/_calendar_filter.html" %}{% endif %}</div>
   {% endif %}
 </nav>

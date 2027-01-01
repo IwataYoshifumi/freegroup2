@@ -15,7 +15,7 @@ from deals.models import Deal
 from deals.permissions import visible_deals_for
 from permissions.services import AccessListService
 from persons.models import Person
-from schedules import ordering
+from schedules import notifications, ordering, recurrence
 from schedules.models import Calendar
 from schedules.permissions import editable_calendar_list_ids
 from schedules.services import get_visible_event_persons
@@ -175,12 +175,42 @@ class EventForm(forms.Form):
         widget=forms.TextInput(attrs={"class": "app-input"}),
     )
 
-    def __init__(self, *args, user, event=None, allow_files=False, **kwargs):
+    repeat_type = forms.ChoiceField(
+        label="繰り返し",
+        required=False,
+        choices=recurrence.REPEAT_CHOICES,
+        widget=forms.Select(attrs={"class": "app-select app-input"}),
+    )
+    repeat_interval = forms.IntegerField(
+        label="繰り返しの間隔",
+        required=False,
+        min_value=1,
+        max_value=999,
+        initial=1,
+        widget=forms.NumberInput(attrs={"class": "app-input", "aria-label": "繰り返しの間隔"}),
+    )
+    repeat_until = forms.DateField(
+        label="繰り返しの終了日",
+        required=False,
+        widget=forms.DateInput(
+            attrs={"class": "app-input", "type": "date", "aria-label": "繰り返しの終了日"},
+            format="%Y-%m-%d",
+        ),
+    )
+    notify = forms.BooleanField(label="参加者にメールで知らせる", required=False)
+
+    def __init__(
+        self, *args, user, event=None, allow_files=False, allow_repeat=False, **kwargs
+    ):
         self.user = user
         self.event = event
         self.allow_files = allow_files and user.has_perm("attachments.add_attachment")
         self.uploads = []
         super().__init__(*args, **kwargs)
+        # 繰り返しは、新しく登録する画面だけ（§7）
+        if not allow_repeat:
+            for name in ("repeat_type", "repeat_interval", "repeat_until"):
+                del self.fields[name]
         self._setup_calendar()
         self._setup_deal()
         self._setup_participants()
@@ -202,17 +232,9 @@ class EventForm(forms.Form):
         def order_key(calendar):
             return ordering.calc_calendar_sort_key(calendar.pk, pref_map, label(calendar))
 
-        calendars = sorted(field.queryset, key=order_key)
-        self.hidden_calendar_ids = {
-            pk for pk, pref in pref_map.items() if pref.get("is_hidden")
-        }
-        # 新しく作るとき（登録・複製）は、非表示のカレンダーを選択欄に出さない。
-        # 保存の検証は queryset のままなので、変わらない。変更では、全部を残す。
-        if self.event is None:
-            calendars = [c for c in calendars if c.pk not in self.hidden_calendar_ids]
-        self.calendar_choice_ids = [calendar.pk for calendar in calendars]
         field.choices = [("", field.empty_label)] + [
-            (calendar.pk, label(calendar)) for calendar in calendars
+            (calendar.pk, label(calendar))
+            for calendar in sorted(field.queryset, key=order_key)
         ]
 
     def _setup_deal(self):
@@ -317,7 +339,66 @@ class EventForm(forms.Form):
         self._clean_period(cleaned)
         if self.allow_files:
             self._clean_files()
+        if "repeat_type" in self.fields:
+            self._clean_repeat(cleaned)
         return cleaned
+
+    def _clean_repeat(self, cleaned):
+        """繰り返しの入力を確かめ、作る予定の日時を cleaned["repeat_periods"] に入れる。"""
+        repeat_type = cleaned.get("repeat_type")
+        if not repeat_type:
+            # 繰り返さないときは、隠れている欄の内容は見ない
+            for name in ("repeat_interval", "repeat_until"):
+                self.errors.pop(name, None)
+            return
+        interval = cleaned.get("repeat_interval")
+        until = cleaned.get("repeat_until")
+        if interval is None and "repeat_interval" not in self.errors:
+            self.add_error("repeat_interval", "繰り返しの間隔を入力してください。")
+        if until is None and "repeat_until" not in self.errors:
+            self.add_error("repeat_until", "繰り返しの終了日を入力してください。")
+        if self.files and self.files.getlist("files"):
+            self.add_error(
+                None,
+                "繰り返しの予定には、添付ファイルを付けられません。登録のあとで、1件ずつ追加してください。",
+            )
+        start_date = cleaned.get("start_date")
+        if interval is None or until is None or "start_at" not in cleaned:
+            return
+        if until < start_date:
+            self.add_error("repeat_until", "繰り返しの終了日は、開始日と同じか後の日にしてください。")
+            return
+        dates = recurrence.calc_repeat_dates(start_date, repeat_type, interval, until)
+        if len(dates) > recurrence.REPEAT_LIMIT:
+            self.add_error(
+                "repeat_until",
+                f"作られる予定が{recurrence.REPEAT_LIMIT}件を超えるため、登録できません。"
+                "終了日を早くするか、間隔を広げてください。",
+            )
+            return
+        length = cleaned["end_date"] - start_date
+        try:
+            cleaned["repeat_periods"] = [
+                to_period(
+                    cleaned.get("is_all_day", False),
+                    date,
+                    cleaned.get("start_time"),
+                    date + length,
+                    cleaned.get("end_time"),
+                )
+                for date in dates
+            ]
+        except OverflowError:
+            self.add_error("repeat_until", "繰り返しの終了日が正しくありません。")
+
+    def mailable_ids_text(self) -> str:
+        """画面で「N人にメールを送ります」を数えるための、送れる相手の ID。
+
+        [性質] 準関数（DB読み取り）
+        """
+        return ",".join(
+            str(pk) for pk in sorted(notifications.get_mailable_user_ids(self.user))
+        )
 
     def _clean_period(self, cleaned):
         start_date = cleaned.get("start_date")

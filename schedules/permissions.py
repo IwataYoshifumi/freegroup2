@@ -128,6 +128,34 @@ def can_delete_event(user, event) -> bool:
     )
 
 
+def can_delete_events(user, events) -> bool:
+    """events を全部削除できるか（「これ以降をまとめて削除」。§7）。
+
+    判定は「カレンダー」と「自分が担当者か」で決まるので、その組ごとに 1 回だけ行う。
+
+    [性質] 準関数（DB読み取り）
+    [入力] user, events: Event の並び（calendar を読み込み済み）
+    """
+    results = {}
+    for event in events:
+        key = (event.calendar_id, event.owner_id == user.pk)
+        if key not in results:
+            results[key] = can_delete_event(user, event)
+        if not results[key]:
+            return False
+    return bool(results)
+
+
+def can_edit_events(user, events) -> bool:
+    """events を全部編集できるか（「これ以降の予定もまとめて変更」。§7）。
+
+    [性質] 準関数（DB読み取り）
+    [入力] user, events: Event の並び（calendar を読み込み済み）
+    """
+    events = list(events)
+    return bool(events) and len(get_editable_event_ids(user, events)) == len(events)
+
+
 def can_create_event(user) -> bool:
     """予定を登録できるか（add_event があり、登録先にできるカレンダーが 1 つ以上ある）。
 

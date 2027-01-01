@@ -13,7 +13,10 @@
     <div class="app-detail-grid">
       <div class="app-detail-item">
         <span class="app-detail-label">日時</span>
-        <div class="app-detail-value">{{ event|event_period }}</div>
+        <div class="app-detail-value">
+          {{ event|event_period }}
+          {% if event.repeat_group %}<div class="app-muted"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> 繰り返しの予定</div>{% endif %}
+        </div>
       </div>
       <div class="app-detail-item">
         <span class="app-detail-label">カレンダー</span>

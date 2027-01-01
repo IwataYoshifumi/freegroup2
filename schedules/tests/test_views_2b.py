@@ -72,6 +72,7 @@ class DefaultAndFilterTests(BoardTestBase):
         self.assertEqual(self.month_titles(response), ["別の人の予定", "参加者なしの予定"])
 
     def test_no_calendar_checked(self):
+        self.set_pref(is_hidden=True)
         response = self.get("month", {"f": "1", "user": self.editor.pk})
         self.assertEqual(self.month_titles(response), [])
 
@@ -159,6 +160,7 @@ class SidebarAndBarTests(BoardTestBase):
     def checkbox(self, checked):
         return (
             f'class="js-calendar-toggle" value="{self.calendar.pk}" autocomplete="off" '
+            'aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" '
             + ("checked>" if checked else ">")
         )
 
@@ -167,13 +169,14 @@ class SidebarAndBarTests(BoardTestBase):
         for name in ("month", "week", "day"):
             response = self.get(name)
             self.assertContains(response, self.checkbox(True))
-            self.assertContains(response, f'name="calendar" value="{self.calendar.pk}"')
+            # カレンダーの表示は利用者の設定なので、URL の条件には入れない
+            self.assertNotContains(response, f'name="calendar" value="{self.calendar.pk}"')
             self.assertNotContains(response, "app-calendar__legend")
 
     def test_unchecked_calendar_stays_in_the_list(self):
-        response = self.get("month", {"f": "1", "user": self.editor.pk})
+        self.set_pref(is_hidden=True)
+        response = self.get("month")
         self.assertContains(response, self.checkbox(False))
-        self.assertNotContains(response, f'name="calendar" value="{self.calendar.pk}"')
 
     def test_list_screen_has_no_calendar_toggle(self):
         self.assertNotContains(self.get("event_list"), "js-calendar-toggle")
@@ -188,15 +191,18 @@ class SidebarAndBarTests(BoardTestBase):
 
 
 class MonthViewTests(BoardTestBase):
-    def test_more_link_and_day_links(self):
+    def test_month_gives_every_bar_and_a_place_for_the_rest(self):
         for n in range(7):
             self.make_event(title=f"予定{n}", participants=[self.editor], start_at=at(11, 8 + n), end_at=at(11, 9 + n))
         response = self.get("month")
         week = response.context["weeks"][2]
         monday = week["days"][1]
-        self.assertEqual(monday["more"], 2)
+        # 帯は全部出す。画面の高さに入らない分を「その他 N 件」にするのは、画面の JavaScript
+        self.assertEqual([band.lane for band in week["bands"]], list(range(7)))
+        self.assertContains(response, 'data-col="2" data-span="1" data-lane="6"')
         self.assertIn("date=2027-01-11", monday["url"])
-        self.assertContains(response, "その他 2 件・・・")
+        self.assertContains(response, 'data-date-label="1月11日" hidden></a>')
+        self.assertContains(response, "is-month-board")
         self.assertContains(response, "2027年1月")
 
     def test_bar_opens_the_fragment_with_back_stack(self):
@@ -220,11 +226,40 @@ class WeekAndDayViewTests(BoardTestBase):
         self.make_event(title="自分の予定", participants=[self.editor])
         response = self.get("week")
         rows = response.context["rows"]
-        self.assertEqual([row["user"] for row in rows], [None, self.editor])
-        self.assertEqual(rows[0]["bands"], [])
-        self.assertEqual([b.item.event.title for b in rows[1]["bands"]], ["自分の予定"])
+        # 参加者のいない予定がない週は、「参加者なし」の行を出さない
+        self.assertEqual([row["user"] for row in rows], [self.editor])
+        self.assertEqual([b.item.event.title for b in rows[0]["bands"]], ["自分の予定"])
         self.assertContains(response, "2027-01-10（日）〜 2027-01-16（土）")
+        self.assertNotContains(response, "参加者なし")
+
+    def test_week_nobody_row_only_in_the_week_with_such_events(self):
+        self.make_event(title="誰もいない予定", start_at=at(13, 9), end_at=at(13, 10))
+        response = self.get("week")
+        rows = response.context["rows"]
+        self.assertEqual([row["user"] for row in rows], [None, self.editor])
+        self.assertEqual([b.item.event.title for b in rows[0]["bands"]], ["誰もいない予定"])
         self.assertContains(response, "参加者なし")
+        following = self.get("week", {"date": "2027-01-18"})
+        self.assertEqual([row["user"] for row in following.context["rows"]], [self.editor])
+        self.assertNotContains(following, "参加者なし")
+
+    def test_week_without_any_row_says_so(self):
+        response = self.get("week", {"f": "1"})
+        self.assertEqual(response.context["rows"], [])
+        self.assertContains(response, "表示する予定はありません。")
+
+    def test_day_without_events_says_so_only_once(self):
+        # 社員の行があるときは、行の表示だけ
+        response = self.get("day")
+        self.assertContains(response, "予定はありません。", count=1)
+        self.assertNotContains(response, "表示する予定はありません。")
+        # 行が1つもないときは、表の文を出す
+        response = self.get("day", {"f": "1"})
+        self.assertContains(response, "表示する予定はありません。", count=1)
+        # 「参加者なし」の行だけがあるときは、出さない
+        self.make_event(title="誰もいない予定", start_at=at(11, 13), end_at=at(11, 14))
+        response = self.get("day", {"f": "1"})
+        self.assertNotContains(response, "予定はありません。")
 
     def test_day_rows(self):
         self.make_event(title="自分の予定", participants=[self.editor], start_at=at(11, 9), end_at=at(11, 10, 30))
@@ -534,7 +569,12 @@ class CalendarActionTests(BoardTestBase):
         self.assertContains(week, f'data-user="{self.editor.pk}"')
         day = self.get("day")
         self.assertContains(day, f'<tr data-date="2027-01-11" data-user="{self.editor.pk}">')
-        self.assertContains(day, '<tr data-date="2027-01-11" data-user="">')
+        # 「参加者なし」の行は、該当の予定があるときだけ
+        self.assertNotContains(week, 'data-user=""')
+        self.assertNotContains(day, 'data-user=""')
+        self.make_event(title="誰もいない予定", start_at=at(11, 13), end_at=at(11, 14))
+        self.assertContains(self.get("week"), 'data-user=""')
+        self.assertContains(self.get("day"), '<tr data-date="2027-01-11" data-user="">')
 
     def test_dialog_opens_only_for_those_who_can_create(self):
         response = self.get("month")

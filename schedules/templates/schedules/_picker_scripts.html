@@ -89,6 +89,7 @@
         remove.addEventListener('click', function () {
           box.checked = false;
           render();
+          root.dispatchEvent(new CustomEvent('app:picker-removed', { bubbles: true }));
         });
         chip.appendChild(remove);
         chips.appendChild(chip);
@@ -227,6 +228,7 @@
       var remove = e.target.closest('.js-person-picker-remove');
       if (!remove) return;
       remove.closest('.js-person-picker-item').remove();
+      root.dispatchEvent(new CustomEvent('app:picker-removed', { bubbles: true }));
       /* 参加者と同じく、キーボードで外したときは入力位置を追加のボタンへ移す。 */
       if (e.detail === 0) root.querySelector('[data-action="open-modal"]').focus();
     });

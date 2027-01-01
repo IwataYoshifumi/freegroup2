@@ -86,41 +86,42 @@ def find_ordered_calendar_ids(pref_map: dict) -> list:
     )
 
 
-def update_calendar_order(user, posted_ids, hidden_ids=None) -> list:
-    """カレンダーの順番と非表示を保存し、非表示をやめたカレンダーの ID を返す。
+def update_calendar_order(user, posted_ids) -> None:
+    """カレンダーの順番を保存する。色・表示名・非表示は変えない。
 
-    閲覧できる全部に 1 から番号を振り直す。画面から送られなかったものは、後ろに続け、
-    非表示の設定は変えない。hidden_ids が None のとき（サイドバーのドラッグ）は、順番だけを保存する。
+    閲覧できる全部に 1 から番号を振り直す。画面から送られなかったものは、後ろに続ける。
 
     [性質] 副作用あり（DB書き込み）
-    [入力] user / posted_ids: 画面の並びの ID / hidden_ids: 非表示にする ID（None は変えない）
-    [出力] [カレンダーID, ...]
+    [入力] user / posted_ids: 画面の並びの ID
     """
     pref_map = AccessListService.get_calendar_list_pref_map(user)
     current = find_ordered_calendar_ids(pref_map)
-    posted = {str(value) for value in posted_ids}
-    hidden = {str(value) for value in hidden_ids or ()}
-    shown_again = []
     with transaction.atomic():
         _lock_user(user)
         existing = {p.calendar_id: p for p in CalendarPreference.objects.filter(user=user)}
         for number, pk in enumerate(_calc_new_order(posted_ids, current), 1):
             pref = existing.get(pk) or CalendarPreference(user=user, calendar_id=pk)
             pref.sort_order = number
-            if hidden_ids is not None and str(pk) in posted:
-                if pref.is_hidden and str(pk) not in hidden:
-                    shown_again.append(pk)
-                pref.is_hidden = str(pk) in hidden
             pref.save()
-    return shown_again
 
 
-def update_calendar_order_to_default(user) -> None:
-    """カレンダーの順番だけを空にする。色・表示名・非表示は残す。
+def update_calendar_visibility(user, calendar_id, *, is_hidden: bool) -> bool:
+    """カレンダー 1 つの表示・非表示を保存する。閲覧できないカレンダーは False。
 
     [性質] 副作用あり（DB書き込み）
+    [入力] user / calendar_id: ID の文字列 / is_hidden
+    [出力] bool（保存したか）
     """
-    CalendarPreference.objects.filter(user=user).update(sort_order=None)
+    pref_map = AccessListService.get_calendar_list_pref_map(user)
+    pk = next((pk for pk in pref_map if str(pk) == str(calendar_id)), None)
+    if pk is None:
+        return False
+    with transaction.atomic():
+        _lock_user(user)
+        CalendarPreference.objects.update_or_create(
+            user=user, calendar_id=pk, defaults={"is_hidden": is_hidden}
+        )
+    return True
 
 
 def update_display_settings(

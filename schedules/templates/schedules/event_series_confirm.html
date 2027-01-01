@@ -1,0 +1,21 @@
+{% extends "schedules/app_base.html" %}
+
+{% block title %}まとめて変更の確認 — {{ event.title }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:820px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>まとめて変更の確認</h1></div>
+  </div>
+
+  {% include "schedules/_event_series_confirm_body.html" %}
+
+  <form method="post" action="{{ action_url }}">
+    {% include "schedules/_event_series_confirm_fields.html" %}
+    <div class="app-action-area">
+      <button type="submit" name="return_to_form" value="1" class="app-btn app-btn--secondary">入力に戻る</button>
+      <button type="submit" class="app-btn app-btn--success">{{ series_count }}件を変更する</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

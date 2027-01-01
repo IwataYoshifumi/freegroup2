@@ -5,16 +5,10 @@
 {% block title %}スケジュール {{ period_label }} — FreeGroup2{% endblock %}
 
 {% block content %}
-<div style="width:100%;">
-  <div class="app-page-header" style="margin-bottom:8px;">
-    <div><h1 style="margin:0; font-size:20px; font-weight:700;">スケジュール</h1></div>
-    <div class="app-action-area">
-      {% back_all_link back %}
-      {% back_link back %}
-    </div>
-  </div>
-
+<div class="app-calendar-page">
+  {# 上は1行：見出し・新規予定・月週日・今日・前後の移動・戻る（幅が狭いときは折り返す） #}
   <div class="app-calendar-toolbar">
+    <h1 class="app-calendar-toolbar__title">スケジュール</h1>
     {% if create_url %}
       <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary app-btn--sm js-open-window">新規予定</a>
     {% endif %}
@@ -29,13 +23,20 @@
       <span class="app-calendar-toolbar__label">{{ period_label }}</span>
       <a href="{{ next_url }}" class="app-btn app-btn--secondary app-btn--sm" aria-label="次へ" title="次へ"><i class="bi bi-caret-right-fill" aria-hidden="true"></i></a>
     </div>
+    <div class="app-action-area app-calendar-toolbar__back">
+      {% back_all_link back %}
+      {# 日の画面を直接開いたときは、その日を含む月の画面へ戻る #}
+      {% if mode == "day" and not back.back_exist %}
+        <a class="app-btn app-btn--secondary app-btn--sm" href="{{ month_url }}">戻る</a>
+      {% else %}
+        {% back_link back %}
+      {% endif %}
+    </div>
   </div>
 
   {% for notice in notices %}
     <div class="app-alert app-alert--warning" role="status">{{ notice }}</div>
   {% endfor %}
-
-  {% include "schedules/_calendar_filter.html" %}
 
   {% block board %}{% endblock %}
 </div>
@@ -54,9 +55,8 @@
 </div>
 <div class="app-context-menu" id="calendarMenu" role="menu" hidden></div>
 {% include "schedules/_calendar_pref_modal.html" %}
-{% include "schedules/_calendar_order_modal.html" %}
 {% if mode != "day" %}{% include "schedules/_calendar_move_modal.html" %}{% endif %}
 
 {% include "schedules/_picker_scripts.html" %}
-<script src="{% static 'js/schedules_calendar.js' %}?v=20270101k" defer></script>
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270101s" defer></script>
 {% endblock %}

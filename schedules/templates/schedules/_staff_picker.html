@@ -4,7 +4,7 @@
 _picker_scripts.html を同じ画面で 1 回 include すること。
 {% endcomment %}
 <div class="js-user-picker app-calendar-filter__staff" data-empty-label="（社員の指定なし）" data-max="{{ max_users }}">
-  <div class="js-user-picker-chips" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;"></div>
+  <div class="js-user-picker-chips app-calendar-filter__chips"></div>
   <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="{{ picker_id }}Modal">社員を選択 / 変更</button>
 
   <div class="app-modal" id="{{ picker_id }}Modal" hidden role="dialog" aria-modal="true" aria-labelledby="{{ picker_id }}Title">

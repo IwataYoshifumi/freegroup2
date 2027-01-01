@@ -15,11 +15,11 @@ from django.utils import timezone
 from common.list_colors import FALLBACK_BACKGROUND_COLOR, FALLBACK_TEXT_COLOR
 from permissions.list_pref_services import sanitize_hex_color
 from persons.models import Person
+from schedules import ordering
 from schedules.models import EventPerson
 from schedules.permissions import visible_events_for
 
 WEEKDAYS = "日月火水木金土"
-MONTH_LANE_LIMIT = 5
 MAX_SELECTED_USERS = 20
 MIN_YEAR = 1900
 MAX_YEAR = 2999
@@ -85,10 +85,14 @@ class BoardItem:
     last_day: datetime.date
     participant_ids: frozenset
     calendar_name: str = ""
+    # 利用者のカレンダーの順番（0 から。閲覧できないカレンダーは最後）
+    calendar_rank: int = 0
     background_color: str = FALLBACK_BACKGROUND_COLOR
     text_color: str = FALLBACK_TEXT_COLOR
     # ドラッグで動かせる予定だけに入る（画面側で指定する）
     move_url: str = ""
+    # 動かしたときにメールで知らせる相手の人数（move_url があるときだけ）
+    mail_count: int = 0
 
     @property
     def updated_at_text(self) -> str:
@@ -139,7 +143,7 @@ class BoardItem:
 
 
 def calc_item_sort_key(item: BoardItem) -> tuple:
-    """1 日の中の並びのキー。
+    """1 日の中の並びのキー。時刻で決まらないところ（終日・複数日・同じ開始時刻）は、カレンダーの順。
 
     [性質] 純関数（DB操作なし・副作用なし）
     """
@@ -148,6 +152,7 @@ def calc_item_sort_key(item: BoardItem) -> tuple:
         item.first_day,
         -(item.last_day - item.first_day).days,
         item.event.start_at,
+        item.calendar_rank,
         item.event.title,
         str(item.event.pk),
     )
@@ -214,21 +219,6 @@ def calc_week_bands(items, week_start: datetime.date) -> list[Band]:
     return sorted(bands, key=lambda b: (b.col, b.lane))
 
 
-def calc_limited_bands(bands, limit: int = MONTH_LANE_LIMIT) -> tuple[list[Band], list[int]]:
-    """月の画面の上限。limit 段までを出し、超えた数を日ごとに返す（§13.1）。
-
-    [性質] 純関数（DB操作なし・副作用なし）
-    [出力] (出す帯, [日曜〜土曜の、出していない件数])
-    """
-    shown = [band for band in bands if band.lane < limit]
-    hidden = [0] * 7
-    for band in bands:
-        if band.lane >= limit:
-            for c in range(band.col - 1, band.col - 1 + band.span):
-                hidden[c] += 1
-    return shown, hidden
-
-
 def find_board_items(
     user,
     *,
@@ -272,6 +262,15 @@ def find_board_items(
                 )
             )
         )
+    ranks = {
+        pk: rank
+        for rank, pk in enumerate(
+            sorted(
+                pref_map,
+                key=lambda pk: ordering.calc_calendar_sort_key(pk, pref_map, pref_map[pk]["label"]),
+            )
+        )
+    }
     items = []
     for event in queryset.select_related("calendar").prefetch_related("event_users"):
         first, last = calc_day_span(event.start_at, event.end_at)
@@ -281,6 +280,7 @@ def find_board_items(
             last_day=last,
             participant_ids=frozenset(row.user_id for row in event.event_users.all()),
             calendar_name=event.calendar.name,
+            calendar_rank=ranks.get(event.calendar_id, len(ranks)),
         )
         pref = pref_map.get(event.calendar_id)
         if pref is not None:

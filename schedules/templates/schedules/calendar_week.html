@@ -14,6 +14,9 @@
           {% endfor %}
         </div>
       </div>
+      {% if not rows %}
+        <div class="app-calendar-week__none">表示する予定はありません。</div>
+      {% endif %}
       {% for row in rows %}
         <div class="app-calendar-week__row">
           <div class="app-calendar-week__rowhead">

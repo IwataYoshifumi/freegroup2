@@ -13,24 +13,32 @@ from schedules import board, display_services, ordering
 
 
 class CalendarOrderView(LoginRequiredMixin, PermissionRequiredMixin, View):
-    """サイドバーのカレンダーの順番と非表示の保存（画面の JavaScript から呼ぶ）。
+    """サイドバーのカレンダーの順番の保存（ドラッグ・Alt+上下キー。画面の JavaScript から呼ぶ）。"""
 
-    action: なし=ダイアログの保存 / order=ドラッグ（順番だけ） / reset=順番を既定に戻す。
+    permission_required = "schedules.view_event"
+
+    def post(self, request):
+        display_services.update_calendar_order(request.user, request.POST.getlist("order"))
+        return JsonResponse({"ok": True})
+
+
+class CalendarVisibilityView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """サイドバーのチェックの保存。「リスト表示設定」の表示・非表示と同じ設定を書く。
+
+    切り替え（反転）ではなく、画面のチェックの状態を受け取る（押し直しや別のタブで食い違わない）。
     """
 
     permission_required = "schedules.view_event"
 
     def post(self, request):
-        if request.POST.get("action") == "reset":
-            display_services.update_calendar_order_to_default(request.user)
-            return JsonResponse({"ok": True, "shown_again": []})
-        order_only = request.POST.get("action") == "order"
-        shown_again = display_services.update_calendar_order(
-            request.user,
-            request.POST.getlist("order"),
-            None if order_only else request.POST.getlist("hidden"),
-        )
-        return JsonResponse({"ok": True, "shown_again": [str(pk) for pk in shown_again]})
+        shown = request.POST.get("shown")
+        if shown not in ("0", "1"):
+            return JsonResponse({"ok": False}, status=400)
+        if not display_services.update_calendar_visibility(
+            request.user, request.POST.get("calendar", ""), is_hidden=shown == "0"
+        ):
+            return JsonResponse({"ok": False}, status=404)
+        return JsonResponse({"ok": True})
 
 
 class DisplaySettingsView(LoginRequiredMixin, PermissionRequiredMixin, View):

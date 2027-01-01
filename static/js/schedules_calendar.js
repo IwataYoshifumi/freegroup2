@@ -50,7 +50,118 @@
     endTime.addEventListener('change', function () { endEdited = true; });
     toggleTimes();
   }
-  setUpPeriodFields(document.querySelector('.js-event-form'));
+  /* ---- 繰り返し（登録の画面） ----
+     選んだときだけ、間隔と終了日を出す。繰り返しのあいだは、添付の欄を出さない。 */
+  function setUpRepeatFields(form) {
+    var type = form && form.querySelector('[name="repeat_type"]');
+    if (!type) return;
+    var detail = form.querySelector('.js-repeat-detail');
+    var unit = form.querySelector('.js-repeat-unit');
+    var interval = form.querySelector('[name="repeat_interval"]');
+    var until = form.querySelector('[name="repeat_until"]');
+    var note = form.querySelector('.js-attachment-note');
+
+    function update() {
+      var on = !!type.value;
+      detail.hidden = !on;
+      // 隠れている欄は、送らず、入力の確認もしない
+      interval.disabled = until.disabled = !on;
+      interval.required = until.required = on;
+      if (on) unit.textContent = { day: '日ごと', week: '週ごと', month: 'か月ごと' }[type.value];
+      form.querySelectorAll('.js-attachment-fields').forEach(function (group) {
+        group.hidden = on;
+        if (on) group.querySelectorAll('input[type="file"]').forEach(function (input) { input.value = ''; });
+      });
+      if (note) note.hidden = !on;
+    }
+
+    type.addEventListener('change', update);
+    update();
+  }
+
+  /* ---- 「参加者にメールで知らせる」の人数 ----
+     チェックしたときだけ「N人にメールを送ります」を出す。人数は、
+     入力の画面では選んでいる参加者から数え（data-mailable は送れる人の ID）、
+     削除の確認では選んだ範囲（ラジオの data-mail-count）か data-count を使う。 */
+  function mailCountText(count) {
+    return count > 0 ? count + '人にメールを送ります' : 'メールを送る相手はいません';
+  }
+
+  function updateMailCount(box) {
+    var label = box.querySelector('.js-mail-count');
+    var check = box.querySelector('input[name="notify"]');
+    var form = box.closest('form');
+    if (!label || !check || !form) return;
+    var count;
+    if (box.hasAttribute('data-mailable')) {
+      var mailable = box.getAttribute('data-mailable').split(',');
+      count = Array.prototype.filter.call(
+        form.querySelectorAll('input[name="participants"]:checked'),
+        function (input) { return mailable.indexOf(input.value) !== -1; }
+      ).length;
+    } else {
+      var scope = form.querySelector('input[name="scope"]:checked');
+      count = Number((scope ? scope.getAttribute('data-mail-count') : box.getAttribute('data-count')) || 0);
+    }
+    // まとめて変更は回ごとに参加者が違うことがあるので、人数は確認の画面で出す
+    var wholeSeries = box.hasAttribute('data-mailable') &&
+      form.querySelector('.js-series-scope input[value="from_here"]:checked');
+    label.textContent = wholeSeries ? '人数は次の確認で出ます' : mailCountText(count);
+    label.hidden = !check.checked;
+  }
+
+  function updateMailCounts(form) {
+    if (form) form.querySelectorAll('.js-mail-notify').forEach(updateMailCount);
+  }
+
+  document.addEventListener('change', function (e) {
+    updateMailCounts(e.target.closest && e.target.closest('form'));
+  });
+
+  /* 繰り返しの予定の「この予定だけ／これ以降もまとめて」。日付を変えたら「この予定だけ」にして、理由を出す。 */
+  function setUpSeriesScope(form) {
+    var box = form.querySelector('.js-series-scope');
+    var all = box && box.querySelector('input[value="from_here"]');
+    if (!all || all.hasAttribute('data-blocked')) return;
+    var one = box.querySelector('input[value="one"]');
+    var note = box.querySelector('.js-series-date-note');
+    var start = form.querySelector('[name="start_date"]');
+    var end = form.querySelector('[name="end_date"]');
+    var wanted = all.checked; // 日付を戻したら、選び直さなくてよいように覚える
+
+    box.addEventListener('change', function () { wanted = all.checked; updateMailCounts(form); });
+
+    function update() {
+      var moved = start.value !== box.getAttribute('data-start-date') ||
+        end.value !== box.getAttribute('data-end-date');
+      note.hidden = !moved;
+      all.disabled = moved;
+      if (moved) one.checked = true;
+      else if (wanted) all.checked = true;
+      updateMailCounts(form);
+    }
+
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    update();
+  }
+
+  function setUpEventForm(form) {
+    if (!form) return;
+    setUpPeriodFields(form);
+    setUpRepeatFields(form);
+    setUpSeriesScope(form);
+    // 参加者の一覧の「×」は change を出さないので、一覧の書き換えを見る
+    var list = form.querySelector('[name="participants"]') &&
+      form.querySelector('[name="participants"]').closest('.js-user-picker');
+    list = list && list.querySelector('.js-user-picker-list');
+    if (list) {
+      new MutationObserver(function () { updateMailCounts(form); }).observe(list, { childList: true });
+    }
+    updateMailCounts(form);
+  }
+
+  setUpEventForm(document.querySelector('.js-event-form'));
 
   /* ---- 添付のメモ（詳細画面とウインドウで共通） ----
      ふだんは文字。押すと入力欄と「保存」になり、画面を移らずに保存する。Esc は取り消して文字に戻す。 */
@@ -133,7 +244,13 @@
     if (button) deleteOpener = button;
   }, true);
   document.addEventListener('app:modal-closed', function (e) {
-    if (e.target.id !== 'eventDeleteModal' || !deleteOpener) return;
+    if (e.target.id !== 'eventDeleteModal') return;
+    var deleteForm = e.target.querySelector('form');
+    if (deleteForm) {
+      deleteForm.reset();
+      updateMailCounts(deleteForm);
+    }
+    if (!deleteOpener) return;
     if (document.contains(deleteOpener)) deleteOpener.focus();
     deleteOpener = null;
   }, true);
@@ -147,7 +264,7 @@
     }
   }
 
-  /* ---- 並び順の一覧（カレンダーの並び替えダイアログと、部署・社員の画面で共通） ---- */
+  /* ---- 並び順の一覧（部署・社員の順番と非表示の画面） ---- */
   function orderItems(list) {
     return Array.prototype.filter.call(list.children, function (el) {
       return el.classList.contains('js-order-item');
@@ -270,46 +387,371 @@
     window.location.reload();
   }
 
-  /* ---- サイドバーのカレンダー：押したらすぐ反映する ----
-     サイドバーはスマホのドロワーにも同じものがあるので、押した側の状態をフォームに写して送る。 */
+  /* 保存の途中のカレンダーの設定が終わるのを待つ（下のサイドバーの処理が差し替える） */
+  var pendingSaves = function () { return Promise.resolve(); };
+
+  /* ---- 絞り込みの置き場所 ----
+     サイドバーが隠れる幅では、ドロワーの側へ移す（フォームは1つのまま）。 */
+  var narrowSidebar = window.matchMedia('(max-width: 900px)');
   (function () {
     var form = document.querySelector('.js-calendar-filter');
-    var values = form && form.querySelector('.js-calendar-values');
-    if (!values) return;
+    var main = document.querySelector('.app-main-area .js-calendar-filter-slot');
+    var drawer = document.querySelector('.app-drawer .js-calendar-filter-slot');
+    if (!form || !main || !drawer) return;
+    function place() { (narrowSidebar.matches ? drawer : main).appendChild(form); }
+    narrowSidebar.addEventListener('change', place);
+    place();
+  })();
+
+  /* ---- 絞り込みの開閉 ----
+     閉じたかどうかはブラウザに覚えて、画面を移っても保つ。最初は開いている。 */
+  (function () {
+    var KEY = 'fg2CalendarFilterClosed';
+    var button = document.querySelector('.js-filter-toggle');
+    var body = document.querySelector('.js-filter-body');
+    if (!button || !body) return;
+    function show(open) {
+      body.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+    }
+    try { show(window.localStorage.getItem(KEY) !== '1'); } catch (e) { /* 覚えられないときは、開いたまま */ }
+    button.addEventListener('click', function () {
+      var open = body.hidden;
+      show(open);
+      try {
+        if (open) window.localStorage.removeItem(KEY);
+        else window.localStorage.setItem(KEY, '1');
+      } catch (e) { /* この画面の中だけで開閉する */ }
+    });
+  })();
+
+  /* ---- 月の画面：マスに入る数だけ帯を出し、残りは「その他 N 件」にする ----
+     週の高さは CSS が画面の高さから決める。ここでは、その高さに何段入るかを数える。 */
+  function fitWeek(week) {
+    var bars = Array.prototype.slice.call(week.querySelectorAll('.app-calendar__bar'));
+    var mores = week.querySelectorAll('.app-calendar__more');
+    bars.forEach(function (bar) { bar.hidden = false; });
+    mores.forEach(function (more) { more.hidden = true; });
+    if (!bars.length) return;
+
+    var dateHeight = Math.max.apply(null, Array.prototype.map.call(
+      week.querySelectorAll('.app-calendar__date'), function (date) { return date.offsetHeight; }));
+    var style = window.getComputedStyle(bars[0]);
+    var laneHeight = bars[0].offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+    // 「その他 N 件」は帯の1段と同じ高さで数える。低くても、この1段は残す
+    var slots = Math.max(1, Math.floor((week.clientHeight - dateHeight) / laneHeight));
+
+    var items = bars.map(function (bar) {
+      var col = Number(bar.getAttribute('data-col'));
+      var cols = [];
+      for (var i = 0; i < Number(bar.getAttribute('data-span')); i += 1) cols.push(col + i);
+      return { bar: bar, cols: cols, lane: Number(bar.getAttribute('data-lane')) };
+    });
+    var full = {};  // 「その他」を出す列
+    function hides(item) {
+      var limit = item.cols.some(function (c) { return full[c]; }) ? slots - 1 : slots;
+      return item.lane >= limit;
+    }
+    // 複数日の帯を隠すと、かかる列すべてに「その他」の段が要る。列が増えなくなるまで数える
+    var grew = true;
+    while (grew) {
+      grew = false;
+      items.forEach(function (item) {
+        if (!hides(item)) return;
+        item.cols.forEach(function (c) {
+          if (!full[c]) { full[c] = true; grew = true; }
+        });
+      });
+    }
+    var counts = {};
+    items.forEach(function (item) {
+      if (!hides(item)) return;
+      item.bar.hidden = true;
+      item.cols.forEach(function (c) { counts[c] = (counts[c] || 0) + 1; });
+    });
+    mores.forEach(function (more) {
+      var count = counts[Number(more.getAttribute('data-col'))];
+      if (!count) return;
+      more.textContent = 'その他 ' + count + ' 件・・・';
+      more.setAttribute('aria-label', more.getAttribute('data-date-label') + 'のその他' + count + '件を見る');
+      more.style.gridRow = String(slots + 1);  // 日付の行の下の、最後の段
+      more.hidden = false;
+      // 列が狭いときは「・・・」を落として、件数が切れないようにする
+      if (more.scrollWidth > more.clientWidth) more.textContent = 'その他 ' + count + ' 件';
+    });
+  }
+
+  function fitMonth() {
+    var calendar = document.querySelector('.app-calendar--month');
+    if (!calendar || !calendar.getClientRects().length) return;  // 幅の狭い画面では表を出さない
+    calendar.classList.add('is-fitted');
+    calendar.querySelectorAll('.app-calendar__week--month').forEach(fitWeek);
+  }
+
+  if (scroller && window.ResizeObserver) {
+    // 画面の高さが変わったら、件数を数え直す
+    new ResizeObserver(function () { window.requestAnimationFrame(fitMonth); }).observe(scroller);
+  }
+  fitMonth();
+
+  /* ---- 絞り込み：社員も相手先も、追加・外した時点で表に反映する ----
+     選ぶダイアログは、閉じたとき（「決定」「閉じる」Esc）に反映する。名札や一覧の「×」は、押したとき。
+     日付などのほかの条件は、同じフォームで一緒に送る。 */
+  (function () {
+    var form = document.querySelector('.js-calendar-filter');
+    if (!form) return;
+    var FOCUS_KEY = 'fg2FilterFocus';
+    var byKeyboard = false;
+    var sending = false;
+    document.addEventListener('keydown', function () { byKeyboard = true; }, true);
+    document.addEventListener('pointerdown', function () { byKeyboard = false; }, true);
+
+    function selection() {
+      return Array.prototype.map.call(
+        form.querySelectorAll('input[name="user"]:checked, input[name="person"]'),
+        function (input) { return input.name + '=' + input.value; }).sort().join('&');
+    }
+    var shown = selection();  // 今の表に出している選択
+
+    function apply(kind) {
+      if (sending || selection() === shown) return;
+      sending = true;
+      /* キーボードで操作した人は、読み直したあとも同じ所から続けられるようにする */
+      try {
+        if (byKeyboard) window.sessionStorage.setItem(FOCUS_KEY, kind);
+      } catch (e) { /* 覚えられなくても、反映はする */ }
+      pendingSaves().then(function () { form.requestSubmit(); });
+    }
+
+    var pickers = { staff: '.js-user-picker', person: '.js-person-picker' };
+    var openers = {};
+    Object.keys(pickers).forEach(function (kind) {
+      var picker = form.querySelector(pickers[kind]);
+      if (!picker) return;
+      openers[kind] = picker.querySelector('[data-action="open-modal"]');
+      picker.querySelector('.app-modal').addEventListener('app:modal-closed', function () { apply(kind); });
+      picker.addEventListener('app:picker-removed', function () { apply(kind); });
+    });
+
+    try {
+      var kind = window.sessionStorage.getItem(FOCUS_KEY);
+      if (openers[kind]) {
+        window.sessionStorage.removeItem(FOCUS_KEY);
+        var target = openers[kind];
+        // 最後の相手を外すと欄は閉じて出るので、見出しへ
+        if (!target.getClientRects().length && kind === 'person') target = form.querySelector('.js-person-toggle');
+        // 狭い画面ではドロワーが閉じているので、開くボタンへ
+        if (narrowSidebar.matches) target = document.querySelector('.app-topbar__menu-btn');
+        target.focus();
+      }
+    } catch (e) { /* 何もしない */ }
+  })();
+
+  /* ---- サイドバーのカレンダー ----
+     チェック（表示・非表示）と順番は、利用者の設定。変えたらすぐ保存して、帯を取り直す。
+     サイドバーはスマホのドロワーにも同じものがあるので、両方をそろえる。 */
+  (function () {
+    var sidebar = document.querySelector('.js-calendar-sidebar');
+    if (!sidebar) return;
+    var ROW = '.app-calendar-sidebar__row';
+    var NAME = ROW + ' .app-calendar-sidebar__name';
+    var orderUrl = sidebar.getAttribute('data-order-url');
+    var visibilityUrl = sidebar.getAttribute('data-visibility-url');
+    var token = sidebar.querySelector('[name="csrfmiddlewaretoken"]').value;
+    var queue = Promise.resolve();
+    var waiting = 0;  // 保存の途中の数
+    var latestOrder = 0;
+    pendingSaves = function () { return queue; };
+
+    function rowId(row) {
+      return row.querySelector('.js-calendar-toggle').value;
+    }
+
+    function rowIds(list) {
+      return Array.prototype.map.call(list.querySelectorAll(ROW), rowId);
+    }
+
+    var savedIds = rowIds(sidebar);
+
+    function applyOrder(ids) {
+      function position(id) { return ids.indexOf(id); }
+      var focused = document.activeElement;
+      document.querySelectorAll('.js-calendar-sidebar').forEach(function (list) {
+        var rows = Array.prototype.slice.call(list.querySelectorAll(ROW));
+        if (!rows.length) return;
+        var marker = rows[rows.length - 1].nextSibling;
+        rows.sort(function (a, b) { return position(rowId(a)) - position(rowId(b)); })
+          .forEach(function (row) { list.insertBefore(row, marker); });
+      });
+      /* 行を入れ直すとフォーカスが外れるので、戻す。 */
+      if (focused && focused !== document.activeElement && focused.closest(ROW)) focused.focus();
+    }
+
+    function showError(text) {
+      document.querySelectorAll('.js-calendar-sidebar').forEach(function (list) {
+        var box = list.querySelector('.js-calendar-error');
+        if (!box) {
+          box = document.createElement('div');
+          box.className = 'app-alert app-alert--danger js-calendar-error';
+          box.setAttribute('role', 'alert');
+          list.insertBefore(box, list.querySelector(ROW));
+        }
+        box.textContent = text;
+        box.hidden = !text;
+      });
+    }
+
+    /* 続けて操作しても送った順に保存されるように、前の保存を待つ。全部終わったら帯を取り直す。 */
+    function save(url, data, done, failed) {
+      data.append('csrfmiddlewaretoken', token);
+      showError('');
+      waiting += 1;
+      queue = queue.then(function () {
+        return fetch(url, {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          body: data
+        })
+          .then(function (res) {
+            if (!res.ok || res.redirected) throw new Error('HTTP ' + res.status);
+            return res.json();
+          })
+          .then(done)
+          .catch(function () {
+            failed();
+            showError('保存できませんでした。画面を読み直してから、もう一度お試しください。');
+          })
+          .then(function () {
+            waiting -= 1;
+            if (!waiting) refreshBoard().catch(reloadKeepingScroll);
+          });
+      });
+    }
+
+    /* checked は今の表示、defaultChecked は保存できた状態。 */
+    function toggles(id) {
+      return document.querySelectorAll('.js-calendar-toggle[value="' + id + '"]');
+    }
+
     document.addEventListener('change', function (e) {
-      if (!e.target.classList.contains('js-calendar-toggle')) return;
-      var list = e.target.closest('.js-calendar-sidebar');
-      values.textContent = '';
-      list.querySelectorAll('.js-calendar-toggle:checked').forEach(function (box) {
-        var input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = 'calendar';
-        input.value = box.value;
-        values.appendChild(input);
+      var box = e.target;
+      if (!box.classList.contains('js-calendar-toggle')) return;
+      var id = box.value;
+      var checked = box.checked;
+      toggles(id).forEach(function (other) { other.checked = checked; });
+      var data = new FormData();
+      data.append('calendar', id);
+      data.append('shown', checked ? '1' : '0');
+      save(visibilityUrl, data, function () {
+        toggles(id).forEach(function (other) { other.defaultChecked = checked; });
+      }, function () {
+        toggles(id).forEach(function (other) { other.checked = other.defaultChecked; });
       });
-      form.requestSubmit();
     });
-    /* ブラウザの「戻る」で戻ったときは、チェックを画面の内容に合わせ直す。 */
+
+    function saveOrder(ids) {
+      var number = ++latestOrder;
+      var data = new FormData();
+      ids.forEach(function (id) { data.append('order', id); });
+      applyOrder(ids);
+      save(orderUrl, data, function () {
+        savedIds = ids;
+      }, function () {
+        if (number === latestOrder) applyOrder(savedIds);
+      });
+    }
+
+    /* キーボード：行の中（チェック・設定アイコン）で Alt+上下キー。 */
+    document.addEventListener('keydown', function (e) {
+      if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      var row = e.target.closest && e.target.closest(ROW);
+      if (!row) return;
+      e.preventDefault();
+      var list = row.closest('.js-calendar-sidebar');
+      var ids = rowIds(list);
+      var from = ids.indexOf(rowId(row));
+      var to = from + (e.key === 'ArrowUp' ? -1 : 1);
+      if (to < 0 || to >= ids.length) return;
+      ids.splice(to, 0, ids.splice(from, 1)[0]);
+      saveOrder(ids);
+      var status = list.querySelector('.js-calendar-status');
+      status.textContent = '「' + row.querySelector('.app-list-badge').textContent + '」を' + (to + 1) + '番目にしました';
+    });
+
+    /* ブラウザの「戻る」で戻ったときは、ほかの画面で変えた設定に合わせるために読み直す。 */
     window.addEventListener('pageshow', function (e) {
-      if (!e.persisted) return;
-      document.querySelectorAll('.js-calendar-toggle').forEach(function (box) {
-        box.checked = box.defaultChecked;
-      });
+      if (e.persisted) reloadKeepingScroll();
     });
+
+    /* 名前のドラッグで順番を入れ替える（マウスで操作する画面だけ）。 */
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+    var dragRow = null;
+    var overRow = null;
+    var dropAfter = false;
+
+    function mark(row, after) {
+      if (overRow) overRow.classList.remove('is-drop-before', 'is-drop-after');
+      overRow = row;
+      dropAfter = after;
+      if (row && row !== dragRow) row.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+    }
+
+    function finishDrag() {
+      mark(null, false);
+      if (dragRow) dragRow.classList.remove('is-dragging');
+      dragRow = null;
+    }
+
+    document.querySelectorAll(NAME).forEach(function (name) { name.draggable = true; });
+
+    document.addEventListener('dragstart', function (e) {
+      var name = e.target.closest && e.target.closest(NAME);
+      if (!name) return;
+      dragRow = name.closest(ROW);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('application/x-fg2-calendar', rowId(dragRow));
+      window.setTimeout(function () { if (dragRow) dragRow.classList.add('is-dragging'); }, 0);
+    });
+
+    document.addEventListener('dragover', function (e) {
+      if (!dragRow) return;
+      var row = e.target.closest && e.target.closest(ROW);
+      if (!row || row.parentNode !== dragRow.parentNode) {
+        mark(null, false);
+        return;
+      }
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      var rect = row.getBoundingClientRect();
+      mark(row, e.clientY > rect.top + rect.height / 2);
+    });
+
+    document.addEventListener('drop', function (e) {
+      if (!dragRow) return;
+      e.preventDefault();
+      var current = rowIds(dragRow.parentNode);
+      var next = current.slice();
+      if (overRow && overRow !== dragRow) {
+        next.splice(next.indexOf(rowId(dragRow)), 1);
+        next.splice(next.indexOf(rowId(overRow)) + (dropAfter ? 1 : 0), 0, rowId(dragRow));
+      }
+      finishDrag();
+      if (next.join() !== current.join()) saveOrder(next);
+    });
+    document.addEventListener('dragend', finishDrag);
   })();
 
   /* ---- ダイアログ：開いたら中へ、閉じたら元の所へ戻る（Tab を中で回すのは app.js） ---- */
   var paletteModal = document.getElementById('colorPalette-calendarPrefBg');
   var prefModal = document.getElementById('calendarPrefModal');
   var moveModal = document.getElementById('moveEventModal');
-  var orderModal = document.getElementById('calendarOrderModal');
-  var orderResetModal = document.getElementById('calendarOrderResetModal');
-  var dialogs = [paletteModal, quickModal, prefModal, moveModal, orderModal, orderResetModal].filter(Boolean);
+  var dialogs = [paletteModal, quickModal, prefModal, moveModal].filter(Boolean);
   var returnFocus = {};
   document.addEventListener('click', function (e) {
     var button = e.target.closest('[data-action="open-modal"]');
-    if (button && (button.classList.contains('js-calendar-setting') ||
-        button.classList.contains('js-calendar-order-open') || button.classList.contains('app-order-reset') || paletteModal &&
+    if (button && (button.classList.contains('js-calendar-setting') || paletteModal &&
         button.getAttribute('data-target') === paletteModal.id)) {
       returnFocus[button.getAttribute('data-target')] = button;
     }
@@ -452,7 +894,7 @@
     placeWindowActions(modal);
     setDiscardWords(modal);
     if (window.initEventPickers) window.initEventPickers(body);
-    setUpPeriodFields(body.querySelector('.js-event-form'));
+    setUpEventForm(body.querySelector('.js-event-form'));
     window.appModal.markClean(modal);
     if (dirty) modal.dataset.dirty = '1';
     body.scrollTop = 0;
@@ -481,23 +923,29 @@
   /* 表の帯を、画面を移らずに取り直す（表の中のスクロール位置は変わらない）。 */
   var markDraggable = function () {};
 
+  var refreshCount = 0;  // 続けて取り直したときは、最後のものだけを使う
+
   function refreshBoard() {
+    var mine = ++refreshCount;
     return fetch(window.location.href, { credentials: 'same-origin' })
       .then(function (resp) {
         if (!resp.ok || resp.redirected) throw new Error('HTTP ' + resp.status);
         return resp.text();
       })
       .then(function (html) {
+        if (mine !== refreshCount) return;
         var next = new DOMParser().parseFromString(html, 'text/html');
         var replaced = false;
         ['.app-calendar-scroll', '.app-calendar-day'].forEach(function (selector) {
           var now = document.querySelector(selector);
           var fresh = next.querySelector(selector);
           if (!now || !fresh) return;
+          now.className = fresh.className;
           now.innerHTML = fresh.innerHTML;
           replaced = true;
         });
         if (!replaced) throw new Error('no board');
+        fitMonth();
         markDraggable();
       });
   }
@@ -625,7 +1073,9 @@
         if (forOwner) stale = true;
         // 入力の画面が返ってきた（エラー・確認）ときは、保存していない扱いを引き継ぐ
         var isInput = result.html.indexOf('js-event-form') !== -1 ||
-          result.html.indexOf('confirm_calendar_change') !== -1;
+          result.html.indexOf('confirm_calendar_change') !== -1 ||
+          result.html.indexOf('confirm_series') !== -1 ||
+          result.html.indexOf('confirm_repeat') !== -1;
         fillWindow(modal, result.html, isInput && wasDirty);
         if (forAttachments) {
           var section = windowBody(modal).querySelector('#attachments');
@@ -732,212 +1182,6 @@
     window.appModal.dismiss(quickModal);
     openWindow(form.getAttribute('data-full-url'), { body: data, dirty: dirty });
   });
-
-  /* ---- カレンダーの並び順と表示 ----
-     保存したら画面を読み直し、サイドバー・帯・選択欄に反映する。 */
-  (function () {
-    if (!orderModal) return;
-    var form = orderModal.querySelector('form');
-    var list = form.querySelector('.js-order-list');
-    var error = form.querySelector('.js-order-error');
-    var submit = form.querySelector('[type="submit"]');
-    var initial = orderItems(list);
-    refreshOrderButtons(list);
-
-    /* 保存せずに閉じたら、開く前の並びとチェックに戻す。 */
-    new MutationObserver(function () {
-      if (!orderModal.hidden) return;
-      form.reset();
-      initial.forEach(function (item) {
-        list.appendChild(item);
-        var box = item.querySelector('input[type="checkbox"]');
-        item.querySelector('.app-visibility-check').title = box.checked ? '表示する' : '非表示にする';
-      });
-      refreshOrderButtons(list);
-      error.hidden = true;
-    }).observe(orderModal, { attributes: true, attributeFilter: ['hidden'] });
-
-    function send(data) {
-      submit.disabled = true;
-      error.hidden = true;
-      return fetch(form.getAttribute('action'), {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        body: data
-      })
-        .then(function (res) {
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          return res.json();
-        })
-        .then(function (result) {
-          /* 非表示をやめたカレンダーは、絞り込み中の画面でもチェックした状態で出す。 */
-          var url = new URL(window.location.href);
-          if (url.searchParams.get('f') === '1') {
-            result.shown_again.forEach(function (id) { url.searchParams.append('calendar', id); });
-            window.history.replaceState(window.history.state, '', url.pathname + url.search);
-          }
-          reloadKeepingScroll();
-        })
-        .catch(function () {
-          submit.disabled = false;
-          error.textContent = '保存できませんでした。通信の状態を確かめて、もう一度お試しください。';
-          error.hidden = false;
-        });
-    }
-
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      if (!submit.disabled) send(new FormData(form));
-    });
-    orderResetModal.querySelector('.js-order-reset-run').addEventListener('click', function () {
-      var data = new FormData();
-      data.append('csrfmiddlewaretoken', form.querySelector('[name="csrfmiddlewaretoken"]').value);
-      data.append('action', 'reset');
-      window.appModal.dismiss(orderResetModal);
-      send(data);
-    });
-
-    /* サイドバーのカレンダー名をドラッグして、順番を入れ替える（マウスで操作する画面だけ）。
-       非表示も含む全体の並び（ダイアログの一覧）を直して、順番だけを保存する。 */
-    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
-    var ROW = '.app-calendar-sidebar__row';
-    var NAME = ROW + ' .app-calendar-sidebar__name';
-    var dragRow = null;
-    var overRow = null;
-    var dropAfter = false;
-    var queue = Promise.resolve();
-    var latest = 0;
-
-    function listIds() {
-      return orderItems(list).map(function (item) {
-        return item.querySelector('input[name="order"]').value;
-      });
-    }
-
-    function rowId(row) {
-      return row.querySelector('.js-calendar-toggle').value;
-    }
-
-    var savedIds = listIds();
-
-    /* ダイアログの一覧と、サイドバー（通常の列と引き出し）を、指定の順にする。 */
-    function applyOrder(ids) {
-      function position(id) { return ids.indexOf(id); }
-      orderItems(list).sort(function (a, b) {
-        return position(a.querySelector('input[name="order"]').value) -
-          position(b.querySelector('input[name="order"]').value);
-      }).forEach(function (item) { list.appendChild(item); });
-      initial = orderItems(list);
-      refreshOrderButtons(list);
-      document.querySelectorAll('.js-calendar-sidebar').forEach(function (sidebar) {
-        var rows = Array.prototype.slice.call(sidebar.querySelectorAll(ROW));
-        if (!rows.length) return;
-        var marker = rows[rows.length - 1].nextSibling;
-        rows.sort(function (a, b) { return position(rowId(a)) - position(rowId(b)); })
-          .forEach(function (row) { sidebar.insertBefore(row, marker); });
-      });
-    }
-
-    function showDragError(text) {
-      document.querySelectorAll('.js-calendar-sidebar').forEach(function (sidebar) {
-        var box = sidebar.querySelector('.js-order-drag-error');
-        if (!box) {
-          box = document.createElement('div');
-          box.className = 'app-alert app-alert--danger js-order-drag-error';
-          box.setAttribute('role', 'alert');
-          sidebar.insertBefore(box, sidebar.firstElementChild.nextSibling);
-        }
-        box.textContent = text;
-        box.hidden = !text;
-      });
-    }
-
-    function saveOrder(ids) {
-      var number = ++latest;
-      var data = new FormData();
-      data.append('csrfmiddlewaretoken', form.querySelector('[name="csrfmiddlewaretoken"]').value);
-      data.append('action', 'order');
-      ids.forEach(function (id) { data.append('order', id); });
-      showDragError('');
-      /* 続けて動かしても、送った順に保存されるように、前の保存を待つ。 */
-      queue = queue.then(function () {
-        return fetch(form.getAttribute('action'), {
-          method: 'POST',
-          credentials: 'same-origin',
-          keepalive: true,
-          headers: { 'X-Requested-With': 'XMLHttpRequest' },
-          body: data
-        });
-      })
-        .then(function (res) {
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          return res.json();
-        })
-        .then(function () {
-          savedIds = ids;
-          if (number === latest) applyOrder(ids);
-        })
-        .catch(function () {
-          applyOrder(savedIds);
-          showDragError('並び順を保存できませんでした。画面を読み直してから、もう一度お試しください。');
-        });
-    }
-
-    function mark(row, after) {
-      if (overRow) overRow.classList.remove('is-drop-before', 'is-drop-after');
-      overRow = row;
-      dropAfter = after;
-      if (row && row !== dragRow) row.classList.add(after ? 'is-drop-after' : 'is-drop-before');
-    }
-
-    function finishDrag() {
-      mark(null, false);
-      if (dragRow) dragRow.classList.remove('is-dragging');
-      dragRow = null;
-    }
-
-    document.querySelectorAll(NAME).forEach(function (name) { name.draggable = true; });
-
-    document.addEventListener('dragstart', function (e) {
-      var name = e.target.closest && e.target.closest(NAME);
-      if (!name) return;
-      dragRow = name.closest(ROW);
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('application/x-fg2-calendar', rowId(dragRow));
-      window.setTimeout(function () { if (dragRow) dragRow.classList.add('is-dragging'); }, 0);
-    });
-
-    document.addEventListener('dragover', function (e) {
-      if (!dragRow) return;
-      var row = e.target.closest && e.target.closest(ROW);
-      if (!row || row.parentNode !== dragRow.parentNode) {
-        mark(null, false);
-        return;
-      }
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-      var rect = row.getBoundingClientRect();
-      mark(row, e.clientY > rect.top + rect.height / 2);
-    });
-
-    document.addEventListener('drop', function (e) {
-      if (!dragRow) return;
-      e.preventDefault();
-      var current = listIds();
-      var next = current.slice();
-      if (overRow && overRow !== dragRow) {
-        next.splice(next.indexOf(rowId(dragRow)), 1);
-        next.splice(next.indexOf(rowId(overRow)) + (dropAfter ? 1 : 0), 0, rowId(dragRow));
-      }
-      finishDrag();
-      if (next.join() !== current.join()) {
-        applyOrder(next);
-        saveOrder(next);
-      }
-    });
-    document.addEventListener('dragend', finishDrag);
-  })();
 
   /* ---- カレンダーの色・表示名の設定 ----
      保存はリスト表示設定と同じ所へ送る。保存したら、サイドバーと帯の色をその場で変える。 */
@@ -1271,6 +1515,10 @@
       };
       message.textContent = '『' + bar.getAttribute('data-event-title') + '』を ' +
         periodText(first, last, 0) + 'から ' + periodText(first, last, days) + 'へ移します';
+      form.reset();  // 「メールで知らせる」は、毎回オフから
+      var mailBox = form.querySelector('.js-mail-notify');
+      mailBox.setAttribute('data-count', bar.getAttribute('data-mail-count') || '0');
+      updateMailCount(mailBox);
       error.hidden = true;
       reload.hidden = true;
       submit.hidden = false;

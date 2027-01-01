@@ -18,7 +18,7 @@ from common.list_colors import (
 from permissions.list_pref_services import sanitize_hex_color
 from permissions.services import AccessListService
 from persons.models import Person
-from schedules import board, display_services, ordering, services
+from schedules import board, display_services, notifications, ordering, services
 from schedules.permissions import (
     can_create_event,
     get_editable_event_ids,
@@ -31,7 +31,7 @@ from schedules.views import (
     render_window,
 )
 
-FILTER_KEYS = ["date", "f", "calendar", "user", "person"]
+FILTER_KEYS = ["date", "f", "user", "person"]
 
 
 class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
@@ -58,23 +58,25 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return anchor
 
     def _conditions(self, pref_map):
-        """URL の条件。指定がなければ、自分だけ・非表示でないカレンダーの全部。"""
+        """URL の条件。指定がなければ、自分だけ。
+
+        カレンダーは URL で選ばない。非表示の設定（サイドバーのチェック）だけで決める。
+        """
         params = self.request.GET
-        available = [pk for pk, pref in pref_map.items() if not pref["is_hidden"]]
+        available = {pk for pk, pref in pref_map.items() if not pref["is_hidden"]}
         if params.get("f") != "1":
             return {
                 "explicit": False,
-                "calendar_ids": set(available),
+                "calendar_ids": available,
                 "user_ids": [self.request.user.pk],
                 "person_ids": [],
                 "notices": [],
             }
-        requested = set(_parse_uuids(params.getlist("calendar")))
         user_ids, notices = board.get_selected_user_ids(params.getlist("user"))
         user_ids = self._drop_hidden_users(user_ids, notices)
         return {
             "explicit": True,
-            "calendar_ids": requested & set(available),
+            "calendar_ids": available,
             "user_ids": user_ids,
             "person_ids": _parse_uuids(params.getlist("person")),
             "notices": notices,
@@ -96,16 +98,23 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
         pairs = []
         if conditions["explicit"]:
             pairs.append(("f", "1"))
-            pairs += [("calendar", str(pk)) for pk in sorted(conditions["calendar_ids"], key=str)]
             pairs += [("user", str(pk)) for pk in conditions["user_ids"]]
             pairs += [("person", str(pk)) for pk in conditions["person_ids"]]
         pairs.append(("date", date.isoformat()))
         return urlencode(pairs)
 
-    def day_url(self, conditions, date):
-        return f"{reverse('schedules:day')}?{self._query(conditions, date)}"
+    @staticmethod
+    def _with_query(url, query) -> str:
+        return f"{url}{'&' if '?' in url else '?'}{query}"
 
-    def _calendar_choices(self, pref_map, selected_ids):
+    def day_url(self, conditions, date):
+        """日の画面の URL。「戻る」の戻り先（月・週の画面）を一緒に運ぶ。"""
+        # 戻り先は query の前に付ける（append_url は、同じ名前の値が複数ある query を 1 つにする）
+        url = self.day_back.append_url(reverse("schedules:day"))
+        return self._with_query(url, self._query(conditions, date))
+
+    def _calendar_choices(self, pref_map):
+        """サイドバーのカレンダー。非表示のものも、チェックを外した状態で出し続ける。"""
         def default_colors(pref):
             """利用者の色がないときに効く色（リストの既定の色、なければ灰色）。"""
             return calc_effective_list_colors(
@@ -125,7 +134,7 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 or FALLBACK_BACKGROUND_COLOR,
                 "text_color": sanitize_hex_color(pref["effective_text_color"])
                 or FALLBACK_TEXT_COLOR,
-                "checked": pk in selected_ids,
+                "checked": not pref["is_hidden"],
                 # 色・表示名の設定ダイアログの初期値と保存先（保存は、リスト表示設定と同じ）
                 "display_name": pref["display_name"],
                 "own_background_color": pref["background_color"],
@@ -137,7 +146,6 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 ),
             }
             for pk, pref in pref_map.items()
-            if not pref["is_hidden"]
         ]
         choices.sort(
             key=lambda c: ordering.calc_calendar_sort_key(c["pk"], pref_map, c["label"])
@@ -155,6 +163,10 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
         back = BackNavigator(request)
         back.push_current(title=self.title, keys=FILTER_KEYS)
+        # 日の画面へ行く URL に載せる戻り先。月・週からは、この画面へ戻る。
+        # 日の画面の中の移動（前後の日など）は、来たときの戻り先だけを引き継ぐ
+        # （日の画面を積むと、前に見ていた日へ戻ってしまう）。
+        self.day_back = BackNavigator(request) if self.mode == "day" else back
 
         items = board.find_board_items(
             user,
@@ -170,9 +182,12 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
             if self.mode != "day"
             else set()
         )
+        # ドラッグの確認に出す「N人にメールを送ります」の人数
+        mailable = notifications.get_mailable_user_ids(user) if movable_ids else set()
         for item in items:
             if item.event.pk in movable_ids:
                 item.move_url = reverse("schedules:event_move", kwargs={"pk": item.event.pk})
+                item.mail_count = len(mailable & item.participant_ids)
             item.preview_url = back.append_url(
                 reverse("schedules:event_fragment", kwargs={"pk": item.event.pk})
             )
@@ -180,10 +195,14 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 reverse("schedules:event_menu", kwargs={"pk": item.event.pk})
             )
 
+        # この画面の中の移動先。日の画面は、戻り先を引き継ぐ
+        page_url = request.path
+        if self.mode == "day":
+            page_url = self.day_back.append_url(page_url)
         context = self.build_board(items, conditions, anchor, today)
         shown_items = context.pop("shown_items")
 
-        calendar_choices = self._calendar_choices(pref_map, conditions["calendar_ids"])
+        calendar_choices = self._calendar_choices(pref_map)
         selected_users = set(conditions["user_ids"])
         staff_groups = [
             (department, [(u, u.pk in selected_users) for u in members])
@@ -192,19 +211,6 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 self.display_prefs,
             )
         ]
-        # 並び替えのダイアログは、非表示のカレンダーも出す（順番と表示を決められるように）
-        calendar_order_rows = [
-            {"pk": pk, **pref_map[pk]}
-            for pk in display_services.find_ordered_calendar_ids(pref_map)
-        ]
-        for row in calendar_order_rows:
-            row["background_color"] = (
-                sanitize_hex_color(row["effective_background_color"])
-                or FALLBACK_BACKGROUND_COLOR
-            )
-            row["text_color"] = (
-                sanitize_hex_color(row["effective_text_color"]) or FALLBACK_TEXT_COLOR
-            )
         selected_persons = (
             list(
                 Person.objects.visible_for(user)
@@ -221,9 +227,10 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "mode": self.mode,
                 "period_label": period_label,
                 "anchor": anchor,
-                "previous_url": f"{request.path}?{self._query(conditions, previous)}",
-                "next_url": f"{request.path}?{self._query(conditions, following)}",
-                "today_url": f"{request.path}?{self._query(conditions, today)}",
+                "previous_url": self._with_query(page_url, self._query(conditions, previous)),
+                "next_url": self._with_query(page_url, self._query(conditions, following)),
+                "today_url": self._with_query(page_url, self._query(conditions, today)),
+                "day_back": self.day_back,
                 "month_url": f"{reverse('schedules:month')}?{self._query(conditions, anchor)}",
                 "week_url": f"{reverse('schedules:week')}?{self._query(conditions, anchor)}",
                 "day_view_url": self.day_url(conditions, anchor),
@@ -233,7 +240,6 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     else ""
                 ),
                 "calendar_choices": calendar_choices,
-                "calendar_order_rows": calendar_order_rows,
                 # 登録できるカレンダーがなければ、登録のダイアログは開かない
                 "quick_create_url": (
                     back.append_url(reverse("schedules:event_quick_create"))
@@ -244,11 +250,14 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "show_participant_only_legend": any(
                     item.event.calendar_id not in pref_map for item in shown_items
                 ),
+                # 初期の条件（自分だけ・相手先なし）と違うか。絞り込みを閉じていても文字で知らせる
+                "filter_changed": conditions["explicit"]
+                and (selected_users != {user.pk} or bool(conditions["person_ids"])),
                 "staff_groups": staff_groups,
                 "max_users": board.MAX_SELECTED_USERS,
                 "selected_persons": selected_persons,
                 "notices": conditions["notices"],
-                "reset_url": f"{request.path}?date={anchor.isoformat()}",
+                "reset_url": self._with_query(page_url, f"date={anchor.isoformat()}"),
                 "active_menu": f"schedules:{self.mode}",
             }
         )
@@ -297,9 +306,8 @@ class MonthView(CalendarBoardView):
         shown = _visible_on_board(items, conditions["user_ids"])
         weeks = []
         for week_start in board.calc_month_weeks(anchor):
-            bands, hidden = board.calc_limited_bands(
-                board.calc_week_bands(shown, week_start)
-            )
+            # 帯は全部出す。マスに入る数は画面の高さで決まるので、画面の側で数える
+            bands = board.calc_week_bands(shown, week_start)
             lane_rows = max((band.lane + 1 for band in bands), default=0)
             days = []
             for index in range(7):
@@ -311,15 +319,13 @@ class MonthView(CalendarBoardView):
                         "is_today": date == today,
                         "is_other_month": date.month != anchor.month,
                         "url": self.day_url(conditions, date),
-                        "more": hidden[index],
                     }
                 )
-            row_count = 1 + lane_rows + (1 if any(hidden) else 0)
+            row_count = 1 + lane_rows
             weeks.append(
                 {
                     "days": days,
                     "bands": bands,
-                    "more_row": lane_rows + 2,
                     "background_span": row_count + 1,
                     "grid_rows": _grid_rows(row_count),
                 }
@@ -373,8 +379,10 @@ class WeekView(CalendarBoardView):
                 "grid_rows": _grid_rows(lane_rows + 1),
             }
 
-        rows = [row([i for i in items if not i.participant_ids])]
+        # 「参加者なし」の行は、その週に該当の予定があるときだけ出す（日の画面と同じ）
         shown = [i for i in items if not i.participant_ids]
+        rows = [row(shown)] if shown else []
+        shown = list(shown)
         users = board.find_staff_users(conditions["user_ids"])
         for department, members in ordering.calc_grouped_users(users, self.display_prefs):
             for member in members:
@@ -407,7 +415,12 @@ class DayView(CalendarBoardView):
                 shown += row_items
                 rows.append({"user": member, "items": row_items})
             departments.append({"department": department, "rows": rows})
-        return {"nobody_items": nobody, "departments": departments, "shown_items": shown}
+        return {
+            "nobody_items": nobody,
+            "departments": departments,
+            "has_events": bool(shown),
+            "shown_items": shown,
+        }
 
 
 class EventFragmentView(LoginRequiredMixin, View):

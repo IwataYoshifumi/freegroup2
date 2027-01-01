@@ -1,30 +1,37 @@
 {% load back_tags %}
-{# 月・週・日の絞り込み（表の上）。条件は URL に入る。カレンダーの選択はサイドバーにある。 #}
+{# 月・週・日の絞り込み（サイドバー。狭い画面では JavaScript がドロワーへ移す）。条件は URL に入る。カレンダーの表示はサイドバーのチェック（利用者の設定）で、URL には入れない。 #}
 <form method="get" class="app-calendar-filter js-calendar-filter">
+  {# 日の画面：再表示しても「戻る」の戻り先が残るようにする #}
+  {% if mode == "day" %}{% hidden_back_field day_back %}{% endif %}
   <input type="hidden" name="f" value="1">
   <input type="hidden" name="date" value="{{ anchor|date:'Y-m-d' }}">
-  <span class="js-calendar-values">
-    {% for calendar in calendar_choices %}
-      {% if calendar.checked %}<input type="hidden" name="calendar" value="{{ calendar.pk }}">{% endif %}
-    {% endfor %}
-  </span>
 
-  <div class="app-calendar-filter__row">
-    <span class="app-calendar-filter__label">社員・部署</span>
-    {% include "schedules/_staff_picker.html" with picker_id="boardStaff" field_name="user" groups=staff_groups %}
-    {% url 'schedules:display_settings' as display_settings_url %}
-    <a href="{% append_back_url display_settings_url back %}" class="app-icon-btn app-icon-btn--lg" title="部署・社員の順番と非表示" aria-label="部署・社員の順番と非表示"><i class="bi bi-gear-fill" aria-hidden="true"></i></a>
-    <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="toggle-collapsible" data-target="boardDetailFilter" aria-controls="boardDetailFilter" aria-expanded="{{ selected_persons|yesno:'true,false' }}">詳しい条件 <span class="app-collapsible__icon" aria-hidden="true">{% if selected_persons %}▾{% else %}▸{% endif %}</span></button>
-    <button type="submit" class="app-btn app-btn--primary app-btn--sm">再表示</button>
-    <a href="{{ reset_url }}" class="app-btn app-btn--secondary app-btn--sm">初期の条件に戻す</a>
+  {# どちらの見出しを閉じても見えるように、知らせは見出しの外に置く #}
+  {% if filter_changed %}
+    <div class="app-calendar-filter__state">初期と違う条件で絞り込み中</div>
+  {% endif %}
+
+  {# 社員・部署の開閉は、画面の JavaScript がブラウザに覚える（最初は開いている） #}
+  <button type="button" class="app-calendar-filter__toggle js-filter-toggle" aria-expanded="true" aria-controls="boardFilterBody">社員・部署 <span class="app-calendar-filter__mark" aria-hidden="true"></span></button>
+  <div id="boardFilterBody" class="js-filter-body">
+    <div class="app-calendar-filter__row">
+      {% include "schedules/_staff_picker.html" with picker_id="boardStaff" field_name="user" groups=staff_groups %}
+      {% url 'schedules:display_settings' as display_settings_url %}
+      <a href="{% append_back_url display_settings_url back %}" class="app-icon-btn app-icon-btn--lg" title="部署・社員の順番と非表示" aria-label="部署・社員の順番と非表示"><i class="bi bi-gear-fill" aria-hidden="true"></i></a>
+    </div>
   </div>
 
-  <div class="app-collapsible{% if selected_persons %} is-open{% endif %}" id="boardDetailFilter">
+  {# 相手先は、指定しているときだけ開いて出す #}
+  <button type="button" class="app-calendar-filter__toggle js-person-toggle" data-action="toggle-collapsible" data-target="boardPersonFilter" aria-controls="boardPersonFilter" aria-expanded="{{ selected_persons|yesno:'true,false' }}">相手先 <span class="app-calendar-filter__mark" aria-hidden="true"></span></button>
+  <div class="app-collapsible{% if selected_persons %} is-open{% endif %}" id="boardPersonFilter">
     <div class="app-collapsible-body">
       <div class="app-calendar-filter__row">
-        <span class="app-calendar-filter__label">相手先</span>
         {% include "schedules/_person_picker.html" with picker_id="boardPerson" field_name="person" selected=selected_persons %}
       </div>
     </div>
+  </div>
+
+  <div class="app-calendar-filter__row">
+    <a href="{{ reset_url }}" class="app-btn app-btn--secondary app-btn--sm">初期の条件に戻す</a>
   </div>
 </form>

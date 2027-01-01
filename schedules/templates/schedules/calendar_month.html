@@ -1,5 +1,8 @@
 {% extends "schedules/calendar_base.html" %}
 
+{# ページを縦スクロールせずに、全部の週が見える高さにする #}
+{% block body_class %}has-sidebar is-month-board{% endblock %}
+
 {% block board %}
   {% include "schedules/_calendar_narrow.html" %}
   <div class="app-calendar-scroll">
@@ -20,10 +23,9 @@
           {% for band in week.bands %}
             {% include "schedules/_event_bar.html" %}
           {% endfor %}
+          {# マスに入りきらない分の「その他 N 件」。件数と段は、画面の高さに合わせて JavaScript が入れる #}
           {% for day in week.days %}
-            {% if day.more %}
-              <a class="app-calendar__more" style="grid-column: {{ day.col }}; grid-row: {{ week.more_row }};" href="{{ day.url }}" aria-label="{{ day.date|date:'n月j日' }}のその他{{ day.more }}件を見る">その他 {{ day.more }} 件・・・</a>
-            {% endif %}
+            <a class="app-calendar__more" style="grid-column: {{ day.col }};" href="{{ day.url }}" data-col="{{ day.col }}" data-date-label="{{ day.date|date:'n月j日' }}" hidden></a>
           {% endfor %}
         </div>
       {% endfor %}

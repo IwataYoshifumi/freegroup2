@@ -1,18 +1,33 @@
 {% load event_tags %}
 {% for item in items %}
   <tr data-date="{{ anchor|date:'Y-m-d' }}" data-user="{{ user_id }}">
-    {% if forloop.first %}<th scope="row" rowspan="{{ items|length }}" class="app-calendar-day__name">{{ name }}</th>{% endif %}
-    <td>
-      <button type="button" class="app-calendar__bar" style="background-color: {{ item.background_color }}; color: {{ item.text_color }};"
-              data-action="open-event-window" data-window-url="{{ item.preview_url }}" data-menu-url="{{ item.menu_url }}" data-calendar="{{ item.event.calendar_id }}" title="{{ item.event|event_period }}&#10;{{ item.event.title }}" aria-label="{{ item.aria_text }}">
-        <span class="app-calendar__bar-title">{{ item.event.title }}</span>
-      </button>
+    {% if forloop.first %}{% if name %}<th scope="row" rowspan="{{ items|length }}" class="app-calendar-day__name"><div class="app-calendar-day__person">{{ name }}</div></th>{% else %}<td rowspan="{{ items|length }}" class="app-calendar-day__name"></td>{% endif %}{% endif %}
+    <td data-label="日時" class="app-calendar-day__time">{{ item.day_text }}</td>
+    <td class="app-calendar-day__event">
+      <div class="app-calendar-day__item">
+        <button type="button" class="app-calendar__bar" style="background-color: {{ item.background_color }}; color: {{ item.text_color }};"
+                data-action="open-event-window" data-window-url="{{ item.preview_url }}" data-menu-url="{{ item.menu_url }}" data-calendar="{{ item.event.calendar_id }}" title="{{ item.event|event_period }}&#10;{{ item.event.title }}" aria-label="{{ item.aria_text }}">
+          <span class="app-calendar__bar-title">{{ item.event.title }}</span>
+        </button>
+        {# 表の枠が狭いときだけ出す（広いときは、右の場所・メモの列に出す） #}
+        {% if item.event.place %}
+          {% include "schedules/_calendar_day_note.html" with extra_class="app-calendar-day__note--inline" label="場所" text=item.event.place icon="bi-geo-alt-fill" only %}
+        {% endif %}
+        {% if item.event.memo %}
+          {% include "schedules/_calendar_day_note.html" with extra_class="app-calendar-day__note--inline" label="メモ" text=item.event.memo icon="bi-chat-left-text-fill" only %}
+        {% endif %}
+      </div>
     </td>
-    <td data-label="日時">{{ item.day_text }}</td>
+    <td class="app-calendar-day__col app-calendar-day__col--place">
+      {% if item.event.place %}{% include "schedules/_calendar_day_note.html" with extra_class="" label="場所" text=item.event.place only %}{% endif %}
+    </td>
+    <td class="app-calendar-day__col app-calendar-day__col--memo">
+      {% if item.event.memo %}{% include "schedules/_calendar_day_note.html" with extra_class="" label="メモ" text=item.event.memo only %}{% endif %}
+    </td>
   </tr>
 {% empty %}
   <tr data-date="{{ anchor|date:'Y-m-d' }}" data-user="{{ user_id }}">
     <th scope="row" class="app-calendar-day__name">{{ name }}</th>
-    <td colspan="2" class="app-muted">予定はありません。</td>
+    <td colspan="4" class="app-muted">予定はありません。</td>
   </tr>
 {% endfor %}

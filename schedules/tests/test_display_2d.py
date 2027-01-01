@@ -29,16 +29,14 @@ class DisplayTestBase(BoardTestBase):
             user.save(update_fields=["department", "last_name"])
 
     def week_users(self, user=None, selected=None):
-        """週の画面の行の社員（「参加者なし」の行は除く）。"""
+        """週の画面の行の社員（参加者のいる行だけ）。"""
         selected = selected or [self.editor, self.editor2, self.viewer]
         response = self.get(
             "week",
             {"f": "1", "calendar": self.calendar.pk, "user": [u.pk for u in selected]},
             user=user,
         )
-        rows = response.context["rows"]
-        self.assertIsNone(rows[0]["user"])
-        return [row["user"] for row in rows[1:]]
+        return [row["user"] for row in response.context["rows"] if row["user"]]
 
     def day_users(self):
         response = self.get(
@@ -171,10 +169,6 @@ class HiddenTests(DisplayTestBase):
         create = self.client.get(url("event_create"))
         self.assertContains(create, f'value="{self.editor2.pk}"')
 
-    def test_event_without_participants_row_is_kept_without_events(self):
-        response = self.get("week")
-        self.assertIsNone(response.context["rows"][0]["user"])
-
 
 class DisplaySettingsScreenTests(DisplayTestBase):
     def open(self, user=None):
@@ -238,6 +232,12 @@ class DisplaySettingsScreenTests(DisplayTestBase):
         self.client.force_login(self.roleless)
         self.assertNotEqual(self.client.get(url("display_settings")).status_code, 200)
         self.assertNotEqual(self.client.post(url("calendar_order")).status_code, 200)
+        self.assertNotEqual(
+            self.client.post(
+                url("calendar_visibility"), {"calendar": self.calendar.pk, "shown": "0"}
+            ).status_code,
+            200,
+        )
         self.assertFalse(CalendarPreference.objects.exists())
 
 
@@ -257,36 +257,63 @@ class CalendarOrderTests(DisplayTestBase):
         self.assertEqual(response.status_code, 200)
         return response.json()
 
+    def show(self, calendar, shown, status=200):
+        self.client.force_login(self.editor)
+        response = self.client.post(
+            url("calendar_visibility"), {"calendar": calendar.pk, "shown": shown}
+        )
+        self.assertEqual(response.status_code, status)
+
     def prefs(self, user=None):
         return {
             p.calendar_id: p
             for p in CalendarPreference.objects.filter(user=user or self.editor)
         }
 
-    def orders(self, response):
-        return (
-            [c["label"] for c in response.context["calendar_order_rows"]],
-            [c["pk"] for c in response.context["calendar_choices"]],
-        )
+    def sidebar(self, response):
+        """サイドバーのカレンダー（ID, チェック）。"""
+        return [(c["pk"], c["checked"]) for c in response.context["calendar_choices"]]
+
+    def order(self, response):
+        return [pk for pk, _checked in self.sidebar(response)]
 
     def test_default_order_is_by_name_and_saved_order_is_used(self):
-        labels, _choices = self.orders(self.get("month"))
-        self.assertEqual(labels, ["あ営業カレンダー", "い工事カレンダー", "予定テストカレンダー"])
-
-        self.post(order=[self.calendar.pk, self.second.pk, self.first.pk])
-        labels, choices = self.orders(self.get("month"))
-        self.assertEqual(labels, ["予定テストカレンダー", "い工事カレンダー", "あ営業カレンダー"])
-        self.assertEqual(choices, [self.calendar.pk, self.second.pk, self.first.pk])
+        self.assertEqual(
+            self.order(self.get("month")), [self.first.pk, self.second.pk, self.calendar.pk]
+        )
+        expected = [self.calendar.pk, self.second.pk, self.first.pk]
+        self.assertEqual(self.post(order=expected), {"ok": True})
+        self.assertEqual(self.order(self.get("month")), expected)
 
         form = self.client.get(url("event_create")).context["form"]
         self.assertEqual(
-            [pk for pk, _label in form.fields["calendar"].choices if pk],
-            [self.calendar.pk, self.second.pk, self.first.pk],
+            [pk for pk, _label in form.fields["calendar"].choices if pk], expected
         )
 
         response = self.client.get(url("event_list"))
         content = response.content.decode()
         self.assertLess(content.index("予定テストカレンダー"), content.index("あ営業カレンダー"))
+
+    def test_bars_follow_the_calendar_order_when_the_time_does_not_decide(self):
+        for calendar, title in ((self.first, "ああ"), (self.second, "いい")):
+            self.make_event(
+                calendar=calendar, title=title, participants=[self.editor],
+                start_at=at(11, 9), end_at=at(11, 10),
+            )
+        # 時刻が先の予定は、カレンダーの順番が後ろでも上のまま
+        self.make_event(
+            calendar=self.first, title="朝一", participants=[self.editor],
+            start_at=at(11, 8), end_at=at(11, 9),
+        )
+
+        def titles():
+            response = self.get("month")
+            bands = [b for week in response.context["weeks"] for b in week["bands"]]
+            return [b.item.event.title for b in sorted(bands, key=lambda b: b.lane)]
+
+        self.assertEqual(titles(), ["朝一", "ああ", "いい"])
+        self.post(order=[self.second.pk, self.first.pk, self.calendar.pk])
+        self.assertEqual(titles(), ["朝一", "いい", "ああ"])
 
     def test_save_numbers_all_and_skips_unknown_ids(self):
         self.post(order=[self.other.pk, self.second.pk, "abc", self.second.pk])
@@ -297,72 +324,63 @@ class CalendarOrderTests(DisplayTestBase):
             {self.second.pk: 1, self.first.pk: 2, self.calendar.pk: 3},
         )
 
-    def test_hidden_and_shown_again(self):
-        self.set_pref(display_name="私の呼び名", background_color="#123456")
-        all_ids = [self.first.pk, self.second.pk, self.calendar.pk]
-        result = self.post(order=all_ids, hidden=[self.calendar.pk])
-        self.assertEqual(result, {"ok": True, "shown_again": []})
-        self.assertTrue(self.prefs()[self.calendar.pk].is_hidden)
-
-        # 非表示のカレンダーも、並び替えのダイアログにはチェック付きで出る
-        response = self.get("month")
-        self.assertNotIn(self.calendar.pk, [c["pk"] for c in response.context["calendar_choices"]])
-        row = response.context["calendar_order_rows"][-1]
-        self.assertEqual((row["pk"], row["is_hidden"]), (self.calendar.pk, True))
-
-        result = self.post(order=all_ids)
-        self.assertEqual(result["shown_again"], [str(self.calendar.pk)])
+    def test_order_does_not_change_visibility_or_name(self):
+        self.set_pref(is_hidden=True, display_name="私の呼び名", background_color="#123456")
+        self.post(order=[self.second.pk, self.calendar.pk, self.first.pk])
         pref = self.prefs()[self.calendar.pk]
-        self.assertFalse(pref.is_hidden)
-        self.assertEqual((pref.display_name, pref.background_color), ("私の呼び名", "#123456"))
-
-    def test_calendar_not_sent_keeps_its_hidden_flag(self):
-        self.set_pref(is_hidden=True)
-        self.post(order=[self.first.pk])
-        self.assertTrue(self.prefs()[self.calendar.pk].is_hidden)
-
-    def test_drag_saves_only_the_order(self):
-        # ドラッグは順番だけ。非表示のカレンダーも並びに含め、非表示のまま
-        self.set_pref(is_hidden=True, display_name="私の呼び名")
-        result = self.post(action="order", order=[self.second.pk, self.calendar.pk, self.first.pk])
-        self.assertEqual(result, {"ok": True, "shown_again": []})
-        prefs = self.prefs()
         self.assertEqual(
-            {pk: p.sort_order for pk, p in prefs.items()},
-            {self.second.pk: 1, self.calendar.pk: 2, self.first.pk: 3},
+            (pref.sort_order, pref.is_hidden, pref.display_name, pref.background_color),
+            (2, True, "私の呼び名", "#123456"),
         )
-        self.assertTrue(prefs[self.calendar.pk].is_hidden)
-        self.assertEqual(prefs[self.calendar.pk].display_name, "私の呼び名")
 
-    def test_reset_clears_only_the_order(self):
-        self.set_pref(display_name="私の呼び名", background_color="#123456")
-        CalendarPreference.objects.create(
-            user=self.editor2, calendar=self.calendar, sort_order=5
-        )
-        self.post(
-            order=[self.calendar.pk, self.second.pk, self.first.pk], hidden=[self.second.pk]
-        )
-        self.post(action="reset")
-        prefs = self.prefs()
-        self.assertEqual({p.sort_order for p in prefs.values()}, {None})
-        self.assertTrue(prefs[self.second.pk].is_hidden)
+    def test_unchecked_calendar_is_saved_and_stays_in_the_sidebar(self):
+        self.set_pref(display_name="私の呼び名", background_color="#123456", sort_order=3)
+        self.make_event(title="定例", participants=[self.editor])
+        self.show(self.calendar, "0")
+        # 次に開いても、外したまま。URL で指定しても出ない
+        for params in (None, {"f": "1", "calendar": self.calendar.pk, "user": self.editor.pk}):
+            response = self.get("month", params)
+            self.assertIn((self.calendar.pk, False), self.sidebar(response))
+            self.assertNotContains(response, "定例")
+
+        self.show(self.calendar, "1")
+        response = self.get("month")
+        self.assertIn((self.calendar.pk, True), self.sidebar(response))
+        self.assertContains(response, "定例")
+        pref = self.prefs()[self.calendar.pk]
         self.assertEqual(
-            (prefs[self.calendar.pk].display_name, prefs[self.calendar.pk].background_color),
-            ("私の呼び名", "#123456"),
+            (pref.sort_order, pref.display_name, pref.background_color),
+            (3, "私の呼び名", "#123456"),
         )
-        self.assertEqual(self.prefs(self.editor2)[self.calendar.pk].sort_order, 5)
-        labels, _choices = self.orders(self.get("month"))
-        self.assertEqual(labels[0], "あ営業カレンダー")
+
+    def test_checkbox_and_list_preference_screen_share_the_setting(self):
+        self.show(self.first, "0")
+        self.client.post(
+            reverse(
+                "permissions:calendar_list_pref_toggle_visibility",
+                kwargs={"list_pk": self.first.pk},
+            )
+        )
+        self.assertFalse(self.prefs()[self.first.pk].is_hidden)
+        self.assertIn((self.first.pk, True), self.sidebar(self.get("month")))
+
+    def test_visibility_rejects_unviewable_and_bad_values(self):
+        self.show(self.other, "0", status=404)
+        self.show(self.first, "x", status=400)
+        response = self.client.post(url("calendar_visibility"), {"calendar": "abc", "shown": "0"})
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(CalendarPreference.objects.exists())
 
     def test_get_is_not_allowed(self):
         self.client.force_login(self.editor)
         self.assertEqual(self.client.get(url("calendar_order")).status_code, 405)
+        self.assertEqual(self.client.get(url("calendar_visibility")).status_code, 405)
 
-    def test_sidebar_has_one_entry_and_the_dialog(self):
-        self.make_event(start_at=at(11, 9), end_at=at(11, 10))
+    def test_sidebar_has_no_order_dialog(self):
         response = self.get("month")
+        self.assertNotContains(response, "calendarOrderModal")
         # サイドバーは通常の列と引き出しの 2 か所に出る
-        self.assertContains(response, 'data-target="calendarOrderModal"', count=2)
-        self.assertContains(response, 'id="calendarOrderModal"', count=1)
-        self.assertContains(response, 'name="order"', count=3)
-        self.assertNotContains(response, 'name="sort_order"')
+        self.assertContains(response, f'data-order-url="{url("calendar_order")}"', count=2)
+        self.assertContains(
+            response, f'data-visibility-url="{url("calendar_visibility")}"', count=2
+        )

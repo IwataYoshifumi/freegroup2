@@ -10,6 +10,10 @@
       {% csrf_token %}
       <div class="app-modal__body">
         <p class="js-move-message" style="margin:0;"></p>
+        <div class="app-check-line js-mail-notify" style="margin-top:12px;">
+          <label class="app-check-line__label"><input type="checkbox" name="notify" value="1"> 参加者にメールで知らせる</label>
+          <span class="app-muted js-mail-count" hidden></span>
+        </div>
         <div class="app-alert app-alert--danger js-move-error" role="alert" hidden style="margin:10px 0 0;"></div>
       </div>
       <div class="app-modal__footer">

@@ -15,6 +15,11 @@ urlpatterns = [
         name="display_settings",
     ),
     path("calendar-order/", display_views.CalendarOrderView.as_view(), name="calendar_order"),
+    path(
+        "calendar-visibility/",
+        display_views.CalendarVisibilityView.as_view(),
+        name="calendar_visibility",
+    ),
     path("create/", views.EventCreateView.as_view(), name="event_create"),
     path("person-search/", views.EventPersonSearchView.as_view(), name="person_search"),
     path("deal-search/", views.EventDealSearchView.as_view(), name="deal_search"),

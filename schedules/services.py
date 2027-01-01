@@ -5,6 +5,9 @@
 """
 
 import datetime
+import hashlib
+import uuid
+from typing import NamedTuple
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -17,6 +20,7 @@ from attachments.models import Attachment
 from contacts.services.permissions import can_view_person
 from deals.permissions import can_view_deal, visible_deals_for
 from permissions.access_diff import (
+    AccessDiffResult,
     compute_access_diff,
     make_diff_viewer_row,
     viewer_map_for_access_list,
@@ -25,10 +29,13 @@ from permissions.models import AccessListUserRole, AclRole
 from permissions.services import AccessListService
 from persons.models import Person
 from schedules.models import Event, EventPerson, EventUser
+from schedules.recurrence import REPEAT_LIMIT
 from schedules.permissions import (
     can_change_event_owner,
     can_delete_event,
+    can_delete_events,
     can_edit_event,
+    can_edit_events,
     can_view_event,
     editable_calendar_list_ids,
 )
@@ -43,6 +50,79 @@ MOVE_MAX_DATE = datetime.date(2100, 12, 31)
 
 class EventConflictError(Exception):
     """画面を読み込んだあとに、他の人が予定を変更していた。"""
+
+
+class SeriesDateChangedError(Exception):
+    """日付を変えたので、「これ以降の予定もまとめて変更」はできない。"""
+
+
+# 「これ以降の予定もまとめて変更」で反映できる項目。日付と添付は対象にしない
+SERIES_ITEM_LABELS = {
+    "title": "件名",
+    "time": "時刻・終日",
+    "place": "場所",
+    "memo": "メモ",
+    "calendar": "カレンダー",
+    "participants": "参加者",
+    "persons": "相手",
+    "deal": "案件",
+}
+SERIES_BLOCKED_MESSAGE = "変更できない予定が含まれるため、まとめて変更できません。"
+SERIES_STALE_MESSAGE = (
+    "この予定は、画面を開いたあとに変更されています。開き直してから、もう一度変更してください。"
+)
+
+
+class SeriesPlan(NamedTuple):
+    """まとめて変更の中身。確認の画面と、保存の両方で使う。"""
+
+    targets: list  # 対象の予定（この回と、それより後の回。開始の順）
+    changed: tuple  # 今回の編集で変えた項目（SERIES_ITEM_LABELS のキー）
+    updates: list  # [(予定, update_event に渡す値)]。内容が変わる予定だけ
+    periods: list  # 対象ごとの、変更後の (開始, 終了, 終日)
+    participant_ids: frozenset  # 変更後の参加者（対象の全部）
+    differing: dict  # 項目 → この回と違う内容になっていて、上書きされる件数
+    token: str  # 確認した内容のしるし。対象が変わると、値も変わる
+
+
+class EventSnapshot(NamedTuple):
+    """通知メールに使う、ある時点の予定の内容（削除のあとも読める）。"""
+
+    pk: object
+    title: str
+    start_at: datetime.datetime
+    end_at: datetime.datetime
+    is_all_day: bool
+    place: str
+    memo: str
+    calendar_id: object
+    deal_id: object
+    participant_ids: frozenset
+    person_ids: frozenset
+
+
+def build_event_snapshot(event) -> EventSnapshot:
+    """予定の今の内容を、通知用に写し取る。
+
+    [性質] 準関数（DB読み取り）
+    """
+    return EventSnapshot(
+        pk=event.pk,
+        title=event.title,
+        start_at=event.start_at,
+        end_at=event.end_at,
+        is_all_day=event.is_all_day,
+        place=event.place,
+        memo=event.memo,
+        calendar_id=event.calendar_id,
+        deal_id=event.deal_id,
+        participant_ids=frozenset(
+            EventUser.objects.filter(event_id=event.pk).values_list("user_id", flat=True)
+        ),
+        person_ids=frozenset(
+            EventPerson.objects.filter(event_id=event.pk).values_list("person_id", flat=True)
+        ),
+    )
 
 
 def _require(condition, message):
@@ -224,6 +304,39 @@ def _create_attachments(event, files, *, operator, memo):
         )
 
 
+def _check_create(operator, *, calendar, deal, participants, persons, files):
+    """登録できるかを確かめる（1件でも、繰り返しでも同じ）。"""
+    _require(
+        operator.has_perm("schedules.view_event")
+        and operator.has_perm("schedules.add_event"),
+        "予定を登録する権限がありません。",
+    )
+    _require(
+        _calendar_in_editable(operator, calendar),
+        "このカレンダーに予定を登録する権限がありません。",
+    )
+    if files:
+        _require(
+            operator.has_perm("attachments.add_attachment"),
+            "添付ファイルを追加する権限がありません。",
+        )
+    validate_event_deal(operator, deal)
+    _validate_new_participants(participants)
+    _validate_new_persons(operator, persons)
+
+
+def _save_new_event(operator, *, participants, persons, **fields) -> Event:
+    """予定を 1 件保存し、参加者と相手を付ける。transaction の中で呼ぶ。"""
+    event = Event(owner=operator, created_by=operator, updated_by=operator, **fields)
+    event.full_clean()
+    event.save()
+    for user in {user.pk: user for user in participants}.values():
+        EventUser.objects.create(event=event, user=user)
+    for person in {person.pk: person for person in persons}.values():
+        EventPerson.objects.create(event=event, person=person)
+    return event
+
+
 def create_event(
     *,
     operator,
@@ -247,28 +360,22 @@ def create_event(
            files: 添付するアップロードファイル
     [出力] Event
     """
-    _require(
-        operator.has_perm("schedules.view_event")
-        and operator.has_perm("schedules.add_event"),
-        "予定を登録する権限がありません。",
-    )
-    _require(
-        _calendar_in_editable(operator, calendar),
-        "このカレンダーに予定を登録する権限がありません。",
-    )
-    if files:
-        _require(
-            operator.has_perm("attachments.add_attachment"),
-            "添付ファイルを追加する権限がありません。",
-        )
     participants = list(participants)
     persons = list(persons)
-    validate_event_deal(operator, deal)
-    _validate_new_participants(participants)
-    _validate_new_persons(operator, persons)
+    _check_create(
+        operator,
+        calendar=calendar,
+        deal=deal,
+        participants=participants,
+        persons=persons,
+        files=files,
+    )
 
     with transaction.atomic():
-        event = Event(
+        event = _save_new_event(
+            operator,
+            participants=participants,
+            persons=persons,
             calendar=calendar,
             title=title,
             start_at=start_at,
@@ -277,16 +384,7 @@ def create_event(
             place=place,
             memo=memo,
             deal=deal,
-            owner=operator,
-            created_by=operator,
-            updated_by=operator,
         )
-        event.full_clean()
-        event.save()
-        for user in {user.pk: user for user in participants}.values():
-            EventUser.objects.create(event=event, user=user)
-        for person in {person.pk: person for person in persons}.values():
-            EventPerson.objects.create(event=event, person=person)
         _create_attachments(event, files, operator=operator, memo=file_memo)
         ActionLog.record(
             user=operator,
@@ -304,6 +402,78 @@ def create_event(
             },
         )
     return event
+
+
+def create_event_series(
+    *,
+    operator,
+    periods,
+    calendar,
+    title,
+    is_all_day=False,
+    place="",
+    memo="",
+    deal=None,
+    participants=(),
+    persons=(),
+) -> list:
+    """繰り返しの予定をまとめて登録する（§7）。日時だけが違う予定に、同じ repeat_group を付ける。
+
+    添付は付けない。1件でも保存できなければ、全部を取り消す。
+
+    [性質] 副作用あり（DB書き込み・ActionLog。ValidationError を raise）
+    [入力] operator: User、periods: [(start_at, end_at), ...]（開始の順）、予定の項目
+    [出力] list[Event]
+    """
+    periods = list(periods)
+    if not 1 <= len(periods) <= REPEAT_LIMIT:
+        raise ValidationError(f"繰り返しで作れるのは{REPEAT_LIMIT}件までです。")
+    participants = list(participants)
+    persons = list(persons)
+    _check_create(
+        operator,
+        calendar=calendar,
+        deal=deal,
+        participants=participants,
+        persons=persons,
+        files=(),
+    )
+
+    group = uuid.uuid4()
+    with transaction.atomic():
+        events = [
+            _save_new_event(
+                operator,
+                participants=participants,
+                persons=persons,
+                calendar=calendar,
+                title=title,
+                start_at=start_at,
+                end_at=end_at,
+                is_all_day=is_all_day,
+                place=place,
+                memo=memo,
+                deal=deal,
+                repeat_group=group,
+            )
+            for start_at, end_at in periods
+        ]
+        ActionLog.record(
+            user=operator,
+            action="event_series_created",
+            content_object=events[0],
+            object_repr=title,
+            data={
+                "calendar_id": str(calendar.pk),
+                "repeat_group": str(group),
+                "count": len(events),
+                "first_start_at": events[0].start_at.isoformat(),
+                "last_start_at": events[-1].start_at.isoformat(),
+                "participant_count": len({user.pk for user in participants}),
+                "person_count": len({person.pk for person in persons}),
+            },
+        )
+    return events
 
 
 def _sync_participants(event, participants) -> tuple[list[int], list[int]]:
@@ -495,12 +665,354 @@ def move_event(event_id, *, operator, days: int, expected_updated_at) -> Event:
     return event
 
 
-def delete_event(event_id, *, operator) -> None:
+def find_series_events_from(event) -> list:
+    """同じ繰り返しのうち、開始が event の**今の**開始以降の予定（event を含む）。§7。
+
+    [性質] 準関数（DB読み取り）
+    """
+    if event.repeat_group is None:
+        return [event]
+    return list(
+        Event.objects.filter(repeat_group=event.repeat_group, start_at__gte=event.start_at)
+        .select_related("calendar")
+        .order_by("start_at", "id")
+    )
+
+
+def delete_events_from(event_id, *, operator) -> list:
+    """この予定を含む、これ以降の同じ繰り返しの予定をまとめて削除する（§7）。
+
+    1件でも削除できない予定があれば、全部を止める。
+
+    [性質] 副作用あり（DB削除・ファイル削除・ActionLog。PermissionDenied を raise）
+    [入力] event_id: UUID, operator: User
+    [出力] list[EventSnapshot]（削除した予定。開始の順）
+    """
+    with transaction.atomic():
+        group = Event.objects.values_list("repeat_group", flat=True).get(pk=event_id)
+        if group is None:
+            raise ValidationError("繰り返しの予定ではありません。")
+        # ロックの順番は、予定の ID の順（§10.1）
+        rows = list(
+            Event.objects.select_for_update(of=("self",))
+            .select_related("calendar")
+            .filter(repeat_group=group)
+            .order_by("id")
+        )
+        base = next((row for row in rows if row.pk == event_id), None)
+        if base is None:
+            raise Event.DoesNotExist
+        targets = sorted(
+            (row for row in rows if row.start_at >= base.start_at),
+            key=lambda row: (row.start_at, str(row.pk)),
+        )
+        _require(
+            can_delete_events(operator, targets),
+            "削除できない予定が含まれるため、まとめて削除できません。",
+        )
+        for event in targets:
+            _lock_facilities_for_event(event)
+        snapshots = [build_event_snapshot(event) for event in targets]
+        ActionLog.record(
+            user=operator,
+            action="event_series_deleted_from",
+            content_object=base,
+            object_repr=base.title,
+            data={
+                "repeat_group": str(group),
+                "count": len(targets),
+                "first_start_at": targets[0].start_at.isoformat(),
+                "last_start_at": targets[-1].start_at.isoformat(),
+                "attachment_filenames": list(
+                    Attachment.objects.filter(event__in=targets).values_list(
+                        "original_filename", flat=True
+                    )
+                ),
+            },
+        )
+        for event in targets:
+            event.delete()
+    return snapshots
+
+
+def calc_form_dates(start_at, end_at, is_all_day) -> tuple[datetime.date, datetime.date]:
+    """入力の画面に出る開始日と終了日（終日は、終了の前の日が終了日）。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    """
+    first = timezone.localtime(start_at).date()
+    end = timezone.localtime(end_at)
+    if is_all_day:
+        return first, end.date() - datetime.timedelta(days=1)
+    return first, end.date()
+
+
+def _clock(value) -> str:
+    return timezone.localtime(value).strftime("%H:%M")
+
+
+def _time_item(start_at, end_at, is_all_day) -> tuple:
+    """「時刻・終日」の内容。日付は含めない。"""
+    if is_all_day:
+        return (True,)
+    return (False, _clock(start_at), _clock(end_at))
+
+
+def _text_item(value) -> str:
+    return str(value or "").replace("\r\n", "\n").strip()
+
+
+def _series_items(operator, event) -> dict:
+    """予定の今の内容を、比べられる形にする。相手は、operator に名前を出せる分だけ。"""
+    return {
+        "title": event.title,
+        "time": _time_item(event.start_at, event.end_at, event.is_all_day),
+        "place": event.place,
+        "memo": _text_item(event.memo),
+        "calendar": event.calendar_id,
+        "participants": frozenset(event.event_users.values_list("user_id", flat=True)),
+        "persons": frozenset(p.pk for p in get_visible_event_persons(operator, event)),
+        "deal": event.deal_id,
+    }
+
+
+def _submitted_items(values) -> dict:
+    return {
+        "title": values["title"],
+        "time": _time_item(values["start_at"], values["end_at"], values["is_all_day"]),
+        "place": values["place"],
+        "memo": _text_item(values["memo"]),
+        "calendar": values["calendar"].pk,
+        "participants": frozenset(user.pk for user in values["participants"]),
+        "persons": frozenset(person.pk for person in values["persons"]),
+        "deal": values["deal"].pk if values["deal"] else None,
+    }
+
+
+def _series_period(event, base, values, changed) -> tuple:
+    """回の日付はそのままで、変えた時刻・終日を入れた (開始, 終了, 終日)。"""
+    if "time" not in changed:
+        return event.start_at, event.end_at, event.is_all_day
+
+    def at(date, time=datetime.time(0, 0)):
+        return timezone.make_aware(datetime.datetime.combine(date, time))
+
+    if values["is_all_day"]:
+        first, last = _calc_date_span(event.start_at, event.end_at)
+        return at(first), at(last + datetime.timedelta(days=1)), True
+    first, last = calc_form_dates(event.start_at, event.end_at, event.is_all_day)
+    base_first, base_last = calc_form_dates(base.start_at, base.end_at, base.is_all_day)
+    # 日数がこの回と違う回は、予定がかかっている日を使う（0時に終わる回が、1日延びないように）
+    if last - first != base_last - base_first:
+        first, last = _calc_date_span(event.start_at, event.end_at)
+    start = at(first, timezone.localtime(values["start_at"]).time())
+    end = at(last, timezone.localtime(values["end_at"]).time())
+    if end <= start:
+        raise ValidationError(
+            f"{first.month}月{first.day}日の回は、この時刻にすると終了が開始より後にならないため、"
+            "まとめて変更できません。"
+        )
+    return start, end, False
+
+
+def plan_series_update(operator, event, *, values, expected_updated_at) -> SeriesPlan:
+    """「これ以降の予定もまとめて変更」で、どの予定がどう変わるかを組み立てる（§7）。
+
+    今回の編集で変えた項目だけを反映し、ほかの項目と日付は各回のままにする。
+    1件でも変更できない予定があれば、全部を止める。
+
+    [性質] 準関数（DB読み取り。PermissionDenied・ValidationError・
+           SeriesDateChangedError・EventConflictError を raise）
+    [入力] operator: User, event: 編集した予定（DB 上の今の値）,
+           values: EventForm.event_values(), expected_updated_at: 画面を開いたときの更新日時
+    [出力] SeriesPlan
+    """
+    if event.repeat_group is None:
+        raise ValidationError("繰り返しの予定ではありません。")
+    targets = find_series_events_from(event)
+    _require(can_edit_events(operator, targets), SERIES_BLOCKED_MESSAGE)
+    if expected_updated_at != event.updated_at:
+        raise EventConflictError(SERIES_STALE_MESSAGE)
+    if calc_form_dates(
+        values["start_at"], values["end_at"], values["is_all_day"]
+    ) != calc_form_dates(event.start_at, event.end_at, event.is_all_day):
+        raise SeriesDateChangedError
+
+    before = _series_items(operator, event)
+    after = _submitted_items(values)
+    # 見られない案件の予定では、画面に案件の欄がない。案件は比べない
+    if event.deal_id is not None and not can_view_deal(operator, event.deal):
+        after["deal"] = before["deal"]
+    changed = tuple(key for key in SERIES_ITEM_LABELS if before[key] != after[key])
+    if not changed:
+        raise ValidationError("まとめて反映する項目がありません。項目を変えてから保存してください。")
+
+    calendar = values["calendar"]
+    deal = values["deal"]
+    if "deal" in changed:
+        _require(
+            all(t.deal_id is None or can_view_deal(operator, t.deal) for t in targets),
+            SERIES_BLOCKED_MESSAGE,
+        )
+        if deal is not None and any(t.deal_id != deal.pk for t in targets):
+            validate_event_deal(operator, deal)
+
+    updates, periods, participant_ids = [], [], set()
+    differing = dict.fromkeys(changed, 0)
+    for target in targets:
+        is_base = target.pk == event.pk
+        current = before if is_base else _series_items(operator, target)
+        if "calendar" in changed and target.calendar_id != calendar.pk:
+            validate_event_calendar_move(operator, target, calendar)
+        if is_base and "time" in changed:
+            period = (values["start_at"], values["end_at"], values["is_all_day"])
+        else:
+            period = _series_period(target, event, values, changed)
+        new = dict(current)
+        new.update({key: after[key] for key in changed if key != "time"})
+        new["time"] = _time_item(*period)
+
+        users = [row.user for row in target.event_users.select_related("user")]
+        persons = [row.person for row in _group_event_person_rows(target)]
+        if "participants" in changed:
+            _validate_new_participants(
+                [u for u in values["participants"] if u.pk not in current["participants"]]
+            )
+            users = values["participants"]
+        if "persons" in changed:
+            _validate_new_persons(
+                operator,
+                [p for p in values["persons"] if p.pk not in {row.pk for row in persons}],
+            )
+            persons = values["persons"]
+
+        periods.append(period)
+        participant_ids.update(new["participants"])
+        for key in changed:
+            if current[key] != before[key] and current[key] != new[key]:
+                differing[key] += 1
+        if new == current:
+            continue
+        updates.append(
+            (
+                target,
+                {
+                    "calendar": calendar if "calendar" in changed else target.calendar,
+                    "title": new["title"] if "title" in changed else target.title,
+                    "start_at": period[0],
+                    "end_at": period[1],
+                    "is_all_day": period[2],
+                    "place": values["place"] if "place" in changed else target.place,
+                    "memo": values["memo"] if "memo" in changed else target.memo,
+                    "deal": deal if "deal" in changed else target.deal,
+                    "participants": users,
+                    "persons": persons,
+                },
+            )
+        )
+
+    marks = [f"{t.pk}:{t.updated_at.isoformat()}" for t in targets]
+    token = hashlib.sha256("|".join(marks + list(changed)).encode()).hexdigest()
+    return SeriesPlan(
+        targets, changed, updates, periods, frozenset(participant_ids), differing, token
+    )
+
+
+def compute_series_calendar_diff(plan, target_calendar):
+    """まとめてカレンダーを移すときに、見られなくなる回・見られるようになる回がある人。
+
+    [性質] 準関数（DB読み取り）
+    [入力] plan: SeriesPlan, target_calendar: Calendar
+    [出力] permissions.access_diff.AccessDiffResult（変更する予定の全部を合わせた一覧）
+    """
+    lost, gained, cache = {}, {}, {}
+    for target, values in plan.updates:
+        key = (
+            target.calendar_id,
+            frozenset(target.event_users.values_list("user_id", flat=True)),
+            frozenset(user.pk for user in values["participants"]),
+        )
+        if key not in cache:
+            cache[key] = compute_event_calendar_diff(
+                target,
+                target_calendar=target_calendar,
+                target_participants=values["participants"],
+            )
+        lost.update({row.user.pk: row for row in cache[key].lost_viewers})
+        gained.update({row.user.pk: row for row in cache[key].gained_viewers})
+
+    def ordered(rows):
+        return tuple(sorted(rows.values(), key=lambda r: (r.display_name, r.username)))
+
+    return AccessDiffResult("", target_calendar.name, ordered(lost), ordered(gained))
+
+
+def update_events_from(
+    event_id, *, operator, values, expected_updated_at, expected_token
+) -> tuple[SeriesPlan, list]:
+    """この予定を含む、これ以降の同じ繰り返しの予定をまとめて変更する（§7）。
+
+    1件でも変更できなければ、全部を取り消す。予定ごとの記録は update_event が残す。
+
+    [性質] 副作用あり（DB書き込み・ActionLog。PermissionDenied・ValidationError・
+           SeriesDateChangedError・EventConflictError を raise）
+    [入力] event_id: UUID, operator: User, values: EventForm.event_values(),
+           expected_updated_at: 画面を開いたときの更新日時, expected_token: 確認した SeriesPlan.token
+    [出力] (SeriesPlan, 変更後の EventSnapshot の一覧（開始の順。対象の全部）)
+    """
+    with transaction.atomic():
+        group = Event.objects.values_list("repeat_group", flat=True).get(pk=event_id)
+        if group is None:
+            raise ValidationError("繰り返しの予定ではありません。")
+        # ロックの順番は、予定の ID の順（§10.1）
+        rows = list(
+            Event.objects.select_for_update(of=("self",))
+            .select_related("calendar")
+            .filter(repeat_group=group)
+            .order_by("id")
+        )
+        base = next((row for row in rows if row.pk == event_id), None)
+        if base is None:
+            raise Event.DoesNotExist
+        plan = plan_series_update(
+            operator, base, values=values, expected_updated_at=expected_updated_at
+        )
+        if plan.token != expected_token:
+            raise EventConflictError(
+                "確認のあとで予定が変わりました。もう一度保存して、内容を確かめてください。"
+            )
+        for target, target_values in plan.updates:
+            update_event(target.pk, operator=operator, **target_values)
+        ActionLog.record(
+            user=operator,
+            action="event_series_updated",
+            content_object=base,
+            object_repr=base.title,
+            data={
+                "repeat_group": str(group),
+                "count": len(plan.targets),
+                "updated_count": len(plan.updates),
+                "changed_items": list(plan.changed),
+                "first_start_at": plan.periods[0][0].isoformat(),
+                "last_start_at": plan.periods[-1][0].isoformat(),
+            },
+        )
+        saved = {
+            event.pk: event
+            for event in Event.objects.select_related("calendar").filter(
+                pk__in=[t.pk for t in plan.targets]
+            )
+        }
+        snapshots = [build_event_snapshot(saved[t.pk]) for t in plan.targets]
+    return plan, snapshots
+
+
+def delete_event(event_id, *, operator) -> EventSnapshot:
     """予定を削除する（参加者・相手・添付も一緒に消える）。
 
     [性質] 副作用あり（DB削除・ファイル削除・ActionLog）
     [入力] event_id: UUID, operator: User
-    [出力] None
+    [出力] EventSnapshot（削除した予定の内容。通知に使う）
     """
     with transaction.atomic():
         event = lock_event_for_write(event_id)
@@ -522,7 +1034,9 @@ def delete_event(event_id, *, operator) -> None:
                 ),
             },
         )
+        snapshot = build_event_snapshot(event)
         event.delete()
+    return snapshot
 
 
 def get_event_owner_candidates(event):

@@ -1,0 +1,53 @@
+{# 繰り返しの「これ以降の予定もまとめて変更」の確認の内容（画面とウインドウで共通） #}
+{% load event_tags %}
+  <section class="app-card">
+    <div class="app-hform__row">
+      <span class="app-hform__label">予定</span>
+      <div class="app-hform__control" style="font-weight:600;">{{ event_title }}</div>
+    </div>
+    <div class="app-hform__row">
+      <span class="app-hform__label">変更する件数</span>
+      <div class="app-hform__control" style="font-weight:600;">{{ series_count }}件（この回と、それより後の回）</div>
+    </div>
+    <div class="app-hform__row">
+      <span class="app-hform__label">初日</span>
+      <div class="app-hform__control">{{ first_event|event_period }}</div>
+    </div>
+    <div class="app-hform__row">
+      <span class="app-hform__label">最終日</span>
+      <div class="app-hform__control">{{ last_event|event_period }}</div>
+    </div>
+    {% if mail_count is not None %}
+      <div class="app-hform__row">
+        <span class="app-hform__label">メール</span>
+        <div class="app-hform__control">{% if mail_count %}{{ mail_count }}人にメールを送ります（1人1通）{% else %}メールを送る相手はいません{% endif %}</div>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="app-card">
+    <h2 style="font-size:16px; margin:0 0 8px;">上書きする項目</h2>
+    <div class="app-table-wrapper">
+      <table class="app-table app-table--stack" style="width:100%;">
+        <thead><tr><th>項目</th><th>変更後</th><th>個別に直した回</th></tr></thead>
+        <tbody>
+          {% for item in items %}
+            <tr>
+              <th scope="row">{{ item.label }}</th>
+              <td class="app-series-value" data-label="変更後">{{ item.value }}</td>
+              <td data-label="個別に直した回">{% if item.differing %}この回と内容が違う{{ item.differing }}件も上書きします{% else %}<span class="app-muted">なし</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="app-muted" style="margin:8px 0 0;">上の項目は、個別に直した回も同じ内容になります。ほかの項目と日付は、各回のままです。添付ファイルは変わりません。</p>
+  </section>
+
+  {% if diff %}
+    <div class="app-alert app-alert--info" role="status">
+      ※参加者は、カレンダーの権限がなくても予定を見られます。移したあとの参加者で数えています。スーパーユーザーは一覧に含めません。
+    </div>
+    {% include "schedules/_viewer_diff_table.html" with heading="見られなくなる予定がある人" rows=diff.lost_viewers empty_text="見られなくなる人はいません（0名）。" role_heading="元の権限レベル" %}
+    {% include "schedules/_viewer_diff_table.html" with heading="新たに見られる予定がある人" rows=diff.gained_viewers empty_text="新たに見られるようになる人はいません（0名）。" role_heading="新しい権限レベル" %}
+  {% endif %}

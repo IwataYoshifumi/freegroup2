@@ -76,13 +76,6 @@ class BandTests(SimpleTestCase):
         self.assertEqual(first.time_text, "9:00")
         self.assertEqual(second.time_text, "")
 
-    def test_month_limit_counts_multi_day_bands(self):
-        items = [item("長期", 10, 12, all_day=True)]
-        items += [item(f"予定{n}", 11, hour=8 + n) for n in range(6)]
-        shown, hidden = board.calc_limited_bands(board.calc_week_bands(items, date(1, 10)))
-        self.assertEqual(len([b for b in shown if b.col == 2]), 4)
-        self.assertEqual(hidden, [0, 2, 0, 0, 0, 0, 0])
-
     def test_day_texts(self):
         self.assertEqual(item("a", 10).day_text, "9:00〜10:00")
         self.assertEqual(item("b", 10, all_day=True).day_text, "終日")

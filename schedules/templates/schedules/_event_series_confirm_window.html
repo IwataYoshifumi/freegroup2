@@ -1,0 +1,11 @@
+{# 繰り返しのまとめて変更の確認（ウインドウの中身） #}
+<div data-window-title="まとめて変更の確認" data-window-input="edit">
+  {% include "schedules/_event_series_confirm_body.html" %}
+  <form method="post" action="{{ action_url }}">
+    {% include "schedules/_event_series_confirm_fields.html" %}
+    <div class="app-action-area app-calendar-preview__actions">
+      <button type="submit" name="return_to_form" value="1" class="app-btn app-btn--secondary">入力に戻る</button>
+      <button type="submit" class="app-btn app-btn--success">{{ series_count }}件を変更する</button>
+    </div>
+  </form>
+</div>
