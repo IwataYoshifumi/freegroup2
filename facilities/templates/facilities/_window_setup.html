@@ -12,6 +12,8 @@
   </div>
 </div>
 <div class="app-context-menu" id="calendarMenu" role="menu" hidden></div>
+{# ウインドウの「参加者」「関係者（社外）」の小窓 #}
+{% include "picker_base/modal.html" %}
 {# 予約の詳細から開いた予定を、ウインドウの中で編集・複製するときの、参加者・相手・案件の欄の動き #}
 {% include "schedules/_picker_scripts.html" %}
-<script src="{% static 'js/schedules_calendar.js' %}?v=20270103g" defer></script>
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270112a" defer></script>

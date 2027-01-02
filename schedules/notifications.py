@@ -35,6 +35,24 @@ def _mailable_users(operator):
     )
 
 
+def calc_mail_report(result) -> list:
+    """通知メールの結果を、画面に出す知らせの (種類, 文) にする。result が None は、変更がなく送らなかった。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    [出力] list[tuple[str, str]]。種類は "info"・"success"・"warning"
+    """
+    if result is None:
+        return [("info", "変更がないので、メールは送りませんでした。")]
+    lines = []
+    if result.sent:
+        lines.append(("success", f"{result.sent}人にメールを送りました。"))
+    if result.failed:
+        lines.append(("warning", f"メールを送れませんでした（{result.failed}人）。"))
+    if not lines:
+        lines.append(("info", "メールを送る相手はいませんでした。"))
+    return lines
+
+
 def get_mailable_user_ids(operator) -> set:
     """operator がメールを送れる相手の ID（画面に「N人に送ります」を出すのに使う）。
 

@@ -1,10 +1,23 @@
 from django.urls import path
 
-from schedules import calendar_views, display_views, feed_views, views
+from schedules import calendar_views, display_views, feed_views, member_views, views
 
 app_name = "schedules"
 
 urlpatterns = [
+    # 詳細の「参加者」「関係者（社外）」の小窓
+    path("<uuid:pk>/persons/modal/", member_views.EventPersonModalView.as_view(), name="event_persons_modal"),
+    path(
+        "<uuid:pk>/persons/modal/search/",
+        member_views.EventPersonModalSearchView.as_view(),
+        name="event_persons_modal_search",
+    ),
+    path("<uuid:pk>/users/modal/", member_views.EventUserModalView.as_view(), name="event_users_modal"),
+    path(
+        "<uuid:pk>/users/modal/search/",
+        member_views.EventUserModalSearchView.as_view(),
+        name="event_users_modal_search",
+    ),
     path("", calendar_views.MonthView.as_view(), name="month"),
     path("week/", calendar_views.WeekView.as_view(), name="week"),
     path("day/", calendar_views.DayView.as_view(), name="day"),

@@ -1,0 +1,6 @@
+{% comment %}
+繰り返しの予定の小窓は、その回だけを変える。必要な値: only_this
+{% endcomment %}
+{% if only_this %}
+  <div class="app-alert app-alert--info app-picker__note"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> この予定だけ</div>
+{% endif %}

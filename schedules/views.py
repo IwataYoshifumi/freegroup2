@@ -20,6 +20,7 @@ from django.views.generic import ListView
 from attachments.permissions import can_delete_attachment
 from back_navigator.back_navigator import BackNavigator
 from common.archive import format_validation_error
+from common.person_picker import calc_name_keys, calc_name_q
 from contacts.services.permissions import can_view_person
 from deals.models import Deal
 from deals.permissions import visible_deals_for
@@ -147,15 +148,8 @@ def _report_mail(request, result) -> None:
 
     [性質] 副作用あり（メッセージの追加）
     """
-    if result is None:
-        messages.info(request, "変更がないので、メールは送りませんでした。")
-        return
-    if result.sent:
-        messages.success(request, f"{result.sent}人にメールを送りました。")
-    if result.failed:
-        messages.warning(request, f"メールを送れませんでした（{result.failed}人）。")
-    if not result.sent and not result.failed:
-        messages.info(request, "メールを送る相手はいませんでした。")
+    for level, text in notifications.calc_mail_report(result):
+        getattr(messages, level)(request, text)
 
 
 def _count_mail_recipients(user, participant_ids) -> int:
@@ -177,6 +171,8 @@ def _post_values(request, *skip):
 def search_visible_persons(user, q: str) -> list:
     """相手の検索結果。user が見られる有効なパーソンだけ（予定とタスクで同じ）。
 
+    氏名は、小窓の検索と同じく、空白を除いても比べる。
+
     [性質] 準関数（DB読み取り）
     [出力] [{id, name, company}]
     """
@@ -186,6 +182,7 @@ def search_visible_persons(user, q: str) -> list:
     persons = (
         Person.objects.visible_for(user)
         .filter(status=Person.Status.ACTIVE)
+        .alias(**calc_name_keys())
         .filter(
             Q(primary_contact__full_name__icontains=q)
             | Q(primary_contact__first_name__icontains=q)
@@ -193,6 +190,7 @@ def search_visible_persons(user, q: str) -> list:
             | Q(primary_contact__company__organization__icontains=q)
             | Q(primary_contact__organization__icontains=q)
             | Q(primary_contact__email__icontains=q)
+            | calc_name_q(q)
         )
         .select_related("primary_contact__company")
         .order_by("primary_contact__last_name", "pk")[:PERSON_SEARCH_LIMIT]

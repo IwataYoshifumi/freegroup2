@@ -1,6 +1,11 @@
 {# タスクの内容（詳細画面とウインドウで共通） #}
 {% load back_tags %}
 {% load list_pref_tags %}
+  {# 参加者と関係者の鉛筆は、編集できる人にだけ出す。小窓で追加・削除して、すぐ保存する（HIG 7.17） #}
+  {% if can_edit %}
+    {% url 'tasks:task_users_modal' pk=task.pk as users_modal_url %}
+    {% url 'tasks:task_persons_modal' pk=task.pk as persons_modal_url %}
+  {% endif %}
   <section class="app-card">
     {% if ancestors %}
       {# 親の並び（最上位から）。木を見られる人には、件名をそのまま出す #}
@@ -79,9 +84,9 @@
       <span>更新日時: {{ task.updated_at|date:"Y-m-d H:i" }}</span>
     </div>
     {% if not in_window %}
-      <div class="app-member-group">
-        {% include "_member_collapsible.html" with title="参加者" count=participants|length body_template="_member_tables/_participant_table.html" rows=participants edit_url="" %}
-        {% include "_member_collapsible.html" with title="関係者（社外）" count=persons|length body_template="_member_tables/_partner_table.html" rows=persons edit_url="" %}
+      <div class="app-member-group app-member-section">
+        {% include "_member_collapsible.html" with title="参加者" count=participants|length body_template="_member_tables/_participant_table.html" rows=participants edit_url="" editor_url=users_modal_url edit_label="参加者を管理・追加" %}
+        {% include "_member_collapsible.html" with title="関係者（社外）" count=persons|length body_template="_member_tables/_partner_table.html" rows=persons edit_url="" editor_url=persons_modal_url edit_label="関係者（社外）を管理・追加" %}
       </div>
     {% endif %}
   </section>
@@ -138,12 +143,22 @@
   {# 参加者と関係者：ウインドウは開いたままの表、詳細の画面は内容のカードの中の開閉（HIG 7.6・7.10） #}
   {% if in_window %}
   <section class="app-card">
-    <div class="app-section__header app-form__band"><h2>参加者（{{ participants|length }}名）</h2></div>
+    <div class="app-section__header app-form__band app-form__band--start">
+      <h2>参加者（{{ participants|length }}名）</h2>
+      {% if users_modal_url %}
+        <button type="button" class="app-icon-btn app-icon-btn--lg" data-picker="{{ users_modal_url }}" aria-haspopup="dialog" title="参加者を管理・追加" aria-label="参加者を管理・追加"><i class="bi bi-pencil-fill" aria-hidden="true"></i></button>
+      {% endif %}
+    </div>
     {% include "_member_tables/_participant_table.html" with rows=participants %}
   </section>
 
   <section class="app-card">
-    <div class="app-section__header app-form__band"><h2>関係者（社外）</h2></div>
+    <div class="app-section__header app-form__band app-form__band--start">
+      <h2>関係者（社外）</h2>
+      {% if persons_modal_url %}
+        <button type="button" class="app-icon-btn app-icon-btn--lg" data-picker="{{ persons_modal_url }}" aria-haspopup="dialog" title="関係者（社外）を管理・追加" aria-label="関係者（社外）を管理・追加"><i class="bi bi-pencil-fill" aria-hidden="true"></i></button>
+      {% endif %}
+    </div>
     {% include "_member_tables/_partner_table.html" with rows=persons %}
   </section>
   {% endif %}

@@ -4,7 +4,12 @@
 
 {% block title %}タスク詳細 — {{ task.title }} — FreeGroup2{% endblock %}
 
+{# 知らせは data-page-body の中に出す（小窓で保存したあとの取り直しで、消えないように） #}
+{% block page_messages %}{% endblock %}
+
 {% block content %}
+<div data-page-body>
+{% include "tasks/_messages.html" %}
 <div style="max-width:1040px; width:100%;">
   <div class="app-page-header">
     <div><h1>タスク詳細</h1></div>
@@ -22,8 +27,10 @@
 </div>
 
 {% include "tasks/_task_modals.html" %}
+</div>
+{% if can_edit %}{% include "picker_base/modal.html" %}{% endif %}
 {# 添付のメモと、削除の確認の人数は、予定の画面と同じ処理 #}
-<script src="{% static 'js/schedules_calendar.js' %}?v=20270103g" defer></script>
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270112a" defer></script>
 <script>
 /* 添付の操作のあとは添付の欄へ戻るので、結果の知らせも、その欄の中に出す。 */
 (function () {

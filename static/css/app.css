@@ -416,6 +416,7 @@ a { color: inherit; text-decoration: none; }
 .app-form__band:last-child { margin-bottom: 0; }
 .app-form__band .app-form__label { margin: 0; color: var(--app-text); font-weight: 700; }
 .app-form__band-action { margin-left: auto; }
+.app-form__band--start { justify-content: flex-start; }  /* 操作を、右端ではなく見出しのすぐ右に置くタイトル行 */
 .app-form__band h2 { margin: 0; color: var(--app-text); font-size: var(--app-font-size-lg); font-weight: 700; }
 
 /* 押すと説明が出る名札（.js-info-tip）。ボタンの見た目は出さない。 */
@@ -5012,6 +5013,7 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-picker__step h3 { margin: 0; font-size: 16px; }
 .app-picker__note { margin: 0; padding: 8px 12px; }
 .app-picker__admins { display: inline-block; }  /* 見出しの途中で折り返さない */
+.app-picker__notify { flex: 0 0 auto; padding: 8px 20px; border-top: 1px solid var(--app-border); }
 .app-picker__message { margin: 0; min-height: 1.7em; }  /* 文が出ても②が動かないように、1行分を取っておく */
 .app-picker__owner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); background: #f8fafc; }
 .app-picker__owner-side { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; word-break: break-word; }

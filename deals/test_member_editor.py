@@ -412,3 +412,13 @@ class DealMemberModalAccessTests(_EditorTestBase):
                 self.client.get(url)
             self.client.post(self.persons_url, self.person_payload())
         push.assert_not_called()
+
+
+class DealPersonNameSearchTests(_EditorTestBase):
+    def test_person_search_by_full_name(self):
+        person = _person("山田")
+        url = reverse("deals:deal_persons_modal_search", args=[self.deal.pk])
+        for q in ("山田太郎", "山田 太郎"):
+            with self.subTest(q=q):
+                found = self.client.get(url, {"q": q}).json()["results"]
+                self.assertEqual([row["id"] for row in found], [str(person.pk)])

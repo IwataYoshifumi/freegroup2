@@ -1,0 +1,13 @@
+{% extends "person_picker/body.html" %}
+{% comment %}
+予定・タスクの「関係者（社外）」の小窓の中身（schedules/member_views.py・tasks/member_views.py）。
+person_picker の値に足して必要な値: only_this（繰り返しの予定で「この予定だけ」を出す）, mail_count（メールを送る人数）
+{% endcomment %}
+
+{% block banner %}
+  {% include "schedules/_picker_scope.html" %}
+{% endblock %}
+
+{% block before_footer %}
+  {% include "schedules/_picker_notify.html" %}
+{% endblock %}

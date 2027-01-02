@@ -2,11 +2,13 @@
 AJAX の小窓の入れ物（共通の土台。HIG 7.17）。画面に 1 つだけ置く。
 data-confirm-unsaved は付けない（キャンセル・×・Esc は、確認を出さずに閉じて何も保存しない）。
 外を押しても閉じないように、data-keep-open-outside を付ける。
-関係者の追加・編集、案件オーナーの変更、案件リストの付け替えで使う。
+関係者・参加者の追加・編集、案件オーナーの変更、案件リストの付け替えで使う。
 鉛筆などに data-picker="中身の URL" を付けると、app.js がここに中身を読み込んで開く
 （狭い幅の小窓は data-picker-size="narrow"）。保存の返事は次のどれか。
   {ok, section_id, html, message}  … html で section_id の要素を置き換える
-  {ok, refresh: true, message}     … 今の画面を取り直し、data-page-body の中身を差し替える
+  {ok, refresh: true, message}     … 今の画面を取り直し、data-page-body の中身を差し替える。
+                                      鉛筆がウインドウ（data-picker-host）の中にあるときは、そのウインドウに
+                                      app:picker-saved を送り、ウインドウの中身を取り直させる
   {ok, reload: true}               … 画面を読み直す（知らせは読み直した画面に出る）
   {ok, redirect}                   … ほかの画面へ移る
 {% endcomment %}

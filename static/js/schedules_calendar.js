@@ -1378,6 +1378,29 @@
       .catch(reloadKeepingScroll);
   }
 
+  /* 小窓（参加者・関係者）で保存できた：同じ位置のまま中身を取り直し、後ろの表にも反映する。
+     表を取り直せない画面（施設予約の一覧など）は、ウインドウを閉じたときに読み直す。 */
+  function showPickerSaved(modal, pencilUrl) {
+    var top = windowBody(modal).scrollTop;
+    modal.fg2Busy = true;
+    // 表だけを取り直すので、画面の上の知らせは自分で消す
+    document.querySelectorAll('.app-main > .app-messages').forEach(function (box) { box.remove(); });
+    requestWindow(modal.fg2DetailUrl, {})
+      .then(function (result) {
+        if (result.html === undefined) throw new Error('no content');
+        modal.fg2Busy = false;
+        if (!document.contains(modal)) { stale = true; return; }
+        fillWindow(modal, result.html);
+        var body = windowBody(modal);
+        // 送れなかった知らせがあるときは、上のまま
+        if (!body.querySelector('.app-alert--warning')) body.scrollTop = top;
+        var pencil = modal.querySelector('[data-picker="' + pencilUrl + '"]');
+        if (pencil) pencil.focus({ preventScroll: true });
+        return refreshBoard().then(function () { stale = false; }, function () { stale = true; });
+      })
+      .catch(reloadKeepingScroll);
+  }
+
   /* options: opener（閉じたら戻る所）、body（POST で開くときの内容）、dirty、then（'delete'） */
   function openWindow(url, options) {
     options = options || {};
@@ -1387,6 +1410,7 @@
     modal.className = 'app-modal app-modal--window app-modal--sheet js-event-window';
     modal.hidden = true;
     modal.setAttribute('data-confirm-unsaved', '');
+    modal.setAttribute('data-picker-host', '');
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', titleId);
@@ -1412,6 +1436,9 @@
         modal.fg2DetailUrl = '';  // 戻れないときは、次の操作で閉じる
         setDiscardWords(modal);
       });
+    });
+    modal.addEventListener('app:picker-saved', function (e) {
+      showPickerSaved(modal, e.detail.url);
     });
     modal.addEventListener('app:modal-closed', function () {
       modal.remove();

@@ -1,0 +1,18 @@
+{% extends "user_picker/body.html" %}
+{% comment %}
+予定・タスクの「参加者」の小窓の中身（schedules/member_views.py・tasks/member_views.py）。
+user_picker の値に足して必要な値: only_this（繰り返しの予定で「この予定だけ」を出す）,
+  participant_note（参加すると見られる範囲の説明）, mailable_ids_text（メールを送れる人の ID）
+{% endcomment %}
+
+{% block banner %}
+  {% include "schedules/_picker_scope.html" %}
+{% endblock %}
+
+{% block search_note %}
+  <p class="app-muted app-picker__note">{{ participant_note }}</p>
+{% endblock %}
+
+{% block before_footer %}
+  {% include "schedules/_picker_notify.html" %}
+{% endblock %}

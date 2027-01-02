@@ -1,0 +1,10 @@
+{% comment %}
+小窓の「参加者にメールで知らせる」（最初は未チェック）。人数は app.js が出す。
+必要な値: 参加者の小窓は mailable_ids_text（送れる人の ID。②に並ぶ人から数える）、
+  関係者の小窓は mail_count（参加者は変わらないので、そのままの人数）
+{% endcomment %}
+<div class="app-check-line app-picker__notify js-picker-notify"{% if mailable_ids_text is not None %} data-mailable="{{ mailable_ids_text }}"{% else %} data-count="{{ mail_count }}"{% endif %}>
+  <label class="app-check-line__label"><input type="checkbox" name="notify" value="1"> 参加者にメールで知らせる</label>
+  {% include "schedules/_info_tip.html" with text="社内の参加者に1通ずつ送ります。自分と、メールアドレスのない人には送りません。社外の関係者には送りません。" %}
+  <span class="app-muted js-picker-mail-count" aria-live="polite" hidden></span>
+</div>

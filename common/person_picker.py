@@ -6,7 +6,8 @@ get_target（対象と、使える人）、get_rows・apply・saved_response、�
 
 import uuid
 
-from django.db.models import Q
+from django.db.models import Q, Value
+from django.db.models.functions import Concat, Replace
 
 from common.picker_base import (
     MemberChanges,
@@ -18,24 +19,69 @@ from common.picker_base import (
 from persons.models import Person
 
 
+def _without_spaces(expression):
+    """
+    半角と全角の空白を除いた値にする式。
+
+    [性質] 純関数
+    """
+    for space in (" ", "\u3000"):
+        expression = Replace(expression, Value(space), Value(""))
+    return expression
+
+
+def calc_name_keys() -> dict:
+    """
+    氏名を空白を除いて比べるための式。QuerySet の alias に渡して、calc_name_q と組で使う。
+
+    予定・タスクの入力欄の検索（schedules/views.py）も、同じ式を使う。
+
+    [性質] 純関数
+    [出力] dict（Person の primary_contact の氏名の欄と、姓と名の欄をつないだもの）
+    """
+    return {
+        "full_name_key": _without_spaces("primary_contact__full_name"),
+        "last_first_key": _without_spaces(
+            Concat("primary_contact__last_name", "primary_contact__first_name")
+        ),
+    }
+
+
+def calc_name_q(q: str) -> Q:
+    """
+    空白を除いた氏名が、空白を除いた q を含む、という条件。q が空白だけなら、条件なし。
+
+    [性質] 純関数
+    """
+    name = "".join(q.split())
+    if not name:
+        return Q()
+    return Q(full_name_key__icontains=name) | Q(last_first_key__icontains=name)
+
+
 def search_person_candidates(user, q: str):
     """
     社外の関係者の候補（user が見られる有効なパーソン）。追加済みの人も含む。
 
+    氏名は、空白を除いて比べる（「山田太郎」「山田 太郎」のように、姓と名を続けて入れても見つかる）。
+
     [性質] 準関数（DB読み取り）
     """
+    condition = (
+        Q(primary_contact__first_name__icontains=q)
+        | Q(primary_contact__last_name__icontains=q)
+        | Q(primary_contact__company__organization__icontains=q)
+        | Q(primary_contact__organization__icontains=q)
+        | Q(primary_contact__title__icontains=q)
+        | Q(primary_contact__email__icontains=q)
+    )
+    condition |= calc_name_q(q)
     return (
         Person.objects.visible_for(user)
         .filter(status=Person.Status.ACTIVE)
         .select_related("primary_contact__company")
-        .filter(
-            Q(primary_contact__first_name__icontains=q)
-            | Q(primary_contact__last_name__icontains=q)
-            | Q(primary_contact__company__organization__icontains=q)
-            | Q(primary_contact__organization__icontains=q)
-            | Q(primary_contact__title__icontains=q)
-            | Q(primary_contact__email__icontains=q)
-        )
+        .alias(**calc_name_keys())
+        .filter(condition)
         .distinct()
     )
 

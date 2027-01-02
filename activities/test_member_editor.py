@@ -400,3 +400,13 @@ class ArchivedActivityTests(_ActivityEditorTestBase):
             with self.subTest(index=index), self.assertRaises(ValidationError):
                 call()
         self.assertEqual(self.snapshot(), self.before)
+
+
+class ActivityPersonNameSearchTests(_ActivityEditorTestBase):
+    def test_person_search_by_full_name(self):
+        person = _person("山田")
+        url = reverse("activities:activity_persons_modal_search", args=[self.activity.pk])
+        for q in ("山田太郎", "山田 太郎"):
+            with self.subTest(q=q):
+                found = self.client.get(url, {"q": q}).json()["results"]
+                self.assertEqual([row["id"] for row in found], [str(person.pk)])

@@ -2734,6 +2734,7 @@ window.appSections = (function () {
   const title = modal.querySelector('#pickerTitle');
   const content = modal.querySelector('.js-picker-content');
   let trigger = null;   // 開いた鉛筆の中身の URL（保存で画面を書き換えても、同じ鉛筆へ戻れるように）
+  let host = null;      // 鉛筆があるウインドウ（data-picker-host）。画面の鉛筆なら null
   let opening = 0;      // あとから届いた古い返事は使わない
   let form = null;
   let query = null;
@@ -2924,6 +2925,7 @@ window.appSections = (function () {
     closeResults();
     message.textContent = person.name + 'さんを追加しました。';
     updateEmpty();
+    updateNotify();
     query.focus();
     item.scrollIntoView({ block: 'nearest' });
   }
@@ -2943,6 +2945,7 @@ window.appSections = (function () {
     }
     message.textContent = item.getAttribute('data-name') + 'さんを外しました。「保存」で反映します。';
     updateEmpty();
+    updateNotify();
     query.focus();
   }
 
@@ -2983,6 +2986,24 @@ window.appSections = (function () {
     blocked: function () { return ''; },
     choose: chooseOwner
   };
+
+  /* ---- 「参加者にメールで知らせる」の人数 ----
+     チェックしたときだけ出す。参加者の小窓は②に並ぶ人から数え（data-mailable は送れる人の ID）、
+     参加者が変わらない小窓は data-count を使う。 */
+  function updateNotify() {
+    const box = form && form.querySelector('.js-picker-notify');
+    if (!box) return;
+    let count = Number(box.getAttribute('data-count') || 0);
+    if (box.hasAttribute('data-mailable')) {
+      const mailable = box.getAttribute('data-mailable').split(',');
+      count = members().filter(function (item) {
+        return !item.classList.contains('is-removed') && mailable.indexOf(item.getAttribute('data-candidate')) !== -1;
+      }).length;
+    }
+    const label = box.querySelector('.js-picker-mail-count');
+    label.textContent = count > 0 ? count + '人にメールを送ります' : 'メールを送る相手はいません';
+    label.hidden = !box.querySelector('input[name="notify"]').checked;
+  }
 
   /* ---- 保存 ---- */
 
@@ -3056,6 +3077,14 @@ window.appSections = (function () {
         if (response.body.refresh) {
           const url = trigger;
           window.appModal.dismiss(modal);
+          // ウインドウの鉛筆から開いたときは、画面ではなくウインドウの中身を取り直す（schedules_calendar.js）
+          if (host) {
+            if (document.contains(host)) {
+              host.dispatchEvent(new CustomEvent('app:picker-saved', { detail: { url: url } }));
+            }
+            window.appAjax.showToastMessage(response.body.message);
+            return;
+          }
           refreshPage()
             .then(function () {
               const pencil = document.querySelector('[data-picker="' + url + '"]');
@@ -3101,6 +3130,9 @@ window.appSections = (function () {
       else if (item && e.target.closest('.js-picker-make-primary')) makePrimary(item);
     });
     form.addEventListener('submit', save);
+    form.addEventListener('change', function (e) {
+      if (e.target.name === 'notify') updateNotify();
+    });
     if (!query) {  // 案件リストの付け替え。移す先を選ぶまで「付け替える」は押せない
       const select = form.querySelector('select');
       const button = form.querySelector('.js-picker-save');
@@ -3183,6 +3215,7 @@ window.appSections = (function () {
     // 行き先のある鉛筆を別のタブで開く操作は、その行き先へ
     if (!link || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
+    host = link.closest('[data-picker-host]');
     open(link.getAttribute('data-picker'), link.getAttribute('data-picker-size') === 'narrow');
   });
 

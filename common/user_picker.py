@@ -11,15 +11,17 @@ from common.picker_base import PickerModalView, PickerSearchView, join_affiliati
 from permissions.migration_audit import eligible_active_user_q
 
 
-def search_active_users(user_ids, q: str):
+def search_active_users(user_ids, q: str, condition: Q | None = None):
     """
     user_ids のうち有効なユーザーを、名前・ユーザー名・メールで探す。
+
+    condition は「有効なユーザー」の条件。省くと、有効でロールのある人とスーパーユーザー。
 
     [性質] 準関数（DB読み取り）
     """
     return (
         get_user_model()
-        .objects.filter(eligible_active_user_q(), pk__in=user_ids)
+        .objects.filter(eligible_active_user_q() if condition is None else condition, pk__in=user_ids)
         .select_related("person__primary_contact", "department")
         .order_by("username")
         .filter(
@@ -38,9 +40,9 @@ def search_active_users(user_ids, q: str):
     )
 
 
-def find_eligible_user(candidate_id: str):
+def find_eligible_user(candidate_id: str, condition: Q | None = None):
     """
-    追加に指定されたユーザー。有効なユーザーでなければ None。
+    追加に指定されたユーザー。有効なユーザー（condition。省くと search_active_users と同じ）でなければ None。
 
     [性質] 準関数（DB読み取り）
     """
@@ -48,7 +50,9 @@ def find_eligible_user(candidate_id: str):
         return None
     return (
         get_user_model()
-        .objects.filter(eligible_active_user_q(), pk=int(candidate_id))
+        .objects.filter(
+            eligible_active_user_q() if condition is None else condition, pk=int(candidate_id)
+        )
         .first()
     )
 
@@ -98,6 +102,8 @@ class UserPickerModalView(PickerModalView):
 
 
 class UserPickerSearchView(PickerSearchView):
+    candidate_condition = None  # 有効なユーザーの条件（search_active_users）。None は既定
+
     def candidate_ids(self, target):
         """候補にできるユーザーの id。"""
         raise NotImplementedError
@@ -107,7 +113,7 @@ class UserPickerSearchView(PickerSearchView):
         return {}
 
     def search(self, target, q: str):
-        return search_active_users(self.candidate_ids(target), q)
+        return search_active_users(self.candidate_ids(target), q, self.candidate_condition)
 
     def candidate_data(self, target, user) -> dict:
         return {

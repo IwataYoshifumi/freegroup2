@@ -1,10 +1,23 @@
 from django.urls import path
 
-from tasks import template_views, views
+from tasks import member_views, template_views, views
 
 app_name = "tasks"
 
 urlpatterns = [
+    # 詳細の「参加者」「関係者（社外）」の小窓
+    path("<uuid:pk>/persons/modal/", member_views.TaskPersonModalView.as_view(), name="task_persons_modal"),
+    path(
+        "<uuid:pk>/persons/modal/search/",
+        member_views.TaskPersonModalSearchView.as_view(),
+        name="task_persons_modal_search",
+    ),
+    path("<uuid:pk>/users/modal/", member_views.TaskUserModalView.as_view(), name="task_users_modal"),
+    path(
+        "<uuid:pk>/users/modal/search/",
+        member_views.TaskUserModalSearchView.as_view(),
+        name="task_users_modal_search",
+    ),
     path("", views.TaskListView.as_view(), name="task_list"),
     path("create/", views.TaskCreateView.as_view(), name="task_create"),
     path("person-search/", views.TaskPersonSearchView.as_view(), name="person_search"),
