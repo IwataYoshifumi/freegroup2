@@ -673,13 +673,13 @@ class AclFourThreeTests(TestCase):
         )
         self.client.force_login(self.user_a)
         res_deal_a = self.client.get(
-            reverse("deals:deal_reassign_list", kwargs={"pk": self.deal_a.pk})
+            reverse("deals:deal_reassign_list_modal", kwargs={"pk": self.deal_a.pk})
         )
         # inv_keep + q_arch = 2件（見積1・請求1）
         self.assertContains(res_deal_a, "案件に連動していない帳票が 2 件あります")
 
         res_deal_other = self.client.get(
-            reverse("deals:deal_reassign_list", kwargs={"pk": self.deal_other.pk})
+            reverse("deals:deal_reassign_list_modal", kwargs={"pk": self.deal_other.pk})
         )
         self.assertNotContains(res_deal_other, "案件に連動していない帳票が")
 

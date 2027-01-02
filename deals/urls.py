@@ -1,5 +1,16 @@
 from django.urls import path
 
+from deals.member_views import (
+    DealPersonModalSearchView,
+    DealPersonModalView,
+    DealUserModalSearchView,
+    DealUserModalView,
+)
+from deals.reassign_views import (
+    DealListModalView,
+    DealOwnerModalSearchView,
+    DealOwnerModalView,
+)
 from deals.views import (
     CompanySearchView,
     DealAddPersonView,
@@ -15,10 +26,7 @@ from deals.views import (
     DealDetailView,
     DealListView,
     DealListVisibilityView,
-    DealMembersView,
     DealPersonManageView,
-    DealReassignListView,
-    DealReassignOwnerView,
     DealReassignPrimaryPersonView,
     DealUpdateView,
     DealUserManageView,
@@ -41,8 +49,21 @@ urlpatterns = [
         DealApplyQuotationAmountView.as_view(),
         name="deal_apply_quotation_amount",
     ),
-    path("<uuid:pk>/reassign-owner/", DealReassignOwnerView.as_view(), name="deal_reassign_owner"),
-    path("<uuid:pk>/reassign-list/", DealReassignListView.as_view(), name="deal_reassign_list"),
+    path(
+        "<uuid:pk>/reassign-owner/modal/",
+        DealOwnerModalView.as_view(),
+        name="deal_reassign_owner_modal",
+    ),
+    path(
+        "<uuid:pk>/reassign-owner/modal/search/",
+        DealOwnerModalSearchView.as_view(),
+        name="deal_reassign_owner_modal_search",
+    ),
+    path(
+        "<uuid:pk>/reassign-list/modal/",
+        DealListModalView.as_view(),
+        name="deal_reassign_list_modal",
+    ),
     path(
         "<uuid:pk>/reassign-primary-person/",
         DealReassignPrimaryPersonView.as_view(),
@@ -50,9 +71,14 @@ urlpatterns = [
     ),
     path("<uuid:pk>/archive/", DealArchiveView.as_view(), name="deal_archive"),
     path("<uuid:pk>/unarchive/", DealUnarchiveView.as_view(), name="deal_unarchive"),
-    path("<uuid:pk>/members/", DealMembersView.as_view(), name="deal_members"),
     path("<uuid:pk>/persons/manage/", DealPersonManageView.as_view(), name="deal_persons_manage"),
     path("<uuid:pk>/persons/add/", DealAddPersonView.as_view(), name="deal_add_person"),
+    path("<uuid:pk>/persons/modal/", DealPersonModalView.as_view(), name="deal_persons_modal"),
+    path(
+        "<uuid:pk>/persons/modal/search/",
+        DealPersonModalSearchView.as_view(),
+        name="deal_persons_modal_search",
+    ),
     path(
         "<uuid:pk>/persons/<uuid:person_rel_id>/delete/",
         DealDeletePersonView.as_view(),
@@ -60,6 +86,12 @@ urlpatterns = [
     ),
     path("<uuid:pk>/users/manage/", DealUserManageView.as_view(), name="deal_users_manage"),
     path("<uuid:pk>/users/add/", DealAddUserView.as_view(), name="deal_add_user"),
+    path("<uuid:pk>/users/modal/", DealUserModalView.as_view(), name="deal_users_modal"),
+    path(
+        "<uuid:pk>/users/modal/search/",
+        DealUserModalSearchView.as_view(),
+        name="deal_users_modal_search",
+    ),
     path(
         "<uuid:pk>/users/<uuid:user_rel_id>/delete/",
         DealDeleteUserView.as_view(),

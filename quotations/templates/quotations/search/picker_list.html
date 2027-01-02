@@ -11,7 +11,7 @@
     </div>
     <div style="display: flex; align-items: center; gap: 8px;">
       <a href="{{ next_url }}" class="app-btn">元の画面に戻る</a>
-      {% back_link back %}
+      {% if back.back_url %}{% back_link back %}{% endif %}
     </div>
   </div>
 
@@ -23,6 +23,7 @@
       </div>
     {% endif %}
     <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+      {% hidden_back_field back %}
       <input type="hidden" name="next" value="{{ next_url }}">
       <input type="hidden" name="param" value="{{ param_name }}">
       {% for key, val in extra_hidden_params %}

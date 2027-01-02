@@ -14,7 +14,7 @@
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
-      {% if back.back_exist %}
+      {% if back.back_url %}
         {% back_link back %}
       {% else %}
         <a href="{{ activity_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
@@ -61,7 +61,7 @@
       </div>
       {% if not is_edit_mode and activity_users %}
         <div style="display:flex; align-items:center; gap:8px;">
-          <a href="?{% if is_wizard %}wizard=1&{% endif %}{% if current_q %}q={{ current_q|urlencode }}&{% endif %}edit=1" class="app-btn app-btn--secondary app-btn--sm">一括編集</a>
+          <a href="{{ edit_url }}" class="app-btn app-btn--secondary app-btn--sm">一括編集</a>
         </div>
       {% endif %}
     </div>
@@ -115,7 +115,7 @@
           </table>
         </div>
         <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:8px;">
-          <a href="?{% if is_wizard %}wizard=1&{% endif %}{% if current_q %}q={{ current_q|urlencode }}{% endif %}" class="app-btn app-btn--ghost app-btn--sm">キャンセル</a>
+          <a href="{{ cancel_url }}" class="app-btn app-btn--ghost app-btn--sm">キャンセル</a>
           <button type="submit" class="app-btn app-btn--primary app-btn--sm">適用</button>
         </div>
       </form>
@@ -189,7 +189,7 @@
              style="max-width:400px;">
       <button type="submit" class="app-btn app-btn--secondary">検索</button>
       {% if current_q %}
-        <a href="{% url 'activities:activity_users_manage' pk=activity.id %}{% if is_wizard %}?wizard=1{% endif %}" class="app-btn app-btn--ghost">クリア</a>
+        <a href="{{ clear_url }}" class="app-btn app-btn--ghost">クリア</a>
       {% endif %}
     </form>
 
@@ -244,7 +244,7 @@
   {% if is_wizard %}
     <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top:24px;">
       <div class="app-detail-page__actions-right">
-        {% if back.back_exist %}
+        {% if back.back_url %}
           {% back_link back %}
         {% else %}
           <a href="{{ activity_detail_url }}" class="app-btn app-btn--secondary">戻る</a>

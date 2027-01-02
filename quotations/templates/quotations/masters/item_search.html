@@ -27,12 +27,13 @@
         <a href="{% append_back_url items_back_url back %}" class="app-btn app-btn--secondary">明細編集へ戻る</a>
       {% endif %}
       {% back_all_link back %}
-      {% back_link back %}
+      {% if back.back_url %}{% back_link back %}{% endif %}
     </div>
   </div>
 
   <section class="app-card" style="padding: 16px; margin-bottom: 16px;">
     <form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+      {% hidden_back_field back %}
       {% if quotation %}
         <input type="hidden" name="quotation_id" value="{{ quotation.pk }}">
       {% elif invoice %}

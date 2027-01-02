@@ -11,7 +11,7 @@
           <h1>{{ acl.name }}</h1>
         </div>
         <div class="app-detail-page__actions-right">
-          {% if back.back_exist %}
+          {% if back.back_url %}
             {% back_all_link back %}
             {% back_link back %}
           {% else %}
@@ -177,6 +177,7 @@
       </div>
 
       <form method="get" class="app-form-grid">
+        {% hidden_back_field back %}
         <div class="app-form__group" style="margin-bottom:0;">
           <label class="app-form__label" for="id_role_q">氏名・ユーザー名検索</label>
           <input type="text" id="id_role_q" name="q" value="{{ q }}" class="app-input" placeholder="氏名・ユーザー名">
@@ -197,7 +198,8 @@
         <div style="display:flex; gap:8px;">
           <button type="submit" class="app-btn app-btn--secondary app-btn--sm">絞り込み</button>
           {% if q or role_filter %}
-            <a href="{% url 'permissions:access_list_detail' pk=acl.pk %}" class="app-btn app-btn--secondary app-btn--sm">クリア</a>
+            {% url 'permissions:access_list_detail' pk=acl.pk as clear_url %}
+              <a href="{% append_back_url clear_url back %}" class="app-btn app-btn--secondary app-btn--sm">クリア</a>
           {% endif %}
         </div>
       </form>
@@ -292,7 +294,7 @@
 
     <div class="app-detail-page__footer">
       <div class="app-detail-page__actions-left">
-        {% if back.back_exist %}
+        {% if back.back_url %}
           {% back_all_link back %}
           {% back_link back %}
         {% else %}

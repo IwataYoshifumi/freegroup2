@@ -40,6 +40,7 @@ from activities.services import (
 )
 from back_navigator.back_navigator import BackNavigator
 from common.archive import ensure_not_archived, format_validation_error
+from common.back import get_manage_links, get_url_before_wizard
 from common.urls import resolve_safe_next_url
 from companies.models import Company
 from deals.models import PersonRole, UserRole
@@ -1127,6 +1128,10 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
             request,
             "activities/activity_persons_manage.html",
             {
+                **get_manage_links(back, reverse("activities:activity_persons_manage", kwargs={"pk": activity.pk}), wizard=is_wizard, q=q),
+                "wizard_prev_url": get_url_before_wizard(
+                    back, reverse("activities:activity_update", kwargs={"pk": activity.pk}) + "?wizard=1"
+                ),
                 "activity": activity,
                 "activity_persons": grouped_activity_persons,
                 "raw_activity_persons": raw_activity_persons,
@@ -1268,6 +1273,7 @@ class ActivityUserManageView(LoginRequiredMixin, View):
             request,
             "activities/activity_users_manage.html",
             {
+                **get_manage_links(back, reverse("activities:activity_users_manage", kwargs={"pk": activity.pk}), wizard=is_wizard, q=q),
                 "activity": activity,
                 "activity_users": activity_users,
                 "candidate_users": user_qs,

@@ -209,20 +209,20 @@ class RolelessUserRestrictionsTests(TestCase):
 
         # GET 検索候補からも除外されること
         search_res = client.get(
-            reverse("deals:deal_reassign_owner", kwargs={"pk": deal.pk}) + "?q=rl_"
+            reverse("deals:deal_reassign_owner_modal_search", kwargs={"pk": deal.pk}) + "?q=rl_"
         )
         self.assertEqual(search_res.status_code, 200)
-        cand_pks = {u.pk for u in search_res.context["candidate_users"]}
+        cand_pks = {int(row["id"]) for row in search_res.json()["results"]}
         self.assertIn(self.eligible_user.pk, cand_pks)
         self.assertIn(self.su_no_role.pk, cand_pks)
         self.assertNotIn(self.roleless_user.pk, cand_pks)
 
         # 直接 POST / サービスも拒否
         post_res = client.post(
-            reverse("deals:deal_reassign_owner", kwargs={"pk": deal.pk}),
+            reverse("deals:deal_reassign_owner_modal", kwargs={"pk": deal.pk}),
             data={"new_owner": str(self.roleless_user.pk)},
         )
-        self.assertEqual(post_res.status_code, 200)
+        self.assertEqual(post_res.status_code, 400)
         deal.refresh_from_db()
         self.assertEqual(deal.owner_id, self.operator.pk)
 
@@ -264,11 +264,11 @@ class RolelessUserRestrictionsTests(TestCase):
         self.assertEqual(deal.name, "既存ロールなし担当案件_更新後")
         self.assertEqual(deal.owner_id, self.roleless_user.pk)
 
-        # DealReassignOwnerView の GET では既存担当者がそのまま表示されること
+        # 案件オーナー変更の小窓では既存担当者がそのまま表示されること
         su_client = Client()
         su_client.force_login(self.su)
         get_reassign = su_client.get(
-            reverse("deals:deal_reassign_owner", kwargs={"pk": deal.pk})
+            reverse("deals:deal_reassign_owner_modal", kwargs={"pk": deal.pk})
         )
         self.assertContains(get_reassign, self.roleless_user.username)
 

@@ -247,7 +247,7 @@ class AclStage33aReassignAndMergeTests(TestCase):
         self.assertFalse(can_reassign_deal_list(self.admin_src, archived_deal))
         self.assertFalse(can_reassign_deal_list(self.superuser, archived_deal))
 
-        reassign_url = reverse("deals:deal_reassign_list", kwargs={"pk": deal.pk})
+        reassign_url = reverse("deals:deal_reassign_list_modal", kwargs={"pk": deal.pk})
         # 非権限者・アーカイブ案件の GET/POST は 403
         for u in (self.editor_both, self.no_list_perm_admin):
             self.assertEqual(self._login(u).get(reassign_url).status_code, 403)
@@ -257,7 +257,7 @@ class AclStage33aReassignAndMergeTests(TestCase):
             )
         self.assertEqual(
             self._login(self.admin_src)
-            .get(reverse("deals:deal_reassign_list", kwargs={"pk": archived_deal.pk}))
+            .get(reverse("deals:deal_reassign_list_modal", kwargs={"pk": archived_deal.pk}))
             .status_code,
             403,
         )
@@ -283,7 +283,8 @@ class AclStage33aReassignAndMergeTests(TestCase):
         self.assertTrue(can_view_deal(self.only_src_user, deal))
         self.assertFalse(can_view_deal(self.only_dest_user, deal))
         resp_post = c_admin.post(reassign_url, {"new_deal_list": str(self.dl_dest.pk)})
-        self.assertEqual(resp_post.status_code, 302)
+        self.assertEqual(resp_post.status_code, 200)
+        self.assertTrue(resp_post.json()["ok"])
         deal.refresh_from_db()
         self.assertEqual(deal.deal_list_id, self.dl_dest.pk)
         self.assertFalse(can_view_deal(self.only_src_user, deal))
@@ -304,7 +305,7 @@ class AclStage33aReassignAndMergeTests(TestCase):
             name="孤立案件", company=self.company, owner=isolated_admin, deal_list=dl_iso
         )
         resp = self._login(isolated_admin).get(
-            reverse("deals:deal_reassign_list", kwargs={"pk": deal_iso.pk})
+            reverse("deals:deal_reassign_list_modal", kwargs={"pk": deal_iso.pk})
         )
         self.assertEqual(resp.status_code, 200)
         if not resp.context["form"].has_choices:
@@ -312,7 +313,7 @@ class AclStage33aReassignAndMergeTests(TestCase):
             self.assertContains(resp, "disabled")
 
     def test_deal_reassign_owner_archived_get_back_button_and_actionlog(self):
-        """案件担当者変更の4点改修（アーカイブGET拒否、戻るボタン、検索案内、ActionLog強化）を検証する。"""
+        """案件担当者変更の4点改修（アーカイブGET拒否、キャンセル、検索案内、ActionLog強化）を検証する。"""
         deal = create_test_deal(
             name="担当変更案件", company=self.company, owner=self.admin_src, deal_list=self.dl_src
         )
@@ -326,17 +327,17 @@ class AclStage33aReassignAndMergeTests(TestCase):
         # アーカイブ済みは GET でも 403
         self.assertEqual(
             self._login(self.admin_src)
-            .get(reverse("deals:deal_reassign_owner", kwargs={"pk": archived.pk}))
+            .get(reverse("deals:deal_reassign_owner_modal", kwargs={"pk": archived.pk}))
             .status_code,
             403,
         )
-        # GET: 検索案内と最下部の「戻る」がボタン左にある
+        # GET: 小窓に検索案内とキャンセルがある
         resp_get = self._login(self.admin_src).get(
-            reverse("deals:deal_reassign_owner", kwargs={"pk": deal.pk})
+            reverse("deals:deal_reassign_owner_modal", kwargs={"pk": deal.pk})
         )
         self.assertEqual(resp_get.status_code, 200)
         self.assertContains(resp_get, "編集者以上の有効ユーザーのみ変更先として選択できます")
-        self.assertContains(resp_get, "戻る")
+        self.assertContains(resp_get, "キャンセル")
 
         # 変更実行で ActionLog data に target_type 等が入る
         reassign_deal_owner(deal, self.editor_both, self.admin_src)

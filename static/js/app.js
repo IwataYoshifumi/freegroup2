@@ -578,7 +578,9 @@
        event.target が .app-modal 自身（panel やその子要素ではない、modal の余白）
        のときのみ closeModal を呼ぶ。 */
     /* パネルの中で押して余白で離した（文字の選択など）ときは、閉じない。 */
-    if (event.target.classList && event.target.classList.contains('app-modal') && pressedOn === event.target) {
+    /* data-keep-open-outside を付けたダイアログは、外を押しても閉じない（閉じるボタンと Esc では閉じる）。 */
+    if (event.target.classList && event.target.classList.contains('app-modal') && pressedOn === event.target
+        && !event.target.hasAttribute('data-keep-open-outside')) {
       closeModal();
     }
 
@@ -2562,9 +2564,8 @@ document.addEventListener('click', function (e) {
     var upward = below < 240 && above > below;
     var width = document.documentElement.clientWidth;
     menu.style.maxHeight = Math.max(120, Math.min(420, upward ? above : below)) + 'px';
-    // 画面の右半分のアイコンは右端をそろえて左向きに、左半分（左端に置く表）は左端をそろえて右向きに開く
-    var x = button.left < width / 2 ? button.left : button.right - menu.offsetWidth;
-    menu.style.left = Math.max(8, Math.min(x, width - menu.offsetWidth - 8)) + 'px';
+    // アイコンは表の右端にあるので、右端をそろえて左向きに開く
+    menu.style.left = Math.max(8, Math.min(button.right - menu.offsetWidth, width - menu.offsetWidth - 8)) + 'px';
     menu.style.top = upward ? 'auto' : button.bottom + 'px';
     menu.style.bottom = upward ? (window.innerHeight - button.top) + 'px' : 'auto';
   }
@@ -2697,4 +2698,543 @@ document.addEventListener('click', function (e) {
     }
     update();
   });
+})();
+
+// 区画（.app-collapsible）の開閉を、画面を書き換える前に読み、書き換えたあとに戻す
+window.appSections = (function () {
+  function named(root) {
+    return Array.prototype.map.call(root.querySelectorAll('.app-collapsible'), function (node) {
+      return { node: node, name: node.getAttribute('data-section-key') || node.getAttribute('aria-label') };
+    }).filter(function (item) { return item.name; });
+  }
+  return {
+    read: function (root) {
+      const state = {};
+      named(root).forEach(function (item) { state[item.name] = item.node.classList.contains('is-open'); });
+      return state;
+    },
+    apply: function (root, state) {
+      named(root).forEach(function (item) {
+        if (!(item.name in state)) return;
+        item.node.classList.toggle('is-open', state[item.name]);
+        const header = item.node.querySelector('[data-action="toggle-collapsible"]');
+        if (header) header.setAttribute('aria-expanded', String(state[item.name]));
+      });
+    }
+  };
+})();
+
+// AJAX の小窓（共通部品。templates/_people_editor/、HIG 7.17）：関係者の追加・編集、案件オーナーの変更、
+// 案件リストの付け替え。data-people-editor="中身の URL" を付けた鉛筆で開く。開く・探す・保存はすべて AJAX で、
+// 画面は移らない
+(function () {
+  const modal = document.getElementById('peopleEditorModal');
+  if (!modal || !window.appModal) return;
+  const title = modal.querySelector('#peopleEditorTitle');
+  const content = modal.querySelector('.js-people-content');
+  let trigger = null;   // 開いた鉛筆の中身の URL（保存で画面を書き換えても、同じ鉛筆へ戻れるように）
+  let opening = 0;      // あとから届いた古い返事は使わない
+  let form = null;
+  let query = null;
+  let dropdown = null;  // 候補のプルダウン（②の上に重ねる）
+  let results = null;
+  let note = null;      // プルダウンの中の知らせ（該当なし、件数の上限）
+  let message = null;
+  let list = null;
+  let picker = null;    // 候補を選べるか・選んだらどうするか（関係者と案件オーナーで違う）
+  let found = [];
+  let active = -1;
+  let timer = null;
+  let searching = 0;
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function fetchOk(url, options) {
+    return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } }, options));
+  }
+
+  function members() {
+    return Array.prototype.slice.call(list.querySelectorAll('.app-people-editor__member'));
+  }
+
+  function memberFor(candidateId) {
+    return members().find(function (item) { return item.getAttribute('data-candidate') === candidateId; });
+  }
+
+  function updateEmpty() {
+    const shown = members().some(function (item) { return !item.classList.contains('is-removed'); });
+    form.querySelector('.js-people-empty').hidden = shown;
+  }
+
+  /* ---- 探す ---- */
+
+  function closeResults() {
+    clearTimeout(timer);
+    searching += 1;
+    found = [];
+    active = -1;
+    if (!dropdown) return;
+    dropdown.hidden = true;
+    results.textContent = '';
+    note.textContent = '';
+    query.setAttribute('aria-expanded', 'false');
+    query.removeAttribute('aria-activedescendant');
+  }
+
+  /* 候補を選べない理由（選べるときは空）。外した人は、元に戻せるので選べる。 */
+  function memberBlockedLabel(person) {
+    const item = memberFor(person.id);
+    if (item && item.classList.contains('is-removed')) return '';
+    if (person.disabled_label) return person.disabled_label;
+    return item ? '追加済み' : '';
+  }
+
+  /* プルダウンを探す欄のすぐ下に合わせ、小窓の中身の下端（「キャンセル」「保存」の上）に収まる高さにする。
+     入りきらない分は中でスクロールする。下がほとんどないときだけ、欄の上に出す。 */
+  function placeDropdown() {
+    if (!form || !dropdown || dropdown.hidden) return;
+    const rect = query.getBoundingClientRect();
+    const body = form.querySelector('.app-people-editor__body').getBoundingClientRect();
+    if (rect.bottom < body.top || rect.top > body.bottom) { closeResults(); return; }
+    const height = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const below = Math.min(body.bottom, height) - rect.bottom - 8;
+    const above = rect.top - Math.max(body.top, 0) - 8;
+    const upward = below < 96 && above > below;
+    dropdown.style.left = rect.left + 'px';
+    dropdown.style.width = rect.width + 'px';
+    dropdown.style.maxHeight = Math.max(48, Math.min(320, upward ? above : below)) + 'px';
+    dropdown.style.top = (upward ? rect.top - 4 - dropdown.offsetHeight : rect.bottom + 4) + 'px';
+  }
+
+  function openDropdown() {
+    dropdown.hidden = false;
+    query.setAttribute('aria-expanded', found.length ? 'true' : 'false');
+    placeDropdown();
+  }
+
+  function setActive(index) {
+    active = index;
+    Array.prototype.forEach.call(results.children, function (option, i) {
+      option.classList.toggle('is-active', i === index);
+      option.setAttribute('aria-selected', i === index ? 'true' : 'false');
+    });
+    const current = results.children[index];
+    if (current) {
+      query.setAttribute('aria-activedescendant', current.id);
+      current.scrollIntoView({ block: 'nearest' });
+    } else {
+      query.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function step(from, direction) {
+    for (let i = from + direction; i >= 0 && i < found.length; i += direction) {
+      if (!picker.blocked(found[i])) return i;
+    }
+    return from;
+  }
+
+  function showResults(data) {
+    found = data.results || [];
+    results.textContent = '';
+    found.forEach(function (person, i) {
+      const blocked = picker.blocked(person);
+      const badge = blocked || person.label;  // label は、選べる候補に付ける印
+      const option = el('li', 'app-combobox__option' + (blocked ? ' is-disabled' : ''));
+      option.id = 'peopleEditorResult' + i;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+      option.appendChild(el('span', '', person.name));
+      if (person.affiliation) option.appendChild(el('span', 'app-combobox__sub', ' ' + person.affiliation));
+      if (person.email) option.appendChild(el('span', 'app-combobox__sub', person.email));
+      if (badge) option.appendChild(el('span', 'app-status-badge app-status-badge--muted', badge));
+      option.addEventListener('click', function () { choose(i); });
+      results.appendChild(option);
+    });
+    if (!found.length) note.textContent = picker.emptyText;
+    else if (data.more) note.textContent = '上位' + found.length + '件を表示しています。言葉を足して絞り込んでください。';
+    else note.textContent = '';
+    openDropdown();
+    results.scrollTop = 0;
+    setActive(step(-1, 1));
+  }
+
+  function search() {
+    const q = query.value.trim();
+    if (!q) { closeResults(); return; }
+    const mine = ++searching;
+    message.textContent = '';
+    fetchOk(form.getAttribute('data-search-url') + '?q=' + encodeURIComponent(q))
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (data) { if (mine === searching) showResults(data); })
+      .catch(function () {
+        if (mine !== searching) return;
+        found = [];
+        results.textContent = '';
+        note.textContent = '検索に失敗しました。';
+        openDropdown();
+      });
+  }
+
+  /* ---- 追加・解除・主担当 ---- */
+
+  function newMember(person) {
+    const item = form.querySelector('.js-people-template').content.firstElementChild.cloneNode(true);
+    const replace = function (node, name) {
+      node.setAttribute(name, node.getAttribute(name).split('__id__').join(person.id));
+    };
+    replace(item, 'data-candidate');
+    item.querySelectorAll('[name*="__id__"]').forEach(function (node) { replace(node, 'name'); });
+    item.querySelectorAll('[value="__id__"]').forEach(function (node) { node.value = person.id; node.setAttribute('value', person.id); });
+    item.querySelectorAll('[data-label]').forEach(function (node) {
+      node.setAttribute('aria-label', person.name + node.getAttribute('data-label'));
+    });
+    item.setAttribute('data-name', person.name);
+    item.querySelector('.js-people-name').textContent = person.name;
+    item.querySelector('.js-people-affiliation').textContent = person.affiliation || '';
+    return item;
+  }
+
+  function choose(index) {
+    const person = found[index];
+    if (person && !picker.blocked(person)) picker.choose(person);
+  }
+
+  function addMember(person) {
+    let item = memberFor(person.id);
+    if (item) {
+      // 外した人をもう一度選んだときは、元の内容のまま戻す
+      item.classList.remove('is-removed');
+      item.classList.add('is-added');
+      item.querySelectorAll('input[name="remove"]').forEach(function (input) { input.remove(); });
+    } else {
+      item = newMember(person);
+    }
+    list.insertBefore(item, list.firstChild);
+    query.value = '';
+    closeResults();
+    message.textContent = person.name + 'さんを追加しました。';
+    updateEmpty();
+    query.focus();
+    item.scrollIntoView({ block: 'nearest' });
+  }
+
+  function remove(item) {
+    if (item.querySelector('input[name="add"]')) {
+      item.remove();
+    } else {
+      item.querySelectorAll('input[name="row"]').forEach(function (row) {
+        const input = el('input');
+        input.type = 'hidden';
+        input.name = 'remove';
+        input.value = row.value;
+        item.appendChild(input);
+      });
+      item.classList.add('is-removed');
+    }
+    message.textContent = item.getAttribute('data-name') + 'さんを外しました。「保存」で反映します。';
+    updateEmpty();
+    query.focus();
+  }
+
+  function makePrimary(item) {
+    form.querySelector('.js-people-primary-value').value = item.getAttribute('data-candidate');
+    members().forEach(function (other) {
+      const chosen = other === item;
+      const badge = other.querySelector('.js-people-primary-badge');
+      const button = other.querySelector('.js-people-make-primary');
+      const removeButton = other.querySelector('.js-people-remove');
+      badge.hidden = !chosen;
+      if (button) button.hidden = chosen || other.getAttribute('data-can-primary') !== '1';
+      removeButton.disabled = chosen;
+      removeButton.title = chosen ? '主担当は外せません' : '外す';
+    });
+    message.textContent = item.getAttribute('data-name') + 'さんを主担当にします。「保存」で反映します。';
+    const next = item.querySelector('select');
+    if (next) next.focus();
+  }
+
+  /* ---- 案件オーナー ---- */
+
+  function chooseOwner(person) {
+    form.querySelector('.js-owner-value').value = person.id;
+    form.querySelector('.js-owner-name').textContent = person.name;
+    form.querySelector('.js-owner-sub').textContent = person.affiliation || '';
+    query.value = '';
+    closeResults();
+    message.textContent = person.name + 'さんを選びました。「案件オーナーを変更する」で反映します。';
+    const button = form.querySelector('.js-people-save');
+    button.disabled = false;
+    button.focus();
+  }
+
+  const memberPicker = { emptyText: '該当する人がいません。', blocked: memberBlockedLabel, choose: addMember };
+  const ownerPicker = {
+    emptyText: '該当するユーザーが見つかりませんでした。',
+    blocked: function () { return ''; },
+    choose: chooseOwner
+  };
+
+  /* ---- 保存 ---- */
+
+  function showErrors(errors) {
+    const box = form.querySelector('.js-people-errors');
+    box.textContent = '';
+    errors.forEach(function (text) { box.appendChild(el('div', '', text)); });
+    box.hidden = false;
+    box.scrollIntoView({ block: 'nearest' });
+  }
+
+  /* 保存できたら、指定の部分だけを書き換える。開いていた開閉はそのまま残す。 */
+  function replaceSection(id, html) {
+    const section = document.getElementById(id);
+    if (!section) { window.location.reload(); return; }
+    const state = window.appSections.read(section);
+    const holder = el('div');
+    holder.innerHTML = html.trim();
+    const next = holder.firstElementChild;
+    window.appSections.apply(next, state);
+    section.replaceWith(next);
+  }
+
+  /* 権限で表示や押せるボタンが変わる保存（案件オーナー・案件リスト）は、今の画面を取り直して中身を差し替える。
+     画面は移らず、履歴も増えない。開閉とスクロールの位置はそのまま。 */
+  function refreshPage() {
+    return fetchOk(window.location.href)
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      })
+      .then(function (html) {
+        const body = document.querySelector('[data-page-body]');
+        const next = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-page-body]');
+        if (!body || !next) throw new Error('no page body');
+        const state = window.appSections.read(body);
+        window.appSections.apply(next, state);
+        body.replaceChildren.apply(body, Array.prototype.slice.call(next.childNodes));
+        document.dispatchEvent(new CustomEvent('app:page-refreshed'));
+      });
+  }
+
+  function save(event) {
+    event.preventDefault();
+    const button = form.querySelector('.js-people-save');
+    if (button.disabled) return;
+    button.disabled = true;
+    const data = new FormData(form);
+    const back = document.querySelector('[data-people-back] input[name="back_stack"]');
+    if (back) data.set('back_stack', back.value);
+    const saving = form;
+    fetchOk(form.getAttribute('action'), { method: 'POST', body: data })
+      .then(function (res) {
+        return res.json().then(function (body) { return { ok: res.ok && body.ok, body: body }; });
+      })
+      .then(function (response) {
+        if (saving !== form) return;
+        if (!response.ok) {
+          button.disabled = false;
+          showErrors(response.body.errors || ['保存できませんでした。']);
+          return;
+        }
+        if (response.body.redirect) {
+          window.location.href = response.body.redirect;
+          return;
+        }
+        if (response.body.refresh) {
+          const url = trigger;
+          window.appModal.dismiss(modal);
+          refreshPage()
+            .then(function () {
+              const pencil = document.querySelector('[data-people-editor="' + url + '"]');
+              if (pencil) pencil.focus({ preventScroll: true });
+              window.appAjax.showToastMessage(response.body.message);
+            })
+            .catch(function () { window.location.reload(); });
+          return;
+        }
+        replaceSection(response.body.section_id, response.body.html);
+        window.appModal.dismiss(modal);
+        window.appAjax.showToastMessage(response.body.message);
+      })
+      .catch(function () {
+        if (saving !== form) return;
+        button.disabled = false;
+        showErrors(['保存できませんでした。通信の状態を確かめて、画面を読み直してください。']);
+      });
+  }
+
+  /* ---- 開く ---- */
+
+  function setUp() {
+    form = content.querySelector('.js-people-form');
+    query = form.querySelector('.js-people-query');
+    dropdown = form.querySelector('.js-people-dropdown');
+    results = form.querySelector('.js-people-results');
+    note = form.querySelector('.js-people-results-note');
+    message = form.querySelector('.js-people-message');
+    list = form.querySelector('.js-people-list');
+    found = [];
+    active = -1;
+    picker = form.querySelector('.js-owner-value') ? ownerPicker : memberPicker;
+    title.textContent = form.getAttribute('data-title');
+
+    form.addEventListener('keydown', function (e) {
+      // メモの欄の Enter で、意図せず保存しない
+      if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault();
+    });
+    form.addEventListener('click', function (e) {
+      const item = e.target.closest('.app-people-editor__member');
+      if (item && e.target.closest('.js-people-remove')) remove(item);
+      else if (item && e.target.closest('.js-people-make-primary')) makePrimary(item);
+    });
+    form.addEventListener('submit', save);
+    if (!query) {  // 案件リストの付け替え。移す先を選ぶまで「付け替える」は押せない
+      const select = form.querySelector('select');
+      const button = form.querySelector('.js-people-save');
+      if (select) select.addEventListener('change', function () { button.disabled = !select.value; });
+      return;
+    }
+
+    query.addEventListener('input', function () {
+      clearTimeout(timer);
+      searching += 1;
+      timer = setTimeout(search, 200);
+    });
+    query.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;  // 日本語の変換中
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (dropdown.hidden) search();
+        else setActive(step(active, e.key === 'ArrowDown' ? 1 : -1));
+      } else if (e.key === 'Enter') {
+        e.preventDefault();  // 探す欄の Enter では保存しない
+        if (!dropdown.hidden && active >= 0) choose(active);
+      } else if (e.key === 'Tab') {
+        closeResults();
+      }
+    });
+    // 閉じた候補は、言葉が残っている欄を押すと出し直す
+    query.addEventListener('click', function () { if (dropdown.hidden) search(); });
+    // 候補を押しても探す欄にフォーカスを残す（スクロールバーの操作は妨げない）
+    results.addEventListener('mousedown', function (e) { if (e.target !== results) e.preventDefault(); });
+  }
+
+  function open(url, narrow) {
+    const mine = ++opening;
+    trigger = url;
+    form = null;
+    dropdown = null;
+    modal.classList.toggle('is-narrow', narrow);
+    title.textContent = '';
+    content.textContent = '';
+    content.appendChild(el('p', 'app-modal__body app-muted', '読み込み中…'));
+    window.appModal.open(modal);
+    fetchOk(url)
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      })
+      .then(function (html) {
+        if (mine !== opening || modal.hidden) return;
+        content.innerHTML = html;
+        setUp();
+        const first = content.querySelector('.js-people-query, select');
+        if (first) first.focus();
+      })
+      .catch(function () {
+        if (mine !== opening) return;
+        content.textContent = '';
+        content.appendChild(el('p', 'app-modal__body', '読み込めませんでした。閉じて、画面を読み直してください。'));
+      });
+  }
+
+  /* ---- プルダウンを閉じる・位置を合わせる ---- */
+
+  // 探す欄と候補の外を押したら閉じる
+  document.addEventListener('pointerdown', function (e) {
+    if (form && dropdown && e.target !== query && !dropdown.contains(e.target)) closeResults();
+  }, true);
+  // 候補が出ているときの Esc は、候補だけを閉じる（ダイアログを閉じる処理より先に受ける）
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.isComposing || !form || !dropdown || dropdown.hidden) return;
+    e.preventDefault();
+    closeResults();
+    query.focus();
+  }, true);
+  document.addEventListener('scroll', function (e) { if (form && e.target !== results) placeDropdown(); }, true);
+  window.addEventListener('resize', placeDropdown);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', placeDropdown);
+
+  document.addEventListener('click', function (e) {
+    const link = e.target.closest('[data-people-editor]');
+    // 別のタブで開く操作は、今までの管理画面へ
+    if (!link || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    open(link.getAttribute('data-people-editor'), link.getAttribute('data-people-editor-size') === 'narrow');
+  });
+
+  modal.addEventListener('app:modal-closed', function () {
+    opening += 1;
+    searching += 1;
+    clearTimeout(timer);
+    form = null;
+    content.textContent = '';
+    const back = document.querySelector('[data-people-editor="' + trigger + '"]');
+    if (back) back.focus({ preventScroll: true });
+  });
+})();
+
+// data-keeps-open のある画面（案件詳細）は、区画の開閉を覚え、「戻る」で戻ったときに元に戻す（HIG 7.6）。
+// 一覧などから開き直したときは、いつもの開き方のまま。戻ってきたかはサーバーが data-restore-open で知らせる
+(function () {
+  function init() {
+    const page = document.querySelector('[data-keeps-open]');
+    if (!page) return;
+    const key = 'fg2OpenSections:' + window.location.pathname;
+
+    function nameOf(node) {
+      return node.getAttribute('data-section-key') || node.getAttribute('aria-label');
+    }
+
+    function sections() {
+      return Array.prototype.filter.call(page.querySelectorAll('.app-collapsible'), nameOf);
+    }
+
+    const navigation = window.performance.getEntriesByType('navigation')[0];
+    const returning = page.hasAttribute('data-restore-open')
+      || (!!navigation && (navigation.type === 'back_forward' || navigation.type === 'reload'));
+    if (returning) {
+      try {
+        const saved = JSON.parse(window.sessionStorage.getItem(key)) || {};
+        sections().forEach(function (node) {
+          const name = nameOf(node);
+          if (!(name in saved)) return;
+          node.classList.toggle('is-open', saved[name]);
+          const header = node.querySelector('[data-action="toggle-collapsible"]');
+          if (header) header.setAttribute('aria-expanded', String(saved[name]));
+        });
+      } catch (e) { /* 読めなければ、いつもの開き方のまま */ }
+    }
+
+    window.addEventListener('pagehide', function () {
+      const state = {};
+      sections().forEach(function (node) { state[nameOf(node)] = node.classList.contains('is-open'); });
+      try {
+        window.sessionStorage.setItem(key, JSON.stringify(state));
+      } catch (e) { /* 覚えられなくても、操作は続ける */ }
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();

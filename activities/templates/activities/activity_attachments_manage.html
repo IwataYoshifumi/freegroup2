@@ -17,7 +17,7 @@
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
-      {% if back.back_exist %}
+      {% if back.back_url %}
         {% back_link back %}
       {% else %}
         <a href="{{ activity_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
@@ -144,7 +144,7 @@
   {% if is_wizard %}
     <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top:24px;">
       <div class="app-detail-page__actions-right">
-        {% if back.back_exist %}
+        {% if back.back_url %}
           {% back_link back %}
         {% else %}
           <a href="{{ activity_detail_url }}" class="app-btn app-btn--secondary">戻る</a>

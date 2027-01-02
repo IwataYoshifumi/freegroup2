@@ -24,6 +24,7 @@ from activities.models import Activity
 from attachments.permissions import can_delete_attachment
 from back_navigator.back_navigator import BackNavigator
 from common.archive import ensure_not_archived, format_validation_error
+from common.back import get_manage_links, get_url_before_wizard, is_return_visit
 from common.urls import resolve_safe_next_url
 from companies.models import Company
 from deals.forms import (
@@ -31,13 +32,13 @@ from deals.forms import (
     DealCreateForm,
     DealForm,
     DealPersonForm,
-    DealReassignListForm,
-    DealReassignOwnerForm,
     DealReassignPrimaryPersonForm,
     DealUpdateForm,
     DealUserForm,
 )
+from deals.member_services import search_person_candidates, search_user_candidates
 from deals.models import Deal, DealList, DealPerson, DealUser, PersonRole, Stage, UserRole
+from deals.people_section import get_people_section_context
 from deals.permissions import (
     can_archive_deal,
     can_edit_deal,
@@ -58,8 +59,6 @@ from deals.services import (
     delete_deal_person,
     get_deal_person_row,
     group_persons_for_display,
-    reassign_deal_list,
-    reassign_deal_owner,
     reassign_deal_primary_person,
     unarchive_deal,
 )
@@ -316,6 +315,7 @@ class DealDetailView(LoginRequiredMixin, DetailView):
         back = BackNavigator(request)
         back.push_current(title=f"案件: {self.object.name}", keys=["page"])
         context = self.get_context_data(object=self.object, back=back)
+        context["restore_open_sections"] = is_return_visit(back)
         return self.render_to_response(context)
 
     def get_context_data(self, **kwargs):
@@ -340,33 +340,7 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             deal.source_campaign_id
             and can_view_campaign(self.request.user, deal.source_campaign)
         )
-        raw_deal_persons = list(
-            deal.deal_persons.filter(person__status=Person.Status.ACTIVE)
-            .select_related("person__primary_contact__company")
-            .all()
-        )
-        grouped_deal_persons = group_persons_for_display(raw_deal_persons)
-        person_ids_to_check = {dp.person.effective_person.id for dp in grouped_deal_persons}
-        primary_partner = deal.primary_partner
-        if primary_partner is not None:
-            person_ids_to_check.add(primary_partner.effective_person.id)
-        visible_person_ids = (
-            set(
-                Person.objects.visible_for(self.request.user)
-                .filter(pk__in=person_ids_to_check)
-                .values_list("pk", flat=True)
-            )
-            if person_ids_to_check
-            else set()
-        )
-        for dp in grouped_deal_persons:
-            dp.can_view_person = dp.person.effective_person.id in visible_person_ids
-        context["deal_persons"] = grouped_deal_persons
-        context["can_view_primary_partner"] = bool(
-            primary_partner is not None
-            and primary_partner.effective_person.id in visible_person_ids
-        )
-        context["deal_users"] = deal.deal_users.select_related("user").all()
+        context.update(get_people_section_context(self.request.user, deal))
         attachments = list(deal.attachments.select_related("uploaded_by").all())
         for att in attachments:
             att.can_delete = not deal.is_archived and can_delete_attachment(
@@ -871,208 +845,6 @@ class DealCloseView(LoginRequiredMixin, PermissionRequiredMixin, FormView):
         return context
 
 
-class DealReassignOwnerView(LoginRequiredMixin, FormView):
-    """案件担当者（owner）付け替え画面（仕様書 v1.5 §2.6）。"""
-
-    form_class = DealReassignOwnerForm
-    template_name = "deals/deal_reassign_owner.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        self.deal = get_object_or_404(Deal.objects.select_related("deal_list"), pk=kwargs["pk"])
-        if self.deal.is_archived or not can_reassign_deal_owner(request.user, self.deal):
-            raise PermissionDenied
-        return super().dispatch(request, *args, **kwargs)
-
-    def _validate_source_campaign_access(self):
-        from mailings.models import Campaign
-        from mailings.services.permissions import can_view_campaign
-
-        source_campaign_id = (
-            self.request.POST.get("source_campaign")
-            or self.request.GET.get("source_campaign")
-            or self.request.GET.get("campaign")
-        )
-        if source_campaign_id:
-            try:
-                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
-            except Exception:
-                campaign = None
-            if campaign is not None and (
-                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
-            ):
-                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
-
-    def get(self, request, *args, **kwargs):
-        self._validate_source_campaign_access()
-        return super().get(request, *args, **kwargs)
-
-    def post(self, request, *args, **kwargs):
-        self._validate_source_campaign_access()
-        return super().post(request, *args, **kwargs)
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["deal"] = self.deal
-        return kwargs
-
-    def get_initial(self):
-        initial = super().get_initial()
-        if self.deal.owner:
-            initial["new_owner"] = self.deal.owner
-        return initial
-
-    def form_valid(self, form):
-        new_owner = form.cleaned_data["new_owner"]
-        try:
-            reassign_deal_owner(
-                deal=self.deal,
-                new_owner=new_owner,
-                user=self.request.user,
-            )
-        except ValidationError as exc:
-            messages.error(self.request, format_validation_error(exc))
-            return redirect(_get_safe_deal_redirect_url(self.request, self.deal))
-        messages.success(
-            self.request,
-            f"案件「{self.deal.name}」の案件オーナーを「{new_owner}」に変更しました。",
-        )
-        url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
-        back = BackNavigator(self.request)
-        return redirect(back.append_url(url))
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["deal"] = self.deal
-        context["back"] = BackNavigator(self.request)
-        context["active_menu"] = "deals:deal_list"
-
-        q = self.request.GET.get("q", "").strip()
-        if q:
-            from permissions.migration_audit import eligible_active_user_q
-
-            User = get_user_model()
-            allowed_editor_ids = AccessListService.deal_list_editor_user_ids(
-                self.deal.deal_list
-            )
-            user_qs = (
-                User.objects.filter(eligible_active_user_q(), pk__in=allowed_editor_ids)
-                .select_related("person__primary_contact")
-                .order_by("username")
-            )
-            user_qs = list(
-                user_qs.filter(
-                    Q(username__icontains=q)
-                    | Q(first_name__icontains=q)
-                    | Q(last_name__icontains=q)
-                    | Q(email__icontains=q)
-                    | Q(person__primary_contact__full_name__icontains=q)
-                    | Q(person__primary_contact__last_name__icontains=q)
-                    | Q(person__primary_contact__first_name__icontains=q)
-                    | Q(person__contact__full_name__icontains=q)
-                    | Q(person__contact__last_name__icontains=q)
-                    | Q(person__contact__first_name__icontains=q)
-                ).distinct()[:50]
-            )
-        else:
-            user_qs = []
-
-        context["candidate_users"] = user_qs
-        context["current_q"] = q
-        return context
-
-
-class DealReassignListView(LoginRequiredMixin, FormView):
-    """案件の所属案件リスト付け替え画面（ACL §4.5 / §4.10）。"""
-
-    form_class = DealReassignListForm
-    template_name = "deals/deal_reassign_list.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        self.deal = get_object_or_404(
-            Deal.objects.select_related("deal_list", "deal_list__access_list"),
-            pk=kwargs["pk"],
-        )
-        if not can_reassign_deal_list(request.user, self.deal):
-            raise PermissionDenied
-        return super().dispatch(request, *args, **kwargs)
-
-    def _validate_source_campaign_access(self):
-        from mailings.models import Campaign
-        from mailings.services.permissions import can_view_campaign
-
-        source_campaign_id = (
-            self.request.POST.get("source_campaign")
-            or self.request.GET.get("source_campaign")
-            or self.request.GET.get("campaign")
-        )
-        if source_campaign_id:
-            try:
-                campaign = Campaign.objects.filter(pk=source_campaign_id).first()
-            except Exception:
-                campaign = None
-            if campaign is not None and (
-                campaign.is_archived or not can_view_campaign(self.request.user, campaign)
-            ):
-                raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
-
-    def get(self, request, *args, **kwargs):
-        self._validate_source_campaign_access()
-        return super().get(request, *args, **kwargs)
-
-    def post(self, request, *args, **kwargs):
-        self._validate_source_campaign_access()
-        return super().post(request, *args, **kwargs)
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["user"] = self.request.user
-        kwargs["deal"] = self.deal
-        return kwargs
-
-    def form_valid(self, form):
-        new_deal_list = form.cleaned_data["new_deal_list"]
-        try:
-            reassign_deal_list(
-                deal=self.deal,
-                new_deal_list=new_deal_list,
-                user=self.request.user,
-            )
-        except ValidationError as exc:
-            messages.error(self.request, format_validation_error(exc))
-            return redirect(_get_safe_deal_redirect_url(self.request, self.deal))
-        messages.success(
-            self.request,
-            f"案件「{self.deal.name}」の案件リストを「{new_deal_list.name}」に変更しました。",
-        )
-        url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
-        back = BackNavigator(self.request)
-        return redirect(back.append_url(url))
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        non_linked_quotation_count = self.deal.quotations.filter(
-            quotation_list__isnull=False
-        ).count()
-        non_linked_invoice_count = self.deal.invoices.filter(
-            quotation_list__isnull=False
-        ).count()
-        context["deal"] = self.deal
-        context["non_linked_quotation_count"] = non_linked_quotation_count
-        context["non_linked_invoice_count"] = non_linked_invoice_count
-        context["non_linked_document_total"] = (
-            non_linked_quotation_count + non_linked_invoice_count
-        )
-        context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
-            self.request.user
-        )
-        context["back"] = BackNavigator(self.request)
-        context["fallback_detail_url"] = reverse(
-            "deals:deal_detail", kwargs={"pk": self.deal.pk}
-        )
-        context["active_menu"] = "deals:deal_list"
-        return context
-
-
 class DealReassignPrimaryPersonView(LoginRequiredMixin, FormView):
     """案件主担当者（相手方Person）付け替え画面（仕様書 v1.5 §2.6.1）。"""
 
@@ -1316,21 +1088,9 @@ class DealPersonManageView(LoginRequiredMixin, View):
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
         if is_searched:
-            person_qs = (
-                Person.objects.visible_for(request.user)
-                .filter(status=Person.Status.ACTIVE)
-                .exclude(id__in=existing_person_ids)
-                .select_related("primary_contact__company")
-                .filter(
-                    Q(primary_contact__first_name__icontains=q)
-                    | Q(primary_contact__last_name__icontains=q)
-                    | Q(primary_contact__company__organization__icontains=q)
-                    | Q(primary_contact__organization__icontains=q)
-                    | Q(primary_contact__title__icontains=q)
-                    | Q(primary_contact__email__icontains=q)
-                )
-                .distinct()[:50]
-            )
+            person_qs = search_person_candidates(request.user, q).exclude(
+                id__in=existing_person_ids
+            )[:50]
         else:
             person_qs = Person.objects.none()
 
@@ -1348,6 +1108,10 @@ class DealPersonManageView(LoginRequiredMixin, View):
             request,
             "deals/deal_persons_manage.html",
             {
+                **get_manage_links(back, reverse("deals:deal_persons_manage", kwargs={"pk": deal.pk}), wizard=is_wizard, q=q),
+                "wizard_prev_url": get_url_before_wizard(
+                    back, reverse("deals:deal_update", kwargs={"pk": deal.pk}) + "?wizard=1"
+                ),
                 "deal": deal,
                 "deal_persons": grouped_deal_persons,
                 "raw_deal_persons": raw_deal_persons,
@@ -1434,29 +1198,8 @@ class DealUserManageView(LoginRequiredMixin, View):
 
         q = request.GET.get("q", "").strip()
         is_searched = bool(q)
-        allowed_viewer_ids = AccessListService.deal_list_viewer_user_ids(deal.deal_list)
         if is_searched:
-            from permissions.migration_audit import eligible_active_user_q
-
-            user_qs = (
-                User.objects.filter(eligible_active_user_q(), pk__in=allowed_viewer_ids)
-                .exclude(id__in=existing_user_ids)
-                .select_related("person__primary_contact")
-                .order_by("username")
-                .filter(
-                    Q(username__icontains=q)
-                    | Q(first_name__icontains=q)
-                    | Q(last_name__icontains=q)
-                    | Q(email__icontains=q)
-                    | Q(person__primary_contact__full_name__icontains=q)
-                    | Q(person__primary_contact__last_name__icontains=q)
-                    | Q(person__primary_contact__first_name__icontains=q)
-                    | Q(person__contact__full_name__icontains=q)
-                    | Q(person__contact__last_name__icontains=q)
-                    | Q(person__contact__first_name__icontains=q)
-                )
-                .distinct()[:50]
-            )
+            user_qs = search_user_candidates(deal, q).exclude(id__in=existing_user_ids)[:50]
         else:
             user_qs = User.objects.none()
 
@@ -1476,6 +1219,7 @@ class DealUserManageView(LoginRequiredMixin, View):
             request,
             "deals/deal_users_manage.html",
             {
+                **get_manage_links(back, reverse("deals:deal_users_manage", kwargs={"pk": deal.pk}), wizard=is_wizard, q=q),
                 "deal": deal,
                 "deal_users": deal_users,
                 "candidate_users": user_qs,
@@ -1531,126 +1275,6 @@ class DealUserManageView(LoginRequiredMixin, View):
         if not _is_wizard_request(request):
             messages.success(request, f"案件関係者（社内）の情報を一括更新しました（{updated_count}件）。")
         redirect_url = reverse("deals:deal_users_manage", kwargs={"pk": deal.pk})
-        params = []
-        if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":
-            params.append("wizard=1")
-        q = request.POST.get("q", "").strip()
-        if q:
-            params.append(f"q={q}")
-        raw_back = request.POST.get(BackNavigator.PARAM_NAME) or request.GET.get(BackNavigator.PARAM_NAME)
-        if raw_back:
-            from urllib.parse import quote
-            params.append(f"{BackNavigator.PARAM_NAME}={quote(raw_back)}")
-        if params:
-            redirect_url += "?" + "&".join(params)
-        return redirect(redirect_url)
-
-
-class DealMembersView(LoginRequiredMixin, View):
-    """案件関係者設定画面（ウィザード対応）。"""
-
-    def get(self, request, pk):
-        deal = get_object_or_404(
-            Deal.objects.select_related("company", "owner"),
-            pk=pk,
-        )
-        if not can_edit_deal(request.user, deal):
-            raise PermissionDenied
-
-        raw_member_persons = list(
-            deal.deal_persons.select_related(
-                "person__primary_contact__company",
-            ).all()
-        )
-        grouped_member_persons = group_persons_for_display(raw_member_persons)
-
-        existing_person_ids = {dp.person_id for dp in raw_member_persons}
-
-        q = request.GET.get("q", "").strip()
-        is_searched = bool(q)
-        if is_searched:
-            person_qs = (
-                Person.objects.visible_for(request.user)
-                .filter(status=Person.Status.ACTIVE)
-                .exclude(id__in=existing_person_ids)
-                .select_related("primary_contact__company")
-                .filter(
-                    Q(primary_contact__first_name__icontains=q)
-                    | Q(primary_contact__last_name__icontains=q)
-                    | Q(primary_contact__company__organization__icontains=q)
-                    | Q(primary_contact__organization__icontains=q)
-                    | Q(primary_contact__title__icontains=q)
-                    | Q(primary_contact__email__icontains=q)
-                )
-                .distinct()[:50]
-            )
-        else:
-            person_qs = Person.objects.none()
-
-        back = BackNavigator(request)
-        deal_detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
-        is_wizard = request.GET.get("wizard") == "1"
-        if not is_wizard:
-            back.push_current(title=f"関係者管理: {deal.name}", keys=["q"])
-
-        is_edit_mode = request.GET.get("edit") == "1"
-
-        return render(
-            request,
-            "deals/deal_members.html",
-            {
-                "deal": deal,
-                "deal_persons": grouped_member_persons,
-                "raw_deal_persons": raw_member_persons,
-                "candidate_persons": person_qs,
-                "current_q": q,
-                "q": q,
-                "is_searched": is_searched,
-                "is_edit_mode": is_edit_mode,
-                "is_wizard": is_wizard,
-                "person_roles": PersonRole.choices,
-                "back": back,
-                "deal_detail_url": deal_detail_url,
-                "active_menu": "deals:deal_list",
-            },
-        )
-
-    def post(self, request, pk):
-        """社外関係者の一括更新（バッチアップデート）。"""
-        deal = get_object_or_404(Deal, pk=pk)
-        if not can_edit_deal(request.user, deal):
-            raise PermissionDenied
-        try:
-            ensure_deal_not_archived(deal)
-        except ValidationError as exc:
-            messages.error(request, "; ".join(exc.messages))
-            return redirect(_get_safe_deal_redirect_url(request, deal))
-
-        deal_persons = deal.deal_persons.all()
-        updated_count = 0
-        with transaction.atomic():
-            for dp in deal_persons:
-                exists_key = f"person_{dp.id}_exists"
-                if exists_key not in request.POST:
-                    continue
-                role_key = f"person_{dp.id}_role"
-                memo_key = f"person_{dp.id}_memo"
-
-                if role_key in request.POST:
-                    new_role = request.POST.get(role_key)
-                    if new_role in dict(PersonRole.choices):
-                        dp.role = new_role
-
-                if memo_key in request.POST:
-                    dp.memo = request.POST.get(memo_key, "").strip()
-
-                dp.full_clean()
-                dp.save()
-                updated_count += 1
-
-        if not _is_wizard_request(request):
-            messages.success(request, f"案件関係者（社外）の情報を一括更新しました（{updated_count}件）。")
-        redirect_url = reverse("deals:deal_members", kwargs={"pk": deal.pk})
         params = []
         if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":
             params.append("wizard=1")

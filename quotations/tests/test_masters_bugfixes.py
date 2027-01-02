@@ -207,10 +207,10 @@ class MasterScreenBugfixTests(TestCase):
 
         list_res = self.client.get(reverse("quotations:item_list"))
         self.assertEqual(list_res.status_code, 200)
-        self.assertContains(list_res, "<td>日本円 (JPY)</td>", html=True)
-        self.assertContains(list_res, "<td>米ドル (USD)</td>", html=True)
-        self.assertNotContains(list_res, "<td>JPY</td>", html=True)
-        self.assertNotContains(list_res, "<td>USD</td>", html=True)
+        self.assertContains(list_res, '<td class="item-col-currency">日本円 (JPY)</td>', html=True)
+        self.assertContains(list_res, '<td class="item-col-currency">米ドル (USD)</td>', html=True)
+        self.assertNotContains(list_res, '<td class="item-col-currency">JPY</td>', html=True)
+        self.assertNotContains(list_res, '<td class="item-col-currency">USD</td>', html=True)
 
         detail_jpy = self.client.get(
             reverse("quotations:item_detail", kwargs={"pk": jpy_item.pk})

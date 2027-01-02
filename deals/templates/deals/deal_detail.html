@@ -6,7 +6,7 @@
 {% block title %}{{ deal.name }} — 案件詳細 — FreeGroup2{% endblock %}
 
 {% block content %}
-<div class="deal-detail-container" style="max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;">
+<div class="deal-detail-container" data-page-body data-keeps-open{% if restore_open_sections %} data-restore-open{% endif %} style="max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;">
   <!-- 画面上部ヘッダー（タイトル・操作ボタン・戻る） -->
   <div style="margin-bottom: 16px;">
     <div class="app-page-header" style="margin-bottom: 10px;">
@@ -65,8 +65,6 @@
     .deal-info-row-grid > div {
       min-width: 0;
     }
-    .owner-reassign-details summary::-webkit-details-marker { display: none; }
-    .owner-reassign-details[open] .toggle-arrow { transform: rotate(180deg); }
     @media (max-width: 900px) {
       .deal-info-row-grid {
         grid-template-columns: 1fr;
@@ -122,8 +120,10 @@
         <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
           {% list_badge deal.deal_list deal_list_pref_map %}
           {% if can_reassign_deal_list %}
-            {% url 'deals:deal_reassign_list' pk=deal.id as reassign_list_url %}
-            <a href="{% append_back_url reassign_list_url back %}" class="app-btn app-btn--secondary app-btn--sm" style="padding:2px 8px; text-decoration:none; white-space:nowrap;">案件リストを付け替え</a>
+            {% url 'deals:deal_reassign_list_modal' pk=deal.id as list_modal_url %}
+            <button type="button" class="app-icon-btn" title="案件リストを付け替え" aria-label="案件リストを付け替え" data-people-editor="{{ list_modal_url }}" data-people-editor-size="narrow" style="width:26px; height:26px; color:var(--app-text, #0f172a); background:none; border:none; cursor:pointer;">
+              <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+            </button>
           {% endif %}
         </div>
       </div>
@@ -137,15 +137,10 @@
               {{ deal.owner.display_name|default:"-" }}
             </span>
             {% if can_reassign_owner and not deal.is_archived %}
-              {% url 'deals:deal_reassign_owner' pk=deal.id as reassign_owner_url %}
-              <details class="owner-reassign-details" style="display:inline-flex; align-items:center; margin-left:2px;">
-                <summary style="cursor:pointer; list-style:none; outline:none; background:none; border:none; padding:0 2px; color:var(--app-muted, #64748b); display:inline-flex; align-items:center;" title="案件オーナーを変更">
-                  <span class="toggle-arrow" style="display:inline-block; font-size:12px; transition:transform 0.2s ease;">▼</span>
-                </summary>
-                <a href="{% append_back_url reassign_owner_url back %}" class="app-btn app-btn--success app-btn--sm" style="margin-left:6px; padding:2px 8px; line-height:1.4; text-decoration:none; white-space:nowrap;">
-                  案件オーナーを変更
-                </a>
-              </details>
+              {% url 'deals:deal_reassign_owner_modal' pk=deal.id as owner_modal_url %}
+              <button type="button" class="app-icon-btn" title="案件オーナーを変更" aria-label="案件オーナーを変更" data-people-editor="{{ owner_modal_url }}" data-people-editor-size="narrow" style="width:26px; height:26px; color:var(--app-text, #0f172a); background:none; border:none; cursor:pointer; margin-left:4px;">
+                <i class="bi bi-pencil-fill" aria-hidden="true"></i>
+              </button>
             {% endif %}
           </div>
         </div>
@@ -269,32 +264,7 @@
         </div>
       </div>
 
-      {# カード内下部: メタ情報 #}
-      <div style="display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:16px; margin-top:4px; padding-top:8px; border-top:1px solid var(--app-border, #f1f5f9); font-size:14px; color:var(--app-muted, #94a3b8);">
-        {% if deal.primary_partner %}
-          <div>
-            相手方主担当:
-            {% if can_view_primary_partner %}
-              {% url 'persons:person_detail' pk=deal.primary_partner.effective_person.id as primary_partner_url %}
-              <a href="{% append_back_url primary_partner_url back %}" style="color:var(--app-muted, #64748b);">{{ deal.primary_partner.display_name }}</a>
-            {% else %}
-              <span>{{ deal.primary_partner.display_name }}</span>
-            {% endif %}
-          </div>
-        {% endif %}
-        <div>作成者: {{ deal.created_by.display_name|default:"-" }}</div>
-        <div>更新日時: {{ deal.updated_at|date:"Y-m-d H:i" }}</div>
-      </div>
-
-      {# 折りたたみ: 案件関係者（社外） #}
-      {% if can_edit %}
-        {% url 'deals:deal_persons_manage' pk=deal.id as persons_manage_url %}
-        {% url 'deals:deal_users_manage' pk=deal.id as users_manage_url %}
-      {% endif %}
-      {% include "_people_collapsible.html" with title="案件関係者（社外）" count=deal_persons|length body_template="_people/_external_table.html" rows=deal_persons role_header="役割" show_memo=False empty_text="関係者は登録されていません。" edit_url=persons_manage_url edit_label="案件関係者（社外）を管理・追加" %}
-
-      {# 折りたたみ: 案件関係者（社内） #}
-      {% include "_people_collapsible.html" with title="案件関係者（社内）" count=deal.deal_users.count body_template="_people/_deal_user_table.html" rows=deal_users edit_url=users_manage_url edit_label="案件関係者（社内）を管理・追加" %}
+      {% include "deals/_deal_people_section.html" %}
 
     </div>
   </section>
@@ -320,7 +290,7 @@
 
   {% if can_view_quotations %}
     <!-- 見積書カード（§11.4） -->
-    <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+    <section class="app-card app-collapsible qt-detail-card-collapsible is-open" data-section-key="quotations" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
       <div class="qt-detail-card-header qt-detail-card-header--md" style="flex-wrap: wrap;">
         <button type="button"
                 class="qt-detail-card-toggle"
@@ -472,7 +442,7 @@
 
   {% if can_view_invoices %}
     <!-- 請求書カード（§11.4） -->
-    <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+    <section class="app-card app-collapsible qt-detail-card-collapsible is-open" data-section-key="invoices" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
       <div class="qt-detail-card-header qt-detail-card-header--md" style="flex-wrap: wrap;">
         <button type="button"
                 class="qt-detail-card-toggle"
@@ -592,7 +562,7 @@
   {% endif %}
 
   <!-- 活動履歴カード（幅 100% = 1040px） -->
-  <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+  <section class="app-card app-collapsible qt-detail-card-collapsible is-open" data-section-key="activities" style="width: 100%; box-sizing: border-box; margin-bottom: 24px;">
     <div class="qt-detail-card-header qt-detail-card-header--md">
       <button type="button"
               class="qt-detail-card-toggle"
@@ -667,7 +637,7 @@
   {% deal_events_card deal %}
 
   <!-- 添付ファイルカード（幅 100% = 1040px） -->
-  <section class="app-card app-collapsible qt-detail-card-collapsible is-open" style="width: 100%; box-sizing: border-box;">
+  <section class="app-card app-collapsible qt-detail-card-collapsible is-open" data-section-key="attachments" style="width: 100%; box-sizing: border-box;">
     <div class="qt-detail-card-header qt-detail-card-header--md">
       <button type="button"
               class="qt-detail-card-toggle"
@@ -794,10 +764,29 @@
       }
     </style>
   {% endif %}
+
+  {% if deal.is_archived and can_archive %}
+    {% url 'deals:deal_unarchive' pk=deal.id as unarchive_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="dealUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="案件「"|add:deal.name|add:"」のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=unarchive_url confirm_label="解除する" back=back %}
+  {% elif not deal.is_archived and can_archive %}
+    {% url 'deals:deal_archive' pk=deal.id as archive_url %}
+    {% include "_unarchive_confirm_modal.html" with modal_id="dealArchiveModal" modal_title="アーカイブしますか？" modal_body="案件「"|add:deal.name|add:"」をアーカイブします。アーカイブ後も一覧のアーカイブ済みから確認でき、紐づく活動報告や添付ファイルは削除されず保持されます。" form_action=archive_url confirm_label="アーカイブする" confirm_btn_class="app-btn--danger" back=back %}
+  {% endif %}
 </div>
 
+{# 関係者・案件オーナー・案件リストの小窓（共通部品）。保存で上の中身を差し替えても、この入れ物は残す #}
+{% if can_edit or can_reassign_owner and not deal.is_archived or can_reassign_deal_list %}
+  {% include "_people_editor/modal.html" %}
+{% endif %}
+
 <script>
-  (function() {
+  // 下の準備は、小窓の保存で画面の中身を差し替えたあと（app:page-refreshed）にも、し直す
+  function setUpDealDetail(setUp) {
+    setUp();
+    document.addEventListener('app:page-refreshed', setUp);
+  }
+
+  setUpDealDetail(function() {
     var memoEl = document.getElementById('deal-memo-text');
     var moreBtnWrapper = document.getElementById('deal-memo-more-btn-wrapper');
     var modal = document.getElementById('dealMemoModal');
@@ -831,14 +820,14 @@
       btn.addEventListener('click', closeModal);
     });
     document.addEventListener('keydown', function(e) {
-      if (e.key === 'Escape' && !modal.hidden) {
+      if (e.key === 'Escape' && modal.isConnected && !modal.hidden) {
         closeModal();
       }
     });
-  })();
+  });
 
   // 添付ファイル メモAJAXインライン編集
-  (function() {
+  setUpDealDetail(function() {
     function getCsrfToken() {
       var cookieValue = null;
       if (document.cookie && document.cookie !== '') {
@@ -939,10 +928,10 @@
         }
       });
     });
-  })();
+  });
 
   // 添付ファイル追加 D&D ゾーン制御（複数ファイル対応）
-  (function() {
+  setUpDealDetail(function() {
     var dropzone = document.getElementById('attachment-dropzone');
     var fileInput = document.getElementById('attachment-file-input');
     var promptEl = document.getElementById('dropzone-prompt');
@@ -1079,13 +1068,6 @@
         });
       });
     }
-  })();
+  });
 </script>
-{% if deal.is_archived and can_archive %}
-  {% url 'deals:deal_unarchive' pk=deal.id as unarchive_url %}
-  {% include "_unarchive_confirm_modal.html" with modal_id="dealUnarchiveModal" modal_title="アーカイブを解除しますか？" modal_body="案件「"|add:deal.name|add:"」のアーカイブを解除します。一覧の初期表示に戻ります。" form_action=unarchive_url confirm_label="解除する" back=back %}
-{% elif not deal.is_archived and can_archive %}
-  {% url 'deals:deal_archive' pk=deal.id as archive_url %}
-  {% include "_unarchive_confirm_modal.html" with modal_id="dealArchiveModal" modal_title="アーカイブしますか？" modal_body="案件「"|add:deal.name|add:"」をアーカイブします。アーカイブ後も一覧のアーカイブ済みから確認でき、紐づく活動報告や添付ファイルは削除されず保持されます。" form_action=archive_url confirm_label="アーカイブする" confirm_btn_class="app-btn--danger" back=back %}
-{% endif %}
 {% endblock %}

@@ -743,7 +743,7 @@ class DealViewTests(TestCase):
 
     def test_deal_reassign_owner_view(self):
         self.client.login(username="deal_owner", password="password")
-        url = reverse("deals:deal_reassign_owner", kwargs={"pk": self.deal.pk})
+        url = reverse("deals:deal_reassign_owner_modal", kwargs={"pk": self.deal.pk})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
@@ -751,14 +751,15 @@ class DealViewTests(TestCase):
         self.assertTrue(DealUser.objects.filter(deal=self.deal, user=self.editor).exists())
 
         response = self.client.post(url, data={"new_owner": str(self.editor.id)})
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
         self.deal.refresh_from_db()
         self.assertEqual(self.deal.owner, self.editor)
         # DealUser から自動除外されていること
         self.assertFalse(DealUser.objects.filter(deal=self.deal, user=self.editor).exists())
 
     def test_deal_detail_action_buttons_and_owner_toggle(self):
-        """案件詳細のボタン高さ合わせ、編集・アーカイブのアイコン化、担当者トグル導線を検証。"""
+        """案件詳細のボタン高さ合わせ、編集・アーカイブのアイコン化、案件オーナー変更の導線を検証。"""
         self.client.login(username="deal_owner", password="password")
         url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
         resp = self.client.get(url)
@@ -781,14 +782,13 @@ class DealViewTests(TestCase):
         # 3. 上部アクション帯からテキストの「担当者変更」ボタンが撤去されていること
         self.assertNotIn('>担当者変更</a>', html)
 
-        # 4. 基本情報カード内の担当者欄にボーダーレストグル（▼矢印）と横並び緑ボタン「案件オーナーを変更」が存在すること
-        self.assertIn("owner-reassign-details", html)
-        self.assertIn("toggle-arrow", html)
-        self.assertIn("▼", html)
-        self.assertIn('class="app-btn app-btn--success app-btn--sm"', html)
-        self.assertIn("案件オーナーを変更", html)
-        reassign_url = reverse("deals:deal_reassign_owner", kwargs={"pk": self.deal.pk})
-        self.assertIn(reassign_url, html)
+        # 4. 案件オーナー名のすぐ右の鉛筆で、変更の小窓を開く（▼トグルは使わない）
+        self.assertNotIn("owner-reassign-details", html)
+        modal_url = reverse("deals:deal_reassign_owner_modal", kwargs={"pk": self.deal.pk})
+        self.assertRegex(
+            html,
+            r'<button\s+type="button"\s+class="app-icon-btn"\s+title="案件オーナーを変更"\s+aria-label="案件オーナーを変更"\s+data-people-editor="' + modal_url + r'"[^>]*>\s*<i class="bi bi-pencil-fill"[^>]*></i>\s*</button>',
+        )
 
     def test_deal_detail_persons_users_icon_buttons_and_attachment_memo_ui(self):
         """案件詳細の関係者・担当者カードの編集アイコン化、および添付メモの非常時フォーム・編集トリガーを検証。"""
@@ -844,42 +844,31 @@ class DealViewTests(TestCase):
 
 
     def test_deal_reassign_owner_search_and_selection_ui(self):
-        """案件担当者変更画面の検索UI、未検索時案内、候補テーブル、選択プレビュー、緑確定ボタン、POST確定処理を検証。"""
+        """案件オーナー変更の小窓の中身、候補の検索、保存を検証。"""
         self.client.login(username="deal_owner", password="password")
-        url = reverse("deals:deal_reassign_owner", kwargs={"pk": self.deal.pk})
+        url = reverse("deals:deal_reassign_owner_modal", kwargs={"pk": self.deal.pk})
+        search_url = reverse("deals:deal_reassign_owner_modal_search", kwargs={"pk": self.deal.pk})
 
-        # 1. 未検索時の画面表示の検証
+        # 1. 小窓：現在と新しいオーナー、案内文、選ぶまで押せない確定ボタン
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode("utf-8")
-
-        # 未検索時は候補一覧リストを空として渡し、候補テーブルは非表示で案内文が表示されること
-        self.assertEqual(resp.context["candidate_users"], [])
-        self.assertNotIn("candidates-table", html)
+        self.assertIn("現在のオーナー", html)
+        self.assertIn("新しいオーナー", html)
         self.assertIn("氏名・ユーザー名・メールアドレスを入力して検索してください。", html)
-
-        # 素の <select> ドロップダウンが廃止され、hidden input になっていること
         self.assertNotIn("<select", html)
         self.assertIn('type="hidden" name="new_owner"', html)
-
-        # 確定ボタンが緑色（app-btn--success HIG 3.6準拠）で文言が「案件オーナーを変更する」であること
-        self.assertIn('class="app-btn app-btn--success"', html)
+        self.assertIn('class="app-btn app-btn--success js-people-save" disabled', html)
         self.assertIn("案件オーナーを変更する", html)
-        self.assertIn("submit-reassign-btn", html)
 
-        # 2. 検索機能の検証（GET ?q=...）
-        search_resp = self.client.get(f"{url}?q={self.editor.username}")
-        self.assertEqual(search_resp.status_code, 200)
-        search_html = search_resp.content.decode("utf-8")
+        # 2. 候補の検索（何も入れないと出さない）
+        self.assertEqual(self.client.get(search_url).json()["results"], [])
+        found = self.client.get(search_url, {"q": self.editor.username}).json()["results"]
+        self.assertIn(str(self.editor.pk), [row["id"] for row in found])
 
-        # 検索時は該当ユーザーが含まれ、候補一覧テーブルおよび「選択」ボタンが表示されること
-        self.assertIn(self.editor, search_resp.context["candidate_users"])
-        self.assertIn("candidates-table", search_html)
-        self.assertIn("select-user-btn", search_html)
-
-        # 3. POST で確定して担当者を変更
+        # 3. 保存
         post_resp = self.client.post(url, data={"new_owner": str(self.editor.id)})
-        self.assertEqual(post_resp.status_code, 302)
+        self.assertEqual(post_resp.status_code, 200)
         self.deal.refresh_from_db()
         self.assertEqual(self.deal.owner, self.editor)
 
@@ -1784,7 +1773,7 @@ class DealViewTests(TestCase):
         # 戻るボタンが1つだけ存在すること（フォールバック時）
         self.assertEqual(html_persons.count(">戻る</a>"), 1)
 
-        # 3. 案件詳細画面（コンテナ幅1040px・ラベル幅118px・テーブル列幅固定・ellipsis）
+        # 3. 案件詳細画面（コンテナ幅1040px・ラベル幅118px・関係者の表の列幅）
         detail_url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
         res_detail = self.client.get(detail_url)
         self.assertEqual(res_detail.status_code, 200)
@@ -1792,11 +1781,11 @@ class DealViewTests(TestCase):
         self.assertIn("deal-detail-container", html_detail)
         self.assertIn("max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;", html_detail)
         self.assertIn("min-width:118px; width:118px;", html_detail)
-        self.assertIn('table-layout: fixed; width: 100%;', html_detail)
+        # 列幅の固定と省略表示は、共通の表のクラス（app.css）が持つ
+        self.assertIn('class="app-table app-people__table"', html_detail)
         self.assertIn('width: 30%;', html_detail)
         self.assertIn('width: 25%;', html_detail)
         self.assertIn('width: 20%;', html_detail)
-        self.assertIn('overflow: hidden; text-overflow: ellipsis;', html_detail)
 
     def test_deal_detail_push_current_stack(self):
         """DealDetailView が push_current を呼び出し、子画面リンクに back_stack が付与され、子画面から戻れることを検証。"""
@@ -2718,23 +2707,6 @@ class DealUpdateBackNavigatorTests(TestCase):
         self.assertEqual(res_post.status_code, 302)
         self.assertIn(f"{BackNavigator.PARAM_NAME}=", res_post.url)
 
-    def test_deal_reassign_owner_preserves_back_stack_on_post(self):
-        """DealReassignOwnerView への POST 完了時、リダイレクト先に back_stack が引き継がれること。"""
-        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
-        new_user = User.objects.create_user(username="new_owner_user", password="password", role=viewer_role)
-        detail_url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
-        res_detail = self.client.get(detail_url)
-        encoded_stack = res_detail.context["back"]._encode_stack()
-
-        reassign_url = reverse("deals:deal_reassign_owner", kwargs={"pk": self.deal.pk})
-        post_data = {
-            "new_owner": new_user.pk,
-            BackNavigator.PARAM_NAME: encoded_stack,
-        }
-        res_post = self.client.post(reassign_url, data=post_data)
-        self.assertEqual(res_post.status_code, 302)
-        self.assertIn(f"{BackNavigator.PARAM_NAME}=", res_post.url)
-
 
 class DealFormStageValidationTests(TestCase):
     """DealCreateForm / DealUpdateForm のステージ選択肢適正化およびエラーハンドリングの検証。"""
@@ -3579,9 +3551,9 @@ class DealPhase2ServicesAndFormsTests(TestCase):
         )
         self.assertFalse(merged_form.is_valid())
 
-        # 追加候補検索（DealPersonManageView / DealMembersView）：archived が出ないこと
+        # 追加候補検索（DealPersonManageView）：archived が出ないこと
         self.client.login(username="p2_deal_user", password="password")
-        for url_name in ("deals:deal_persons_manage", "deals:deal_members"):
+        for url_name in ("deals:deal_persons_manage",):
             res = self.client.get(reverse(url_name, kwargs={"pk": deal.pk}) + "?q=退会検索テスト")
             self.assertEqual(res.status_code, 200)
             self.assertNotIn(self.p_archived, list(res.context["candidate_persons"]))
@@ -3815,8 +3787,8 @@ class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
         detail_html = resp_detail.content.decode("utf-8")
         self.assertNotIn("まとめ 太郎, まとめ 太郎", detail_html)
 
-        # 2. 相手方管理画面・メンバー画面（通常モード=2人まとめ、編集モード=生4行）
-        for url_name in ("deals:deal_persons_manage", "deals:deal_members"):
+        # 2. 相手方管理画面（通常モード=2人まとめ、編集モード=生4行）
+        for url_name in ("deals:deal_persons_manage",):
             url = reverse(url_name, kwargs={"pk": self.deal.pk})
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200)

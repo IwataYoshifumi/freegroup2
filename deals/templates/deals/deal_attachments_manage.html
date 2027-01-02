@@ -17,7 +17,7 @@
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
-      {% if back.back_exist %}
+      {% if back.back_url %}
         {% back_link back %}
       {% else %}
         <a href="{{ deal_detail_url }}" class="app-btn app-btn--secondary">戻る</a>

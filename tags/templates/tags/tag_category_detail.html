@@ -41,7 +41,7 @@
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
-      {% back_link back %}
+      {% if back.back_url %}{% back_link back %}{% endif %}
     </div>
   </div>
 
@@ -83,6 +83,7 @@
     <div class="app-section__header" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; flex-wrap:wrap; gap:12px;">
       <h2 style="margin:0;">配下タグ一覧（{{ tag_total }} 件）</h2>
       <form method="get" style="margin:0;">
+        {% hidden_back_field back %}
         <label for="id_archived_only"
                class="app-btn {% if archived_only %}app-btn--primary{% else %}app-btn--secondary{% endif %}"
                style="cursor:pointer;">
@@ -150,7 +151,7 @@
     {# ε.4：戻るボタン画面下部 #}
     <div class="app-action-area" style="margin-top:16px; justify-content:flex-start;">
       {% back_all_link back %}
-      {% back_link back %}
+      {% if back.back_url %}{% back_link back %}{% endif %}
     </div>
   </section>
 

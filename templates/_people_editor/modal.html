@@ -1,0 +1,19 @@
+{% comment %}
+AJAX の小窓の入れ物（共通部品。HIG 7.17）。画面に 1 つだけ置く。
+data-confirm-unsaved は付けない（キャンセル・×・Esc は、確認を出さずに閉じて何も保存しない）。
+外を押しても閉じないように、data-keep-open-outside を付ける。
+関係者の追加・編集、案件オーナーの変更、案件リストの付け替えで使う。
+鉛筆などに data-people-editor="中身の URL" を付けると、app.js がここに中身を読み込んで開く
+（狭い幅の小窓は data-people-editor-size="narrow"）。保存の返事は次のどちらか。
+  {ok, section_id, html, message}  … html で section_id の要素を置き換える
+  {ok, refresh: true, message}     … 今の画面を取り直し、data-page-body の中身を差し替える
+{% endcomment %}
+<div class="app-modal app-modal--sheet app-people-editor" id="peopleEditorModal" hidden data-keep-open-outside role="dialog" aria-modal="true" aria-labelledby="peopleEditorTitle">
+  <div class="app-modal__panel">
+    <div class="app-modal__header">
+      <h2 id="peopleEditorTitle"></h2>
+      <button type="button" class="app-btn app-btn--icon" data-action="close-modal" aria-label="閉じる">&times;</button>
+    </div>
+    <div class="app-people-editor__content js-people-content"></div>
+  </div>
+</div>

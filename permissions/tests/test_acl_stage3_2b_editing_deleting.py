@@ -352,7 +352,7 @@ class AclStage32bEditingAndDeletingTests(TestCase):
             reverse("deals:deal_close", kwargs={"pk": self.deal_all.pk}),
             reverse("deals:deal_archive", kwargs={"pk": self.deal_all.pk}),
             reverse("deals:deal_unarchive", kwargs={"pk": self.deal_all.pk}),
-            reverse("deals:deal_reassign_owner", kwargs={"pk": self.deal_all.pk}),
+            reverse("deals:deal_reassign_owner_modal", kwargs={"pk": self.deal_all.pk}),
             reverse("deals:deal_reassign_primary_person", kwargs={"pk": self.deal_all.pk}),
             reverse("deals:deal_change_stage", kwargs={"pk": self.deal_all.pk}),
             reverse("deals:deal_add_user", kwargs={"pk": self.deal_all.pk}),
@@ -365,7 +365,7 @@ class AclStage32bEditingAndDeletingTests(TestCase):
         self.assertFalse(can_reassign_deal_owner(self.editor_other, self.deal_all))
         self.assertEqual(
             self._login(self.editor_other)
-            .post(reverse("deals:deal_reassign_owner", kwargs={"pk": self.deal_all.pk}), {})
+            .post(reverse("deals:deal_reassign_owner_modal", kwargs={"pk": self.deal_all.pk}), {})
             .status_code,
             403,
         )
@@ -406,9 +406,12 @@ class AclStage32bEditingAndDeletingTests(TestCase):
         with self.assertRaises(ValidationError):
             reassign_deal_owner(self.deal_all, self.outsider, user=self.acl_admin)
 
-        reassign_url = reverse("deals:deal_reassign_owner", kwargs={"pk": self.deal_all.pk})
-        resp_q = c_owner.get(reassign_url, {"q": "acl32b"})
-        reassign_candidates = {u.pk for u in resp_q.context["candidate_users"]}
+        reassign_url = reverse("deals:deal_reassign_owner_modal", kwargs={"pk": self.deal_all.pk})
+        search_url = reverse(
+            "deals:deal_reassign_owner_modal_search", kwargs={"pk": self.deal_all.pk}
+        )
+        resp_q = c_owner.get(search_url, {"q": "acl32b"})
+        reassign_candidates = {int(row["id"]) for row in resp_q.json()["results"]}
         self.assertIn(self.editor_other.pk, reassign_candidates)
         self.assertNotIn(self.viewer_user.pk, reassign_candidates)
         self.assertNotIn(self.outsider.pk, reassign_candidates)
