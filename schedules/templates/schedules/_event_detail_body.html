@@ -77,9 +77,9 @@
       <span>更新日時: {{ event.updated_at|date:"Y-m-d H:i" }}</span>
     </div>
     {% if not in_window %}
-      <div class="app-people-group">
-        {% include "_people_collapsible.html" with title="参加者" count=participants|length body_template="_people/_participant_table.html" rows=participants edit_url="" %}
-        {% include "_people_collapsible.html" with title="関係者（社外）" count=persons|length body_template="_people/_partner_table.html" rows=persons edit_url="" %}
+      <div class="app-member-group">
+        {% include "_member_collapsible.html" with title="参加者" count=participants|length body_template="_member_tables/_participant_table.html" rows=participants edit_url="" %}
+        {% include "_member_collapsible.html" with title="関係者（社外）" count=persons|length body_template="_member_tables/_partner_table.html" rows=persons edit_url="" %}
       </div>
     {% endif %}
   </section>
@@ -88,12 +88,12 @@
   {% if in_window %}
   <section class="app-card">
     <div class="app-section__header app-form__band"><h2>参加者（{{ participants|length }}名）</h2></div>
-    {% include "_people/_participant_table.html" with rows=participants %}
+    {% include "_member_tables/_participant_table.html" with rows=participants %}
   </section>
 
   <section class="app-card">
     <div class="app-section__header app-form__band"><h2>関係者（社外）</h2></div>
-    {% include "_people/_partner_table.html" with rows=persons %}
+    {% include "_member_tables/_partner_table.html" with rows=persons %}
   </section>
   {% endif %}
 

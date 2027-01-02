@@ -1,0 +1,11 @@
+{% comment %}
+名前で探す欄と、候補のプルダウン。
+引数: search_placeholder, search_label（読み上げ名）, search_message（最初に出す案内。なくてよい）
+{% endcomment %}
+<input type="text" class="app-input js-picker-query" placeholder="{{ search_placeholder }}" aria-label="{{ search_label }}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pickerResults" autocomplete="off">
+{# 候補はプルダウン。下の内容の上に重ねて出すので、下は動かない（位置は JS が探す欄の下に合わせる） #}
+<div class="app-picker__dropdown js-picker-dropdown" hidden>
+  <ul class="app-combobox__list js-picker-results" id="pickerResults" role="listbox" aria-label="候補"></ul>
+  <p class="app-muted app-picker__results-note js-picker-results-note" aria-live="polite"></p>
+</div>
+<p class="app-muted app-picker__message js-picker-message" aria-live="polite">{{ search_message }}</p>

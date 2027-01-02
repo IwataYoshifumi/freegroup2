@@ -1,0 +1,48 @@
+{% extends "picker_base/members.html" %}
+{% comment %}
+社内の関係者・参加者の小窓の中身（common/user_picker.py）。
+必要な値: members.html の値と、show_permission（閲覧／編集可を出す。members の lines に can_edit）,
+  owner_banner（{"label", "user"}。案件オーナー・実施者）, search_note（{"list_label", "acl_admins"}）
+{% endcomment %}
+
+{% block banner %}
+  {% if owner_banner %}
+    <div class="app-picker__owner">
+      <span class="app-status-badge" style="background:#dbeafe; color:#1e40af; font-weight:600;">{{ owner_banner.label }}</span>
+      {% if owner_banner.user %}
+        <strong>{{ owner_banner.user.display_name }}</strong>
+        <span class="app-muted">@{{ owner_banner.user.username }}</span>
+      {% else %}
+        <span class="app-muted">未設定</span>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block search_note %}
+  {% if search_note %}
+    <div class="app-alert app-alert--info app-picker__note">
+      追加できるのは、{{ search_note.list_label }}の閲覧権限以上を持つユーザーです。候補にいない場合は、リストの管理者にアクセスリスト（ACL）への追加を依頼してください。
+      {% if search_note.acl_admins %}<span class="app-picker__admins"><strong>リストのACL管理者:</strong> {% for admin_user in search_note.acl_admins %}{{ admin_user.display_name }}{% if not forloop.last %}、{% endif %}{% endfor %}</span>{% endif %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block line_extra %}
+  {% if show_permission %}
+    <input type="hidden" name="row_{{ line.id }}_orig_can_edit" value="{% if line.can_edit %}1{% else %}0{% endif %}">
+    <span class="app-radio-toggle app-picker__permission" role="radiogroup" aria-label="{{ member.name }}の編集権限">
+      <label><input type="radio" name="row_{{ line.id }}_can_edit" value="0"{% if not line.can_edit %} checked{% endif %}>閲覧</label>
+      <label><input type="radio" name="row_{{ line.id }}_can_edit" value="1"{% if line.can_edit %} checked{% endif %}>編集可</label>
+    </span>
+  {% endif %}
+{% endblock %}
+
+{% block new_line_extra %}
+  {% if show_permission %}
+    <span class="app-radio-toggle app-picker__permission" role="radiogroup" data-label="の編集権限">
+      <label><input type="radio" name="add___id___can_edit" value="0">閲覧</label>
+      <label><input type="radio" name="add___id___can_edit" value="1" checked>編集可</label>
+    </span>
+  {% endif %}
+{% endblock %}

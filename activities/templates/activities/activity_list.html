@@ -251,15 +251,15 @@
               <td class="app-doc-list-table__nowrap" data-col-key="user">{{ activity.user|default:"-" }}</td>
               <td class="app-doc-list-table__wrap" data-col-key="persons">
                 {# 1人を1行にする。4人以上は2人と残りの人数にして、行の高さをそろえる（全員の名前は乗せると出る） #}
-                {% with people=activity.grouped_activity_persons %}
-                  {% if people %}
-                    <div{% if people|length > 3 %} title="{% for ap in people %}{{ ap.person }}{% if not forloop.last %}、{% endif %}{% endfor %}"{% endif %}>
-                      {% for ap in people %}
-                        {% if people|length <= 3 or forloop.counter <= 2 %}
+                {% with partners=activity.grouped_activity_persons %}
+                  {% if partners %}
+                    <div{% if partners|length > 3 %} title="{% for ap in partners %}{{ ap.person }}{% if not forloop.last %}、{% endif %}{% endfor %}"{% endif %}>
+                      {% for ap in partners %}
+                        {% if partners|length <= 3 or forloop.counter <= 2 %}
                           <span class="app-activity-list-table__person" title="{{ ap.person }}">{{ ap.person }}</span>
                         {% endif %}
                       {% endfor %}
-                      {% if people|length > 3 %}<span class="app-activity-list-table__person app-muted">ほか {{ people|length|add:"-2" }} 人</span>{% endif %}
+                      {% if partners|length > 3 %}<span class="app-activity-list-table__person app-muted">ほか {{ partners|length|add:"-2" }} 人</span>{% endif %}
                     </div>
                   {% else %}-{% endif %}
                 {% endwith %}

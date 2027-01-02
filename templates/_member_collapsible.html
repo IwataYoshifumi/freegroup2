@@ -1,0 +1,26 @@
+{% load back_tags %}
+{% comment %}
+詳細画面の、関係者・担当者・参加者の開閉（HIG 7.6）。案件詳細の形で、活動報告・予定・タスクの詳細と共通。
+基本情報のカードの下部に並べ、最初は閉じる。鉛筆は、開いている間だけ出す。
+引数: title（呼び名）, count（人数）, body_template（中の表。この部品への引数はそのまま表に渡る）,
+     edit_url（編集の画面の行き先）, edit_label（鉛筆の読み上げ名）,
+     editor_url（追加・編集の小窓の中身の URL。渡すと鉛筆は小窓を開く。
+     edit_url もあれば別のタブで開くときの行き先にし、なければ鉛筆はボタンにする）
+編集できる人の条件は、呼ぶ側で決める（edit_url・editor_url を渡すかどうか）。どちらも空なら鉛筆を出さない。
+{% endcomment %}
+<div class="app-collapsible qt-detail-collapsible app-member" aria-label="{{ title }}">
+  <div class="app-member__header">
+    <button type="button" class="app-collapsible__header" data-action="toggle-collapsible" aria-expanded="false">
+      <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+      <span>{{ title }}（{{ count }}名）</span>
+    </button>
+    {% if edit_url %}
+      <a href="{% append_back_url edit_url back %}" class="app-icon-btn app-member__edit" title="{{ edit_label }}" aria-label="{{ edit_label }}"{% if editor_url %} data-picker="{{ editor_url }}" aria-haspopup="dialog"{% endif %}><i class="bi bi-pencil-fill"></i></a>
+    {% elif editor_url %}
+      <button type="button" class="app-icon-btn app-member__edit" title="{{ edit_label }}" aria-label="{{ edit_label }}" data-picker="{{ editor_url }}" aria-haspopup="dialog"><i class="bi bi-pencil-fill"></i></button>
+    {% endif %}
+  </div>
+  <div class="app-collapsible-body">
+    {% include body_template %}
+  </div>
+</div>

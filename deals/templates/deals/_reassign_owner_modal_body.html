@@ -1,16 +1,16 @@
+{% extends "picker_base/body.html" %}
 {% comment %}
-案件オーナーの変更の小窓の中身（入れ物は _people_editor/modal.html、HIG 7.17）。
-上に「現在のオーナー → 新しいオーナー」、下で名前を入れて候補を選ぶ。必要な値: deal, save_url, search_url。
+案件オーナーの変更の小窓の中身（入れ物と土台は picker_base、HIG 7.17）。
+上に「現在のオーナー → 新しいオーナー」、下で名前を入れて候補を選ぶ。必要な値: deal, picker_title, save_url, search_url。
 {% endcomment %}
-<form method="post" action="{{ save_url }}" class="app-people-editor__form js-people-form" data-title="案件オーナー変更" data-search-url="{{ search_url }}" novalidate>
-  {% csrf_token %}
-  <input type="hidden" name="new_owner" value="" class="js-owner-value">
 
-  <div class="app-modal__body app-people-editor__body app-people-editor__body--search">
-    <div class="app-alert app-alert--danger js-people-errors" role="alert" hidden></div>
+{% block hidden %}<input type="hidden" name="new_owner" value="" class="js-owner-value">{% endblock %}
 
-    <div class="app-people-editor__owner">
-      <span class="app-people-editor__owner-side">
+{% block body_class %} app-picker__body--search{% endblock %}
+
+{% block body %}
+    <div class="app-picker__owner">
+      <span class="app-picker__owner-side">
         <span class="app-muted">現在のオーナー</span>
         {% if deal.owner %}
           <strong>{{ deal.owner.display_name }}</strong>
@@ -20,29 +20,21 @@
         {% endif %}
       </span>
       <span aria-hidden="true">→</span>
-      <span class="app-people-editor__owner-side" aria-live="polite">
+      <span class="app-picker__owner-side" aria-live="polite">
         <span class="app-muted">新しいオーナー</span>
         <strong class="js-owner-name">未選択</strong>
         <span class="app-muted js-owner-sub"></span>
       </span>
     </div>
 
-    <section class="app-people-editor__step">
+    <section class="app-picker__step">
       <h3>社内ユーザーから検索</h3>
-      <div class="app-alert app-alert--info app-people-editor__note">
+      <div class="app-alert app-alert--info app-picker__note">
         この案件の案件リスト「{{ deal.deal_list.name }}」の編集者以上の有効ユーザーのみ変更先として選択できます。
       </div>
-      <input type="text" class="app-input js-people-query" placeholder="氏名・ユーザー名・メールで検索..." aria-label="社内ユーザーを名前で探す" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="peopleEditorResults" autocomplete="off">
-      <div class="app-people-editor__dropdown js-people-dropdown" hidden>
-        <ul class="app-combobox__list js-people-results" id="peopleEditorResults" role="listbox" aria-label="候補"></ul>
-        <p class="app-muted app-people-editor__results-note js-people-results-note" aria-live="polite"></p>
-      </div>
-      <p class="app-muted app-people-editor__message js-people-message" aria-live="polite">氏名・ユーザー名・メールアドレスを入力して検索してください。</p>
+      {% include "picker_base/search.html" with search_placeholder="氏名・ユーザー名・メールで検索..." search_label="社内ユーザーを名前で探す" search_message="氏名・ユーザー名・メールアドレスを入力して検索してください。" %}
     </section>
-  </div>
+{% endblock %}
 
-  <div class="app-modal__footer">
-    <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">キャンセル</button>
-    <button type="submit" class="app-btn app-btn--success js-people-save" disabled>案件オーナーを変更する</button>
-  </div>
-</form>
+{% block save_attrs %} disabled{% endblock %}
+{% block save_label %}案件オーナーを変更する{% endblock %}

@@ -5,7 +5,7 @@
      show_memo（メモの列を出す）, empty_text
 {% endcomment %}
 <div class="app-table-wrapper" style="min-width: 0;">
-  <table class="app-table app-people__table">
+  <table class="app-table app-member__table">
     <thead>
       <tr>
         <th style="width: {% if show_memo %}28{% else %}30{% endif %}%;">会社名</th>
@@ -35,11 +35,11 @@
               <span style="font-weight:600;">{{ row.person.display_name }}</span>
             {% endif %}
           </td>
-          <td><span class="app-badge app-badge--neutral app-people__badge">{{ row.role_display }}</span></td>
+          <td><span class="app-badge app-badge--neutral app-member__badge">{{ row.role_display }}</span></td>
           {% if show_memo %}<td>{% if row.memo_display %}{{ row.memo_display|linebreaksbr }}{% else %}-{% endif %}</td>{% endif %}
         </tr>
       {% empty %}
-        <tr><td colspan="{% if show_memo %}5{% else %}4{% endif %}" class="app-muted app-people__empty">{{ empty_text }}</td></tr>
+        <tr><td colspan="{% if show_memo %}5{% else %}4{% endif %}" class="app-muted app-member__empty">{{ empty_text }}</td></tr>
       {% endfor %}
     </tbody>
   </table>

@@ -919,7 +919,7 @@ class ActivityStage52AuthorizationTests(TestCase):
 
         # 管理画面の候補検索：閲覧者以上のみ、リストACL管理者名を表示
         res = self._client(self.owner_u).get(
-            reverse("activities:activity_users_manage", args=[act.pk]) + "?q=a52_"
+            reverse("activities:activity_users_manage", args=[act.pk]) + "?wizard=1&q=a52_"
         )
         self.assertEqual(res.status_code, 200)
         cand_ids = {u.pk for u in res.context["candidate_users"]}

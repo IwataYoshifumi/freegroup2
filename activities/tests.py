@@ -981,7 +981,7 @@ class ActivityViewTests(TestCase):
         # コンテナ幅（1040px）と、基本情報カード下部の2つの開閉（案件詳細と同じ形）の検証
         self.assertIn('class="activity-detail-container"', content)
         self.assertIn('max-width: 1040px;', content)
-        self.assertEqual(content.count('app-collapsible qt-detail-collapsible app-people'), 2)
+        self.assertEqual(content.count('app-collapsible qt-detail-collapsible app-member'), 2)
 
     def test_activity_detail_attachment_memo_inline_ui(self):
         """活動詳細画面において添付ファイルメモが常時フォームではなくテキスト＋編集トリガーであることを検証。"""
@@ -1045,7 +1045,7 @@ class ActivityViewTests(TestCase):
 
         # 権限なしユーザーは 403
         self.client.login(username="act_outsider", password="password")
-        manage_url = reverse("activities:activity_persons_manage", kwargs={"pk": self.activity.pk})
+        manage_url = reverse("activities:activity_persons_manage", kwargs={"pk": self.activity.pk}) + "?wizard=1"
         self.assertEqual(self.client.get(manage_url).status_code, 403)
         self.assertEqual(self.client.post(manage_url, data={}).status_code, 403)
 
@@ -1053,14 +1053,14 @@ class ActivityViewTests(TestCase):
         self.client.login(username="act_owner", password="password")
         resp = self.client.get(manage_url)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "相手方関係者（社外）管理")
+        self.assertContains(resp, "活動報告参加者設定 (2/4) 社外関係者")
         self.assertContains(resp, "登録済みの相手方関係者（社外）")
         self.assertContains(resp, "検索条件を入力して候補を検索してください")
         self.assertEqual(list(resp.context["candidate_persons"]), [])
         self.assertNotContains(resp, "鈴木 一郎")
 
         # 検索機能（検索実行時は結果テーブルと「追加」が表示されること）
-        resp_q = self.client.get(manage_url + "?q=鈴木")
+        resp_q = self.client.get(manage_url + "&q=鈴木")
         self.assertEqual(resp_q.status_code, 200)
         self.assertContains(resp_q, "鈴木 一郎")
         self.assertContains(resp_q, ">追加</button>")
@@ -1107,7 +1107,7 @@ class ActivityViewTests(TestCase):
 
         # 権限なしユーザーは 403
         self.client.login(username="act_outsider", password="password")
-        manage_url = reverse("activities:activity_users_manage", kwargs={"pk": self.activity.pk})
+        manage_url = reverse("activities:activity_users_manage", kwargs={"pk": self.activity.pk}) + "?wizard=1"
         self.assertEqual(self.client.get(manage_url).status_code, 403)
         self.assertEqual(self.client.post(manage_url, data={}).status_code, 403)
 
@@ -1115,13 +1115,13 @@ class ActivityViewTests(TestCase):
         self.client.login(username="act_owner", password="password")
         resp = self.client.get(manage_url)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "社内関係者（ユーザー）管理")
+        self.assertContains(resp, "活動報告参加者設定 (3/4) 社内関係者")
         self.assertContains(resp, "登録済みの社内関係者")
         self.assertContains(resp, "検索条件を入力して候補を検索してください")
         self.assertEqual(list(resp.context["candidate_users"]), [])
 
         # 検索機能（検索実行時は結果テーブルと「追加」が表示されること）
-        resp_q = self.client.get(manage_url + "?q=act_colleague")
+        resp_q = self.client.get(manage_url + "&q=act_colleague")
         self.assertEqual(resp_q.status_code, 200)
         self.assertContains(resp_q, "act_colleague")
         self.assertContains(resp_q, ">追加</button>")
@@ -2449,10 +2449,12 @@ class ActivityPhase2ServicesAndFormsTests(TestCase):
         self.assertFalse(archived_form.is_valid())
 
         self.client.login(username="p2_act_user", password="password")
-        for url_name in ("activities:activity_persons_manage", "activities:activity_members"):
-            res = self.client.get(reverse(url_name, kwargs={"pk": activity.pk}) + "?q=活動アーカイブ検索")
-            self.assertEqual(res.status_code, 200)
-            self.assertNotIn(self.p_archived, list(res.context["candidate_persons"]))
+        res = self.client.get(
+            reverse("activities:activity_persons_manage", kwargs={"pk": activity.pk})
+            + "?wizard=1&q=活動アーカイブ検索"
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertNotIn(self.p_archived, list(res.context["candidate_persons"]))
 
         self.client.post(
             reverse("activities:activity_add_person", kwargs={"pk": activity.pk}),
@@ -2550,23 +2552,22 @@ class ActivityPhase4bGroupingDeleteAndAdminTests(TestCase):
         self.assertIn("活動まとめ 一郎", list_html)
         self.assertNotIn("活動まとめ 一郎, 活動まとめ 一郎", list_html)
 
-        # 3. 参加者管理・メンバー画面（通常=2人まとめ、編集=生3行）
-        for url_name in ("activities:activity_persons_manage", "activities:activity_members"):
-            url = reverse(url_name, kwargs={"pk": self.activity.pk})
-            resp = self.client.get(url)
-            self.assertEqual(resp.status_code, 200)
-            self.assertEqual(len(resp.context["activity_persons"]), 2)
-            self.assertContains(resp, "2名")
-            self.assertContains(resp, "同席者、決裁者")
+        # 3. 登録手順の社外関係者の画面（通常=2人まとめ、編集=生3行）
+        url = reverse("activities:activity_persons_manage", kwargs={"pk": self.activity.pk}) + "?wizard=1"
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.context["activity_persons"]), 2)
+        self.assertContains(resp, "2名")
+        self.assertContains(resp, "同席者、決裁者")
 
-            resp_edit = self.client.get(f"{url}?edit=1")
-            self.assertEqual(resp_edit.status_code, 200)
-            self.assertEqual(len(resp_edit.context["raw_activity_persons"]), 3)
-            self.assertContains(resp_edit, "2名")
+        resp_edit = self.client.get(f"{url}&edit=1")
+        self.assertEqual(resp_edit.status_code, 200)
+        self.assertEqual(len(resp_edit.context["raw_activity_persons"]), 3)
+        self.assertContains(resp_edit, "2名")
 
     def test_activity_delete_person_view_deletes_all_rows_for_person(self):
         self.client.login(username="p4b_act_user", password="password")
-        manage_url = reverse("activities:activity_persons_manage", kwargs={"pk": self.activity.pk})
+        manage_url = reverse("activities:activity_persons_manage", kwargs={"pk": self.activity.pk}) + "?wizard=1"
         del_url = reverse(
             "activities:activity_delete_person",
             kwargs={"pk": self.activity.pk, "person_rel_id": self.ap1_normal.id},

@@ -2724,14 +2724,15 @@ window.appSections = (function () {
   };
 })();
 
-// AJAX の小窓（共通部品。templates/_people_editor/、HIG 7.17）：関係者の追加・編集、案件オーナーの変更、
-// 案件リストの付け替え。data-people-editor="中身の URL" を付けた鉛筆で開く。開く・探す・保存はすべて AJAX で、
+// picker_base：人などを選んで保存する AJAX の小窓の共通の土台（templates/picker_base/、HIG 7.17）。
+// 社外は person_picker、社内は user_picker の中身を読み込む。関係者の追加・編集、案件オーナーの変更、
+// 案件リストの付け替えで使う。data-picker="中身の URL" を付けた鉛筆で開く。開く・探す・保存はすべて AJAX で、
 // 画面は移らない
 (function () {
-  const modal = document.getElementById('peopleEditorModal');
+  const modal = document.getElementById('pickerModal');
   if (!modal || !window.appModal) return;
-  const title = modal.querySelector('#peopleEditorTitle');
-  const content = modal.querySelector('.js-people-content');
+  const title = modal.querySelector('#pickerTitle');
+  const content = modal.querySelector('.js-picker-content');
   let trigger = null;   // 開いた鉛筆の中身の URL（保存で画面を書き換えても、同じ鉛筆へ戻れるように）
   let opening = 0;      // あとから届いた古い返事は使わない
   let form = null;
@@ -2741,7 +2742,7 @@ window.appSections = (function () {
   let note = null;      // プルダウンの中の知らせ（該当なし、件数の上限）
   let message = null;
   let list = null;
-  let picker = null;    // 候補を選べるか・選んだらどうするか（関係者と案件オーナーで違う）
+  let chooser = null;   // 候補を選べるか・選んだらどうするか（関係者と案件オーナーで違う）
   let found = [];
   let active = -1;
   let timer = null;
@@ -2759,7 +2760,7 @@ window.appSections = (function () {
   }
 
   function members() {
-    return Array.prototype.slice.call(list.querySelectorAll('.app-people-editor__member'));
+    return Array.prototype.slice.call(list.querySelectorAll('.app-picker__member'));
   }
 
   function memberFor(candidateId) {
@@ -2768,7 +2769,7 @@ window.appSections = (function () {
 
   function updateEmpty() {
     const shown = members().some(function (item) { return !item.classList.contains('is-removed'); });
-    form.querySelector('.js-people-empty').hidden = shown;
+    form.querySelector('.js-picker-empty').hidden = shown;
   }
 
   /* ---- 探す ---- */
@@ -2799,7 +2800,7 @@ window.appSections = (function () {
   function placeDropdown() {
     if (!form || !dropdown || dropdown.hidden) return;
     const rect = query.getBoundingClientRect();
-    const body = form.querySelector('.app-people-editor__body').getBoundingClientRect();
+    const body = form.querySelector('.app-picker__body').getBoundingClientRect();
     if (rect.bottom < body.top || rect.top > body.bottom) { closeResults(); return; }
     const height = window.visualViewport ? window.visualViewport.height : window.innerHeight;
     const below = Math.min(body.bottom, height) - rect.bottom - 8;
@@ -2834,7 +2835,7 @@ window.appSections = (function () {
 
   function step(from, direction) {
     for (let i = from + direction; i >= 0 && i < found.length; i += direction) {
-      if (!picker.blocked(found[i])) return i;
+      if (!chooser.blocked(found[i])) return i;
     }
     return from;
   }
@@ -2843,10 +2844,10 @@ window.appSections = (function () {
     found = data.results || [];
     results.textContent = '';
     found.forEach(function (person, i) {
-      const blocked = picker.blocked(person);
+      const blocked = chooser.blocked(person);
       const badge = blocked || person.label;  // label は、選べる候補に付ける印
       const option = el('li', 'app-combobox__option' + (blocked ? ' is-disabled' : ''));
-      option.id = 'peopleEditorResult' + i;
+      option.id = 'pickerResult' + i;
       option.setAttribute('role', 'option');
       option.setAttribute('aria-disabled', blocked ? 'true' : 'false');
       option.appendChild(el('span', '', person.name));
@@ -2856,7 +2857,7 @@ window.appSections = (function () {
       option.addEventListener('click', function () { choose(i); });
       results.appendChild(option);
     });
-    if (!found.length) note.textContent = picker.emptyText;
+    if (!found.length) note.textContent = chooser.emptyText;
     else if (data.more) note.textContent = '上位' + found.length + '件を表示しています。言葉を足して絞り込んでください。';
     else note.textContent = '';
     openDropdown();
@@ -2887,7 +2888,7 @@ window.appSections = (function () {
   /* ---- 追加・解除・主担当 ---- */
 
   function newMember(person) {
-    const item = form.querySelector('.js-people-template').content.firstElementChild.cloneNode(true);
+    const item = form.querySelector('.js-picker-template').content.firstElementChild.cloneNode(true);
     const replace = function (node, name) {
       node.setAttribute(name, node.getAttribute(name).split('__id__').join(person.id));
     };
@@ -2898,14 +2899,14 @@ window.appSections = (function () {
       node.setAttribute('aria-label', person.name + node.getAttribute('data-label'));
     });
     item.setAttribute('data-name', person.name);
-    item.querySelector('.js-people-name').textContent = person.name;
-    item.querySelector('.js-people-affiliation').textContent = person.affiliation || '';
+    item.querySelector('.js-picker-name').textContent = person.name;
+    item.querySelector('.js-picker-affiliation').textContent = person.affiliation || '';
     return item;
   }
 
   function choose(index) {
     const person = found[index];
-    if (person && !picker.blocked(person)) picker.choose(person);
+    if (person && !chooser.blocked(person)) chooser.choose(person);
   }
 
   function addMember(person) {
@@ -2946,12 +2947,12 @@ window.appSections = (function () {
   }
 
   function makePrimary(item) {
-    form.querySelector('.js-people-primary-value').value = item.getAttribute('data-candidate');
+    form.querySelector('.js-picker-primary-value').value = item.getAttribute('data-candidate');
     members().forEach(function (other) {
       const chosen = other === item;
-      const badge = other.querySelector('.js-people-primary-badge');
-      const button = other.querySelector('.js-people-make-primary');
-      const removeButton = other.querySelector('.js-people-remove');
+      const badge = other.querySelector('.js-picker-primary-badge');
+      const button = other.querySelector('.js-picker-make-primary');
+      const removeButton = other.querySelector('.js-picker-remove');
       badge.hidden = !chosen;
       if (button) button.hidden = chosen || other.getAttribute('data-can-primary') !== '1';
       removeButton.disabled = chosen;
@@ -2971,13 +2972,13 @@ window.appSections = (function () {
     query.value = '';
     closeResults();
     message.textContent = person.name + 'さんを選びました。「案件オーナーを変更する」で反映します。';
-    const button = form.querySelector('.js-people-save');
+    const button = form.querySelector('.js-picker-save');
     button.disabled = false;
     button.focus();
   }
 
-  const memberPicker = { emptyText: '該当する人がいません。', blocked: memberBlockedLabel, choose: addMember };
-  const ownerPicker = {
+  const memberChooser = { emptyText: '該当する人がいません。', blocked: memberBlockedLabel, choose: addMember };
+  const ownerChooser = {
     emptyText: '該当するユーザーが見つかりませんでした。',
     blocked: function () { return ''; },
     choose: chooseOwner
@@ -2986,7 +2987,7 @@ window.appSections = (function () {
   /* ---- 保存 ---- */
 
   function showErrors(errors) {
-    const box = form.querySelector('.js-people-errors');
+    const box = form.querySelector('.js-picker-errors');
     box.textContent = '';
     errors.forEach(function (text) { box.appendChild(el('div', '', text)); });
     box.hidden = false;
@@ -3026,11 +3027,11 @@ window.appSections = (function () {
 
   function save(event) {
     event.preventDefault();
-    const button = form.querySelector('.js-people-save');
+    const button = form.querySelector('.js-picker-save');
     if (button.disabled) return;
     button.disabled = true;
     const data = new FormData(form);
-    const back = document.querySelector('[data-people-back] input[name="back_stack"]');
+    const back = document.querySelector('[data-picker-back] input[name="back_stack"]');
     if (back) data.set('back_stack', back.value);
     const saving = form;
     fetchOk(form.getAttribute('action'), { method: 'POST', body: data })
@@ -3048,12 +3049,16 @@ window.appSections = (function () {
           window.location.href = response.body.redirect;
           return;
         }
+        if (response.body.reload) {  // 押せるものが大きく変わる保存。知らせは読み直した画面に出る
+          window.location.reload();
+          return;
+        }
         if (response.body.refresh) {
           const url = trigger;
           window.appModal.dismiss(modal);
           refreshPage()
             .then(function () {
-              const pencil = document.querySelector('[data-people-editor="' + url + '"]');
+              const pencil = document.querySelector('[data-picker="' + url + '"]');
               if (pencil) pencil.focus({ preventScroll: true });
               window.appAjax.showToastMessage(response.body.message);
             })
@@ -3074,16 +3079,16 @@ window.appSections = (function () {
   /* ---- 開く ---- */
 
   function setUp() {
-    form = content.querySelector('.js-people-form');
-    query = form.querySelector('.js-people-query');
-    dropdown = form.querySelector('.js-people-dropdown');
-    results = form.querySelector('.js-people-results');
-    note = form.querySelector('.js-people-results-note');
-    message = form.querySelector('.js-people-message');
-    list = form.querySelector('.js-people-list');
+    form = content.querySelector('.js-picker-form');
+    query = form.querySelector('.js-picker-query');
+    dropdown = form.querySelector('.js-picker-dropdown');
+    results = form.querySelector('.js-picker-results');
+    note = form.querySelector('.js-picker-results-note');
+    message = form.querySelector('.js-picker-message');
+    list = form.querySelector('.js-picker-list');
     found = [];
     active = -1;
-    picker = form.querySelector('.js-owner-value') ? ownerPicker : memberPicker;
+    chooser = form.querySelector('.js-owner-value') ? ownerChooser : memberChooser;
     title.textContent = form.getAttribute('data-title');
 
     form.addEventListener('keydown', function (e) {
@@ -3091,14 +3096,14 @@ window.appSections = (function () {
       if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault();
     });
     form.addEventListener('click', function (e) {
-      const item = e.target.closest('.app-people-editor__member');
-      if (item && e.target.closest('.js-people-remove')) remove(item);
-      else if (item && e.target.closest('.js-people-make-primary')) makePrimary(item);
+      const item = e.target.closest('.app-picker__member');
+      if (item && e.target.closest('.js-picker-remove')) remove(item);
+      else if (item && e.target.closest('.js-picker-make-primary')) makePrimary(item);
     });
     form.addEventListener('submit', save);
     if (!query) {  // 案件リストの付け替え。移す先を選ぶまで「付け替える」は押せない
       const select = form.querySelector('select');
-      const button = form.querySelector('.js-people-save');
+      const button = form.querySelector('.js-picker-save');
       if (select) select.addEventListener('change', function () { button.disabled = !select.value; });
       return;
     }
@@ -3146,7 +3151,7 @@ window.appSections = (function () {
         if (mine !== opening || modal.hidden) return;
         content.innerHTML = html;
         setUp();
-        const first = content.querySelector('.js-people-query, select');
+        const first = content.querySelector('.js-picker-query, select');
         if (first) first.focus();
       })
       .catch(function () {
@@ -3174,11 +3179,11 @@ window.appSections = (function () {
   if (window.visualViewport) window.visualViewport.addEventListener('resize', placeDropdown);
 
   document.addEventListener('click', function (e) {
-    const link = e.target.closest('[data-people-editor]');
-    // 別のタブで開く操作は、今までの管理画面へ
+    const link = e.target.closest('[data-picker]');
+    // 行き先のある鉛筆を別のタブで開く操作は、その行き先へ
     if (!link || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
-    open(link.getAttribute('data-people-editor'), link.getAttribute('data-people-editor-size') === 'narrow');
+    open(link.getAttribute('data-picker'), link.getAttribute('data-picker-size') === 'narrow');
   });
 
   modal.addEventListener('app:modal-closed', function () {
@@ -3187,7 +3192,7 @@ window.appSections = (function () {
     clearTimeout(timer);
     form = null;
     content.textContent = '';
-    const back = document.querySelector('[data-people-editor="' + trigger + '"]');
+    const back = document.querySelector('[data-picker="' + trigger + '"]');
     if (back) back.focus({ preventScroll: true });
   });
 })();

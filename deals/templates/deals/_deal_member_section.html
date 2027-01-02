@@ -2,11 +2,11 @@
 {% comment %}
 案件詳細の関係者の部分（相手方主担当・作成者の行と、社外・社内の開閉）。
 追加・編集の小窓で保存すると、この部分だけを書き換える（app.js の関係者の小窓）。
-必要な値: deal, back, can_edit と、deals/people_section.py の値。
+必要な値: deal, back, can_edit と、deals/member_section.py の値。
 {% endcomment %}
-<div id="dealPeopleSection" class="app-people-section">
+<div id="dealMemberSection" class="app-member-section">
   {# 案件詳細の戻るの履歴。小窓の保存で送り、書き換えたあとのリンクにも同じ履歴を付ける #}
-  <span data-people-back hidden>{% hidden_back_field back %}</span>
+  <span data-picker-back hidden>{% hidden_back_field back %}</span>
   {# カード内下部: メタ情報 #}
   <div style="display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:16px; margin-top:4px; padding-top:8px; border-top:1px solid var(--app-border, #f1f5f9); font-size:14px; color:var(--app-muted, #94a3b8);">
     {% if deal.primary_partner %}
@@ -31,8 +31,8 @@
     {% url 'deals:deal_users_modal' pk=deal.id as users_modal_url %}
   {% endif %}
   {# 折りたたみ: 案件関係者（社外） #}
-  {% include "_people_collapsible.html" with title="案件関係者（社外）" count=deal_persons|length body_template="_people/_external_table.html" rows=deal_persons role_header="役割" show_memo=False empty_text="関係者は登録されていません。" edit_url=persons_manage_url editor_url=persons_modal_url edit_label="案件関係者（社外）を管理・追加" %}
+  {% include "_member_collapsible.html" with title="案件関係者（社外）" count=deal_persons|length body_template="_member_tables/_external_table.html" rows=deal_persons role_header="役割" show_memo=False empty_text="関係者は登録されていません。" edit_url=persons_manage_url editor_url=persons_modal_url edit_label="案件関係者（社外）を管理・追加" %}
 
   {# 折りたたみ: 案件関係者（社内） #}
-  {% include "_people_collapsible.html" with title="案件関係者（社内）" count=deal_users|length body_template="_people/_deal_user_table.html" rows=deal_users edit_url=users_manage_url editor_url=users_modal_url edit_label="案件関係者（社内）を管理・追加" %}
+  {% include "_member_collapsible.html" with title="案件関係者（社内）" count=deal_users|length body_template="_member_tables/_deal_user_table.html" rows=deal_users edit_url=users_manage_url editor_url=users_modal_url edit_label="案件関係者（社内）を管理・追加" %}
 </div>

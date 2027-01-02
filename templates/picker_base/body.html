@@ -1,0 +1,21 @@
+{% comment %}
+小窓の中身の土台：フォーム・エラーの欄・本体・下の「キャンセル」「保存」。これを継いで作る。
+必要な値: picker_title, save_url, search_url（候補を探す小窓だけ）
+block: hidden（隠し項目）, body_class, body（本体）, save_style, save_attrs, save_label, after_footer
+戻るの履歴（back_stack）は、開いた画面の分を JS がフォームに足す。
+{% endcomment %}
+<form method="post" action="{{ save_url }}" class="app-picker__form js-picker-form" data-title="{{ picker_title }}"{% if search_url %} data-search-url="{{ search_url }}"{% endif %} novalidate>
+  {% csrf_token %}
+  {% block hidden %}{% endblock %}
+
+  <div class="app-modal__body app-picker__body{% block body_class %}{% endblock %}">
+    <div class="app-alert app-alert--danger js-picker-errors" role="alert" hidden></div>
+    {% block body %}{% endblock %}
+  </div>
+
+  <div class="app-modal__footer">
+    <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">キャンセル</button>
+    <button type="submit" class="app-btn {% block save_style %}app-btn--success{% endblock %} js-picker-save"{% block save_attrs %}{% endblock %}>{% block save_label %}保存{% endblock %}</button>
+  </div>
+  {% block after_footer %}{% endblock %}
+</form>

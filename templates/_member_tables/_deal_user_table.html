@@ -2,7 +2,7 @@
 案件関係者（社内）の表。引数: rows（DealUser の並び）
 {% endcomment %}
 <div class="app-table-wrapper" style="min-width: 0;">
-  <table class="app-table app-people__table">
+  <table class="app-table app-member__table">
     <thead>
       <tr>
         <th style="width: 30%;">部署名</th>
@@ -16,17 +16,17 @@
         <tr>
           <td>{{ row.user.department|default:"-" }}</td>
           <td><strong>{{ row.user.display_name }}</strong></td>
-          <td><span class="app-badge app-badge--neutral app-people__badge">{{ row.get_role_display }}</span></td>
+          <td><span class="app-badge app-badge--neutral app-member__badge">{{ row.get_role_display }}</span></td>
           <td>
             {% if row.can_edit %}
-              <span class="app-badge app-people__badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;">編集可</span>
+              <span class="app-badge app-member__badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;">編集可</span>
             {% else %}
               <span class="app-muted">閲覧のみ</span>
             {% endif %}
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="4" class="app-muted app-people__empty">案件関係者（社内）は登録されていません。</td></tr>
+        <tr><td colspan="4" class="app-muted app-member__empty">案件関係者（社内）は登録されていません。</td></tr>
       {% endfor %}
     </tbody>
   </table>

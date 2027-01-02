@@ -1,38 +1,28 @@
-"""案件詳細の「案件関係者（社外・社内）」の追加・編集の小窓。
+"""案件詳細の「案件関係者（社外・社内）」の追加・編集の小窓の設定。
 
-開く（部分テンプレート）・探す（JSON）・保存する（JSON）をすべて AJAX で受ける。
-画面ではないので、戻るの履歴（BackNavigator.push_current）には積まない。
+小窓の作りは共通の部品（common/picker_base.py・person_picker.py・user_picker.py）。
+ここでは、案件の候補の条件・編集できる人・役割・主担当・閲覧／編集可と、保存の呼び先を決める。
 """
 
-from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, render
-from django.template.loader import render_to_string
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404
 from django.urls import reverse
-from django.views import View
 
 from back_navigator.back_navigator import BackNavigator
-from common.archive import format_validation_error
-from common.people_editor import MemberConflict, parse_member_changes
+from common.person_picker import PersonPickerModalView, PersonPickerSearchView
+from common.picker_base import redirect_response, section_response
+from common.user_picker import UserPickerModalView, UserPickerSearchView
 from deals import member_services
+from deals.member_section import get_member_section_context
 from deals.models import Deal, PersonRole, UserRole
-from deals.people_section import get_people_section_context
 from deals.permissions import can_edit_deal, can_reassign_deal_primary_person, can_view_deal
 from permissions.services import AccessListService
-from persons.models import Person
-
-CANDIDATE_LIMIT = 50
 
 
-def _affiliation(*parts) -> str:
-    return " / ".join(part for part in parts if part)
-
-
-class _DealMemberEditorView(LoginRequiredMixin, View):
+class _DealPickerMixin:
     """案件を編集できる人だけが、開く・探す・保存する。"""
 
-    def get_deal(self, pk) -> Deal:
+    def get_target(self, pk) -> Deal:
         deal = get_object_or_404(
             Deal.objects.select_related("deal_list", "company", "owner"), pk=pk
         )
@@ -41,194 +31,84 @@ class _DealMemberEditorView(LoginRequiredMixin, View):
         return deal
 
 
-class _DealMemberModalView(_DealMemberEditorView):
-    """GET：小窓の中身。POST：まとめて保存。"""
+class _DealMemberSavedMixin(_DealPickerMixin):
+    """保存のあと、案件詳細の関係者の部分を書き換える。"""
 
-    title = ""
-    saved_message = ""
-
-    def get(self, request, pk):
-        deal = self.get_deal(pk)
-        context = self.get_editor_context(deal)
-        context["editor_title"] = self.title
-        context["role_choices"] = self.role_choices
-        return render(request, "_people_editor/body.html", context)
-
-    def post(self, request, pk):
-        deal = self.get_deal(pk)
-        try:
-            self.apply(deal, request)
-        except MemberConflict as exc:
-            return JsonResponse({"ok": False, "errors": exc.messages}, status=409)
-        except ValidationError as exc:
-            return JsonResponse(
-                {"ok": False, "errors": [format_validation_error(exc)]}, status=400
-            )
-        except PermissionDenied as exc:
-            return JsonResponse({"ok": False, "errors": [str(exc)]}, status=403)
-
+    def saved_response(self, deal: Deal):
         deal = (
             Deal.objects.select_related("deal_list", "company", "owner", "created_by")
             .prefetch_related(Deal.primary_partner_prefetch())
             .get(pk=deal.pk)
         )
-        if not can_view_deal(request.user, deal):
+        if not can_view_deal(self.request.user, deal):
             # 自分を外して案件が見られなくなったときだけ、一覧へ移る
-            return JsonResponse({"ok": True, "redirect": reverse("deals:deal_list")})
-        context = get_people_section_context(request.user, deal)
+            return redirect_response(reverse("deals:deal_list"))
+        context = get_member_section_context(self.request.user, deal)
         context.update(
             deal=deal,
-            back=BackNavigator(request),  # 案件詳細の履歴を、小窓のフォームが持ってくる
-            can_edit=can_edit_deal(request.user, deal) and not deal.is_archived,
+            back=BackNavigator(self.request),  # 案件詳細の履歴を、小窓のフォームが持ってくる
+            can_edit=can_edit_deal(self.request.user, deal) and not deal.is_archived,
         )
-        return JsonResponse(
-            {
-                "ok": True,
-                "section_id": "dealPeopleSection",
-                "html": render_to_string(
-                    "deals/_deal_people_section.html", context, request=request
-                ),
-                "message": self.saved_message,
-            }
+        return section_response(
+            self.request,
+            "dealMemberSection",
+            "deals/_deal_member_section.html",
+            context,
+            self.saved_message,
         )
 
 
-class DealPersonModalView(_DealMemberModalView):
+class DealPersonModalView(_DealMemberSavedMixin, PersonPickerModalView):
     title = "案件関係者（社外）"
     saved_message = "案件関係者（社外）を保存しました。"
     role_choices = PersonRole.choices
+    default_role = PersonRole.CONTACT_WINDOW
+    save_url_name = "deals:deal_persons_modal"
+    search_url_name = "deals:deal_persons_modal_search"
 
-    def get_editor_context(self, deal: Deal) -> dict:
-        rows = list(deal.deal_persons.select_related("person__primary_contact__company").all())
-        visible_ids = set(
-            Person.objects.visible_for(self.request.user)
-            .filter(pk__in=[row.person_id for row in rows], status=Person.Status.ACTIVE)
-            .values_list("pk", flat=True)
-        )
-        can_choose_primary = can_reassign_deal_primary_person(self.request.user, deal)
-        members = {}
-        primary_id = ""
-        for row in rows:
-            person = row.person
-            member = members.setdefault(
-                row.person_id,
-                {
-                    "candidate_id": str(row.person_id),
-                    "name": person.display_name,
-                    "affiliation": _affiliation(
-                        person.effective_company_name, person.effective_department
-                    ),
-                    "is_inactive": person.status != Person.Status.ACTIVE,
-                    "is_primary": False,
-                    "can_be_primary": row.person_id in visible_ids,
-                    "lines": [],
-                },
-            )
-            if row.is_primary:
-                member["is_primary"] = True
-                primary_id = str(row.person_id)
-            member["lines"].append({"id": str(row.pk), "role": row.role, "memo": row.memo})
-        return {
-            "members": list(members.values()),
-            "primary_id": primary_id,
-            "can_choose_primary": can_choose_primary,
-            "show_permission": False,
-            "default_role": PersonRole.CONTACT_WINDOW,
-            "search_url": reverse("deals:deal_persons_modal_search", args=[deal.pk]),
-            "save_url": reverse("deals:deal_persons_modal", args=[deal.pk]),
-            "search_placeholder": "氏名・会社名・役職・メールで検索...",
-        }
+    def get_rows(self, deal: Deal):
+        return deal.deal_persons.select_related("person__primary_contact__company").all()
 
-    def apply(self, deal: Deal, request) -> None:
-        changes = parse_member_changes(request.POST, ("role", "memo"))
-        member_services.apply_deal_person_changes(deal, request.user, changes)
+    def can_choose_primary(self, deal: Deal) -> bool:
+        return can_reassign_deal_primary_person(self.request.user, deal)
+
+    def apply(self, deal: Deal, changes) -> None:
+        member_services.apply_deal_person_changes(deal, self.request.user, changes)
 
 
-class DealUserModalView(_DealMemberModalView):
+class DealPersonModalSearchView(_DealPickerMixin, PersonPickerSearchView):
+    pass
+
+
+class DealUserModalView(_DealMemberSavedMixin, UserPickerModalView):
     title = "案件関係者（社内）"
     saved_message = "案件関係者（社内）を保存しました。"
     role_choices = UserRole.choices
+    default_role = UserRole.SUPPORT
+    has_permission = True
+    save_url_name = "deals:deal_users_modal"
+    search_url_name = "deals:deal_users_modal_search"
 
-    def get_editor_context(self, deal: Deal) -> dict:
-        members = [
-            {
-                "candidate_id": str(row.user_id),
-                "name": row.user.display_name,
-                "affiliation": _affiliation(
-                    str(row.user.department) if row.user.department else ""
-                ),
-                "lines": [
-                    {"id": str(row.pk), "role": row.role, "memo": row.memo, "can_edit": row.can_edit}
-                ],
-            }
-            for row in deal.deal_users.select_related("user", "user__department").all()
-        ]
+    def get_rows(self, deal: Deal):
+        return deal.deal_users.select_related("user", "user__department").all()
+
+    def owner_banner(self, deal: Deal) -> dict:
+        return {"label": "案件オーナー", "user": deal.owner}
+
+    def search_note(self, deal: Deal) -> dict:
         return {
-            "members": members,
-            "show_permission": True,
-            "show_owner": True,
-            "deal": deal,
+            "list_label": f"案件リスト「{deal.deal_list.name}」",
             "acl_admins": AccessListService.get_deal_list_acl_admins(deal.deal_list),
-            "default_role": UserRole.SUPPORT,
-            "search_url": reverse("deals:deal_users_modal_search", args=[deal.pk]),
-            "save_url": reverse("deals:deal_users_modal", args=[deal.pk]),
-            "search_placeholder": "氏名・ユーザー名・メールで検索...",
         }
 
-    def apply(self, deal: Deal, request) -> None:
-        changes = parse_member_changes(request.POST, ("role", "memo", "can_edit"))
+    def apply(self, deal: Deal, changes) -> None:
         member_services.apply_deal_user_changes(deal, changes)
 
 
-class DealPersonModalSearchView(_DealMemberEditorView):
-    def get(self, request, pk):
-        self.get_deal(pk)
-        q = request.GET.get("q", "").strip()
-        found = (
-            list(member_services.search_person_candidates(request.user, q)[: CANDIDATE_LIMIT + 1])
-            if q
-            else []
-        )
-        return JsonResponse(
-            {
-                "results": [
-                    {
-                        "id": str(person.pk),
-                        "name": person.display_name,
-                        "affiliation": _affiliation(
-                            person.effective_company_name, person.effective_department
-                        ),
-                        # 同じ名前を見分けるためのメール。パーソンの一覧で見られる人（＝候補）の代表コンタクトの分だけ
-                        "email": person.primary_contact.email if person.primary_contact else "",
-                    }
-                    for person in found[:CANDIDATE_LIMIT]
-                ],
-                "more": len(found) > CANDIDATE_LIMIT,
-            }
-        )
+class DealUserModalSearchView(_DealPickerMixin, UserPickerSearchView):
+    def candidate_ids(self, deal: Deal):
+        return AccessListService.deal_list_viewer_user_ids(deal.deal_list)
 
-
-class DealUserModalSearchView(_DealMemberEditorView):
-    def get(self, request, pk):
-        deal = self.get_deal(pk)
-        q = request.GET.get("q", "").strip()
-        found = (
-            list(member_services.search_user_candidates(deal, q)[: CANDIDATE_LIMIT + 1])
-            if q
-            else []
-        )
-        return JsonResponse(
-            {
-                "results": [
-                    {
-                        "id": str(user.pk),
-                        "name": user.display_name,
-                        "affiliation": str(user.department) if user.department else "",
-                        # 案件オーナーは候補に出すが、選べない
-                        "disabled_label": "オーナー" if user.pk == deal.owner_id else "",
-                    }
-                    for user in found[:CANDIDATE_LIMIT]
-                ],
-                "more": len(found) > CANDIDATE_LIMIT,
-            }
-        )
+    def disabled_labels(self, deal: Deal) -> dict:
+        # 案件オーナーは候補に出すが、選べない
+        return {deal.owner_id: "オーナー"}

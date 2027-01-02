@@ -141,8 +141,6 @@ class MemberManageScreenReturnTests(_ScreenTestCase):
         cases = (
             ("deals:deal_persons_manage", "deals:deal_detail", self.deal.pk),
             ("deals:deal_users_manage", "deals:deal_detail", self.deal.pk),
-            ("activities:activity_persons_manage", "activities:activity_detail", self.activity.pk),
-            ("activities:activity_users_manage", "activities:activity_detail", self.activity.pk),
         )
         for view, origin_view, pk in cases:
             with self.subTest(view=view):

@@ -10,12 +10,17 @@ from activities.views import (
     ActivityDeleteUserView,
     ActivityDetailView,
     ActivityListView,
-    ActivityMembersView,
     ActivityPersonManageView,
     ActivityUpdateView,
     ActivityUserManageView,
     ActivityAttachmentManageView,
     CampaignUnfollowedListView,
+)
+from activities.member_views import (
+    ActivityPersonModalSearchView,
+    ActivityPersonModalView,
+    ActivityUserModalSearchView,
+    ActivityUserModalView,
 )
 from activities.views_access_right import ActivityAccessRightView
 
@@ -31,7 +36,18 @@ urlpatterns = [
         ActivityAccessRightView.as_view(),
         name="activity_access_right",
     ),
-    path("<uuid:pk>/members/", ActivityMembersView.as_view(), name="activity_members"),
+    path("<uuid:pk>/persons/modal/", ActivityPersonModalView.as_view(), name="activity_persons_modal"),
+    path(
+        "<uuid:pk>/persons/modal/search/",
+        ActivityPersonModalSearchView.as_view(),
+        name="activity_persons_modal_search",
+    ),
+    path("<uuid:pk>/users/modal/", ActivityUserModalView.as_view(), name="activity_users_modal"),
+    path(
+        "<uuid:pk>/users/modal/search/",
+        ActivityUserModalSearchView.as_view(),
+        name="activity_users_modal_search",
+    ),
     path("<uuid:pk>/archive/", ActivityArchiveView.as_view(), name="activity_archive"),
     path("<uuid:pk>/unarchive/", ActivityUnarchiveView.as_view(), name="activity_unarchive"),
     path(

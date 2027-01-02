@@ -121,7 +121,7 @@
           {% list_badge deal.deal_list deal_list_pref_map %}
           {% if can_reassign_deal_list %}
             {% url 'deals:deal_reassign_list_modal' pk=deal.id as list_modal_url %}
-            <button type="button" class="app-icon-btn" title="案件リストを付け替え" aria-label="案件リストを付け替え" data-people-editor="{{ list_modal_url }}" data-people-editor-size="narrow" style="width:26px; height:26px; color:var(--app-text, #0f172a); background:none; border:none; cursor:pointer;">
+            <button type="button" class="app-icon-btn" title="案件リストを付け替え" aria-label="案件リストを付け替え" data-picker="{{ list_modal_url }}" data-picker-size="narrow" style="width:26px; height:26px; color:var(--app-text, #0f172a); background:none; border:none; cursor:pointer;">
               <i class="bi bi-pencil-fill" aria-hidden="true"></i>
             </button>
           {% endif %}
@@ -138,7 +138,7 @@
             </span>
             {% if can_reassign_owner and not deal.is_archived %}
               {% url 'deals:deal_reassign_owner_modal' pk=deal.id as owner_modal_url %}
-              <button type="button" class="app-icon-btn" title="案件オーナーを変更" aria-label="案件オーナーを変更" data-people-editor="{{ owner_modal_url }}" data-people-editor-size="narrow" style="width:26px; height:26px; color:var(--app-text, #0f172a); background:none; border:none; cursor:pointer; margin-left:4px;">
+              <button type="button" class="app-icon-btn" title="案件オーナーを変更" aria-label="案件オーナーを変更" data-picker="{{ owner_modal_url }}" data-picker-size="narrow" style="width:26px; height:26px; color:var(--app-text, #0f172a); background:none; border:none; cursor:pointer; margin-left:4px;">
                 <i class="bi bi-pencil-fill" aria-hidden="true"></i>
               </button>
             {% endif %}
@@ -264,7 +264,7 @@
         </div>
       </div>
 
-      {% include "deals/_deal_people_section.html" %}
+      {% include "deals/_deal_member_section.html" %}
 
     </div>
   </section>
@@ -776,7 +776,7 @@
 
 {# 関係者・案件オーナー・案件リストの小窓（共通部品）。保存で上の中身を差し替えても、この入れ物は残す #}
 {% if can_edit or can_reassign_owner and not deal.is_archived or can_reassign_deal_list %}
-  {% include "_people_editor/modal.html" %}
+  {% include "picker_base/modal.html" %}
 {% endif %}
 
 <script>

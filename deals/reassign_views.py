@@ -8,20 +8,23 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.views import View
 
 from common.archive import format_validation_error
+from common.picker_base import (
+    PickerSearchView,
+    error_response,
+    redirect_response,
+    refresh_response,
+)
 from deals.forms import DealReassignListForm, DealReassignOwnerForm
 from deals.member_services import search_owner_candidates
 from deals.models import Deal
 from deals.permissions import can_reassign_deal_list, can_reassign_deal_owner, can_view_deal
 from deals.services import reassign_deal_list, reassign_deal_owner
 from permissions.services import AccessListService
-
-CANDIDATE_LIMIT = 50
 
 
 def _check_source_campaign(request) -> None:
@@ -50,20 +53,16 @@ def _check_source_campaign(request) -> None:
         raise PermissionDenied("選択したキャンペーンを閲覧する権限がありません。")
 
 
-def _error(errors, status=400) -> JsonResponse:
-    return JsonResponse({"ok": False, "errors": errors}, status=status)
-
-
-def _saved(request, deal_pk, message) -> JsonResponse:
+def _saved(request, deal_pk, message):
     """保存できた返事。案件が見られなくなったときだけ、一覧へ移る。"""
     deal = Deal.objects.select_related("deal_list").get(pk=deal_pk)
     if not can_view_deal(request.user, deal):
         messages.success(request, message)
-        return JsonResponse({"ok": True, "redirect": reverse("deals:deal_list")})
-    return JsonResponse({"ok": True, "refresh": True, "message": message})
+        return redirect_response(reverse("deals:deal_list"))
+    return refresh_response(message)
 
 
-class _DealOwnerView(LoginRequiredMixin, View):
+class _DealOwnerMixin:
     """案件オーナーを変更できる人だけが、開く・探す・保存する（アーカイブ中は不可）。"""
 
     def get_deal(self, pk) -> Deal:
@@ -74,7 +73,7 @@ class _DealOwnerView(LoginRequiredMixin, View):
         return deal
 
 
-class DealOwnerModalView(_DealOwnerView):
+class DealOwnerModalView(_DealOwnerMixin, LoginRequiredMixin, View):
     """GET：小窓の中身。POST：保存。"""
 
     def get(self, request, pk):
@@ -84,6 +83,7 @@ class DealOwnerModalView(_DealOwnerView):
             "deals/_reassign_owner_modal_body.html",
             {
                 "deal": deal,
+                "picker_title": "案件オーナー変更",
                 "save_url": reverse("deals:deal_reassign_owner_modal", args=[deal.pk]),
                 "search_url": reverse("deals:deal_reassign_owner_modal_search", args=[deal.pk]),
             },
@@ -93,12 +93,12 @@ class DealOwnerModalView(_DealOwnerView):
         deal = self.get_deal(pk)
         form = DealReassignOwnerForm(request.POST, deal=deal)
         if not form.is_valid():
-            return _error([e for errors in form.errors.values() for e in errors])
+            return error_response([e for errors in form.errors.values() for e in errors])
         new_owner = form.cleaned_data["new_owner"]
         try:
             reassign_deal_owner(deal=deal, new_owner=new_owner, user=request.user)
         except ValidationError as exc:
-            return _error([format_validation_error(exc)])
+            return error_response([format_validation_error(exc)])
         return _saved(
             request,
             deal.pk,
@@ -106,27 +106,21 @@ class DealOwnerModalView(_DealOwnerView):
         )
 
 
-class DealOwnerModalSearchView(_DealOwnerView):
-    def get(self, request, pk):
-        deal = self.get_deal(pk)
-        q = request.GET.get("q", "").strip()
-        found = list(search_owner_candidates(deal, q)[: CANDIDATE_LIMIT + 1]) if q else []
-        return JsonResponse(
-            {
-                "results": [
-                    {
-                        "id": str(user.pk),
-                        "name": user.display_name,
-                        "affiliation": f"@{user.username}"
-                        + (f"（{user.email}）" if user.email else ""),
-                        # 今のオーナーは印を付ける（選ぶことはできる）
-                        "label": "案件オーナー" if user.pk == deal.owner_id else "",
-                    }
-                    for user in found[:CANDIDATE_LIMIT]
-                ],
-                "more": len(found) > CANDIDATE_LIMIT,
-            }
-        )
+class DealOwnerModalSearchView(_DealOwnerMixin, PickerSearchView):
+    def get_target(self, pk) -> Deal:
+        return self.get_deal(pk)
+
+    def search(self, deal: Deal, q: str):
+        return search_owner_candidates(deal, q)
+
+    def candidate_data(self, deal: Deal, user) -> dict:
+        return {
+            "id": str(user.pk),
+            "name": user.display_name,
+            "affiliation": f"@{user.username}" + (f"（{user.email}）" if user.email else ""),
+            # 今のオーナーは印を付ける（選ぶことはできる）
+            "label": "案件オーナー" if user.pk == deal.owner_id else "",
+        }
 
 
 class DealListModalView(LoginRequiredMixin, View):
@@ -150,6 +144,7 @@ class DealListModalView(LoginRequiredMixin, View):
             "deals/_reassign_list_modal_body.html",
             {
                 "deal": deal,
+                "picker_title": "案件リストの付け替え",
                 "form": DealReassignListForm(user=request.user, deal=deal),
                 "non_linked_quotation_count": quotation_count,
                 "non_linked_invoice_count": invoice_count,
@@ -163,7 +158,7 @@ class DealListModalView(LoginRequiredMixin, View):
         deal = self.get_deal(pk)
         form = DealReassignListForm(request.POST, user=request.user, deal=deal)
         if not form.is_valid():
-            return _error(
+            return error_response(
                 [
                     f"{form[name].label}: {error}" if name in form.fields else error
                     for name, errors in form.errors.items()
@@ -174,9 +169,9 @@ class DealListModalView(LoginRequiredMixin, View):
         try:
             reassign_deal_list(deal=deal, new_deal_list=new_deal_list, user=request.user)
         except ValidationError as exc:
-            return _error([format_validation_error(exc)])
+            return error_response([format_validation_error(exc)])
         except PermissionDenied as exc:
-            return _error([str(exc)], status=403)
+            return error_response([str(exc)], status=403)
         return _saved(
             request,
             deal.pk,

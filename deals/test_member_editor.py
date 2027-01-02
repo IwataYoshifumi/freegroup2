@@ -191,7 +191,7 @@ class DealPersonModalTests(_EditorTestBase):
         )
         self.assertFalse(DealPerson.objects.filter(pk=third_row.pk).exists())
         body = response.json()
-        self.assertEqual(body["section_id"], "dealPeopleSection")
+        self.assertEqual(body["section_id"], "dealMemberSection")
         self.assertIn("新規", body["html"])
         self.assertNotIn("<html", body["html"])
 
@@ -271,7 +271,7 @@ class DealPersonModalTests(_EditorTestBase):
         before = self.snapshot()
         with mock.patch("deals.member_views.can_reassign_deal_primary_person", return_value=False):
             response = self.client.get(self.persons_url)
-            self.assertNotContains(response, "js-people-make-primary")
+            self.assertNotContains(response, "js-picker-make-primary")
         with mock.patch("deals.member_services.can_reassign_deal_primary_person", return_value=False):
             response = self.client.post(
                 self.persons_url, self.person_payload((self.sub_row, {"memo": "x"}), primary=self.sub)
@@ -398,13 +398,13 @@ class DealMemberModalAccessTests(_EditorTestBase):
     def test_detail_page_has_the_window_only_for_editors(self):
         url = reverse("deals:deal_detail", args=[self.deal.pk])
         response = self.client.get(url)
-        self.assertContains(response, 'id="peopleEditorModal"')
-        self.assertContains(response, f'data-people-editor="{self.persons_url}"')
-        self.assertContains(response, f'data-people-editor="{self.users_url}"')
+        self.assertContains(response, 'id="pickerModal"')
+        self.assertContains(response, f'data-picker="{self.persons_url}"')
+        self.assertContains(response, f'data-picker="{self.users_url}"')
         self.client.force_login(self.viewer)
         response = self.client.get(url)
-        self.assertNotContains(response, 'id="peopleEditorModal"')
-        self.assertNotContains(response, "data-people-editor=")
+        self.assertNotContains(response, 'id="pickerModal"')
+        self.assertNotContains(response, "data-picker=")
 
     def test_requests_of_the_window_do_not_add_back_history(self):
         with mock.patch("back_navigator.back_navigator.BackNavigator.push_current") as push:

@@ -9,14 +9,16 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from actionlogs.models import ActionLog
+from activities import member_services
 from activities.forms import (
     ActivityForm,
     ActivityPersonForm,
     ActivityUserForm,
 )
+from activities.member_section import get_member_section_context
 from activities.models import Activity, ActivityPerson, ActivityType, ActivityUser, Direction
 from activities.permissions import (
     can_archive_activity,
@@ -475,24 +477,6 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         activity = self.object
-        raw_activity_persons = list(
-            activity.activity_persons.filter(person__status=Person.Status.ACTIVE)
-            .select_related("person__primary_contact__company")
-            .all()
-        )
-        grouped_persons = group_persons_for_display(raw_activity_persons)
-        effective_person_ids = [gp.person.effective_person.id for gp in grouped_persons]
-        visible_person_ids = (
-            set(
-                Person.objects.visible_for(self.request.user)
-                .filter(pk__in=effective_person_ids)
-                .values_list("pk", flat=True)
-            )
-            if effective_person_ids
-            else set()
-        )
-        for gp in grouped_persons:
-            gp.can_view_person = gp.person.effective_person.id in visible_person_ids
 
         from deals.permissions import can_view_deal
         from mailings.services.permissions import can_view_campaign
@@ -506,11 +490,10 @@ class ActivityDetailView(LoginRequiredMixin, DetailView):
             and can_view_campaign(self.request.user, activity.campaign)
         )
 
-        context["activity_persons"] = grouped_persons
+        context.update(get_member_section_context(self.request.user, activity))
         context["is_acl_visible"] = is_acl_visible
         context["can_view_related_deal"] = can_view_related_deal
         context["can_view_related_campaign"] = can_view_related_campaign
-        context["activity_users"] = activity.activity_users.select_related("user").all()
         attachments = list(activity.attachments.select_related("uploaded_by").all())
         for att in attachments:
             att.can_delete = not activity.is_archived and can_delete_attachment(
@@ -1073,8 +1056,17 @@ class ActivityDeleteUserView(LoginRequiredMixin, View):
         )
 
 
+def _redirect_to_detail(request, activity):
+    """登録手順でない開き方は、活動報告の詳細へ戻す（追加・編集は詳細画面の小窓）。"""
+    url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})
+    raw_back = request.GET.get(BackNavigator.PARAM_NAME)
+    if raw_back:
+        url += f"?{BackNavigator.PARAM_NAME}={quote(raw_back)}"
+    return redirect(url)
+
+
 class ActivityPersonManageView(LoginRequiredMixin, View):
-    """活動社外関係者管理画面。"""
+    """登録手順 2/4：活動社外関係者の画面。"""
 
     def get(self, request, pk):
         activity = get_object_or_404(
@@ -1083,6 +1075,8 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
         )
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
+        if not _is_wizard_request(request):
+            return _redirect_to_detail(request, activity)
 
         raw_activity_persons = list(
             activity.activity_persons.select_related(
@@ -1116,11 +1110,7 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
 
         back = BackNavigator(request)
         activity_detail_url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})
-        is_wizard = request.GET.get("wizard") == "1"
-        if not is_wizard:
-            back.push_current(title=f"相手方関係者（社外）管理: {activity}", keys=["q"])
-        else:
-            back.push_current(title=f"社外関係者: {activity}", keys=["wizard", "q"])
+        back.push_current(title=f"社外関係者: {activity}", keys=["wizard", "q"])
 
         is_edit_mode = request.GET.get("edit") == "1"
 
@@ -1128,7 +1118,7 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
             request,
             "activities/activity_persons_manage.html",
             {
-                **get_manage_links(back, reverse("activities:activity_persons_manage", kwargs={"pk": activity.pk}), wizard=is_wizard, q=q),
+                **get_manage_links(back, reverse("activities:activity_persons_manage", kwargs={"pk": activity.pk}), wizard=True, q=q),
                 "wizard_prev_url": get_url_before_wizard(
                     back, reverse("activities:activity_update", kwargs={"pk": activity.pk}) + "?wizard=1"
                 ),
@@ -1140,7 +1130,7 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
                 "q": q,
                 "is_searched": is_searched,
                 "is_edit_mode": is_edit_mode,
-                "is_wizard": is_wizard,
+                "is_wizard": True,
                 "person_roles": PersonRole.choices,
                 "back": back,
                 "activity_detail_url": activity_detail_url,
@@ -1153,35 +1143,19 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
-
-        activity_persons = activity.activity_persons.all()
-        updated_count = 0
-        with transaction.atomic():
-            for ap in activity_persons:
-                exists_key = f"person_{ap.id}_exists"
-                if exists_key not in request.POST:
-                    continue
-                role_key = f"person_{ap.id}_role"
-                memo_key = f"person_{ap.id}_memo"
-
-                if role_key in request.POST:
-                    new_role = request.POST.get(role_key)
-                    if new_role in dict(PersonRole.choices):
-                        ap.role = new_role
-
-                if memo_key in request.POST:
-                    ap.memo = request.POST.get(memo_key, "").strip()
-
-                ap.full_clean()
-                ap.save()
-                updated_count += 1
-
         if not _is_wizard_request(request):
-            messages.success(request, f"相手方関係者（社外）の情報を一括更新しました（{updated_count}件）。")
+            return _redirect_to_detail(request, activity)
+
+        from django.core.exceptions import ValidationError
+
+        try:
+            member_services.bulk_update_activity_persons(activity, request.POST)
+        except ValidationError as exc:
+            messages.error(request, format_validation_error(exc))
+            return redirect("activities:activity_detail", pk=activity.pk)
+
         redirect_url = reverse("activities:activity_persons_manage", kwargs={"pk": activity.pk})
-        params = []
-        if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":
-            params.append("wizard=1")
+        params = ["wizard=1"]
         q = request.POST.get("q", "").strip()
         if q:
             params.append(f"q={q}")
@@ -1189,13 +1163,12 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
         if raw_back:
             from urllib.parse import quote
             params.append(f"{BackNavigator.PARAM_NAME}={quote(raw_back)}")
-        if params:
-            redirect_url += "?" + "&".join(params)
+        redirect_url += "?" + "&".join(params)
         return redirect(redirect_url)
 
 
 class ActivityUserManageView(LoginRequiredMixin, View):
-    """活動社内同席者管理画面。"""
+    """登録手順 3/4：活動社内関係者の画面。"""
 
     def get(self, request, pk):
         activity = get_object_or_404(
@@ -1209,6 +1182,8 @@ class ActivityUserManageView(LoginRequiredMixin, View):
         )
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
+        if not _is_wizard_request(request):
+            return _redirect_to_detail(request, activity)
 
         activity_users = activity.activity_users.select_related(
             "user", "user__person__primary_contact"
@@ -1251,29 +1226,18 @@ class ActivityUserManageView(LoginRequiredMixin, View):
 
         back = BackNavigator(request)
         activity_detail_url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})
-        is_wizard = request.GET.get("wizard") == "1"
-        if not is_wizard:
-            back.push_current(title=f"社内関係者管理: {activity}", keys=["q"])
-        else:
-            back.push_current(title=f"社内関係者: {activity}", keys=["wizard", "q"])
+        back.push_current(title=f"社内関係者: {activity}", keys=["wizard", "q"])
 
         is_edit_mode = request.GET.get("edit") == "1"
 
         acl_admins = AccessListService.get_activity_effective_acl_admins(activity)
-        if activity.activity_list_id is not None:
-            effective_list_label = f"活動リスト「{activity.activity_list.name}」"
-        elif activity.deal_id is not None and activity.deal.deal_list_id is not None:
-            effective_list_label = f"案件リスト「{activity.deal.deal_list.name}」"
-        elif activity.campaign_id is not None and activity.campaign.campaign_list_id is not None:
-            effective_list_label = f"キャンペーンリスト「{activity.campaign.campaign_list.name}」"
-        else:
-            effective_list_label = ""
+        effective_list_label = member_services.get_effective_list_label(activity)
 
         return render(
             request,
             "activities/activity_users_manage.html",
             {
-                **get_manage_links(back, reverse("activities:activity_users_manage", kwargs={"pk": activity.pk}), wizard=is_wizard, q=q),
+                **get_manage_links(back, reverse("activities:activity_users_manage", kwargs={"pk": activity.pk}), wizard=True, q=q),
                 "activity": activity,
                 "activity_users": activity_users,
                 "candidate_users": user_qs,
@@ -1283,7 +1247,7 @@ class ActivityUserManageView(LoginRequiredMixin, View):
                 "q": q,
                 "is_searched": is_searched,
                 "is_edit_mode": is_edit_mode,
-                "is_wizard": is_wizard,
+                "is_wizard": True,
                 "user_roles": UserRole.choices,
                 "back": back,
                 "activity_detail_url": activity_detail_url,
@@ -1296,6 +1260,8 @@ class ActivityUserManageView(LoginRequiredMixin, View):
         activity = get_object_or_404(Activity, pk=pk)
         if not can_edit_activity(request.user, activity):
             raise PermissionDenied
+        if not _is_wizard_request(request):
+            return _redirect_to_detail(request, activity)
         from django.core.exceptions import ValidationError
 
         try:
@@ -1307,7 +1273,6 @@ class ActivityUserManageView(LoginRequiredMixin, View):
             return redirect("activities:activity_detail", pk=activity.pk)
 
         activity_users = activity.activity_users.all()
-        updated_count = 0
         with transaction.atomic():
             for au in activity_users:
                 exists_key = f"user_{au.id}_exists"
@@ -1326,14 +1291,9 @@ class ActivityUserManageView(LoginRequiredMixin, View):
 
                 au.full_clean()
                 au.save()
-                updated_count += 1
 
-        if not _is_wizard_request(request):
-            messages.success(request, f"社内関係者情報を一括更新しました（{updated_count}件）。")
         redirect_url = reverse("activities:activity_users_manage", kwargs={"pk": activity.pk})
-        params = []
-        if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":
-            params.append("wizard=1")
+        params = ["wizard=1"]
         q = request.POST.get("q", "").strip()
         if q:
             params.append(f"q={q}")
@@ -1341,132 +1301,7 @@ class ActivityUserManageView(LoginRequiredMixin, View):
         if raw_back:
             from urllib.parse import quote
             params.append(f"{BackNavigator.PARAM_NAME}={quote(raw_back)}")
-        if params:
-            redirect_url += "?" + "&".join(params)
-        return redirect(redirect_url)
-
-
-class ActivityMembersView(LoginRequiredMixin, View):
-    """活動参加者設定画面（ウィザード対応）。"""
-
-    def get(self, request, pk):
-        activity = get_object_or_404(
-            Activity.objects.select_related("deal__company", "user"),
-            pk=pk,
-        )
-        if not can_edit_activity(request.user, activity):
-            raise PermissionDenied
-
-        raw_member_persons = list(
-            activity.activity_persons.select_related(
-                "person__primary_contact__company",
-            ).all()
-        )
-        grouped_member_persons = group_persons_for_display(raw_member_persons)
-
-        existing_person_ids = {ap.person_id for ap in raw_member_persons}
-
-        q = request.GET.get("q", "").strip()
-        is_searched = bool(q)
-        if is_searched:
-            person_qs = (
-                Person.objects.visible_for(request.user)
-                .filter(status=Person.Status.ACTIVE)
-                .exclude(id__in=existing_person_ids)
-                .select_related("primary_contact__company")
-                .filter(
-                    Q(primary_contact__first_name__icontains=q)
-                    | Q(primary_contact__last_name__icontains=q)
-                    | Q(primary_contact__company__organization__icontains=q)
-                    | Q(primary_contact__organization__icontains=q)
-                    | Q(primary_contact__title__icontains=q)
-                    | Q(primary_contact__email__icontains=q)
-                )
-                .distinct()[:50]
-            )
-        else:
-            person_qs = Person.objects.none()
-
-        back = BackNavigator(request)
-        activity_detail_url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})
-        is_wizard = request.GET.get("wizard") == "1"
-        if not is_wizard:
-            back.push_current(title=f"参加者管理: {activity}", keys=["q"])
-
-        is_edit_mode = request.GET.get("edit") == "1"
-
-        return render(
-            request,
-            "activities/activity_members.html",
-            {
-                "activity": activity,
-                "activity_persons": grouped_member_persons,
-                "raw_activity_persons": raw_member_persons,
-                "candidate_persons": person_qs,
-                "current_q": q,
-                "q": q,
-                "is_searched": is_searched,
-                "is_edit_mode": is_edit_mode,
-                "is_wizard": is_wizard,
-                "person_roles": PersonRole.choices,
-                "back": back,
-                "activity_detail_url": activity_detail_url,
-                "active_menu": "activities:activity_list",
-            },
-        )
-
-    def post(self, request, pk):
-        """活動社外参加者の一括更新。"""
-        activity = get_object_or_404(Activity, pk=pk)
-        if not can_edit_activity(request.user, activity):
-            raise PermissionDenied
-        from django.core.exceptions import ValidationError
-
-        try:
-            with transaction.atomic():
-                locked_act = Activity.objects.select_for_update(of=("self",)).get(pk=activity.pk)
-                ensure_not_archived(locked_act)
-        except ValidationError as exc:
-            messages.error(request, format_validation_error(exc))
-            return redirect("activities:activity_detail", pk=activity.pk)
-
-        activity_persons = activity.activity_persons.all()
-        updated_count = 0
-        with transaction.atomic():
-            for ap in activity_persons:
-                exists_key = f"person_{ap.id}_exists"
-                if exists_key not in request.POST:
-                    continue
-                role_key = f"person_{ap.id}_role"
-                memo_key = f"person_{ap.id}_memo"
-
-                if role_key in request.POST:
-                    new_role = request.POST.get(role_key)
-                    if new_role in dict(PersonRole.choices):
-                        ap.role = new_role
-
-                if memo_key in request.POST:
-                    ap.memo = request.POST.get(memo_key, "").strip()
-
-                ap.full_clean()
-                ap.save()
-                updated_count += 1
-
-        if not _is_wizard_request(request):
-            messages.success(request, f"参加者情報を一括更新しました（{updated_count}件）。")
-        redirect_url = reverse("activities:activity_members", kwargs={"pk": activity.pk})
-        params = []
-        if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":
-            params.append("wizard=1")
-        q = request.POST.get("q", "").strip()
-        if q:
-            params.append(f"q={q}")
-        raw_back = request.POST.get(BackNavigator.PARAM_NAME) or request.GET.get(BackNavigator.PARAM_NAME)
-        if raw_back:
-            from urllib.parse import quote
-            params.append(f"{BackNavigator.PARAM_NAME}={quote(raw_back)}")
-        if params:
-            redirect_url += "?" + "&".join(params)
+        redirect_url += "?" + "&".join(params)
         return redirect(redirect_url)
 
 

@@ -362,8 +362,8 @@ class RolelessUserRestrictionsTests(TestCase):
 
         client = Client()
         client.force_login(self.operator)
-        manage_url = reverse("activities:activity_users_manage", kwargs={"pk": activity.pk})
-        search_res = client.get(manage_url + "?q=rl_")
+        manage_url = reverse("activities:activity_users_manage", kwargs={"pk": activity.pk}) + "?wizard=1"
+        search_res = client.get(manage_url + "&q=rl_")
         self.assertEqual(search_res.status_code, 200)
         cand_pks = {u.pk for u in search_res.context["candidate_users"]}
         self.assertIn(self.eligible_user.pk, cand_pks)

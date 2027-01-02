@@ -8,7 +8,7 @@ from deals.services import group_persons_for_display
 from persons.models import Person
 
 
-def get_people_section_context(user, deal: Deal) -> dict:
+def get_member_section_context(user, deal: Deal) -> dict:
     """
     [性質] 準関数（DB読み取り）
     [出力] deal_persons・can_view_primary_partner・deal_users

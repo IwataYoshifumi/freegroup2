@@ -2,7 +2,7 @@
 社内関係者の表（活動報告詳細）。引数: rows（ActivityUser の並び）
 {% endcomment %}
 <div class="app-table-wrapper" style="min-width: 0;">
-  <table class="app-table app-people__table">
+  <table class="app-table app-member__table">
     <thead>
       <tr>
         <th style="width: 28%;">部署名</th>
@@ -16,11 +16,11 @@
         <tr>
           <td>{{ row.user.department|default:"-" }}</td>
           <td><strong>{{ row.user.display_name }}</strong> <span class="app-muted" style="font-size:12px;">@{{ row.user.username }}</span></td>
-          <td><span class="app-badge app-badge--neutral app-people__badge">{{ row.get_role_display }}</span></td>
+          <td><span class="app-badge app-badge--neutral app-member__badge">{{ row.get_role_display }}</span></td>
           <td>{{ row.memo|default:"-" }}</td>
         </tr>
       {% empty %}
-        <tr><td colspan="4" class="app-muted app-people__empty">社内関係者は登録されていません。</td></tr>
+        <tr><td colspan="4" class="app-muted app-member__empty">社内関係者は登録されていません。</td></tr>
       {% endfor %}
     </tbody>
   </table>

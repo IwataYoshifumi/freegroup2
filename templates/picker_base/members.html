@@ -1,0 +1,97 @@
+{% extends "picker_base/body.html" %}
+{% comment %}
+人を追加・編集する小窓の土台。上から「①名前で探して追加」→「②追加した人」の 1 方向。
+社外は person_picker/body.html、社内は user_picker/body.html がこれを継ぐ。
+必要な値:
+  body.html の値と、search_placeholder, role_choices, default_role, show_role, show_memo
+  members: [{candidate_id, name, affiliation, lines: [{id, role, memo}]}]
+block:
+  banner（①の上）, search_note（①の説明）
+  登録済みの 1 人分: member_attrs, member_badges, line_extra, member_actions, remove_attrs
+  候補から足す 1 人分: new_badges, new_line_extra, new_actions
+{% endcomment %}
+
+{% block body_class %} app-picker__body--search{% endblock %}
+
+{% block body %}
+  {% block banner %}{% endblock %}
+
+  <section class="app-picker__step">
+    <h3>①名前で探して追加</h3>
+    {% block search_note %}{% endblock %}
+    {% include "picker_base/search.html" with search_label="名前で探す" %}
+  </section>
+
+  <section class="app-picker__step">
+    <h3>②追加した人</h3>
+    <ul class="app-picker__list js-picker-list">
+      {% for member in members %}
+        <li class="app-picker__member" data-candidate="{{ member.candidate_id }}" data-name="{{ member.name }}"{% block member_attrs %}{% endblock %}>
+          <div class="app-picker__who">
+            <strong>{{ member.name }}</strong>
+            {% if member.affiliation %}<span class="app-muted">{{ member.affiliation }}</span>{% endif %}
+            {% block member_badges %}{% endblock %}
+          </div>
+          <div class="app-picker__lines">
+            {% for line in member.lines %}
+              <div class="app-picker__line">
+                <input type="hidden" name="row" value="{{ line.id }}">
+                {% if show_role %}
+                  <input type="hidden" name="row_{{ line.id }}_orig_role" value="{{ line.role }}">
+                  <select name="row_{{ line.id }}_role" class="app-select app-input app-picker__role" aria-label="{{ member.name }}の役割">
+                    {% for value, label in role_choices %}
+                      <option value="{{ value }}"{% if line.role == value %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                  </select>
+                {% endif %}
+                {% block line_extra %}{% endblock %}
+                {% if show_memo %}
+                  <input type="hidden" name="row_{{ line.id }}_orig_memo" value="{{ line.memo }}">
+                  <input type="text" name="row_{{ line.id }}_memo" value="{{ line.memo }}" maxlength="255" class="app-input app-picker__memo" placeholder="メモ" aria-label="{{ member.name }}のメモ">
+                {% endif %}
+              </div>
+            {% endfor %}
+          </div>
+          <div class="app-picker__actions">
+            {% block member_actions %}{% endblock %}
+            <button type="button" class="app-icon-btn js-picker-remove" aria-label="{{ member.name }}を外す"{% block remove_attrs %} title="外す"{% endblock %}><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+    <p class="app-muted js-picker-empty"{% if members %} hidden{% endif %}>まだ追加していません。</p>
+  </section>
+{% endblock %}
+
+{% block after_footer %}
+  {# 候補を押した時に写す 1 人分。__id__ は候補の id に置き換える #}
+  <template class="js-picker-template">
+    <li class="app-picker__member is-added" data-candidate="__id__" data-name="" data-can-primary="1">
+      <input type="hidden" name="add" value="__id__">
+      <div class="app-picker__who">
+        <strong class="js-picker-name"></strong>
+        <span class="app-muted js-picker-affiliation"></span>
+        {% block new_badges %}{% endblock %}
+      </div>
+      <div class="app-picker__lines">
+        <div class="app-picker__line">
+          {% if show_role %}
+            <select name="add___id___role" class="app-select app-input app-picker__role" data-label="の役割">
+              {% for value, label in role_choices %}
+                <option value="{{ value }}"{% if default_role == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          {% endif %}
+          {% block new_line_extra %}{% endblock %}
+          {% if show_memo %}
+            <input type="text" name="add___id___memo" value="" maxlength="255" class="app-input app-picker__memo" placeholder="メモ" data-label="のメモ">
+          {% endif %}
+        </div>
+      </div>
+      <div class="app-picker__actions">
+        {% block new_actions %}{% endblock %}
+        <button type="button" class="app-icon-btn js-picker-remove" title="外す" data-label="を外す"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+      </div>
+    </li>
+  </template>
+{% endblock %}

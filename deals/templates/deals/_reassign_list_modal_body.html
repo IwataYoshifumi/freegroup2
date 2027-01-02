@@ -1,19 +1,16 @@
+{% extends "picker_base/body.html" %}
 {% load list_pref_tags %}
 {% comment %}
-案件リストの付け替えの小窓の中身（入れ物は _people_editor/modal.html、HIG 7.17）。
-必要な値: deal, form, save_url, deal_list_pref_map, non_linked_* の件数。
+案件リストの付け替えの小窓の中身（入れ物と土台は picker_base、HIG 7.17）。
+必要な値: deal, picker_title, form, save_url, deal_list_pref_map, non_linked_* の件数。
 {% endcomment %}
-<form method="post" action="{{ save_url }}" class="app-people-editor__form js-people-form" data-title="案件リストの付け替え" novalidate>
-  {% csrf_token %}
 
-  <div class="app-modal__body app-people-editor__body">
-    <div class="app-alert app-alert--danger js-people-errors" role="alert" hidden></div>
-
-    <div class="app-alert app-alert--info app-people-editor__note">
+{% block body %}
+    <div class="app-alert app-alert--info app-picker__note">
       この案件の案件リストを変更すると、見積書・請求書など関連帳票の閲覧権限も新しい案件リストに従って変わります。
     </div>
     {% if non_linked_document_total > 0 %}
-      <div class="app-alert app-alert--warning app-people-editor__note" role="status">
+      <div class="app-alert app-alert--warning app-picker__note" role="status">
         案件に連動していない帳票が {{ non_linked_document_total }} 件あります（見積書 {{ non_linked_quotation_count }} 件・請求書 {{ non_linked_invoice_count }} 件）。これらの帳票のアクセス権は、案件リストを付け替えても変わりません。
       </div>
     {% endif %}
@@ -41,10 +38,8 @@
         </div>
       </div>
     </div>
-  </div>
+{% endblock %}
 
-  <div class="app-modal__footer">
-    <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">キャンセル</button>
-    <button type="submit" class="app-btn app-btn--primary js-people-save" disabled>付け替える</button>
-  </div>
-</form>
+{% block save_style %}app-btn--primary{% endblock %}
+{% block save_attrs %} disabled{% endblock %}
+{% block save_label %}付け替える{% endblock %}

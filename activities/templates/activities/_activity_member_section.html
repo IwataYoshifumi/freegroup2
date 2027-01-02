@@ -1,0 +1,20 @@
+{% load back_tags %}
+{% comment %}
+活動報告詳細の関係者の部分（社外・社内の開閉）。
+追加・編集の小窓で保存すると、この部分だけを書き換える（app.js の picker_base の小窓）。
+必要な値: activity, back, can_edit と、activities/member_section.py の値。
+edit_url は空で渡す（詳細画面の「活動報告を編集」の edit_url を引き継がないように）。
+{% endcomment %}
+<div id="activityMemberSection" class="app-member-section">
+  {# 詳細画面の戻るの履歴。小窓の保存で送り、書き換えたあとのリンクにも同じ履歴を付ける #}
+  <span data-picker-back hidden>{% hidden_back_field back %}</span>
+  {% if can_edit %}
+    {% url 'activities:activity_persons_modal' pk=activity.id as persons_modal_url %}
+    {% url 'activities:activity_users_modal' pk=activity.id as users_modal_url %}
+  {% endif %}
+  {# 折りたたみ: 相手方関係者（社外） #}
+  {% include "_member_collapsible.html" with title="相手方関係者（社外）" count=activity_persons|length body_template="_member_tables/_external_table.html" rows=activity_persons role_header="役割" show_memo=True empty_text="関係者は登録されていません。" edit_url="" editor_url=persons_modal_url edit_label="相手方関係者（社外）を管理・追加" %}
+
+  {# 折りたたみ: 社内関係者 #}
+  {% include "_member_collapsible.html" with title="社内関係者" count=activity_users|length body_template="_member_tables/_activity_user_table.html" rows=activity_users edit_url="" editor_url=users_modal_url edit_label="社内関係者を管理・追加" %}
+</div>

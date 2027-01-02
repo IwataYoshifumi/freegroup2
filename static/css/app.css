@@ -4927,18 +4927,18 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
   .app-table th .app-column-toggle__btn { margin: -8px 0 -8px -6px; }
 }
 
-/* 詳細画面の関係者・担当者・参加者の開閉（templates/_people_collapsible.html） */
-.app-people-group { margin-top: 12px; }
-.app-people__header { display: flex; align-items: center; gap: 6px; }
-.app-people__header .app-collapsible__header { flex: 1; }
-.app-people.qt-detail-collapsible .app-collapsible-body { margin-top: 6px; }
-.app-people:not(.is-open) .app-people__edit { display: none; }
-.app-people__edit { color: var(--app-text, #0f172a); text-decoration: none; }
-.app-table.app-people__table { table-layout: fixed; width: 100%; min-width: 0; font-size: 14px; }
-.app-table.app-people__table th { color: var(--app-muted, #64748b); }
-.app-table.app-people__table td { word-break: break-word; overflow: hidden; text-overflow: ellipsis; }
-.app-table.app-people__table td.app-people__empty { text-align: center; padding: 12px; }
-.app-people__badge { font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; }
+/* 詳細画面の関係者・担当者・参加者の開閉（templates/_member_collapsible.html） */
+.app-member-group { margin-top: 12px; }
+.app-member__header { display: flex; align-items: center; gap: 6px; }
+.app-member__header .app-collapsible__header { flex: 1; }
+.app-member.qt-detail-collapsible .app-collapsible-body { margin-top: 6px; }
+.app-member:not(.is-open) .app-member__edit { display: none; }
+.app-member__edit { color: var(--app-text, #0f172a); text-decoration: none; }
+.app-table.app-member__table { table-layout: fixed; width: 100%; min-width: 0; font-size: 14px; }
+.app-table.app-member__table th { color: var(--app-muted, #64748b); }
+.app-table.app-member__table td { word-break: break-word; overflow: hidden; text-overflow: ellipsis; }
+.app-table.app-member__table td.app-member__empty { text-align: center; padding: 12px; }
+.app-member__badge { font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; }
 
 /* パーソン一覧・コンタクト一覧：折り返して、PC の幅では横スクロールなしに収める（文字は小さくしない）。
    下限（min-width）より狭い幅では、表の中を横にスクロールする。 */
@@ -4996,55 +4996,55 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 }
 
 
-/* ===== 関係者の追加・編集の小窓（共通部品。HIG 7.17） ===== */
-.app-people-section { display: flex; flex-direction: column; gap: 12px; }
+/* ===== 人などを選ぶ小窓（picker_base。社外は person_picker、社内は user_picker。HIG 7.17） ===== */
+.app-member-section { display: flex; flex-direction: column; gap: 12px; }
 /* 案件詳細は、鉛筆を見出し（人数）のすぐ右に置く */
-.app-people-section .app-people__header .app-collapsible__header { flex: 0 1 auto; width: auto; }
-.app-people-editor > .app-modal__panel { width: min(1040px, 100%); }
-.app-people-editor.is-narrow > .app-modal__panel { width: min(640px, 100%); }  /* 案件オーナー・案件リスト */
-.app-people-editor [hidden] { display: none !important; }  /* ボタンやバッジは display を持つので、隠す指定を勝たせる */
-.app-people-editor__content { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.app-people-editor__form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; margin: 0; }
-.app-people-editor__body { display: flex; flex-direction: column; gap: 16px; flex: 1 1 auto; min-height: 0; }
-.app-people-editor__body > * { flex: 0 0 auto; }
-.app-people-editor__body--search { min-height: min(26rem, calc(90vh - 150px)); }  /* 候補の一覧が下のボタンに掛からない高さを取る */
-.app-people-editor__step { display: flex; flex-direction: column; gap: 8px; }
-.app-people-editor__step h3 { margin: 0; font-size: 16px; }
-.app-people-editor__note { margin: 0; padding: 8px 12px; }
-.app-people-editor__admins { display: inline-block; }  /* 見出しの途中で折り返さない */
-.app-people-editor__message { margin: 0; min-height: 1.7em; }  /* 文が出ても②が動かないように、1行分を取っておく */
-.app-people-editor__owner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); background: #f8fafc; }
-.app-people-editor__owner-side { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; word-break: break-word; }
+.app-member-section .app-member__header .app-collapsible__header { flex: 0 1 auto; width: auto; }
+.app-picker > .app-modal__panel { width: min(1040px, 100%); }
+.app-picker.is-narrow > .app-modal__panel { width: min(640px, 100%); }  /* 案件オーナー・案件リスト */
+.app-picker [hidden] { display: none !important; }  /* ボタンやバッジは display を持つので、隠す指定を勝たせる */
+.app-picker__content { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.app-picker__form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; margin: 0; }
+.app-picker__body { display: flex; flex-direction: column; gap: 16px; flex: 1 1 auto; min-height: 0; }
+.app-picker__body > * { flex: 0 0 auto; }
+.app-picker__body--search { min-height: min(26rem, calc(90vh - 150px)); }  /* 候補の一覧が下のボタンに掛からない高さを取る */
+.app-picker__step { display: flex; flex-direction: column; gap: 8px; }
+.app-picker__step h3 { margin: 0; font-size: 16px; }
+.app-picker__note { margin: 0; padding: 8px 12px; }
+.app-picker__admins { display: inline-block; }  /* 見出しの途中で折り返さない */
+.app-picker__message { margin: 0; min-height: 1.7em; }  /* 文が出ても②が動かないように、1行分を取っておく */
+.app-picker__owner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); background: #f8fafc; }
+.app-picker__owner-side { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; word-break: break-word; }
 /* 候補のプルダウン。ダイアログの中の切り抜きを受けないように固定で置き、位置と高さは JS が合わせる */
-.app-people-editor__dropdown { position: fixed; z-index: 10; display: flex; flex-direction: column; background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); box-shadow: 0 12px 32px rgba(15, 23, 42, .18); }
-.app-people-editor__step .app-combobox__list { margin: 0; border: 0; max-height: none; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
-.app-people-editor__step .app-combobox__list:empty { display: none; }
-.app-people-editor__results-note { margin: 0; padding: 6px 12px; }
-.app-people-editor__results-note:empty { display: none; }
-.app-people-editor__step .app-combobox__option { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.app-people-editor__step .app-combobox__option.is-disabled { cursor: default; color: var(--app-muted); }
-.app-people-editor__step .app-combobox__option.is-disabled:hover { background: transparent; }
-.app-people-editor__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.app-picker__dropdown { position: fixed; z-index: 10; display: flex; flex-direction: column; background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); box-shadow: 0 12px 32px rgba(15, 23, 42, .18); }
+.app-picker__step .app-combobox__list { margin: 0; border: 0; max-height: none; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
+.app-picker__step .app-combobox__list:empty { display: none; }
+.app-picker__results-note { margin: 0; padding: 6px 12px; }
+.app-picker__results-note:empty { display: none; }
+.app-picker__step .app-combobox__option { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.app-picker__step .app-combobox__option.is-disabled { cursor: default; color: var(--app-muted); }
+.app-picker__step .app-combobox__option.is-disabled:hover { background: transparent; }
+.app-picker__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 /* 1 人 1 行：氏名と所属／役割・権限・メモ／主担当と × */
-.app-people-editor__member { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2.6fr) auto; gap: 8px 12px; align-items: center; padding: 8px; border-bottom: 1px solid var(--app-border); }
-.app-people-editor__member.is-added { background: #ecfdf5; }
-.app-people-editor__member.is-removed { display: none; }
-.app-people-editor__who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; word-break: break-word; }
-.app-people-editor__who .app-muted { flex-basis: 100%; order: 1; }  /* 所属は氏名の下の行 */
-.app-people-editor__lines { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.app-people-editor__line { display: flex; align-items: center; gap: 8px; }
-.app-people-editor__line .app-people-editor__role { width: auto; flex: 0 0 auto; min-width: 9em; }
-.app-people-editor__line .app-people-editor__memo { flex: 1 1 8em; min-width: 0; }
-.app-people-editor__permission { flex: 0 0 auto; flex-wrap: nowrap; gap: 0; }
-.app-people-editor__permission label { padding: 6px 14px; white-space: nowrap; border-radius: 0; }
-.app-people-editor__permission label:first-child { border-radius: 8px 0 0 8px; }
-.app-people-editor__permission label:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
-.app-people-editor__actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 9rem; }  /* 行ごとの列をそろえる */
-.app-people-editor__actions .js-people-remove:disabled { opacity: 0.35; cursor: default; }
+.app-picker__member { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2.6fr) auto; gap: 8px 12px; align-items: center; padding: 8px; border-bottom: 1px solid var(--app-border); }
+.app-picker__member.is-added { background: #ecfdf5; }
+.app-picker__member.is-removed { display: none; }
+.app-picker__who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; word-break: break-word; }
+.app-picker__who .app-muted { flex-basis: 100%; order: 1; }  /* 所属は氏名の下の行 */
+.app-picker__lines { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.app-picker__line { display: flex; align-items: center; gap: 8px; }
+.app-picker__line .app-picker__role { width: auto; flex: 0 0 auto; min-width: 9em; }
+.app-picker__line .app-picker__memo { flex: 1 1 8em; min-width: 0; }
+.app-picker__permission { flex: 0 0 auto; flex-wrap: nowrap; gap: 0; }
+.app-picker__permission label { padding: 6px 14px; white-space: nowrap; border-radius: 0; }
+.app-picker__permission label:first-child { border-radius: 8px 0 0 8px; }
+.app-picker__permission label:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+.app-picker__actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 9rem; }  /* 行ごとの列をそろえる */
+.app-picker__actions .js-picker-remove:disabled { opacity: 0.35; cursor: default; }
 @media (max-width: 760px) {
-  .app-people-editor__member { grid-template-columns: minmax(0, 1fr); }
-  .app-people-editor__line { flex-direction: column; align-items: stretch; }
-  .app-people-editor__line .app-people-editor__role { width: 100%; }
-  .app-people-editor__line .app-people-editor__memo { flex: 0 0 auto; }
-  .app-people-editor__permission { align-self: flex-start; }
+  .app-picker__member { grid-template-columns: minmax(0, 1fr); }
+  .app-picker__line { flex-direction: column; align-items: stretch; }
+  .app-picker__line .app-picker__role { width: 100%; }
+  .app-picker__line .app-picker__memo { flex: 0 0 auto; }
+  .app-picker__permission { align-self: flex-start; }
 }

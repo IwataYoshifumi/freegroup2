@@ -38,7 +38,7 @@ from deals.forms import (
 )
 from deals.member_services import search_person_candidates, search_user_candidates
 from deals.models import Deal, DealList, DealPerson, DealUser, PersonRole, Stage, UserRole
-from deals.people_section import get_people_section_context
+from deals.member_section import get_member_section_context
 from deals.permissions import (
     can_archive_deal,
     can_edit_deal,
@@ -340,7 +340,7 @@ class DealDetailView(LoginRequiredMixin, DetailView):
             deal.source_campaign_id
             and can_view_campaign(self.request.user, deal.source_campaign)
         )
-        context.update(get_people_section_context(self.request.user, deal))
+        context.update(get_member_section_context(self.request.user, deal))
         attachments = list(deal.attachments.select_related("uploaded_by").all())
         for att in attachments:
             att.can_delete = not deal.is_archived and can_delete_attachment(

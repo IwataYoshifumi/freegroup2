@@ -1,7 +1,7 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}{% if is_wizard %}活動報告参加者設定 (2/4) 社外関係者 — {{ activity }} — FreeGroup2{% else %}相手方関係者（社外）管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
+{% block title %}活動報告参加者設定 (2/4) 社外関係者 — {{ activity }} — FreeGroup2{% endblock %}
 
 {% block content %}
 <div style="max-width: 800px; margin-left: 0; margin-right: auto;">
@@ -16,22 +16,15 @@
           / キャンペーン: <span>{{ activity.campaign }}</span>
         {% endif %}
       </div>
-      <h1>{% if is_wizard %}活動報告参加者設定 (2/4) 社外関係者{% else %}相手方関係者（社外）管理{% endif %}</h1>
+      <h1>活動報告参加者設定 (2/4) 社外関係者</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
-      {% if is_wizard %}
         <a href="{{ wizard_prev_url }}" class="app-btn app-btn--secondary">戻る</a>
-      {% elif back.back_url %}
-        {% back_link back %}
-      {% else %}
-        <a href="{{ activity_detail_url }}" class="app-btn app-btn--secondary">戻る</a>
-      {% endif %}
     </div>
   </div>
 
   {# ステップインジケーター（ウィザード時） #}
-  {% if is_wizard %}
     <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
       <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">1. 基本情報</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
@@ -41,7 +34,6 @@
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
       <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">4. 添付ファイル</span>
     </div>
-  {% endif %}
 
   {# 1. 登録済み関係者セクション（一括編集対応） #}
   <section class="app-card" style="margin-bottom:24px;">
@@ -58,9 +50,9 @@
     </div>
 
     {% if is_edit_mode %}
-      <form method="post" action="{% url 'activities:activity_persons_manage' pk=activity.id %}{% if is_wizard %}?wizard=1{% endif %}" id="batch-update-persons-form">
+      <form method="post" action="{% url 'activities:activity_persons_manage' pk=activity.id %}?wizard=1" id="batch-update-persons-form">
         {% csrf_token %}
-        {% if is_wizard %}<input type="hidden" name="wizard" value="1">{% endif %}
+        <input type="hidden" name="wizard" value="1">
         {% hidden_back_field back %}
         <input type="hidden" name="q" value="{{ current_q }}">
         <div class="app-table-wrapper">
@@ -185,7 +177,7 @@
       <h2 style="font-size:16px; margin:0;">相手方関係者（社外）を検索・追加</h2>
     </div>
     <form method="get" style="display:flex; gap:8px; margin-bottom:16px;">
-      {% if is_wizard %}<input type="hidden" name="wizard" value="1">{% endif %}
+      <input type="hidden" name="wizard" value="1">
       {% hidden_back_field back %}
       <input type="text"
              name="q"
@@ -260,7 +252,6 @@
     {% endif %}
   </section>
 
-  {% if is_wizard %}
     <div class="app-detail-page__footer app-detail-page__footer--end" style="margin-top:24px;">
       <div class="app-detail-page__actions-right">
         <a href="{{ wizard_prev_url }}" class="app-btn app-btn--secondary">戻る</a>
@@ -268,6 +259,5 @@
         <a href="{% append_back_url next_step_url|add:'?wizard=1' back %}" class="app-btn app-btn--primary">次へ</a>
       </div>
     </div>
-  {% endif %}
 </div>
 {% endblock %}

@@ -129,10 +129,10 @@ class ListWindowTests(_WindowTestBase):
 
     def test_detail_has_a_pencil_instead_of_the_button(self):
         response = self.client.get(self.detail_url)
-        self.assertContains(response, f'data-people-editor="{self.list_url}"')
+        self.assertContains(response, f'data-picker="{self.list_url}"')
         self.assertContains(response, 'aria-label="案件リストを付け替え"')
         self.assertNotContains(response, ">案件リストを付け替え</a>")
-        self.assertContains(response, 'id="peopleEditorModal"')
+        self.assertContains(response, 'id="pickerModal"')
 
     def test_window_offers_only_lists_the_user_can_edit(self):
         response = self.client.get(self.list_url)

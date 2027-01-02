@@ -787,7 +787,7 @@ class DealViewTests(TestCase):
         modal_url = reverse("deals:deal_reassign_owner_modal", kwargs={"pk": self.deal.pk})
         self.assertRegex(
             html,
-            r'<button\s+type="button"\s+class="app-icon-btn"\s+title="案件オーナーを変更"\s+aria-label="案件オーナーを変更"\s+data-people-editor="' + modal_url + r'"[^>]*>\s*<i class="bi bi-pencil-fill"[^>]*></i>\s*</button>',
+            r'<button\s+type="button"\s+class="app-icon-btn"\s+title="案件オーナーを変更"\s+aria-label="案件オーナーを変更"\s+data-picker="' + modal_url + r'"[^>]*>\s*<i class="bi bi-pencil-fill"[^>]*></i>\s*</button>',
         )
 
     def test_deal_detail_persons_users_icon_buttons_and_attachment_memo_ui(self):
@@ -858,7 +858,7 @@ class DealViewTests(TestCase):
         self.assertIn("氏名・ユーザー名・メールアドレスを入力して検索してください。", html)
         self.assertNotIn("<select", html)
         self.assertIn('type="hidden" name="new_owner"', html)
-        self.assertIn('class="app-btn app-btn--success js-people-save" disabled', html)
+        self.assertIn('class="app-btn app-btn--success js-picker-save" disabled', html)
         self.assertIn("案件オーナーを変更する", html)
 
         # 2. 候補の検索（何も入れないと出さない）
@@ -1782,7 +1782,7 @@ class DealViewTests(TestCase):
         self.assertIn("max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;", html_detail)
         self.assertIn("min-width:118px; width:118px;", html_detail)
         # 列幅の固定と省略表示は、共通の表のクラス（app.css）が持つ
-        self.assertIn('class="app-table app-people__table"', html_detail)
+        self.assertIn('class="app-table app-member__table"', html_detail)
         self.assertIn('width: 30%;', html_detail)
         self.assertIn('width: 25%;', html_detail)
         self.assertIn('width: 20%;', html_detail)

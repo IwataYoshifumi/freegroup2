@@ -1,0 +1,36 @@
+{% extends "picker_base/members.html" %}
+{% comment %}
+社外の関係者の小窓の中身（common/person_picker.py）。
+必要な値: members.html の値と、primary_id, can_choose_primary（主担当がある画面だけ true になる）
+members には is_inactive, is_primary, can_be_primary も入る。
+{% endcomment %}
+
+{% block hidden %}
+  <input type="hidden" name="orig_primary" value="{{ primary_id }}">
+  <input type="hidden" name="primary" value="{{ primary_id }}" class="js-picker-primary-value">
+{% endblock %}
+
+{% block member_attrs %} data-can-primary="{% if member.can_be_primary %}1{% else %}0{% endif %}"{% endblock %}
+
+{% block member_badges %}
+  {% if member.is_inactive %}<span class="app-status-badge app-status-badge--muted">無効</span>{% endif %}
+  <span class="app-badge app-badge--neutral js-picker-primary-badge"{% if not member.is_primary %} hidden{% endif %}>主担当</span>
+{% endblock %}
+
+{% block member_actions %}
+  {% if can_choose_primary %}
+    <button type="button" class="app-btn app-btn--secondary app-btn--sm js-picker-make-primary"{% if member.is_primary or not member.can_be_primary %} hidden{% endif %}>主担当にする</button>
+  {% endif %}
+{% endblock %}
+
+{% block remove_attrs %} title="{% if member.is_primary %}主担当は外せません{% else %}外す{% endif %}"{% if member.is_primary %} disabled{% endif %}{% endblock %}
+
+{% block new_badges %}
+  <span class="app-badge app-badge--neutral js-picker-primary-badge" hidden>主担当</span>
+{% endblock %}
+
+{% block new_actions %}
+  {% if can_choose_primary %}
+    <button type="button" class="app-btn app-btn--secondary app-btn--sm js-picker-make-primary">主担当にする</button>
+  {% endif %}
+{% endblock %}
