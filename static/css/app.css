@@ -1486,25 +1486,43 @@ a { color: inherit; text-decoration: none; }
   flex-wrap: wrap;
 }
 
+/* 狭い幅でも、列は消さない（HIG 6.5）。列は中身の幅にし、入りきらない分は表の中を横にスクロールする。
+   長い値は 280px で省略する。0 件の文などの結合セルは、省略せず折り返す。 */
 @media (max-width: 1200px) {
-  .app-table--nowrap { min-width: 740px; }
-  .app-table--nowrap th:nth-child(7),
-  .app-table--nowrap td:nth-child(7),
-  .app-table__col--date { display: none; }
+  .app-table--nowrap { table-layout: auto; min-width: 100%; }
+  .app-table--nowrap th,
+  .app-table--nowrap td { max-width: 280px; }
+  .app-table--nowrap td[colspan] { max-width: none; white-space: normal; }
+  .app-table--nowrap .app-ellipsis { max-width: 260px; }
+  .app-table--nowrap .app-table__col--name,
+  .app-table--nowrap .app-table__col--organization,
+  .app-table--nowrap .app-table__col--dept,
+  .app-table--nowrap .app-table__col--personal_phone,
+  .app-table--nowrap .app-table__col--email,
+  .app-table--nowrap .app-table__col--date { width: auto; }
 }
 
-@media (max-width: 1050px) {
-  .app-table--nowrap { min-width: 560px; }
-  .app-table--nowrap th:nth-child(5),
-  .app-table--nowrap td:nth-child(5),
-  .app-table__col--email { display: none; }
+/* 名刺一覧のサムネイルと、向き・OCR のバッジ。狭い幅では小さくして、氏名が最初の画面に入るようにする */
+.app-card-thumb-cell { display: flex; align-items: flex-start; gap: 6px; }
+.app-card-thumb { display: block; max-width: 200px; max-height: 96px; border-radius: 4px; }
+.app-card-thumb-cell__badges { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 200px; }
+@media (max-width: 520px) {
+  .app-card-thumb-cell { flex-direction: column; gap: 4px; }
+  .app-card-thumb { max-width: 88px; max-height: 56px; }
+  .app-card-thumb-cell__badges { max-width: 88px; }
 }
-
-@media (max-width: 760px) {
-  .app-table--nowrap { min-width: 430px; }
-  .app-table--nowrap th:nth-child(4),
-  .app-table--nowrap td:nth-child(4),
-  .app-table__col--dept { display: none; }
+/* 名刺一覧の列幅固定の表（1201px 以上）では、サムネイル列は残りの幅になる。画像の最大幅 200px が必ず入るように、
+   表の最小幅を「ほかの列の合計 1116px ＋ サムネイル列 220px」にする。足りない分は表の中を横にスクロールする。
+   削除の選択列（36px）を出している間は、その分を足す。画像の横にバッジが入らないときは、下に回す。 */
+.app-card-list-table { min-width: 1336px; }
+.app-card-list-table.is-selecting { min-width: 1372px; }
+.app-card-list-table .app-card-thumb-cell { flex-wrap: wrap; }
+@media (max-width: 1200px) {
+  .app-card-list-table,
+  .app-card-list-table.is-selecting { min-width: 100%; }
+  .app-card-list-table .app-card-thumb-cell { flex-wrap: nowrap; }
+  /* サムネイルのセルは 280px の省略をかけない（画像 200px とバッジが欠けないように） */
+  .app-card-list-table td:has(> .app-card-thumb-cell) { max-width: none; }
 }
 
 @media (max-width: 520px) {

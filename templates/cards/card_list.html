@@ -180,7 +180,7 @@
       </div>
 
       <div class="app-table-wrapper">
-        <table class="app-table app-table--nowrap">
+        <table class="app-table app-table--nowrap app-card-list-table">
           <thead>
             <tr>
               <th class="js-bulk-delete-col" style="width:36px; text-align:center; display:none;">
@@ -214,17 +214,17 @@
                 <a href="{% append_back_url detail_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="詳細" aria-label="詳細"><i class="bi bi-search"></i></a>
               </td>
               <td>
-                <div style="display:flex;align-items:flex-start;gap:6px;">
+                <div class="app-card-thumb-cell">
                   {% if card.card_image %}
                     <button type="button" data-action="open-modal" data-target="commonImageModal" data-image-url="{{ card.get_card_image_url_busted }}"
                             style="background:none;border:none;padding:0;cursor:zoom-in;flex-shrink:0;">
-                      <img src="{{ card.get_card_image_url_busted }}" alt="名刺" style="max-height:96px;max-width:200px;border-radius:4px;display:block;">
+                      <img src="{{ card.get_card_image_url_busted }}" alt="名刺" class="app-card-thumb">
                     </button>
                   {% else %}
                     <span class="app-muted">画像なし</span>
                   {% endif %}
                   {# align-items:flex-start で各バッジをコンテンツ幅 pill に揃え、長文OSD理由は省略で行高を揃える #}
-                  <div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;max-width:200px;">
+                  <div class="app-card-thumb-cell__badges">
                     {% if card.orientation != "normal" %}
                       <span class="app-status-badge app-status-badge--warning">
                         {% if card.orientation == "rotate_90_cw" %}右90°
@@ -538,6 +538,8 @@
       cols.forEach(function (col) {
         col.style.display = show ? '' : 'none';
       });
+      var table = document.querySelector('.app-card-list-table');
+      if (table) table.classList.toggle('is-selecting', show);
       if (deleteBtn) {
         deleteBtn.style.display = show ? '' : 'none';
       }
