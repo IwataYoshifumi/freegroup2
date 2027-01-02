@@ -32,8 +32,10 @@ from schedules.views import (
     event_detail_context,
     render_window,
 )
+from tasks.permissions import can_create_task
+from tasks.views import build_task_list_choices
 
-FILTER_KEYS = ["date", "f", "user", "person"]
+FILTER_KEYS = ["date", "f", "user", "person", "task_status"]
 
 
 # 表示の切り替えや順番・色を変えたあとの「戻る」で、変える前の古い画面が出ないようにする
@@ -74,15 +76,20 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 "calendar_ids": available,
                 "user_ids": [self.request.user.pk],
                 "person_ids": [],
+                "task_status": "all",
                 "notices": [],
             }
         user_ids, notices = board.get_selected_user_ids(params.getlist("user"))
         user_ids = self._drop_hidden_users(user_ids, notices)
+        task_status = params.get("task_status", "all")
         return {
             "explicit": True,
             "calendar_ids": available,
             "user_ids": user_ids,
             "person_ids": _parse_uuids(params.getlist("person")),
+            "task_status": (
+                task_status if task_status in dict(board.TASK_STATUS_CHOICES) else "all"
+            ),
             "notices": notices,
         }
 
@@ -104,6 +111,8 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
             pairs.append(("f", "1"))
             pairs += [("user", str(pk)) for pk in conditions["user_ids"]]
             pairs += [("person", str(pk)) for pk in conditions["person_ids"]]
+            if conditions["task_status"] != "all":
+                pairs.append(("task_status", conditions["task_status"]))
         pairs.append(("date", date.isoformat()))
         return urlencode(pairs)
 
@@ -209,6 +218,24 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 reverse("schedules:event_menu", kwargs={"pk": item.event.pk})
             )
 
+        # タスクは、見る権限のある人にだけ足す（ドラッグはない）
+        show_tasks = user.has_perm("tasks.view_task")
+        task_pref_map = AccessListService.get_task_list_pref_map(user) if show_tasks else {}
+        if show_tasks:
+            task_items = board.find_board_tasks(
+                user,
+                first_day=first_day,
+                last_day=last_day,
+                pref_map=task_pref_map,
+                status=conditions["task_status"],
+                person_ids=conditions["person_ids"],
+            )
+            for item in task_items:
+                kwargs = {"pk": item.task.pk}
+                item.preview_url = back.append_url(reverse("tasks:task_detail", kwargs=kwargs))
+                item.menu_url = back.append_url(reverse("tasks:task_menu", kwargs=kwargs))
+            items += task_items
+
         # この画面の中の移動先。日の画面は、戻り先を引き継ぐ
         page_url = request.path
         if self.mode == "day":
@@ -235,6 +262,9 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
             else []
         )
         can_create = can_create_event(user)
+        task_create_url = (
+            reverse("tasks:task_create") if show_tasks and can_create_task(user) else ""
+        )
         context.update(
             {
                 "back": back,
@@ -254,6 +284,21 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                     else ""
                 ),
                 "calendar_choices": calendar_choices,
+                "show_tasks": show_tasks,
+                "task_list_choices": build_task_list_choices(task_pref_map),
+                "task_status": conditions["task_status"],
+                "task_status_choices": board.TASK_STATUS_CHOICES,
+                "task_create_url": (
+                    f"{task_create_url}?date={anchor.isoformat()}" if task_create_url else ""
+                ),
+                # 空いている所の右クリックの「新規タスク」。日付と社員は画面の側で足す
+                "task_quick_url": task_create_url,
+                "show_participant_only_task_legend": any(
+                    item.is_task and item.task.root.task_list_id not in task_pref_map
+                    for item in shown_items
+                ),
+                # 完了にした知らせの「元に戻す」の戻り先
+                "return_to": request.get_full_path(),
                 # 登録できるカレンダーがなければ、登録のダイアログは開かない
                 "quick_create_url": (
                     back.append_url(reverse("schedules:event_quick_create"))
@@ -262,11 +307,16 @@ class CalendarBoardView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 ),
                 "show_calendar_sidebar": True,
                 "show_participant_only_legend": any(
-                    item.event.calendar_id not in pref_map for item in shown_items
+                    not item.is_task and item.event.calendar_id not in pref_map
+                    for item in shown_items
                 ),
                 # 初期の条件（自分だけ・相手先なし）と違うか。絞り込みを閉じていても文字で知らせる
                 "filter_changed": conditions["explicit"]
-                and (selected_users != {user.pk} or bool(conditions["person_ids"])),
+                and (
+                    selected_users != {user.pk}
+                    or bool(conditions["person_ids"])
+                    or conditions["task_status"] != "all"
+                ),
                 "staff_groups": staff_groups,
                 "max_users": board.MAX_SELECTED_USERS,
                 "selected_persons": selected_persons,
@@ -417,7 +467,7 @@ class DayView(CalendarBoardView):
         return anchor, anchor, label, anchor - day, anchor + day
 
     def build_board(self, items, conditions, anchor, today):
-        items = sorted(items, key=board.calc_item_sort_key)
+        items = sorted(items, key=board.calc_day_sort_key)
         nobody = [i for i in items if not i.participant_ids]
         shown = list(nobody)
         departments = []

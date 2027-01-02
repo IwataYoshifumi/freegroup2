@@ -373,8 +373,7 @@
     scroller.scrollLeft = saved.left;
   })();
 
-  function reloadKeepingScroll() {
-    if (window.appModal) window.appModal.allowUnload();  // 保存できたあとは、確認を出さない
+  function rememberBoardScroll() {
     if (scroller) {
       try {
         window.sessionStorage.setItem(SCROLL_KEY, JSON.stringify({
@@ -384,6 +383,11 @@
         }));
       } catch (e) { /* 保存できなくても、再読み込みはする */ }
     }
+  }
+
+  function reloadKeepingScroll() {
+    if (window.appModal) window.appModal.allowUnload();  // 保存できたあとは、確認を出さない
+    rememberBoardScroll();
     window.location.reload();
   }
 
@@ -538,10 +542,13 @@
     document.addEventListener('keydown', function () { byKeyboard = true; }, true);
     document.addEventListener('pointerdown', function () { byKeyboard = false; }, true);
 
+    var statusSelect = form.querySelector('[name="task_status"]');
+
     function selection() {
       return Array.prototype.map.call(
         form.querySelectorAll('input[name="user"]:checked, input[name="person"]'),
-        function (input) { return input.name + '=' + input.value; }).sort().join('&');
+        function (input) { return input.name + '=' + input.value; }).sort().join('&') +
+        (statusSelect ? '&task_status=' + statusSelect.value : '');
     }
     var shown = selection();  // 今の表に出している選択
 
@@ -564,6 +571,10 @@
       picker.querySelector('.app-modal').addEventListener('app:modal-closed', function () { apply(kind); });
       picker.addEventListener('app:picker-removed', function () { apply(kind); });
     });
+    if (statusSelect) {
+      openers.status = statusSelect;
+      statusSelect.addEventListener('change', function () { apply('status'); });
+    }
 
     try {
       var kind = window.sessionStorage.getItem(FOCUS_KEY);
@@ -579,24 +590,35 @@
     } catch (e) { /* 何もしない */ }
   })();
 
-  /* ---- サイドバーのカレンダー（タスクの一覧では、タスクリスト） ----
+  /* ---- サイドバーのカレンダーとタスクリスト ----
      チェック（表示・非表示）と順番は、利用者の設定。変えたらすぐ保存して、帯を取り直す。
      サイドバーはスマホのドロワーにも同じものがあるので、両方をそろえる。
-     data-order-url がないサイドバーは、順番を入れ替えない。 */
+     data-order-url がない一覧は、順番を入れ替えない（1つの画面で入れ替える一覧は1種類まで）。 */
   (function () {
     var sidebar = document.querySelector('.js-calendar-sidebar');
     if (!sidebar) return;
+    var LIST = '.js-calendar-sidebar';
     var ROW = '.app-calendar-sidebar__row';
     var NAME = ROW + ' .app-calendar-sidebar__name';
-    var orderUrl = sidebar.getAttribute('data-order-url');
-    var field = sidebar.getAttribute('data-field') || 'calendar';  // 送るリストの項目名
-    var visibilityUrl = sidebar.getAttribute('data-visibility-url');
+    var sortable = document.querySelector(LIST + '[data-order-url]');
+    var orderUrl = sortable && sortable.getAttribute('data-order-url');
+    var sortField = sortable ? fieldOf(sortable) : '';
     var token = sidebar.querySelector('[name="csrfmiddlewaretoken"]').value;
     var queue = Promise.resolve();
     var waiting = 0;  // 保存の途中の数
     var latestOrder = 0;
     pendingSaves = function () { return queue; };
     var gate = createLeaveGate(function () { return waiting > 0; }, pendingSaves);
+
+    function fieldOf(list) {  // 送るリストの項目名
+      return list.getAttribute('data-field') || 'calendar';
+    }
+
+    function listsOf(field) {  // 同じ種類の一覧（サイドバーとドロワー）
+      return Array.prototype.filter.call(document.querySelectorAll(LIST), function (list) {
+        return fieldOf(list) === field;
+      });
+    }
 
     function rowId(row) {
       return row.querySelector('.js-calendar-toggle').value;
@@ -606,24 +628,31 @@
       return Array.prototype.map.call(list.querySelectorAll(ROW), rowId);
     }
 
-    var savedIds = rowIds(sidebar);
+    var savedIds = sortable ? rowIds(sortable) : [];
 
     function applyOrder(ids) {
       function position(id) { return ids.indexOf(id); }
       var focused = document.activeElement;
-      document.querySelectorAll('.js-calendar-sidebar').forEach(function (list) {
+      listsOf(sortField).forEach(function (list) {
         var rows = Array.prototype.slice.call(list.querySelectorAll(ROW));
         if (!rows.length) return;
         var marker = rows[rows.length - 1].nextSibling;
         rows.sort(function (a, b) { return position(rowId(a)) - position(rowId(b)); })
           .forEach(function (row) { list.insertBefore(row, marker); });
       });
+      /* 同じ順で並べる選択欄（タスクの一覧の絞り込み）。先頭の「指定なし」は動かさない。 */
+      document.querySelectorAll('select[data-list-order="' + sortField + '"]').forEach(function (select) {
+        ids.forEach(function (id) {
+          var option = select.querySelector('option[value="' + id + '"]');
+          if (option) select.appendChild(option);
+        });
+      });
       /* 行を入れ直すとフォーカスが外れるので、戻す。 */
       if (focused && focused !== document.activeElement && focused.closest(ROW)) focused.focus();
     }
 
-    function showError(text) {
-      document.querySelectorAll('.js-calendar-sidebar').forEach(function (list) {
+    function showError(field, text) {
+      listsOf(field).forEach(function (list) {
         var box = list.querySelector('.js-calendar-error');
         if (!box) {
           box = document.createElement('div');
@@ -637,9 +666,9 @@
     }
 
     /* 続けて操作しても送った順に保存されるように、前の保存を待つ。全部終わったら帯を取り直す。 */
-    function save(url, data, done, failed) {
+    function save(field, url, data, done, failed) {
       data.append('csrfmiddlewaretoken', token);
-      showError('');
+      showError(field, '');
       waiting += 1;
       queue = queue.then(function () {
         return fetch(url, {
@@ -657,7 +686,7 @@
           .catch(function () {
             gate.cancel();  // 移らずに、保存できなかったことを知らせる
             failed();
-            showError('保存できませんでした。画面を読み直してから、もう一度お試しください。');
+            showError(field, '保存できませんでした。画面を読み直してから、もう一度お試しください。');
           })
           .then(function () {
             waiting -= 1;
@@ -676,11 +705,13 @@
       if (!box.classList.contains('js-calendar-toggle')) return;
       var id = box.value;
       var checked = box.checked;
+      var list = box.closest(LIST);
+      var field = fieldOf(list);
       toggles(id).forEach(function (other) { other.checked = checked; });
       var data = new FormData();
       data.append(field, id);
       data.append('shown', checked ? '1' : '0');
-      save(visibilityUrl, data, function () {
+      save(field, list.getAttribute('data-visibility-url'), data, function () {
         toggles(id).forEach(function (other) { other.defaultChecked = checked; });
       }, function () {
         toggles(id).forEach(function (other) { other.checked = other.defaultChecked; });
@@ -694,7 +725,7 @@
       var data = new FormData();
       ids.forEach(function (id) { data.append('order', id); });
       applyOrder(ids);
-      save(orderUrl, data, function () {
+      save(sortField, orderUrl, data, function () {
         savedIds = ids;
       }, function () {
         if (number === latestOrder) applyOrder(savedIds);
@@ -706,8 +737,9 @@
       if (!orderUrl || !e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
       var row = e.target.closest && e.target.closest(ROW);
       if (!row) return;
+      var list = row.closest(LIST);
+      if (!list || !list.hasAttribute('data-order-url')) return;
       e.preventDefault();
-      var list = row.closest('.js-calendar-sidebar');
       var ids = rowIds(list);
       var from = ids.indexOf(rowId(row));
       var to = from + (e.key === 'ArrowUp' ? -1 : 1);
@@ -742,11 +774,11 @@
       dragRow = null;
     }
 
-    document.querySelectorAll(NAME).forEach(function (name) { name.draggable = true; });
+    document.querySelectorAll(LIST + '[data-order-url] ' + NAME).forEach(function (name) { name.draggable = true; });
 
     document.addEventListener('dragstart', function (e) {
       var name = e.target.closest && e.target.closest(NAME);
-      if (!name) return;
+      if (!name || !name.closest(LIST + '[data-order-url]')) return;
       dragRow = name.closest(ROW);
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('application/x-fg2-calendar', rowId(dragRow));
@@ -1488,6 +1520,9 @@
       bgInput.value = ownBg;
       fgInput.value = ownFg;
       originalName.textContent = current.name;
+      prefModal.querySelectorAll('.js-pref-kind').forEach(function (label) {
+        label.textContent = button.getAttribute('data-kind') || label.getAttribute('data-default');
+      });
       paint(defaultSample, current.defaultBg, current.defaultFg);
       submit.disabled = false;
       showError('');
@@ -1593,6 +1628,29 @@
     if (restoreFocus && menuOrigin && menuOrigin.focus) menuOrigin.focus();
   }
 
+  /* メニューから押す操作（タスクの完了など）。画面の送信と同じにして、この画面へ戻る。 */
+  function postFromMenu(url) {
+    var form = document.createElement('form');
+    form.method = 'post';
+    form.action = url;
+    var values = {
+      csrfmiddlewaretoken: document.querySelector('[name="csrfmiddlewaretoken"]').value,
+      return_to: window.location.pathname + window.location.search
+    };
+    Object.keys(values).forEach(function (name) {
+      var input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = values[name];
+      form.appendChild(input);
+    });
+    document.body.appendChild(form);
+    pendingSaves().then(function () {
+      rememberBoardScroll();
+      form.submit();
+    });
+  }
+
   function showMenu(items, x, y) {
     menu.textContent = '';
     items.forEach(function (item) {
@@ -1602,19 +1660,30 @@
           openWindow(item.window, { opener: menuOrigin, then: item.then });
         };
       }
-      var el = document.createElement(item.action ? 'button' : 'a');
-      if (!item.action) {
+      if (item.post) item.action = function () { postFromMenu(item.post); };
+      /* disabled は押せない理由。矢印キーで選んで読めるように、ボタンのまま出す。 */
+      var el = document.createElement(item.action || item.disabled ? 'button' : 'a');
+      if (!item.action && !item.disabled) {
         el.href = item.url;
       } else {
         el.type = 'button';
-        el.addEventListener('click', function () {
-          closeMenu(false);
-          item.action();
-        });
+        if (!item.disabled) {
+          el.addEventListener('click', function () {
+            closeMenu(false);
+            item.action();
+          });
+        }
       }
       el.className = 'app-context-menu__item';
       el.setAttribute('role', 'menuitem');
       el.textContent = item.label;
+      if (item.disabled) {
+        el.setAttribute('aria-disabled', 'true');
+        var note = document.createElement('span');
+        note.className = 'app-context-menu__note';
+        note.textContent = item.disabled;
+        el.appendChild(note);
+      }
       menu.appendChild(el);
     });
     menu.hidden = false;
@@ -1660,6 +1729,13 @@
         label: config.getAttribute('data-new-label') || '新規予定',
         action: function () { delete returnFocus.quickEventModal; openQuick(target); }
       });
+    }
+    var taskUrl = config.getAttribute('data-task-url');
+    if (taskUrl) {
+      var query = 'date=' + target.getAttribute('data-date');
+      var rowUser = target.getAttribute('data-user');
+      if (rowUser !== null) query += '&user=' + encodeURIComponent(rowUser);
+      items.push({ label: '新規タスク', window: taskUrl + (taskUrl.indexOf('?') === -1 ? '?' : '&') + query });
     }
     var dayUrl = target.getAttribute('data-day-url');
     if (dayUrl) items.push({ label: 'この日を開く', url: dayUrl });

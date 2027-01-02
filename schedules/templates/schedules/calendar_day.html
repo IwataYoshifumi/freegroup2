@@ -8,7 +8,7 @@
         {# 行が1つもないときだけ出す（社員の行があれば、行の「予定はありません。」で分かる） #}
         {% if not departments and not nobody_items %}
           <tbody>
-            <tr><td colspan="5" class="app-calendar-day__none">表示する予定はありません。</td></tr>
+            <tr><td colspan="5" class="app-calendar-day__none">表示する予定{% if show_tasks %}・タスク{% endif %}はありません。</td></tr>
           </tbody>
         {% endif %}
         {% for group in departments %}

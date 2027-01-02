@@ -31,6 +31,18 @@
     </div>
   </div>
 
+  {# タスクの状態は、選んだ時点で反映する #}
+  {% if show_tasks %}
+    <div class="app-calendar-filter__row">
+      <label class="app-form__label" for="boardTaskStatus">タスクの状態</label>
+      <select id="boardTaskStatus" name="task_status" class="app-select app-input">
+        {% for value, label in task_status_choices %}
+          <option value="{{ value }}" {% if value == task_status %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  {% endif %}
+
   <div class="app-calendar-filter__row">
     <a href="{{ reset_url }}" class="app-btn app-btn--secondary app-btn--sm">初期の条件に戻す</a>
   </div>

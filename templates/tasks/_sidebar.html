@@ -11,29 +11,7 @@
     {% endif %}
   {% endfor %}
   {% if show_task_sidebar %}
-    {# 一覧に出すタスクリストの選択と色の説明。チェックは表示・非表示の設定で、押すとすぐ保存する #}
-    {# チェックは、JavaScript が動き出してから押せるようになる（その前に押すと保存されないため） #}
-    <div class="app-calendar-sidebar js-calendar-sidebar" data-field="task_list" data-visibility-url="{% url 'tasks:list_visibility' %}">
-      {% csrf_token %}
-      <div class="app-sidebar__section-title">タスクリスト<span class="app-visually-hidden">（チェックで表示を切り替えます）</span></div>
-      <p class="app-visually-hidden js-calendar-status" aria-live="polite"></p>
-      {% for item in task_list_choices %}
-        <div class="app-calendar-sidebar__row">
-          <label class="app-calendar-sidebar__item" title="{{ item.label }}{% if item.is_disabled %}（無効）{% endif %}">
-            <input type="checkbox" class="js-calendar-toggle" value="{{ item.pk }}" autocomplete="off" {% if item.checked %}checked{% endif %} disabled>
-            <span class="app-calendar-sidebar__name"><span class="app-list-badge" data-calendar-label="{{ item.pk }}" style="background-color: {{ item.background_color }}; color: {{ item.text_color }};">{{ item.label }}</span>{% if item.is_disabled %}（無効）{% endif %}</span>
-          </label>
-          <button type="button" class="app-calendar-sidebar__setting js-calendar-setting"
-                  data-action="open-modal" data-target="calendarPrefModal"
-                  data-calendar-id="{{ item.pk }}" data-name="{{ item.name }}" data-display-name="{{ item.display_name }}"
-                  data-bg="{{ item.own_background_color }}" data-fg="{{ item.own_text_color }}"
-                  data-default-bg="{{ item.default_background_color }}" data-default-fg="{{ item.default_text_color }}"
-                  data-save-url="{{ item.save_url }}"
-                  title="色・表示名の設定" aria-label="「{{ item.label }}」の色・表示名の設定"><i class="bi bi-gear-fill" aria-hidden="true"></i></button>
-        </div>
-      {% empty %}
-        <div class="app-calendar-sidebar__item app-muted">表示できるタスクリストがありません。</div>
-      {% endfor %}
-    </div>
+    {# 一覧に出すタスクリストの選択と色の説明。順番もここで入れ替える #}
+    {% include "tasks/_sidebar_task_lists.html" with sortable=True %}
   {% endif %}
 </nav>

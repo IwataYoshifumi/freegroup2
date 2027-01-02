@@ -12,7 +12,7 @@
         <div class="app-alert app-alert--danger js-pref-error" role="alert" hidden></div>
 
         <div class="app-hform__row">
-          <span class="app-hform__label">{{ kind_label|default:"カレンダー" }}</span>
+          <span class="app-hform__label js-pref-kind" data-default="{{ kind_label|default:'カレンダー' }}">{{ kind_label|default:"カレンダー" }}</span>
           <div class="app-hform__control js-pref-original"></div>
         </div>
         <div class="app-hform__row app-hform__row--top">
@@ -26,7 +26,7 @@
           <div class="app-hform__control"><span class="app-list-badge app-list-badge--lg js-pref-sample"></span></div>
         </div>
         <div class="app-hform__row">
-          <span class="app-hform__label">{{ kind_label|default:"カレンダー" }}の既定の色</span>
+          <span class="app-hform__label"><span class="js-pref-kind" data-default="{{ kind_label|default:'カレンダー' }}">{{ kind_label|default:"カレンダー" }}</span>の既定の色</span>
           <div class="app-hform__control" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span class="app-list-badge js-pref-default-sample">見本</span>
             <button type="button" class="app-btn app-btn--secondary app-btn--sm js-pref-reset">既定に戻す</button>

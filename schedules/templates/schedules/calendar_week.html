@@ -15,7 +15,7 @@
         </div>
       </div>
       {% if not rows %}
-        <div class="app-calendar-week__none">表示する予定はありません。</div>
+        <div class="app-calendar-week__none">表示する予定{% if show_tasks %}・タスク{% endif %}はありません。</div>
       {% endif %}
       {% for row in rows %}
         <div class="app-calendar-week__row">
@@ -32,7 +32,7 @@
               <div class="app-calendar__cell{% if day.is_today %} app-calendar__cell--today{% endif %}" style="grid-column: {{ day.col }}; grid-row: 1 / span {{ row.background_span }};" data-date="{{ day.date|date:'Y-m-d' }}" data-day-url="{{ day.url }}" data-user="{{ row.user.pk|default_if_none:'' }}" aria-hidden="true"></div>
             {% endfor %}
             {% for band in row.bands %}
-              {% include "schedules/_event_bar.html" %}
+              {% if band.item.is_task %}{% include "schedules/_task_bar.html" %}{% else %}{% include "schedules/_event_bar.html" %}{% endif %}
             {% endfor %}
           </div>
         </div>

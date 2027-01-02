@@ -251,20 +251,20 @@ class WeekAndDayViewTests(BoardTestBase):
     def test_week_without_any_row_says_so(self):
         response = self.get("week", {"f": "1"})
         self.assertEqual(response.context["rows"], [])
-        self.assertContains(response, "表示する予定はありません。")
+        self.assertContains(response, "表示する予定・タスクはありません。")
 
     def test_day_without_events_says_so_only_once(self):
         # 社員の行があるときは、行の表示だけ
         response = self.get("day")
-        self.assertContains(response, "予定はありません。", count=1)
-        self.assertNotContains(response, "表示する予定はありません。")
+        self.assertContains(response, "予定・タスクはありません。", count=1)
+        self.assertNotContains(response, "表示する予定・タスクはありません。")
         # 行が1つもないときは、表の文を出す
         response = self.get("day", {"f": "1"})
-        self.assertContains(response, "表示する予定はありません。", count=1)
+        self.assertContains(response, "表示する予定・タスクはありません。", count=1)
         # 「参加者なし」の行だけがあるときは、出さない
         self.make_event(title="誰もいない予定", start_at=at(11, 13), end_at=at(11, 14))
         response = self.get("day", {"f": "1"})
-        self.assertNotContains(response, "予定はありません。")
+        self.assertNotContains(response, "予定・タスクはありません。")
 
     def test_day_rows(self):
         self.make_event(title="自分の予定", participants=[self.editor], start_at=at(11, 9), end_at=at(11, 10, 30))

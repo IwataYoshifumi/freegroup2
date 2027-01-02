@@ -10,6 +10,7 @@ urlpatterns = [
     path("person-search/", views.TaskPersonSearchView.as_view(), name="person_search"),
     path("deal-search/", views.TaskDealSearchView.as_view(), name="deal_search"),
     path("list-visibility/", views.TaskListVisibilityView.as_view(), name="list_visibility"),
+    path("sidebar-order/", views.TaskListOrderView.as_view(), name="sidebar_order"),
     path("<uuid:pk>/", views.TaskDetailView.as_view(), name="task_detail"),
     path("<uuid:pk>/edit/", views.TaskUpdateView.as_view(), name="task_update"),
     path("<uuid:pk>/delete/", views.TaskDeleteView.as_view(), name="task_delete"),
@@ -18,6 +19,7 @@ urlpatterns = [
     path("<uuid:pk>/reorder/", views.TaskReorderView.as_view(), name="task_reorder"),
     path("<uuid:pk>/change-list/", views.TaskChangeListView.as_view(), name="task_change_list"),
     path("<uuid:pk>/change-owner/", views.TaskChangeOwnerView.as_view(), name="task_change_owner"),
+    path("<uuid:pk>/menu/", views.TaskMenuView.as_view(), name="task_menu"),
     # テンプレート（§11.5）
     path("templates/", template_views.TemplateListView.as_view(), name="template_list"),
     path("templates/create/", template_views.TemplateCreateView.as_view(), name="template_create"),

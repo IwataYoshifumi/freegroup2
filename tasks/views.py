@@ -35,10 +35,11 @@ from deals.models import Deal
 from deals.permissions import can_view_deal, visible_deals_for
 from permissions.list_pref_services import sanitize_hex_color, set_list_visibility
 from permissions.services import AccessListService
-from schedules import ordering
+from schedules import display_services, ordering
 from schedules.views import (
     EventDealSearchView,
     _in_window,
+    _parse_date,
     _report_mail,
     render_window,
     search_visible_persons,
@@ -115,8 +116,15 @@ def _due_limit(due, today):
     return today.replace(day=calendar.monthrange(today.year, today.month)[1])
 
 
-def _task_list_choices(pref_map) -> list:
-    """サイドバーのタスクリスト。非表示のものも、チェックを外した状態で出し続ける。"""
+def build_task_list_choices(pref_map) -> list:
+    """サイドバーのタスクリスト（タスクの画面と、予定の月・週・日の画面で使う）。
+
+    非表示のものも、チェックを外した状態で出し続ける。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    [入力] pref_map: get_task_list_pref_map の結果
+    [出力] list[dict]（利用者の順番どおり）
+    """
 
     def default_colors(pref):
         return calc_effective_list_colors(
@@ -281,7 +289,7 @@ class TaskListView(LoginRequiredMixin, PermissionRequiredMixin, View):
         query.pop("page", None)
         query.pop(BackNavigator.PARAM_NAME, None)
         can_create = can_create_task(user)
-        choices = _task_list_choices(pref_map)
+        choices = build_task_list_choices(pref_map)
         deal_choices = Deal.objects.filter(
             pk__in=visible_deals_for(user)
             .filter(pk__in=visible_tasks_for(user).values("deal_id"))
@@ -517,6 +525,17 @@ class TaskCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         initial = {"participants": [request.user]}
         if parent is not None:
             initial["parent"] = str(parent.pk)
+        # 月・週・日の画面から来たとき：日付は期限の初期値。週・日の行から来たら、その行の社員
+        due_date = _parse_date(request.GET.get("date"))
+        if due_date:
+            initial["due_date"] = due_date
+        if "user" in request.GET:
+            raw = request.GET["user"]
+            initial["participants"] = (
+                list(get_user_model().objects.filter(pk=int(raw), is_active=True))
+                if raw.isdigit() and len(raw) <= 18
+                else []
+            )
         # 案件の詳細の「この案件でタスクを作る」から来たとき
         deal_id = _parse_uuid(request.GET.get("deal"))
         if deal_id:
@@ -720,6 +739,43 @@ class _TaskActionView(LoginRequiredMixin, View):
         return redirect(f"{url}#{anchor}" if anchor == f"task-{task.pk}" else url)
 
 
+class TaskMenuView(LoginRequiredMixin, View):
+    """月・週・日の画面の、タスクの帯の右クリックメニュー。権限のある操作だけを返す。
+
+    完了できる条件と、順番・子の未完でできない理由は、詳細の画面と同じ。
+    """
+
+    def get(self, request, pk):
+        task = _get_viewable_task(request, pk)
+        user = request.user
+        back = BackNavigator(request)
+        tree = services.load_tree(task.root_id)
+        node = tree.by_id[task.pk]
+        can_edit = can_edit_task(user, tree.root)
+
+        def url(name):
+            return back.append_url(reverse(f"tasks:{name}", kwargs={"pk": task.pk}))
+
+        detail = url("task_detail")
+        items = [{"label": "詳細", "url": detail, "window": detail}]
+        if can_edit:
+            edit = url("task_update")
+            items.append({"label": "編集", "url": edit, "window": edit})
+        if can_edit or is_task_participant(user, node):
+            done = node.is_completed
+            item = {"label": "完了を取り消す" if done else "完了にする"}
+            reason = tree.reopen_block(node) if done else tree.complete_block(node)
+            if reason:
+                item["disabled"] = reason
+            else:
+                item["post"] = url("task_reopen" if done else "task_complete")
+            items.append(item)
+        if can_delete_task(user, tree.root):
+            # 削除の確認は、詳細のダイアログ
+            items.append({"label": "削除", "url": detail, "window": detail, "then": "delete"})
+        return JsonResponse({"items": items})
+
+
 class TaskCompleteView(_TaskActionView):
     def act(self, request, task):
         if services.complete_task(task.pk, operator=request.user):
@@ -811,6 +867,16 @@ class TaskPersonSearchView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return JsonResponse(
             {"results": search_visible_persons(request.user, request.GET.get("q", ""))}
         )
+
+
+class TaskListOrderView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """サイドバーのタスクリストの順番の保存（ドラッグ・Alt+上下キー）。"""
+
+    permission_required = "tasks.view_task"
+
+    def post(self, request):
+        display_services.update_task_list_order(request.user, request.POST.getlist("order"))
+        return JsonResponse({"ok": True})
 
 
 class TaskListVisibilityView(LoginRequiredMixin, PermissionRequiredMixin, View):

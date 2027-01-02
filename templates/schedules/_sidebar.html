@@ -40,6 +40,10 @@
         </div>
       {% endif %}
     </div>
+    {# 月・週・日に出すタスクリスト。順番はタスクのサイドバーで決める #}
+    {% if show_tasks %}
+      {% include "tasks/_sidebar_task_lists.html" %}
+    {% endif %}
     {# 月・週・日の絞り込み。フォームは1つだけで、狭い画面では JavaScript がドロワーの側へ移す #}
     <div class="js-calendar-filter-slot">{% if not in_drawer %}{% include "schedules/_calendar_filter.html" %}{% endif %}</div>
   {% endif %}

@@ -1,0 +1,8 @@
+{# 月・週の表の、タスクの帯。予定の帯（_event_bar.html）と同じ形に、未完・完了の印を付ける。色はタスクリストの色。ドラッグはできない。 #}
+<button type="button" class="app-calendar__bar app-calendar__bar--task{% if band.item.task.is_completed %} app-calendar__bar--done{% endif %}"
+        style="grid-column: {{ band.col }} / span {{ band.span }}; grid-row: {{ band.row }}; background-color: {{ band.item.background_color }}; color: {{ band.item.text_color }};"
+        data-action="open-event-window" data-window-url="{{ band.item.preview_url }}" data-menu-url="{{ band.item.menu_url }}"
+        data-calendar="{{ band.item.task.root.task_list_id }}" data-col="{{ band.col }}" data-span="{{ band.span }}" data-lane="{{ band.lane }}"
+        title="タスク（{{ band.item.state_text }}）&#10;期限 {{ band.item.first_day|date:'n/j' }}&#10;{{ band.item.title }}" aria-label="{{ band.item.aria_text }}">
+  <span class="app-calendar__bar-text"><span class="app-calendar__bar-title"><i class="bi {% if band.item.task.is_completed %}bi-check-circle-fill{% else %}bi-circle-fill{% endif %} app-calendar__bar-mark" aria-hidden="true"></i>{{ band.item.title }}</span></span>
+</button>

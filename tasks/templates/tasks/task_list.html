@@ -41,7 +41,7 @@
         </div>
         <div class="app-form__group">
           <label class="app-form__label" for="filter-task-list">タスクリスト</label>
-          <select id="filter-task-list" name="task_list" class="app-select app-input">
+          <select id="filter-task-list" name="task_list" class="app-select app-input" data-list-order="task_list">
             <option value="">サイドバーでチェックしたリスト</option>
             {% for item in task_list_choices %}
               <option value="{{ item.pk }}" {% if item.pk == task_list %}selected{% endif %}>{{ item.label }}</option>

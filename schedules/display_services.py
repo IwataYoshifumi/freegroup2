@@ -14,6 +14,7 @@ from accounts.models import Department
 from permissions.services import AccessListService
 from schedules import board, ordering
 from schedules.models import CalendarPreference, DepartmentPreference, UserDisplayPreference
+from tasks.models import TaskListPreference
 
 OWN_HIDDEN_MESSAGE = "自分の行と、自分の所属部署は、非表示にできません。"
 
@@ -76,7 +77,7 @@ def find_setting_departments(prefs: ordering.DisplayPreferences) -> list:
 
 
 def find_ordered_calendar_ids(pref_map: dict) -> list:
-    """閲覧できるカレンダーの ID を、今の順で返す。
+    """閲覧できるカレンダー（タスクリスト）の ID を、今の順で返す。
 
     [性質] 純関数（DB操作なし・副作用なし）
     """
@@ -95,12 +96,29 @@ def update_calendar_order(user, posted_ids) -> None:
     [入力] user / posted_ids: 画面の並びの ID
     """
     pref_map = AccessListService.get_calendar_list_pref_map(user)
+    _update_list_order(user, posted_ids, pref_map, CalendarPreference, "calendar_id")
+
+
+def update_task_list_order(user, posted_ids) -> None:
+    """タスクリストの順番を保存する。色・表示名・非表示は変えない。
+
+    閲覧できる全部に 1 から番号を振り直す。画面から送られなかったものは、後ろに続ける。
+
+    [性質] 副作用あり（DB書き込み）
+    [入力] user / posted_ids: 画面の並びの ID
+    """
+    pref_map = AccessListService.get_task_list_pref_map(user)
+    _update_list_order(user, posted_ids, pref_map, TaskListPreference, "task_list_id")
+
+
+def _update_list_order(user, posted_ids, pref_map, model, field) -> None:
+    """[性質] 副作用あり（DB書き込み）"""
     current = find_ordered_calendar_ids(pref_map)
     with transaction.atomic():
         _lock_user(user)
-        existing = {p.calendar_id: p for p in CalendarPreference.objects.filter(user=user)}
+        existing = {getattr(p, field): p for p in model.objects.filter(user=user)}
         for number, pk in enumerate(_calc_new_order(posted_ids, current), 1):
-            pref = existing.get(pk) or CalendarPreference(user=user, calendar_id=pk)
+            pref = existing.get(pk) or model(user=user, **{field: pk})
             pref.sort_order = number
             pref.save()
 

@@ -4347,6 +4347,9 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
   white-space: nowrap;
 }
 .app-calendar__bar-time { font-size: var(--app-font-size-sm); white-space: nowrap; margin-right: 2px; }
+/* タスクの帯：件名の前に未完・完了の丸。完了は件名に取り消し線 */
+.app-calendar__bar-mark { margin-right: 4px; }
+.app-calendar__bar--done .app-calendar__bar-title { text-decoration: line-through; }
 /* 施設の週の予約表は、1 行目に開始と終了の時刻、2 行目に件名（文字の大きさはほかの帯と同じ） */
 .app-calendar__bar--stacked .app-calendar__bar-time { display: block; white-space: normal; }
 .app-calendar__bar--stacked .app-calendar__bar-time > span { display: inline-block; white-space: nowrap; }
@@ -4559,6 +4562,8 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 }
 .app-context-menu__item:hover,
 .app-context-menu__item:focus { background: #eef2ff; outline: none; }
+.app-context-menu__item[aria-disabled="true"] { color: var(--app-muted); cursor: default; }
+.app-context-menu__note { display: block; max-width: 20em; }
 
 /* スマホでは月・週の表を出さない（PC の拡大表示では、横スクロールで見る） */
 .app-calendar-narrow { display: none; }

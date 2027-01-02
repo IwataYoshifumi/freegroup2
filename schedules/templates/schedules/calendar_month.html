@@ -21,7 +21,7 @@
             </a>
           {% endfor %}
           {% for band in week.bands %}
-            {% include "schedules/_event_bar.html" %}
+            {% if band.item.is_task %}{% include "schedules/_task_bar.html" %}{% else %}{% include "schedules/_event_bar.html" %}{% endif %}
           {% endfor %}
           {# マスに入りきらない分の「その他 N 件」。件数と段は、画面の高さに合わせて JavaScript が入れる #}
           {% for day in week.days %}
