@@ -58,6 +58,18 @@
     min-width: 0;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    container-type: inline-size;
+  }
+  /* 0 件の文は、表が横スクロールしても、見えている幅の中央に出す */
+  .item-list-table td.item-empty-cell {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .item-list-empty {
+    position: sticky;
+    left: 0;
+    width: 100cqw;
+    text-align: center;
   }
   .item-list-table {
     width: 100%;
@@ -99,6 +111,10 @@
   .item-col-category {
     width: 140px;
     min-width: 130px;
+  }
+  /* 左端の見出しに「表示列を選択」のアイコンを置くときの幅（原価を見られる人だけ） */
+  .item-col-category--toggle {
+    width: 170px;
   }
   .item-list-table tr:not(.is-editing) td.item-col-name,
   .item-list-table tr:not(.is-editing) td.item-col-model,
@@ -167,19 +183,6 @@
   .item-list-table input[type="number"] {
     -moz-appearance: textfield;
     appearance: textfield;
-  }
-  .item-table-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 12px;
-    margin-bottom: 12px;
-    flex-wrap: wrap;
-  }
-  .item-memo-toggle label {
-    padding: 6px 14px;
-    min-height: 36px;
-    font-size: 13px;
   }
   .item-list-table tr:not(.is-editing) td.item-col-memo.js-item-memo-cell {
     cursor: pointer;
@@ -363,23 +366,12 @@
       <div id="itemInlineErrorAlert" class="app-alert app-alert--danger item-inline-alert" role="alert" hidden style="margin-bottom: 12px;"></div>
     {% endif %}
 
-    {% if can_view_cost %}
-      <div class="item-table-toolbar">
-        <div class="app-radio-toggle item-memo-toggle">
-          <label for="itemMemoColumnToggle">
-            <input type="checkbox" id="itemMemoColumnToggle">
-            <span>社内メモを表示</span>
-          </label>
-        </div>
-      </div>
-    {% endif %}
-
     <div class="app-table-wrapper item-table-wrapper">
       <table class="app-table item-list-table{% if can_view_cost %} item-memo-hidden{% endif %}"
              data-can-view-cost="{% if can_view_cost %}1{% else %}0{% endif %}"
              data-can-manage-item="{% if can_manage_item %}1{% else %}0{% endif %}">
         <colgroup>
-          <col class="item-col-category">
+          <col class="item-col-category{% if can_view_cost %} item-col-category--toggle{% endif %}">
           <col class="item-col-maker">
           <col class="item-col-name">
           <col class="item-col-model">
@@ -396,6 +388,7 @@
         <thead>
           <tr>
             <th class="item-col-category">
+              {% if can_view_cost %}{% include "quotations/masters/_item_column_toggle.html" %}{% endif %}
               <a href="{{ sort_headers.category.url }}" class="item-sort-link">
                 <span>カテゴリー</span>{% if sort_headers.category.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.category.indicator }}</span>{% endif %}
               </a>
@@ -510,8 +503,9 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="{% if can_view_cost %}11{% else %}9{% endif %}" style="text-align: center; color: var(--app-muted, #64748b);">
-                該当する品目はありません。
+              {# colspan は見えている列数（社内メモを出すと下のスクリプトが 11 にする） #}
+              <td class="item-empty-cell" colspan="{% if can_view_cost %}10{% else %}9{% endif %}" style="color: var(--app-muted, #64748b);">
+                <div class="item-list-empty">該当する品目はありません。</div>
               </td>
             </tr>
           {% endfor %}
@@ -640,6 +634,8 @@
       function applyMemoVisibility(show) {
         table.classList.toggle('item-memo-hidden', !show);
         memoToggle.checked = Boolean(show);
+        var emptyCell = table.querySelector('.item-empty-cell');
+        if (emptyCell) emptyCell.colSpan = show ? 11 : 10;
       }
       var savedShowMemo = false;
       try {

@@ -1,89 +1,16 @@
+{% extends "_column_toggle.html" %}
 {% comment %}
-案件一覧の「表示列を選択」（HIG 第6章。persons の _column_toggle.html と同じ動き）。
-
-操作と案件名は固定。ほかの列は切り替えられて、初期は全部表示。選んだ列はこのブラウザの
-localStorage（deal_list_visible_columns）に残る（パーソン一覧と同じ。サーバーには送らない）。
-
-サイドバーの案件リストのチェックで表を取り直すので、表は毎回探し直し、
-app:board-refreshed で掛け直す。この部品は、取り直す帯（js-deal-board）の外に置く。
+案件一覧の切り替えできる列（共通部品 _column_toggle.html）。操作と案件名は固定。
+サイドバーの案件リストのチェックで表を取り直すと、見出しのこの部品も新しくなる（app.js が掛け直す）。
 {% endcomment %}
-<div class="js-deal-column-toggle" style="position:relative; display:inline-block;">
-  <button type="button" class="app-btn app-btn--outline-secondary app-btn--sm js-deal-column-toggle__btn"
-          aria-haspopup="true" aria-expanded="false">
-    <i class="bi bi-layout-three-columns"></i> 表示列を選択
-  </button>
-  <div class="js-deal-column-toggle__menu" hidden
-       style="position:absolute; top:100%; left:0; z-index:1000;
-              background:#fff; border:1px solid #cbd5e1; border-radius:6px;
-              box-shadow:0 4px 12px rgba(0,0,0,0.12); padding:10px;
-              min-width:300px; max-width:340px; text-align:left;">
-    <ul class="app-radio-toggle" style="display:flex;">
-      <li><label style="cursor:default;"><input type="checkbox" disabled checked> 案件名（必須）</label></li>
-      <li><label><input type="checkbox" class="js-deal-column-toggle__cb" data-col-key="deal_list"> 案件リスト</label></li>
-      <li><label><input type="checkbox" class="js-deal-column-toggle__cb" data-col-key="company"> 会社名</label></li>
-      <li><label><input type="checkbox" class="js-deal-column-toggle__cb" data-col-key="partner"> 相手方主担当</label></li>
-      <li><label><input type="checkbox" class="js-deal-column-toggle__cb" data-col-key="stage"> ステージ</label></li>
-      <li><label><input type="checkbox" class="js-deal-column-toggle__cb" data-col-key="probability"> 確度</label></li>
-      <li><label><input type="checkbox" class="js-deal-column-toggle__cb" data-col-key="amount"> 金額</label></li>
-      <li><label><input type="checkbox" class="js-deal-column-toggle__cb" data-col-key="owner"> 社内担当</label></li>
-      <li><label><input type="checkbox" class="js-deal-column-toggle__cb" data-col-key="last_contact"> 最終接触日</label></li>
-    </ul>
-  </div>
-</div>
-<script>
-  (function () {
-    var STORAGE_KEY = 'deal_list_visible_columns';
-    function init() {
-      var wrap = document.querySelector('.js-deal-column-toggle');
-      var btn = wrap.querySelector('.js-deal-column-toggle__btn');
-      var menu = wrap.querySelector('.js-deal-column-toggle__menu');
-      var cbs = wrap.querySelectorAll('.js-deal-column-toggle__cb');
-
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var opening = menu.hidden;
-        menu.hidden = !opening;
-        btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-      });
-      document.addEventListener('click', function (e) {
-        if (menu.hidden) return;
-        if (!menu.contains(e.target) && !btn.contains(e.target)) {
-          menu.hidden = true;
-          btn.setAttribute('aria-expanded', 'false');
-        }
-      });
-
-      // 対象は一覧の表の中だけ（メニューの同じ data-col-key を持つ入力を隠さない）
-      function applyAll() {
-        var table = document.querySelector('table.js-deal-table');
-        if (!table) return;
-        cbs.forEach(function (cb) {
-          table.querySelectorAll('[data-col-key="' + cb.dataset.colKey + '"]').forEach(function (el) {
-            el.style.display = cb.checked ? '' : 'none';
-          });
-        });
-      }
-      function save() {
-        var state = {};
-        cbs.forEach(function (cb) { state[cb.dataset.colKey] = cb.checked; });
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore quota */ }
-      }
-
-      var saved = {};
-      try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) { saved = {}; }
-      cbs.forEach(function (cb) {
-        var key = cb.dataset.colKey;
-        cb.checked = saved.hasOwnProperty(key) ? !!saved[key] : true;
-        cb.addEventListener('change', function () { applyAll(); save(); });
-      });
-      applyAll();
-      document.addEventListener('app:board-refreshed', applyAll);
-    }
-    // 表より前に置くので、読み込みが終わってから掛ける
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', init);
-    } else {
-      init();
-    }
-  })();
-</script>
+{% block toggle_attrs %} data-storage-key="deal_list_visible_columns" data-table="table.js-deal-table"{% endblock %}
+{% block options %}
+  {% include "_column_toggle_option.html" with key="deal_list" label="案件リスト" only %}
+  {% include "_column_toggle_option.html" with key="company" label="会社名" only %}
+  {% include "_column_toggle_option.html" with key="partner" label="相手方主担当" only %}
+  {% include "_column_toggle_option.html" with key="stage" label="ステージ" only %}
+  {% include "_column_toggle_option.html" with key="probability" label="確度" only %}
+  {% include "_column_toggle_option.html" with key="amount" label="金額" only %}
+  {% include "_column_toggle_option.html" with key="owner" label="社内担当" only %}
+  {% include "_column_toggle_option.html" with key="last_contact" label="最終接触日" only %}
+{% endblock %}

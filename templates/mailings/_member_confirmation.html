@@ -71,10 +71,8 @@
       {% if total_count > display_limit %}
         <span class="app-status-badge app-status-badge--muted">先頭 {{ display_limit }} 件を表示</span>
       {% endif %}
-      <div style="margin-left:auto;">
-        {% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_confirm_"|add:mode %}
-      </div>
     </div>
+
 
     {% if persons %}
       <div class="js-limited-list" data-limit="{{ display_limit }}">
@@ -82,7 +80,7 @@
           <table class="app-table app-table--nowrap">
             <thead>
               <tr>
-                {% include "mailings/_sortable_th.html" with key="name" label="氏名" %}
+                {% include "mailings/_sortable_th.html" with key="name" label="氏名" toggle_storage_key="mailing_list_visible_columns_confirm_"|add:mode %}
                 {% include "mailings/_sortable_th.html" with key="company" label="会社" %}
                 {% include "mailings/_sortable_th.html" with key="title" label="役職" %}
                 {% include "mailings/_sortable_th.html" with key="department" label="部署" %}
@@ -114,6 +112,7 @@
         </div>
       </div>
     {% else %}
+      {% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_confirm_"|add:mode %}
       <p class="app-muted">対象がありません。</p>
     {% endif %}
 

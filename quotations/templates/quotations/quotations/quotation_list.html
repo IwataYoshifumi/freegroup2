@@ -133,7 +133,6 @@
 
   <section class="app-card" style="padding: 16px;">
     <div class="qt-list-toolbar">
-      {% include "quotations/_column_toggle.html" with doc_kind="quotation" %}
       <div class="qt-sort-controls">
         <form method="get" class="qt-sort-form">
           {% for pname, pval in filter_hidden_params %}
@@ -175,7 +174,7 @@
       <table class="app-table app-doc-list-table qt-list-table js-doc-list-table">
         <thead>
           <tr>
-            <th style="width: 48px; text-align: left;">操作</th>
+            <th style="width: 48px; text-align: left;" aria-label="操作">{% include "quotations/_column_toggle.html" with doc_kind="quotation" %}</th>
             <th aria-sort="{{ sort_headers.number.aria_sort }}">
               <a href="{% querystring sort=sort_headers.number.next_sort dir=None page=None %}" class="qt-sort-link">
                 <span>見積番号</span>{% if sort_headers.number.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.number.indicator }}</span>{% endif %}

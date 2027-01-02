@@ -275,7 +275,7 @@ class TagListViewSortTests(TestCase):
         body = resp.content.decode("utf-8")
         self.assertIn("js-tag-sort-control", body)
         self.assertIn("js-tag-page-sort", body)
-        self.assertIn("js-tag-column-toggle", body)
+        self.assertIn("js-column-toggle", body)
         self.assertIn("tag_list_visible_columns", body)
         self.assertIn('name="sort"', body)
         self.assertIn("検索", body)

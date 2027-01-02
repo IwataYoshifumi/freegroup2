@@ -2519,3 +2519,142 @@ document.addEventListener('click', function (e) {
     if (e.persisted) window.location.reload();
   });
 })();
+
+/* 「表示列を選択」（js-column-toggle。HIG 6.4）。表の見出しのアイコンを押すと開き、もう一度押すか、
+   外を押すか、Esc で閉じる。小窓は開いている間だけ body の直下に出す（表の枠や横スクロールで切れず、
+   中の操作が見出しの並べ替えに伝わらない）。
+   選んだ列は、このブラウザの localStorage（data-storage-key）に {列のキー: 表示するか} で残す。
+   チェックの data-default="0" は初期非表示、data-col-type="badge" は列ではなく退会済みの札。
+   js-column-toggle__cb がない小窓（品目一覧の社内メモ）は、開閉と位置だけを受け持つ。 */
+(function () {
+  var opened = null;  // 開いている小窓 {wrap, button, menu}
+
+  function close(focusButton) {
+    if (!opened) return;
+    var current = opened;
+    opened = null;
+    current.menu.hidden = true;
+    current.wrap.appendChild(current.menu);
+    current.button.setAttribute('aria-expanded', 'false');
+    if (focusButton) current.button.focus();
+  }
+
+  /* アイコンの下に出す。下が狭いときは上へ。画面の左右からはみ出さない。 */
+  function place() {
+    if (!opened) return;
+    var menu = opened.menu;
+    var button = opened.button.getBoundingClientRect();
+    var below = window.innerHeight - button.bottom - 8;
+    var above = button.top - 8;
+    var upward = below < 240 && above > below;
+    var width = document.documentElement.clientWidth;
+    menu.style.maxHeight = Math.max(120, Math.min(420, upward ? above : below)) + 'px';
+    menu.style.left = Math.max(8, Math.min(button.left, width - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = upward ? 'auto' : button.bottom + 'px';
+    menu.style.bottom = upward ? (window.innerHeight - button.top) + 'px' : 'auto';
+  }
+
+  function setUp(wrap) {
+    if (wrap.fg2ColumnToggle) return;
+    wrap.fg2ColumnToggle = true;
+    var button = wrap.querySelector('.js-column-toggle__btn');
+    var menu = wrap.querySelector('.js-column-toggle__menu');
+    var boxes = menu.querySelectorAll('.js-column-toggle__cb');
+    var storageKey = wrap.getAttribute('data-storage-key');
+    var tables = wrap.getAttribute('data-table') || 'table';
+
+    button.addEventListener('click', function (e) {
+      // 並べ替えができる見出し（氏名など）に置いたときは、並べ替えに伝えない
+      if (button.closest('th[data-sort-key], th[data-sort-col]')) e.stopPropagation();
+      var wasOpen = opened && opened.wrap === wrap;
+      close(false);
+      if (wasOpen) return;
+      opened = { wrap: wrap, button: button, menu: menu };
+      document.body.appendChild(menu);
+      menu.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      place();
+    });
+
+    // 小窓は body の直下にあるので、Tab の順番はここでつなぐ
+    button.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab' || e.shiftKey || !opened || opened.wrap !== wrap) return;
+      var first = menu.querySelector('input:not(:disabled)');
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
+    });
+    menu.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab') return;
+      var inputs = menu.querySelectorAll('input:not(:disabled)');
+      if (e.shiftKey && document.activeElement === inputs[0]) {
+        e.preventDefault();
+        button.focus();
+      } else if (!e.shiftKey && document.activeElement === inputs[inputs.length - 1]) {
+        e.preventDefault();
+        close(true);
+      }
+    });
+    menu.addEventListener('change', place);  // 列が出入りすると、アイコンの位置が動く
+
+    function show(el, shown) { el.style.display = shown ? '' : 'none'; }
+
+    function apply() {
+      boxes.forEach(function (box) {
+        var shown = box.checked;
+        if (box.getAttribute('data-col-type') === 'badge') {
+          document.querySelectorAll('.js-unsubscribed-badge').forEach(function (el) { show(el, shown); });
+          return;
+        }
+        var key = box.getAttribute('data-col-key');
+        var cells = 'th[data-col-key="' + key + '"], td[data-col-key="' + key + '"]';
+        document.querySelectorAll(tables).forEach(function (table) {
+          table.querySelectorAll(cells).forEach(function (el) { show(el, shown); });
+          // 帳票などの一覧は、リストの列を隠したときだけ、番号の下に「案件と別」を出す
+          if (key === 'access_list' && table.classList.contains('js-doc-list-table')) {
+            table.classList.toggle('is-col-access-list-hidden', !shown);
+          }
+        });
+      });
+    }
+
+    function save() {
+      var state = {};
+      boxes.forEach(function (box) { state[box.getAttribute('data-col-key')] = box.checked; });
+      try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch (e) { /* 残せなくても表示は切り替える */ }
+    }
+
+    if (!boxes.length) return;
+    var saved = {};
+    try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (e) { saved = {}; }
+    boxes.forEach(function (box) {
+      var key = box.getAttribute('data-col-key');
+      box.checked = Object.prototype.hasOwnProperty.call(saved, key)
+        ? !!saved[key]
+        : box.getAttribute('data-default') !== '0';
+      box.addEventListener('change', function () { apply(); save(); });
+    });
+    apply();
+  }
+
+  function setUpAll() {
+    document.querySelectorAll('.js-column-toggle').forEach(setUp);
+  }
+
+  document.addEventListener('click', function (e) {
+    if (opened && !opened.menu.contains(e.target) && !opened.wrap.contains(e.target)) close(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.isComposing || !opened) return;
+    e.preventDefault();
+    close(true);
+  });
+  window.addEventListener('scroll', place, true);
+  window.addEventListener('resize', place);
+  // 表を取り直したあと（案件一覧）は、見出しの部品も新しくなる
+  document.addEventListener('app:board-refreshed', function () {
+    close(false);
+    setUpAll();
+  });
+  setUpAll();
+})();

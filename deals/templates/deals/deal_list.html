@@ -73,16 +73,12 @@
     </div>
   {% else %}
     <section class="app-card">
-      {# HIG 6.2：表示列選択は表の左上に置く。 #}
-      <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
-        {% include "deals/_column_toggle.html" %}
-      </div>
       <div class="js-deal-board">
       <div class="app-table-wrapper">
         <table class="app-table app-doc-list-table js-deal-table" style="font-size: 13px;">
           <thead>
             <tr>
-              <th style="width:1%; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);">操作</th>
+              <th style="width:1%; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);" aria-label="操作">{% include "deals/_column_toggle.html" %}</th>
               <th style="font-size: 12px; color: var(--app-muted, #64748b);">案件名</th>
               <th data-col-key="deal_list" style="font-size: 12px; color: var(--app-muted, #64748b);">案件リスト</th>
               <th data-col-key="company" style="font-size: 12px; color: var(--app-muted, #64748b);">会社名</th>

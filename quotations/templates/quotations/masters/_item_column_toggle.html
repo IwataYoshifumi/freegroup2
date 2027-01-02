@@ -1,0 +1,8 @@
+{% extends "_column_toggle.html" %}
+{% comment %}
+品目一覧の切り替えできる列（共通部品 _column_toggle.html の枠を使う）。社内メモは初期非表示。
+行をその場で足すので、表のクラスで隠す。切り替えと記憶は item_list.html のスクリプトが受け持つ。
+{% endcomment %}
+{% block options %}
+  <label class="app-column-toggle__item"><input type="checkbox" id="itemMemoColumnToggle" autocomplete="off"> 社内メモ</label>
+{% endblock %}

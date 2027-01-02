@@ -200,14 +200,11 @@
   </section>
 
   <section class="app-card" style="padding: 16px 12px;">
-    <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
-      {% include "mailings/_column_toggle_list.html" with columns=column_defs storage_key=column_storage_key %}
-    </div>
     <div class="app-table-wrapper">
       <table class="app-table app-doc-list-table app-activity-list-table js-doc-list-table" style="font-size: 13px;">
         <thead>
           <tr>
-            <th style="width:44px; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);">操作</th>
+            <th style="width:44px; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);" aria-label="操作">{% include "_column_toggle.html" with columns=column_defs storage_key=column_storage_key %}</th>
             <th class="app-activity-list-table__date" style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">実施日時</th>
             <th class="app-activity-list-table__title" style="font-size: 12px; color: var(--app-muted, #64748b);">タイトル</th>
             <th style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">種別</th>

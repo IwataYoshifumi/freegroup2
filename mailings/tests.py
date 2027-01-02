@@ -8890,7 +8890,7 @@ class V16ListSearchAndSidebarSmokeTests(TestCase):
         r = self.client.get(reverse("mailings:campaign_list"))
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "js-msort-control")      # 多段ソートコントロール
-        self.assertContains(r, "js-mcol-toggle")        # 列表示切替
+        self.assertContains(r, "js-column-toggle")        # 列表示切替
         self.assertContains(r, "js-mailings-page-sort") # 見出しクリックその場並べ替え
 
     def test_campaign_list_report_button_gating(self):

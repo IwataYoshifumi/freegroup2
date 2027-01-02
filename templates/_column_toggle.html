@@ -1,0 +1,36 @@
+{% comment %}
+「表示列を選択」のアイコンと、チェックボックスの小窓（HIG 6.4。全部の一覧で共通）。
+表の見出し行の「操作」の位置に置く（「操作」の列がない表は左端の見出し）。th には aria-label="操作" を残す。
+表を出さない0件のときは、案内の上にも置く。
+
+開閉（外を押す・Esc）、表示の切り替え、記憶は static/js/app.js の js-column-toggle が受け持つ。
+固定の列は小窓に出さない。
+
+使い方は2通り。
+  1. 列を context で渡す（include するだけ）
+       columns: [{"key", "label", "default"}]  ← 切り替えできる列。default=False は初期非表示
+       storage_key: 記憶の名前（画面ごとに分ける）
+  2. この部品を extends して、block options に _column_toggle_option.html を並べる。
+     記憶の名前と対象の表は block toggle_attrs で渡す
+       data-storage-key: 記憶の名前（localStorage）
+       data-table: 対象の表の CSS セレクタ（省略すると画面の全部の表）
+
+表の側は、見出しとセルの両方に data-col-key="<key>" を付ける。
+{% endcomment %}
+<div class="app-column-toggle js-column-toggle"{% block toggle_attrs %}{% if storage_key %} data-storage-key="{{ storage_key }}"{% endif %}{% endblock %}>
+  <button type="button" class="app-column-toggle__btn js-column-toggle__btn" title="表示列を選択" aria-label="表示列を選択"
+          aria-haspopup="true" aria-expanded="false">
+    <i class="bi bi-layout-three-columns" aria-hidden="true"></i>
+  </button>
+  <div class="app-column-toggle__menu js-column-toggle__menu" hidden>
+    {% block options %}
+      {% for col in columns %}
+        {% if col.default is False %}
+          {% include "_column_toggle_option.html" with key=col.key label=col.label default_off=True only %}
+        {% else %}
+          {% include "_column_toggle_option.html" with key=col.key label=col.label only %}
+        {% endif %}
+      {% endfor %}
+    {% endblock %}
+  </div>
+</div>

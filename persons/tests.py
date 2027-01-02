@@ -405,17 +405,15 @@ class PersonListViewTests(TestCase):
         self.assertIn("data-col-key", body)
         self.assertIn("person_list_visible_columns", body)
 
-    def test_column_toggle_init_is_deferred_until_dom_ready(self):
-        """列切替の初期化が DOM 構築後に走る（再読込時もテーブルに表示状態が適用される）。
+    def test_column_toggle_script_runs_after_table(self):
+        """列切替の処理が表より後に走る（再読込時もテーブルに表示状態が適用される）。
 
-        partial はテーブルより上のツールバーに置かれるため、即時実行だと初期 apply の
-        時点で [data-col-key] が未生成になり localStorage 復元状態が反映されない。
-        DOMContentLoaded 遅延が入っていることを描画 HTML で回帰確認する（JS 層のため）。
+        部品はテーブルより上に置かれるため、処理は defer で読み込む共通の app.js が受け持つ。
         """
         resp = self.client.get(self.url)
         body = resp.content.decode("utf-8")
-        self.assertIn("DOMContentLoaded", body)
-        self.assertIn("readyState", body)
+        self.assertIn("js-column-toggle", body)
+        self.assertRegex(body, r'js/app\.js\?v=[^"]+" defer')
         self.assertIn("person_list_visible_columns", body)
 
     def test_pagination_preserves_sort_query(self):

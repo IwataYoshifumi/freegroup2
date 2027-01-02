@@ -36,10 +36,8 @@
       {% if total_count > display_limit %}
         <span class="app-status-badge app-status-badge--muted">先頭 {{ display_limit }} 件を表示</span>
       {% endif %}
-      <div style="margin-left:auto;">
-        {% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_selection_"|add:mode %}
-      </div>
     </div>
+
 
     {% if candidates %}
       <form method="post" action="{{ self_url }}" id="js-member-selection-form">
@@ -50,7 +48,7 @@
             <table class="app-table app-table--nowrap">
               <thead>
                 <tr>
-                  <th style="width:36px;"><input type="checkbox" id="js-member-select-all" aria-label="全選択"></th>
+                  <th style="width:96px; white-space:nowrap;">{% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_selection_"|add:mode %} <input type="checkbox" id="js-member-select-all" aria-label="全選択" style="margin-left:8px; vertical-align:middle;"></th>
                   {% include "mailings/_sortable_th.html" with key="name" label="氏名" %}
                   {% include "mailings/_sortable_th.html" with key="company" label="会社" %}
                   {% include "mailings/_sortable_th.html" with key="title" label="役職" %}
@@ -132,6 +130,7 @@
         })();
       </script>
     {% else %}
+      {% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_selection_"|add:mode %}
       <p class="app-muted">
         {% if mode == "add" %}
           追加候補がありません（条件を変えるか、既に全員メンバーに入っています）。

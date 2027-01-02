@@ -116,10 +116,6 @@
 
     <section class="app-card">
       {% if tags %}
-        {# HIG §6：表示列選択は表の左上に置く。 #}
-        <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
-          {% include "tags/_column_toggle.html" %}
-        </div>
         <div class="app-table-wrapper">
           {% comment %}
             js-tag-page-sort：列見出しクリックの「現在ページ内DOMソート」対象（app.js）。
@@ -129,7 +125,7 @@
           <table class="app-table app-table--nowrap js-tag-page-sort">
             <thead>
               <tr>
-                <th class="app-table__col--action">操作</th>
+                <th class="app-table__col--action" aria-label="操作">{% include "tags/_column_toggle.html" %}</th>
                 <th data-col-key="category" data-sort-col>カテゴリ</th>
                 <th data-col-key="name" data-sort-col>タグ名</th>
                 <th data-col-key="person_count" data-sort-col>付与 Person 数</th>
@@ -175,6 +171,7 @@
           {% include "persons/_pagination.html" %}
         {% endif %}
       {% else %}
+        {% include "tags/_column_toggle.html" %}
         <p class="app-muted">
           条件に一致するタグがありません（状態トグルや絞り込みを変更してください）。
         </p>

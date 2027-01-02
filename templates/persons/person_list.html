@@ -27,10 +27,6 @@
   </section>
 
   <section class="app-card">
-    {# HIG 3.1・原則7：表示列選択は表の左上に置く。 #}
-    <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
-      {% include "persons/_column_toggle.html" %}
-    </div>
     <div class="app-table-wrapper">
       {% comment %}
         js-person-page-sort：列見出しクリックの「現在ページ内DOMソート」対象（app.js）。
@@ -40,7 +36,7 @@
       <table class="app-table app-table--auto-nowrap js-person-page-sort">
         <thead>
           <tr>
-            <th class="app-table__col--action">操作</th>
+            <th class="app-table__col--action" aria-label="操作">{% include "persons/_column_toggle.html" %}</th>
             <th class="app-table__col--name" data-col-key="name" data-sort-col>氏名</th>
             <th data-col-key="person_list" data-sort-col>パーソンリスト</th>
             <th data-col-key="phonetic_name" data-sort-col>ヨミカナ</th>

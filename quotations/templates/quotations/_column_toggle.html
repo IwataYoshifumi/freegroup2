@@ -1,138 +1,27 @@
+{% extends "_column_toggle.html" %}
 {% comment %}
-帳票一覧（見積書一覧・請求書一覧）共通の表示列切替 partial（パーソン一覧 _column_toggle.html 準拠）。
-- 固定表示列：操作、見積番号／請求番号、状態
-- 切替可能列（初期すべて表示）：件名、宛先、案件、リスト、見積日／請求日、有効期限／支払期限、金額／税込合計
-- リスト列が非表示のときは、テーブルへ is-col-access-list-hidden を付与して番号下に「案件と別」を表示する。
+帳票一覧（見積書一覧・請求書一覧）の切り替えできる列（共通部品 _column_toggle.html）。
+操作、番号、状態は固定。リスト列を隠すと、番号の下に「案件と別」を出す（is-col-access-list-hidden）。
 {% endcomment %}
-<div class="js-doc-column-toggle"
-     data-storage-key="{% if doc_kind == 'invoice' %}invoice_list_visible_columns{% else %}quotation_list_visible_columns{% endif %}"
-     data-table-selector=".js-doc-list-table"
-     style="position:relative; display:inline-block;">
-  <button type="button" class="app-btn app-btn--outline-secondary app-btn--sm js-doc-column-toggle__btn"
-          aria-haspopup="true" aria-expanded="false">
-    <i class="bi bi-layout-three-columns"></i> 表示列を選択
-  </button>
-  <div class="js-doc-column-toggle__menu" hidden
-       style="position:absolute; top:100%; left:0; z-index:1000;
-              background:#fff; border:1px solid #cbd5e1; border-radius:6px;
-              box-shadow:0 4px 12px rgba(0,0,0,0.12); padding:10px;
-              min-width:300px; max-width:340px; text-align:left;">
-    <ul class="app-radio-toggle" style="display:flex;">
-      <li>
-        <label style="cursor:default;">
-          <input type="checkbox" disabled checked> 操作（必須）
-        </label>
-      </li>
-      <li>
-        <label style="cursor:default;">
-          <input type="checkbox" disabled checked> {% if doc_kind == 'invoice' %}請求番号{% else %}見積番号{% endif %}（必須）
-        </label>
-      </li>
-      <li>
-        <label style="cursor:default;">
-          <input type="checkbox" disabled checked> 状態（必須）
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-doc-column-toggle__cb" data-col-key="title"> 件名
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-doc-column-toggle__cb" data-col-key="recipient"> 宛先
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-doc-column-toggle__cb" data-col-key="deal"> 案件
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-doc-column-toggle__cb" data-col-key="access_list"> リスト
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-doc-column-toggle__cb" data-col-key="issued_on"> {% if doc_kind == 'invoice' %}請求日{% else %}見積日{% endif %}
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-doc-column-toggle__cb" data-col-key="due_date"> {% if doc_kind == 'invoice' %}支払期限{% else %}有効期限{% endif %}
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-doc-column-toggle__cb" data-col-key="total"> {% if doc_kind == 'invoice' %}税込合計{% else %}金額{% endif %}
-        </label>
-      </li>
-    </ul>
-  </div>
-</div>
-<script>
-  (function () {
-    if (window.__docColumnToggleInit) return;
-    window.__docColumnToggleInit = true;
-    function init() {
-      document.querySelectorAll('.js-doc-column-toggle').forEach(function (wrap) {
-        var btn = wrap.querySelector('.js-doc-column-toggle__btn');
-        var menu = wrap.querySelector('.js-doc-column-toggle__menu');
-        var cbs = wrap.querySelectorAll('.js-doc-column-toggle__cb');
-        var storageKey = wrap.getAttribute('data-storage-key');
-        var tableSelector = wrap.getAttribute('data-table-selector') || '.js-doc-list-table';
-        var table = document.querySelector(tableSelector);
-
-        btn.addEventListener('click', function (e) {
-          e.stopPropagation();
-          var opening = menu.hidden;
-          menu.hidden = !opening;
-          btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-        });
-        document.addEventListener('click', function (e) {
-          if (menu.hidden) return;
-          if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
-            menu.hidden = true;
-            btn.setAttribute('aria-expanded', 'false');
-          }
-        });
-
-        var saved = {};
-        try { saved = JSON.parse((storageKey && localStorage.getItem(storageKey)) || '{}'); } catch (e) { saved = {}; }
-        cbs.forEach(function (cb) {
-          var key = cb.dataset.colKey;
-          var def = cb.dataset.default !== '0';
-          cb.checked = Object.prototype.hasOwnProperty.call(saved, key) ? !!saved[key] : def;
-          apply(cb);
-        });
-        cbs.forEach(function (cb) {
-          cb.addEventListener('change', function () { apply(cb); save(); });
-        });
-
-        function apply(cb) {
-          var key = cb.dataset.colKey;
-          var visible = cb.checked;
-          if (!table) return;
-          table.querySelectorAll('[data-col-key="' + key + '"]').forEach(function (el) {
-            el.style.display = visible ? '' : 'none';
-          });
-          if (key === 'access_list') {
-            table.classList.toggle('is-col-access-list-hidden', !visible);
-          }
-        }
-        function save() {
-          if (!storageKey) return;
-          var state = {};
-          cbs.forEach(function (cb) { state[cb.dataset.colKey] = cb.checked; });
-          try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch (e) { /* ignore quota */ }
-        }
-      });
-    }
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', init);
-    } else {
-      init();
-    }
-  })();
-</script>
+{% block toggle_attrs %} data-storage-key="{% if doc_kind == 'invoice' %}invoice_list_visible_columns{% else %}quotation_list_visible_columns{% endif %}" data-table=".js-doc-list-table"{% endblock %}
+{% block options %}
+  {% include "_column_toggle_option.html" with key="title" label="件名" only %}
+  {% include "_column_toggle_option.html" with key="recipient" label="宛先" only %}
+  {% include "_column_toggle_option.html" with key="deal" label="案件" only %}
+  {% include "_column_toggle_option.html" with key="access_list" label="リスト" only %}
+  {% if doc_kind == 'invoice' %}
+    {% include "_column_toggle_option.html" with key="issued_on" label="請求日" only %}
+  {% else %}
+    {% include "_column_toggle_option.html" with key="issued_on" label="見積日" only %}
+  {% endif %}
+  {% if doc_kind == 'invoice' %}
+    {% include "_column_toggle_option.html" with key="due_date" label="支払期限" only %}
+  {% else %}
+    {% include "_column_toggle_option.html" with key="due_date" label="有効期限" only %}
+  {% endif %}
+  {% if doc_kind == 'invoice' %}
+    {% include "_column_toggle_option.html" with key="total" label="税込合計" only %}
+  {% else %}
+    {% include "_column_toggle_option.html" with key="total" label="金額" only %}
+  {% endif %}
+{% endblock %}

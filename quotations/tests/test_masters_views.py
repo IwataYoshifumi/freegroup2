@@ -1481,7 +1481,7 @@ class MasterViewsTests(TestCase):
             html=True,
         )
         self.assertContains(res_mgr, 'id="itemMemoColumnToggle"')
-        self.assertContains(res_mgr, "社内メモを表示")
+        self.assertContains(res_mgr, "表示列を選択")
         self.assertIn("item-memo-hidden", html_mgr)
         self.assertContains(
             res_mgr,
@@ -1491,9 +1491,8 @@ class MasterViewsTests(TestCase):
         self.assertIn(f'data-memo="{long_memo}"', html_mgr)
         self.assertIn("memoTd.title = memoVal;", html_mgr)
 
-        # 左端トグル（app-radio-toggle・justify-content: flex-start）、モーダル要素、操作列左端の詳細ボタン
-        self.assertIn("justify-content: flex-start;", html_mgr)
-        self.assertIn('class="app-radio-toggle item-memo-toggle"', html_mgr)
+        # 「操作」の見出しの表示列を選択、モーダル要素、操作列左端の詳細ボタン
+        self.assertIn('class="app-column-toggle js-column-toggle"', html_mgr)
         self.assertIn('id="itemMemoModal"', html_mgr)
         self.assertIn('id="itemMemoModalTextarea"', html_mgr)
         self.assertContains(

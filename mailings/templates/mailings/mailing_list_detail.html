@@ -171,7 +171,6 @@
             <i class="bi bi-download" style="margin-right:4px;"></i>CSVエクスポート
           </a>
         {% endif %}
-        {% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_detail" %}
       </div>
     </div>
     {% if members %}
@@ -180,7 +179,7 @@
           <table class="app-table app-doc-list-table">
             <thead>
               <tr>
-                {% include "mailings/_sortable_th.html" with key="name" label="氏名" %}
+                {% include "mailings/_sortable_th.html" with key="name" label="氏名" toggle_storage_key="mailing_list_visible_columns_detail" %}
                 {% include "mailings/_sortable_th.html" with key="company" label="会社" %}
                 {% include "mailings/_sortable_th.html" with key="title" label="役職" %}
                 {% include "mailings/_sortable_th.html" with key="department" label="部署" %}
@@ -225,6 +224,7 @@
       {% include "mailings/_limited_list_script.html" %}
       {% include "mailings/_sort_script.html" %}
     {% else %}
+      {% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_detail" %}
       {% if hidden_member_count > 0 %}
         <p class="app-muted">あなたが見られるメンバーがいません（あなたが見られない宛先が {{ hidden_member_count }} 件あります）。</p>
       {% else %}

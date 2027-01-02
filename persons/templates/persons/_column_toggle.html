@@ -1,179 +1,21 @@
+{% extends "_column_toggle.html" %}
 {% comment %}
-列表示切替 partial（HIG 第6章。mailings の _column_toggle.html を手本に persons 用へ
-複製・persons 専用。共通化はしない）。
-
-ドロップダウン＋トグルボタン（app-radio-toggle）で列を表示/非表示し、localStorage に
-永続化する。氏名列は固定（disabled checked、非表示不可）。ヨミカナ・状態・言語・会社・役職・メール・
-携帯電話・個人電話/FAX・会社電話/FAX・住所・アクティブ数・更新日時を切替可能。
-localStorage キーは persons 専用（person_list_visible_columns）で他画面と混ざらない。
-
-選択UIは素のチェックボックスではなく既存 app-radio-toggle（app.css）に揃える（HIG §4.1）。
-非選択列も薄色の outline トグルとして常に視認でき、選択中は塗りで着色される。input は
-app-radio-toggle CSS で視覚的に隠し、隣の label をボタンとして見せる。
-
-既定表示（列が多いので初期は絞る）：
-  ON  = 状態・会社・役職・メール・携帯電話・アクティブ数・更新日時
-  OFF = ヨミカナ・言語・個人電話/FAX・会社電話/FAX・住所（data-default="0" で初期OFF）
-localStorage に保存済みのキーは保存値を優先、未保存キーは data-default（既定 ON、"0" なら OFF）。
-
-利用前提（呼び出し側）：
-  <th data-col-key="company">会社</th>
-  <td data-col-key="company">...</td>
-
-挙動：
-  - デフォルト：上記既定に従う
-  - [data-col-key="<key>"] を一括で display 切替。ただし対象は一覧テーブル配下のみに
-    スコープする（テーブル要素を起点に検索）。メニュー内の同名 data-col-key を持つ input を
-    巻き込んで隠さないため（巻き込むと列OFF時に選択UIごと消える不具合になる）。
-  - localStorage が空 / JSON 不正なら既定表示で復元
+パーソン一覧の切り替えできる列（共通部品 _column_toggle.html）。氏名は固定。
+初期非表示はヨミカナ・言語・個人電話/FAX・会社電話/FAX・住所。
 {% endcomment %}
-<div class="js-person-column-toggle" style="position:relative; display:inline-block;">
-  <button type="button" class="app-btn app-btn--outline-secondary app-btn--sm js-person-column-toggle__btn"
-          aria-haspopup="true" aria-expanded="false">
-    <i class="bi bi-layout-three-columns"></i> 表示列を選択
-  </button>
-  <div class="js-person-column-toggle__menu" hidden
-       style="position:absolute; top:100%; left:0; z-index:1000;
-              background:#fff; border:1px solid #cbd5e1; border-radius:6px;
-              box-shadow:0 4px 12px rgba(0,0,0,0.12); padding:10px;
-              min-width:300px; max-width:340px; text-align:left;">
-    <ul class="app-radio-toggle" style="display:flex;">
-      <li>
-        <label style="cursor:default;">
-          <input type="checkbox" disabled checked> 氏名（必須）
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="person_list"> パーソンリスト
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="phonetic_name" data-default="0"> ヨミカナ
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="status"> 状態
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="lang" data-default="0"> 言語
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="company"> 会社
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="title"> 役職
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="email"> メール
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="mobile_phone"> 携帯電話
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="personal_contact" data-default="0"> 個人電話・FAX
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="org_contact" data-default="0"> 会社電話・FAX
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="address" data-default="0"> 住所
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="active_count"> アクティブ数
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" class="js-person-column-toggle__cb" data-col-key="updated_at"> 更新日時
-        </label>
-      </li>
-    </ul>
-  </div>
-</div>
-<script>
-  (function () {
-    if (window.__personColumnToggleInit) return;
-    window.__personColumnToggleInit = true;
-    var STORAGE_KEY = 'person_list_visible_columns';
-    // この partial はテーブルより上（ツールバー）に置かれるため初期化を遅延する。
-    // 即時実行だと初期 apply() の時点でテーブルの [data-col-key] 要素が未生成で、
-    // localStorage 復元状態がテーブルに反映されない（再読込時に列が消えないバグ）。
-    function init() {
-    document.querySelectorAll('.js-person-column-toggle').forEach(function (wrap) {
-      var btn = wrap.querySelector('.js-person-column-toggle__btn');
-      var menu = wrap.querySelector('.js-person-column-toggle__menu');
-      var cbs = wrap.querySelectorAll('.js-person-column-toggle__cb');
-      // display 切替の対象は一覧テーブル配下のみ。メニュー内の選択UI（同名 data-col-key を
-      // 持つ input）を巻き込むと、列OFF時にトグル自体が消えるため起点をテーブルに限定する。
-      var table = document.querySelector('table.js-person-page-sort');
-
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var opening = menu.hidden;
-        menu.hidden = !opening;
-        btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-      });
-      document.addEventListener('click', function (e) {
-        if (menu.hidden) return;
-        if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
-          menu.hidden = true;
-          btn.setAttribute('aria-expanded', 'false');
-        }
-      });
-
-      var saved = {};
-      try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) { saved = {}; }
-      cbs.forEach(function (cb) {
-        var key = cb.dataset.colKey;
-        // 保存済みキーは保存値を優先。未保存キーは data-default（"0"=初期OFF、それ以外=初期ON）。
-        var def = cb.dataset.default !== '0';
-        cb.checked = saved.hasOwnProperty(key) ? !!saved[key] : def;
-        apply(cb);
-      });
-      cbs.forEach(function (cb) {
-        cb.addEventListener('change', function () { apply(cb); save(); });
-      });
-
-      function apply(cb) {
-        var key = cb.dataset.colKey;
-        var visible = cb.checked;
-        if (!table) return;
-        table.querySelectorAll('[data-col-key="' + key + '"]').forEach(function (el) {
-          el.style.display = visible ? '' : 'none';
-        });
-      }
-      function save() {
-        var state = {};
-        cbs.forEach(function (cb) { state[cb.dataset.colKey] = cb.checked; });
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore quota */ }
-      }
-    });
-    }
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', init);
-    } else {
-      init();
-    }
-  })();
-</script>
+{% block toggle_attrs %} data-storage-key="person_list_visible_columns" data-table="table.js-person-page-sort"{% endblock %}
+{% block options %}
+  {% include "_column_toggle_option.html" with key="person_list" label="パーソンリスト" only %}
+  {% include "_column_toggle_option.html" with key="phonetic_name" label="ヨミカナ" default_off=True only %}
+  {% include "_column_toggle_option.html" with key="status" label="状態" only %}
+  {% include "_column_toggle_option.html" with key="lang" label="言語" default_off=True only %}
+  {% include "_column_toggle_option.html" with key="company" label="会社" only %}
+  {% include "_column_toggle_option.html" with key="title" label="役職" only %}
+  {% include "_column_toggle_option.html" with key="email" label="メール" only %}
+  {% include "_column_toggle_option.html" with key="mobile_phone" label="携帯電話" only %}
+  {% include "_column_toggle_option.html" with key="personal_contact" label="個人電話・FAX" default_off=True only %}
+  {% include "_column_toggle_option.html" with key="org_contact" label="会社電話・FAX" default_off=True only %}
+  {% include "_column_toggle_option.html" with key="address" label="住所" default_off=True only %}
+  {% include "_column_toggle_option.html" with key="active_count" label="アクティブ数" only %}
+  {% include "_column_toggle_option.html" with key="updated_at" label="更新日時" only %}
+{% endblock %}

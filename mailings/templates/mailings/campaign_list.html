@@ -130,17 +130,13 @@
   </section>
 
   <section class="app-card" style="padding: 16px 12px;">
-    {# 表示列選択は表の左上に置く（HIG 6.2）。 #}
-    <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
-      {% include "mailings/_column_toggle_list.html" with columns=column_defs storage_key=column_storage_key %}
-    </div>
 
     <div class="app-table-wrapper">
       {# js-mailings-page-sort：列見出しクリックの現在ページ内DOMソート（app.js・補助系統、URL不変）。 #}
       <table class="app-table app-doc-list-table app-campaign-list-table js-doc-list-table js-mailings-page-sort">
         <thead>
           <tr>
-            <th class="app-table__col--action" style="width: 38px;"></th>
+            <th class="app-table__col--action" style="width: 38px;" aria-label="操作">{% include "_column_toggle.html" with columns=column_defs storage_key=column_storage_key %}</th>
             <th data-col-key="name" data-sort-col>名称</th>
             <th data-col-key="status" data-sort-col>状態</th>
             <th data-col-key="access_list">リスト</th>
