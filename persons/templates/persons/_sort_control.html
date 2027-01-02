@@ -26,9 +26,9 @@ name を持たせず、方向ラジオは送信直前に disabled にして、UR
 
     {% for row in sort_rows %}
       <div class="js-person-sort-row"
-           style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap; margin-bottom: var(--app-space-sm);">
+           style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom: var(--app-space-sm);">
         <span class="app-form__label" style="min-width:4.5em; margin:0; white-space:nowrap; font-size:0.9em;">第{{ forloop.counter }}キー</span>
-        <select class="app-input js-person-sort-key" style="flex:1; min-width:100px; max-width:160px;">
+        <select class="app-input js-person-sort-key" style="flex:1; min-width:90px; max-width:160px;">
           <option value="">指定なし</option>
           <option value="name"{% if row.key == "name" %} selected{% endif %}>氏名</option>
           <option value="phonetic_name"{% if row.key == "phonetic_name" %} selected{% endif %}>ヨミカナ</option>

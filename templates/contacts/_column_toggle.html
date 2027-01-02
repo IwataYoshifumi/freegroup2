@@ -4,11 +4,11 @@
 {% endcomment %}
 {% block toggle_attrs %} data-storage-key="contact_list_visible_columns" data-table="table.js-contact-page-sort"{% endblock %}
 {% block options %}
-  {% include "_column_toggle_option.html" with key="person_list" label="パーソンリスト" only %}
   {% include "_column_toggle_option.html" with key="status" label="状態" only %}
   {% include "_column_toggle_option.html" with key="company" label="会社" only %}
   {% include "_column_toggle_option.html" with key="title" label="役職" only %}
   {% include "_column_toggle_option.html" with key="email" label="連絡先" only %}
   {% include "_column_toggle_option.html" with key="updated_at" label="更新日時" only %}
   {% include "_column_toggle_option.html" with key="lang" label="言語" default_off=True only %}
+  {% include "_column_toggle_option.html" with key="person_list" label="パーソンリスト" only %}
 {% endblock %}

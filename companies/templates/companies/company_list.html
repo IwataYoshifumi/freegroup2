@@ -4,7 +4,7 @@
 {% block title %}会社一覧 — FreeGroup2{% endblock %}
 
 {% block content %}
-<div class="company-list-container" style="max-width: 1040px; margin-left: 0; margin-right: auto; width: 100%;">
+<div class="company-list-container">
   <div class="app-page-header">
     <div>
       <h1>会社一覧</h1>
@@ -21,7 +21,7 @@
     {% endif %}
   </div>
 
-  <section class="app-card" style="margin-bottom:16px;">
+  <section class="app-card" style="max-width: 1040px; margin-bottom:16px;">
     <form method="get" class="app-filter-form" style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;">
       <div class="app-form__group" style="margin-bottom:0;">
         <label class="app-form__label" for="filter-q">キーワード検索</label>
@@ -45,16 +45,16 @@
 
   <section class="app-card">
     <div class="app-table-wrapper">
-      <table class="app-table app-table--nowrap">
+      <table class="app-table app-table--nowrap app-company-list-table js-company-list-table">
         <thead>
           <tr>
-            <th style="width:70px; min-width:70px; white-space:nowrap;">操作</th>
+            <th style="width:70px; min-width:70px; white-space:nowrap;" aria-label="操作">{% include "companies/_column_toggle.html" %}</th>
             <th>会社名</th>
-            <th>ドメイン</th>
-            <th>電話番号</th>
-            <th>住所</th>
-            <th>Webサイト</th>
-            <th>状態</th>
+            <th data-col-key="domain">ドメイン</th>
+            <th data-col-key="phone">電話番号</th>
+            <th data-col-key="address">住所</th>
+            <th data-col-key="website">Webサイト</th>
+            <th data-col-key="status">状態</th>
           </tr>
         </thead>
         <tbody>
@@ -65,32 +65,34 @@
                 <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--ghost app-btn--sm">詳細</a>
               </td>
               <td>
-                <a href="{% append_back_url detail_url back %}" style="font-weight:600; color:var(--app-color-primary);">{{ company.organization }}</a>
+                <div class="app-company-list-table__name">
+                  <a href="{% append_back_url detail_url back %}" class="app-ellipsis app-table__link">{{ company.organization }}</a>
+                </div>
               </td>
-              <td>{{ company.domain|default:"-" }}</td>
-              <td>{{ company.phone|default:"-" }}</td>
-              <td>{{ company.address|truncatechars:30|default:"-" }}</td>
-              <td>
+              <td data-col-key="domain">{{ company.domain|default:"-" }}</td>
+              <td data-col-key="phone">{{ company.phone|default:"-" }}</td>
+              <td data-col-key="address"><div class="app-company-list-table__text">{{ company.address|truncatechars:30|default:"-" }}</div></td>
+              <td data-col-key="website">
                 {% if company.website %}
-                  <a href="{{ company.website }}" target="_blank" rel="noopener noreferrer" style="color: var(--color-primary, #0d6efd); text-decoration: underline; word-break: break-all;">
-                    {{ company.website }}
-                  </a>
+                  <div class="app-company-list-table__text">
+                    <a href="{{ company.website }}" target="_blank" rel="noopener noreferrer" class="app-ellipsis app-table__link">{{ company.website }}</a>
+                  </div>
                 {% else %}
                   -
                 {% endif %}
               </td>
-              <td>
+              <td data-col-key="status">
                 <span class="app-status-badge">{{ company.get_status_display }}</span>
               </td>
-            </tr>
-          {% empty %}
-            <tr>
-              <td colspan="7" class="app-muted" style="text-align:center; padding:24px;">該当する会社がありません。</td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    {# 0 件の文は表の外に出す（列を隠しても、見出し行の右に空いた列ができないように） #}
+    {% if not companies %}
+      <p class="app-muted" style="text-align:center; padding:24px; margin:0;">該当する会社がありません。</p>
+    {% endif %}
 
     {% if is_paginated %}
       <div class="app-pagination" style="display:flex; justify-content:center; gap:8px; margin-top:16px;">

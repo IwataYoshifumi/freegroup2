@@ -1,5 +1,9 @@
 """persons アプリの View 層テスト（v1.4.2 §11.4 / §11.5）。"""
 
+import html
+import re
+from urllib.parse import parse_qs, urlsplit
+
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.test import Client, TestCase, override_settings
@@ -7,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Role
+from companies.models import Company
 from config.constants import DuplicateMergeReason
 from contacts.models import Contact, ContactSns
 from duplicates.models import PersonMergeLog
@@ -2342,11 +2347,63 @@ class SalesActionButtonsGuardedTests(TestCase):
         self.assertNotIn("表示のみモード（編集不可）", html)
 
 
+class PersonListCompanyLinkTests(TestCase):
+    """パーソン一覧の会社名：会社を見られる人だけ会社詳細へのリンクになる。"""
 
+    def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(
+            username="person_list_company_link_user", password="dummy", role=viewer_role
+        )
+        _grant_view_person(self.user)
+        self.company = Company.objects.create(organization="リンク確認商事")
+        self.person = create_test_person()
+        contact = Contact.objects.create(
+            person=self.person,
+            status=Contact.Status.PRIMARY,
+            full_name="会社 ありこ",
+            organization="リンク確認商事",
+            company=self.company,
+        )
+        self.person.primary_contact = contact
+        self.person.save()
+        self.company_url = reverse("companies:company_detail", kwargs={"pk": self.company.pk})
+        self.client.force_login(self.user)
 
+    def _grant_view_company(self):
+        from django.contrib.auth.models import Permission
 
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                codename="view_company", content_type__app_label="companies"
+            )
+        )
 
+    def _list_body(self, query=None):
+        resp = self.client.get(reverse("persons:person_list"), query or {})
+        return resp.content.decode("utf-8")
 
+    def test_links_to_company_and_back_keeps_conditions(self):
+        self._grant_view_company()
+        body = self._list_body({"q": "リンク確認", "per_page": "50"})
+        match = re.search('href="(%s[?]back_stack=[^"]+)"' % re.escape(self.company_url), body)
+        self.assertIsNotNone(match)
+        detail = self.client.get(html.unescape(match.group(1)))
+        back_url = detail.context["back"].back_url
+        self.assertEqual(urlsplit(back_url).path, reverse("persons:person_list"))
+        self.assertEqual(
+            parse_qs(urlsplit(back_url).query), {"q": ["リンク確認"], "per_page": ["50"]}
+        )
 
+    def test_plain_text_without_view_company(self):
+        self.assertFalse(self.user.has_perm("companies.view_company"))
+        body = self._list_body()
+        self.assertIn("リンク確認商事", body)
+        self.assertNotIn(self.company_url, body)
 
-
+    def test_plain_text_without_company(self):
+        self._grant_view_company()
+        Contact.objects.filter(pk=self.person.primary_contact_id).update(company=None)
+        body = self._list_body()
+        self.assertIn("リンク確認商事", body)
+        self.assertNotIn(self.company_url, body)

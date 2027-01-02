@@ -1,0 +1,10 @@
+{% comment %}
+「非表示のリストも含める」のオン/オフのボタン（HIG 4.1・6.6。パーソン一覧・コンタクト一覧で共通）。
+中身は include_hidden=1 のチェックボックスで、押すとすぐ検索フォームを送る。context: include_hidden。
+{% endcomment %}
+<div class="app-radio-toggle app-hidden-toggle">
+  <label>
+    <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
+    非表示のリストも含める
+  </label>
+</div>

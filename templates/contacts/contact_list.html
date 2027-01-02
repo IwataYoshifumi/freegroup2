@@ -43,13 +43,13 @@
           <tr>
             <th class="app-table__col--action" aria-label="操作">{% include "contacts/_column_toggle.html" %}</th>
             <th class="app-table__col--name" data-col-key="name" data-sort-col>氏名</th>
-            <th data-col-key="person_list" data-sort-col>パーソンリスト</th>
             <th class="app-table__col--status" data-col-key="status" data-sort-col>状態</th>
             <th class="app-table__col--organization" data-col-key="company" data-sort-col>会社</th>
             <th class="app-table__col--dept" data-col-key="title" data-sort-col>役職</th>
             <th class="app-table__col--email" data-col-key="email" data-sort-col>連絡先</th>
             <th data-col-key="lang" data-sort-col>言語</th>
             <th class="app-table__col--date" data-col-key="updated_at" data-sort-col>更新日時</th>
+            <th data-col-key="person_list" data-sort-col>パーソンリスト</th>
           </tr>
         </thead>
         <tbody>
@@ -59,16 +59,11 @@
               <td class="app-table__col--action">
                 <a href="{% append_back_url detail_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="詳細" aria-label="詳細"><i class="bi bi-search"></i></a>
               </td>
-              <td data-col-key="name" data-sort-key="{{ contact.phonetic_name }}">{{ contact.full_name|default:"-" }}{% if contact.has_unconfirmed_low_mid %} <span class="app-status-badge app-status-badge--warning" title="未確認の低信頼項目があります" aria-label="要確認">要確認</span>{% endif %}</td>
-              <td data-col-key="person_list">{% list_badge contact.person.person_list person_list_pref_map %}</td>
+              <td data-col-key="name" data-sort-key="{{ contact.phonetic_name }}">{% include "_table_link.html" with url=detail_url text=contact.full_name|default:"(氏名なし)" tooltip=contact.full_name|default:"(氏名なし)" %}{% if contact.has_unconfirmed_low_mid %} <span class="app-status-badge app-status-badge--warning" title="未確認の低信頼項目があります" aria-label="要確認">要確認</span>{% endif %}</td>
               <td data-col-key="status" data-sort-key="{{ contact|status_sort_key }}">
                 {% status_badge contact %}
               </td>
-              <td data-col-key="company">
-                {% if contact.organization %}
-                  <span class="app-ellipsis" data-tooltip="{{ contact.organization }}">{{ contact.organization|truncatechars:30 }}</span>
-                {% else %}-{% endif %}
-              </td>
+              <td data-col-key="company">{% include "companies/_organization_cell.html" with organization=contact.organization company_id=contact.company_id %}</td>
               <td data-col-key="title">{{ contact.title|default:"-" }}</td>
               <td data-col-key="email">
                 {% if contact.email %}<div>{{ contact.email }}</div>{% endif %}
@@ -79,6 +74,7 @@
               </td>
               <td data-col-key="lang" data-sort-key="{{ contact.lang }}">{{ contact.lang|lang_label }}</td>
               <td data-col-key="updated_at">{{ contact.updated_at|date:"Y/m/d H:i" }}</td>
+              <td data-col-key="person_list">{% list_badge contact.person.person_list person_list_pref_map %}</td>
             </tr>
           {% empty %}
             <tr><td colspan="9" class="app-muted">

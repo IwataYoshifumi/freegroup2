@@ -569,6 +569,12 @@ a { color: inherit; text-decoration: none; }
   font-weight: 700;
 }
 
+/* 表の中の、別の画面へ移るリンク。文字はほかの列と同じにし、乗せたときとキーボードで選んだときだけ薄い背景で示す。
+   背景の広がりは box-shadow で付け、文字の位置や省略の幅を変えない。 */
+.app-table a.app-table__link { cursor: pointer; border-radius: 4px; }
+.app-table a.app-table__link:hover,
+.app-table a.app-table__link:focus-visible { background: #f1f5f9; box-shadow: 0 0 0 4px #f1f5f9; }
+
 .app-table tr.app-row--inactive td {
   background: #f8fafc;
   color: #64748b;
@@ -1282,6 +1288,22 @@ a { color: inherit; text-decoration: none; }
   border-radius: var(--app-radius);
   padding: var(--app-space-md);
 }
+/* パーソン一覧の検索欄：ステータス・ソート・非表示の切り替えを1行に並べ、入りきらない幅では折り返す。
+   開閉で並びが変わらないように、幅は中身ではなく flex-basis で決める（min-width: 0）。上端でそろえ、開いた分は下に伸びる。 */
+.app-person-filter-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--app-space-sm);
+}
+.app-person-search .app-person-filter-row > .app-person-filter-collapsible { flex: 1 1 160px; min-width: 0; }
+.app-person-search .app-person-filter-row > .js-person-sort-control { flex-basis: 350px; }
+/* 「非表示のリストも含める」は、ステータスの見出し（50px）より目立たない大きさにし、高さの中央に置く。文字は小さくしない。
+   オフは灰色の枠、オンは塗りつぶし（app-radio-toggle の既定）。 */
+.app-radio-toggle.app-hidden-toggle { align-self: flex-start; margin-top: 7px; }
+.app-radio-toggle.app-hidden-toggle label { min-height: 36px; padding: 4px 12px; }
+.app-radio-toggle.app-hidden-toggle label:not(:has(input:checked)) { color: #475569; border-color: var(--app-border); }
 
 /* duplicates 重複候補一覧：ソート・表示件数の折りたたみヘッダーだけ半幅に絞る。
    共通 .app-collapsible__header（width:100%）は7テンプレ共有のため触らず、
@@ -1500,6 +1522,21 @@ a { color: inherit; text-decoration: none; }
   .app-table--nowrap .app-table__col--personal_phone,
   .app-table--nowrap .app-table__col--email,
   .app-table--nowrap .app-table__col--date { width: auto; }
+}
+
+/* 会社一覧：PC 幅（1201px 以上）では列を中身に合わせてカードの幅いっぱいに使い、会社名などは折り返して全部読めるようにする。
+   1200px 以下は、ほかの一覧と同じ（中身の幅にして横にスクロールし、長い値は省略する）。 */
+.app-company-list-table td[data-col-key="status"] { text-align: left; }
+@media not all and (max-width: 1200px) {
+  .app-company-list-table { table-layout: auto; min-width: 0; }
+  .app-company-list-table td { white-space: normal; overflow: visible; }
+  .app-company-list-table td[data-col-key="domain"],
+  .app-company-list-table td[data-col-key="phone"],
+  .app-company-list-table td[data-col-key="status"] { white-space: nowrap; }
+  .app-company-list-table .app-ellipsis { max-width: 100%; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  /* 折り返す列が、1〜2 文字ずつの幅まで縮まないようにする */
+  .app-company-list-table__name { min-width: 13em; }
+  .app-company-list-table__text { min-width: 9em; }
 }
 
 /* 名刺一覧のサムネイルと、向き・OCR のバッジ。狭い幅では小さくして、氏名が最初の画面に入るようにする */

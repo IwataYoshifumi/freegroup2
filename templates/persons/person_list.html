@@ -38,7 +38,6 @@
           <tr>
             <th class="app-table__col--action" aria-label="操作">{% include "persons/_column_toggle.html" %}</th>
             <th class="app-table__col--name" data-col-key="name" data-sort-col>氏名</th>
-            <th data-col-key="person_list" data-sort-col>パーソンリスト</th>
             <th data-col-key="phonetic_name" data-sort-col>ヨミカナ</th>
             <th class="app-table__col--status" data-col-key="status" data-sort-col>状態</th>
             <th class="app-table__col--organization" data-col-key="company" data-sort-col>会社</th>
@@ -51,6 +50,7 @@
             <th data-col-key="active_count" data-sort-col>アクティブ数</th>
             <th data-col-key="lang" data-sort-col>言語</th>
             <th class="app-table__col--date" data-col-key="updated_at" data-sort-col>更新日時</th>
+            <th data-col-key="person_list" data-sort-col>パーソンリスト</th>
           </tr>
         </thead>
         <tbody>
@@ -61,18 +61,13 @@
                 <a href="{% append_back_url detail_url back %}" class="app-icon-btn" style="color:var(--app-text);" title="詳細" aria-label="詳細"><i class="bi bi-search"></i></a>
               </td>
               <td data-col-key="name" data-sort-key="{{ person.primary_contact.phonetic_name }}">
-                <span class="app-ellipsis" data-tooltip="{{ person.primary_contact.full_name|default:'(氏名なし)' }}">{{ person.primary_contact.full_name|default:"(氏名なし)" }}</span>{% if person.has_unconfirmed_low_mid %} <span class="app-status-badge app-status-badge--warning" title="未確認の低信頼項目があります" aria-label="要確認">要確認</span>{% endif %}
+                {% include "_table_link.html" with url=detail_url text=person.primary_contact.full_name|default:"(氏名なし)" tooltip=person.primary_contact.full_name|default:"(氏名なし)" %}{% if person.has_unconfirmed_low_mid %} <span class="app-status-badge app-status-badge--warning" title="未確認の低信頼項目があります" aria-label="要確認">要確認</span>{% endif %}
               </td>
-              <td data-col-key="person_list">{% list_badge person.person_list person_list_pref_map %}</td>
               <td data-col-key="phonetic_name">{{ person.primary_contact.phonetic_name|default:"-" }}</td>
               <td data-col-key="status">
                 {% if person.status != "active" %}{% status_badge person %}{% endif %}
               </td>
-              <td data-col-key="company">
-                {% if person.primary_contact.organization %}
-                  <span class="app-ellipsis" data-tooltip="{{ person.primary_contact.organization }}">{{ person.primary_contact.organization|truncatechars:30 }}</span>
-                {% else %}-{% endif %}
-              </td>
+              <td data-col-key="company">{% include "companies/_organization_cell.html" with organization=person.primary_contact.organization company_id=person.primary_contact.company_id %}</td>
               <td data-col-key="title">
                 {% if person.primary_contact.title %}
                   <span class="app-ellipsis" data-tooltip="{{ person.primary_contact.title }}">{{ person.primary_contact.title|truncatechars:24 }}</span>
@@ -104,6 +99,7 @@
               <td data-col-key="active_count">{{ person.active_count }}</td>
               <td data-col-key="lang" data-sort-key="{{ person.primary_contact.lang }}">{{ person.primary_contact.lang|lang_label }}</td>
               <td data-col-key="updated_at">{{ person.updated_at|date:"Y/m/d H:i" }}</td>
+              <td data-col-key="person_list">{% list_badge person.person_list person_list_pref_map %}</td>
             </tr>
           {% empty %}
             <tr><td colspan="15" class="app-muted">

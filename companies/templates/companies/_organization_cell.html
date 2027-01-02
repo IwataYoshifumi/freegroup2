@@ -1,0 +1,5 @@
+{% comment %}
+一覧の「会社」のセル（HIG 6.7。パーソン一覧・コンタクト一覧で共通）。
+会社が紐づいていて、会社を見る権限（companies.view_company）がある人にだけ、会社詳細へのリンクにする。
+context: organization（会社名の文字）/ company_id（紐づく会社。なければ空）/ back / perms。
+{% endcomment %}{% if organization %}{% if company_id and perms.companies.view_company %}{% url 'companies:company_detail' pk=company_id as company_url %}{% include "_table_link.html" with url=company_url text=organization|truncatechars:30 tooltip=organization %}{% else %}<span class="app-ellipsis" data-tooltip="{{ organization }}">{{ organization|truncatechars:30 }}</span>{% endif %}{% else %}-{% endif %}

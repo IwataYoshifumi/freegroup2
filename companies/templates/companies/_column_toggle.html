@@ -1,0 +1,12 @@
+{% extends "_column_toggle.html" %}
+{% comment %}
+会社一覧の切り替えできる列（共通部品 _column_toggle.html）。会社名は固定。初期状態は全部表示。
+{% endcomment %}
+{% block toggle_attrs %} data-storage-key="company_list_visible_columns" data-table="table.js-company-list-table"{% endblock %}
+{% block options %}
+  {% include "_column_toggle_option.html" with key="domain" label="ドメイン" only %}
+  {% include "_column_toggle_option.html" with key="phone" label="電話番号" only %}
+  {% include "_column_toggle_option.html" with key="address" label="住所" only %}
+  {% include "_column_toggle_option.html" with key="website" label="Webサイト" only %}
+  {% include "_column_toggle_option.html" with key="status" label="状態" only %}
+{% endblock %}

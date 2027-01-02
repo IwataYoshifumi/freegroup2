@@ -1,0 +1,4 @@
+{% load back_tags %}{% comment %}
+表の中の、詳細画面へ移るリンク（HIG 6.7）。見た目はほかの列と同じ文字で、戻るの条件を引き継ぐ。
+context: url（行き先）/ text（出す文字）/ tooltip（省略したときの全文）/ back。
+{% endcomment %}<a href="{% append_back_url url back %}" class="app-ellipsis app-table__link" data-tooltip="{{ tooltip }}">{{ text }}</a>
