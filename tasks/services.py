@@ -546,8 +546,39 @@ def reorder_task(task_id, *, operator, direction: str) -> bool:
     return True
 
 
+def validate_task_list_move(operator, task, target_list) -> None:
+    """最上位のタスクを別のタスクリストへ移せるかを確かめる（予定のカレンダー移動と同じ考え方）。
+
+    移した先で操作者自身が編集できなくなる移動と、担当者が移した先の編集者以上でなくなる移動は拒否する。
+    子・孫は担当者を持たず、ルートの担当者を使う（DB の制約）ので、ルートの担当者を確かめれば木全体の分になる。
+    移し先を使えるか（編集者以上の有効なリストか）は、呼ぶ側で先に確かめる。
+
+    [性質] 準関数（DB読み取り。条件に合わないとき ValidationError）
+    [入力] operator: User, task: 最上位の Task（owner を読める）, target_list: TaskList
+    [出力] None
+    """
+    if not AccessListService._can_edit_via_scoped_list(
+        operator,
+        access_list_id=target_list.access_list_id,
+        edit_scope=target_list.edit_scope,
+        owner_id=task.owner_id,
+    ):
+        raise ValidationError(
+            "移すとご自身が編集できなくなるため、このタスクリストへは移せません。"
+        )
+    if not AccessListService.is_user_access_list_editor_or_admin(
+        target_list.access_list_id, task.owner
+    ):
+        raise ValidationError(
+            "現在の担当者がこのタスクリストの編集者以上ではないため移せません。"
+            "先に担当者を変えてください。"
+        )
+
+
 def change_task_list(task_id, *, operator, task_list) -> Task:
     """最上位のタスクを、木ごと別のタスクリストへ移す（ルート1行だけを直す。§5.2）。
+
+    移せない条件は validate_task_list_move。
 
     [性質] 副作用あり（DB書き込み・ActionLog。ValidationError を raise）
     """
@@ -560,6 +591,7 @@ def change_task_list(task_id, *, operator, task_list) -> Task:
         old_list = task.task_list
         if task_list.pk == old_list.pk:
             raise ValidationError("今と同じタスクリストです。")
+        validate_task_list_move(operator, task, task_list)
         task.task_list = task_list
         task.updated_by = operator
         task.save(update_fields=["task_list", "updated_by", "updated_at"])

@@ -4,7 +4,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 
 from actionlogs.models import ActionLog
 from tasks import permissions, services
-from tasks.models import TaskList
+from tasks.models import Task, TaskList
 from tasks.tests.base import TaskTestBase
 
 
@@ -70,3 +70,83 @@ class OwnerChangeTests(TaskTestBase):
         services.change_task_owner(root.pk, operator=self.editor, new_owner=self.editor2)
         self.assertEqual(self.fresh(root).owner_id, self.editor2.pk)
         self.assertEqual(ActionLog.objects.filter(action="owner_changed").count(), 1)
+
+
+class ChangeListTests(TaskTestBase):
+    """タスクリストの付け替え。担当者と操作者が、移した先でも編集できるときだけ移せる。"""
+
+    def setUp(self):
+        self.root = self.make_task("根")
+        self.child = self.make_task("子", parent=self.root, participants=[self.outsider])
+
+    def target(self, name, *, editors=(), viewers=(), **fields):
+        acl = self.make_acl(
+            f"{name}ACL", admins=[self.admin_user], editors=editors, viewers=viewers
+        )
+        return self.make_task_list(name, acl, **fields)
+
+    def move(self, target, operator=None):
+        return services.change_task_list(
+            self.root.pk, operator=operator or self.editor2, task_list=target
+        )
+
+    def assert_refused(self, target, message, operator=None):
+        with self.assertRaises(ValidationError) as caught:
+            self.move(target, operator)
+        self.assertIn(message, caught.exception.messages[0])
+        self.assertEqual(self.fresh(self.root).task_list_id, self.task_list.pk)
+        self.assertFalse(ActionLog.objects.filter(action="task_list_changed").exists())
+
+    def test_owner_outside_the_target_list_is_refused(self):
+        self.assert_refused(
+            self.target("担当者がいない", editors=[self.editor2]), "現在の担当者"
+        )
+
+    def test_owner_who_is_only_a_viewer_of_the_target_is_refused(self):
+        self.assert_refused(
+            self.target("担当者は閲覧", editors=[self.editor2], viewers=[self.editor]),
+            "現在の担当者",
+        )
+
+    def test_superuser_operator_cannot_skip_the_owner_check(self):
+        self.assert_refused(
+            self.target("担当者がいない"), "現在の担当者", operator=self.superuser
+        )
+
+    def test_moves_after_the_owner_is_changed(self):
+        target = self.target("担当者を変える", editors=[self.editor2])
+        services.change_task_owner(self.root.pk, operator=self.editor, new_owner=self.editor2)
+        self.move(target)
+        self.assertEqual(self.fresh(self.root).task_list_id, target.pk)
+
+    def test_superuser_owner_can_be_moved(self):
+        Task.objects.filter(pk=self.root.pk).update(owner=self.superuser)
+        target = self.target("全権の担当者", editors=[self.editor2])
+        self.move(target)
+        self.assertEqual(self.fresh(self.root).task_list_id, target.pk)
+
+    def test_operator_who_would_lose_editing_is_refused(self):
+        target = self.target(
+            "作成者のみ",
+            editors=[self.editor, self.editor2],
+            edit_scope=TaskList.EditScope.CREATOR_ONLY,
+        )
+        self.assert_refused(target, "ご自身が編集できなくなる")
+        # 担当者本人と ACL 管理者は、移した先でも編集できる
+        self.move(target, operator=self.editor)
+        self.assertEqual(self.fresh(self.root).task_list_id, target.pk)
+
+    def test_acl_admin_of_the_target_can_move_into_creator_only(self):
+        acl = self.make_acl("管理ACL", admins=[self.editor2], editors=[self.editor])
+        target = self.make_task_list(
+            "作成者のみ", acl, edit_scope=TaskList.EditScope.CREATOR_ONLY
+        )
+        self.move(target)
+        self.assertEqual(self.fresh(self.root).task_list_id, target.pk)
+
+    def test_children_have_no_owner_and_their_participants_are_not_checked(self):
+        # 子の参加者（outsider）は移し先に入っていなくても、移せる
+        target = self.target("参加者はいない", editors=[self.editor, self.editor2])
+        self.assertIsNone(self.fresh(self.child).owner_id)
+        self.move(target)
+        self.assertEqual(self.fresh(self.child).root.task_list_id, target.pk)

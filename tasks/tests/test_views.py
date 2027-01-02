@@ -209,6 +209,24 @@ class ActionTests(ViewTestBase):
         self.client.post(url("task_change_owner", task.pk), {"new_owner": str(self.editor2.pk)})
         self.assertEqual(self.fresh(task).owner_id, self.editor2.pk)
 
+    def test_change_list_shows_why_it_was_refused(self):
+        task = self.make_task("根")
+        other = self.make_task_list(
+            "担当者がいないリスト",
+            self.make_acl("よそACL", admins=[self.admin_user], editors=[self.editor2]),
+        )
+        self.client.force_login(self.editor2)
+        message = "現在の担当者がこのタスクリストの編集者以上ではないため移せません。"
+        for extra in ({}, WINDOW):
+            response = self.client.post(
+                url("task_change_list", task.pk),
+                {"task_list": str(other.pk)},
+                follow=True,
+                **extra,
+            )
+            self.assertContains(response, message)
+            self.assertEqual(self.fresh(task).task_list_id, self.task_list.pk)
+
     def test_delete_from_the_window(self):
         task = self.make_task("根")
         self.make_task("子", parent=task)
