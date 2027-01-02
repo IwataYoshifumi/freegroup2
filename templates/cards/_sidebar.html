@@ -1,54 +1,61 @@
-{# 名刺管理サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
-<style>
-  .app-sidebar-group {
-    margin-top: 1.5rem;
-  }
-  .app-sidebar-group > summary {
-    cursor: pointer;
-    margin: 8px 0;
-    user-select: none;
-    list-style: none;
-  }
-  .app-sidebar-group > summary::-webkit-details-marker {
-    display: none;
-  }
-</style>
-
-<nav class="app-sidebar" aria-label="名刺管理メニュー">
-  <div class="app-sidebar__section-title">名刺管理</div>
-  {% if perms.cards.add_originalimage %}
-    <a href="{% url 'cards:card_upload' %}" {% if active_menu == 'cards:card_upload' %}class="is-active"{% endif %}>名刺画像アップロード</a>
+{# 名刺・会社の共通サイドバー部品（include 専用）。cards と companies の app_base.html から呼ばれる。 #}
+{# 名刺の側と会社の側は、上のメニューと同じ権限で出し分ける（片方の権限しかない人には、その分の項目だけを出す） #}
+<nav class="app-sidebar" aria-label="名刺・会社メニュー">
+  <div class="app-sidebar__section-title">名刺・会社</div>
+  {% if perms.persons.view_person or perms.cards.view_card %}
+    <a href="{% url 'persons:person_list' %}" {% if active_menu == 'persons:person_list' %}class="is-active"{% endif %}>パーソン一覧</a>
   {% endif %}
-  <a href="{% url 'persons:person_list' %}" {% if active_menu == 'persons:person_list' %}class="is-active"{% endif %}>パーソン一覧</a>
-  <a href="{% url 'cards:card_list' %}" {% if active_menu == 'cards:card_list' %}class="is-active"{% endif %}>名刺一覧</a>
-  <a href="{% url 'contacts:contact_list' %}" {% if active_menu == 'contacts:contact_list' %}class="is-active"{% endif %}>コンタクト一覧</a>
-  <a href="{% url 'originals:original_list' %}" {% if active_menu == 'originals:original_list' %}class="is-active"{% endif %}>元画像一覧</a>
+  {% if perms.companies.view_company %}
+    <a href="{% url 'companies:company_list' %}" {% if active_menu == 'companies:company_list' %}class="is-active"{% endif %}>会社一覧</a>
+  {% endif %}
+  {% if perms.persons.view_person or perms.cards.view_card %}
+    <a href="{% url 'cards:card_list' %}" {% if active_menu == 'cards:card_list' %}class="is-active"{% endif %}>名刺一覧</a>
+    <a href="{% url 'contacts:contact_list' %}" {% if active_menu == 'contacts:contact_list' %}class="is-active"{% endif %}>コンタクト一覧</a>
+    <a href="{% url 'originals:original_list' %}" {% if active_menu == 'originals:original_list' %}class="is-active"{% endif %}>元画像一覧</a>
+  {% endif %}
+  {% if perms.cards.add_originalimage %}
+    <a href="{% url 'cards:card_upload' %}" {% if active_menu == 'cards:card_upload' %}class="is-active"{% endif %}>名刺画像アップロード <i class="bi bi-camera-fill" aria-hidden="true"></i></a>
+  {% endif %}
 
-  {% if perms.persons.merge_person %}
-  <details class="app-sidebar-group" {% if active_menu == 'duplicates:duplicate_group_list' or active_menu == 'duplicates:merge_log_list' %}open{% endif %}>
+  {% if perms.persons.merge_person or perms.companies.merge_company %}
+  <details class="app-sidebar-group" {% if active_menu == 'duplicates:duplicate_group_list' or active_menu == 'duplicates:merge_log_list' or active_menu == 'companies:company_candidate_list' or active_menu == 'companies:candidate_list' %}open{% endif %}>
     <summary class="app-sidebar__section-title">
       重複チェック
-      {% if person_duplicate_count > 0 %}
+      {% if perms.persons.merge_person and person_duplicate_count > 0 or perms.companies.merge_company and company_duplicate_count > 0 %}
         <span style="color:#e11d48; margin-left:4px; font-size:10px;">●</span>
       {% endif %}
     </summary>
-    <a href="{% url 'duplicates:duplicate_group_list' %}" {% if active_menu == 'duplicates:duplicate_group_list' %}class="is-active"{% endif %}>
-      重複候補一覧（パーソン）
-      {% if person_duplicate_count > 0 %}
-        <span style="color:#e11d48; margin-left:4px; font-size:10px;">●</span>
-      {% endif %}
-    </a>
-    <a href="{% url 'duplicates:merge_log_list' %}" {% if active_menu == 'duplicates:merge_log_list' %}class="is-active"{% endif %}>マージログ</a>
+    {% if perms.persons.merge_person %}
+      <a href="{% url 'duplicates:duplicate_group_list' %}" {% if active_menu == 'duplicates:duplicate_group_list' %}class="is-active"{% endif %}>
+        重複候補一覧（パーソン）
+        {% if person_duplicate_count > 0 %}
+          <span style="color:#e11d48; margin-left:4px; font-size:10px;">●</span>
+        {% endif %}
+      </a>
+    {% endif %}
+    {% if perms.companies.merge_company %}
+      <a href="{% url 'companies:company_candidate_list' %}" {% if active_menu == 'companies:company_candidate_list' or active_menu == 'companies:candidate_list' %}class="is-active"{% endif %}>
+        重複会社候補
+        {% if company_duplicate_count > 0 %}
+          <span style="color:#e11d48; margin-left:4px; font-size:10px;">●</span>
+        {% endif %}
+      </a>
+    {% endif %}
+    {% if perms.persons.merge_person %}
+      <a href="{% url 'duplicates:merge_log_list' %}" {% if active_menu == 'duplicates:merge_log_list' %}class="is-active"{% endif %}>マージログ</a>
+    {% endif %}
   </details>
   {% endif %}
 
+  {% if perms.persons.view_person or perms.cards.view_card or perms.contacts.import_contact %}
   <details class="app-sidebar-group" {% if active_menu == 'contacts:contact_import' or is_export_mode %}open{% endif %}>
     <summary class="app-sidebar__section-title">その他</summary>
     {% if perms.contacts.import_contact %}
       <a href="{% url 'contacts:contact_import' %}" {% if active_menu == 'contacts:contact_import' %}class="is-active"{% endif %}>インポート</a>
     {% endif %}
-    <a href="{% url 'mailings:list_list' %}?mode=export" {% if is_export_mode %}class="is-active"{% endif %}>エクスポート</a>
+    {% if perms.persons.view_person or perms.cards.view_card %}
+      <a href="{% url 'mailings:list_list' %}?mode=export" {% if is_export_mode %}class="is-active"{% endif %}>エクスポート</a>
+    {% endif %}
   </details>
+  {% endif %}
 </nav>
-
-

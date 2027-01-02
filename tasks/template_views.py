@@ -111,7 +111,7 @@ class TemplateListView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def get(self, request):
         user = request.user
         back = BackNavigator(request)
-        back.push_current(title="テンプレート一覧", keys=["page"])
+        back.push_current(title="タスクテンプレート一覧", keys=["page"])
         templates = (
             visible_templates_for(user)
             .select_related("task_list")
@@ -202,7 +202,7 @@ class TemplateDetailView(LoginRequiredMixin, View):
         back = BackNavigator(request)
         in_window = _in_window(request)
         if not in_window:
-            back.push_current(title=f"テンプレート: {template.name}", keys=["page"])
+            back.push_current(title=f"タスクテンプレート: {template.name}", keys=["page"])
         context = template_detail_context(request, template, back)
         context.update(
             {
@@ -225,7 +225,7 @@ class TemplateCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             "tasks/_template_form.html",
             {
                 "form": form,
-                "heading": "テンプレートの登録",
+                "heading": "タスクテンプレートの登録",
                 "is_create": True,
                 "action_url": request.get_full_path(),
                 "back": BackNavigator(request),
@@ -256,7 +256,7 @@ class TemplateCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
             else:
                 messages.success(
                     request,
-                    f"テンプレート「{template.name}」を登録しました。項目を足してください。",
+                    f"タスクテンプレート「{template.name}」を登録しました。項目を足してください。",
                 )
                 return _to_detail(request, template.pk)
         return self._render(request, form)
@@ -276,7 +276,7 @@ class TemplateUpdateView(LoginRequiredMixin, View):
             {
                 "form": form,
                 "template": template,
-                "heading": "テンプレートの変更",
+                "heading": "タスクテンプレートの変更",
                 "is_create": False,
                 "action_url": request.get_full_path(),
                 "back": BackNavigator(request),
@@ -315,7 +315,7 @@ class TemplateUpdateView(LoginRequiredMixin, View):
             except TaskTemplate.DoesNotExist:
                 raise Http404
             else:
-                messages.success(request, f"テンプレート「{saved.name}」を保存しました。")
+                messages.success(request, f"タスクテンプレート「{saved.name}」を保存しました。")
                 back = BackNavigator(request)
                 url = _detail_url(saved.pk)
                 if _in_window(request):
@@ -333,7 +333,7 @@ class TemplateDeleteView(LoginRequiredMixin, View):
             name, _count = template_services.delete_template(template.pk, operator=request.user)
         except TaskTemplate.DoesNotExist:
             raise Http404
-        messages.success(request, f"テンプレート「{name}」を削除しました。")
+        messages.success(request, f"タスクテンプレート「{name}」を削除しました。")
         if _in_window(request):
             return JsonResponse({"ok": True})
         back = BackNavigator(request)
@@ -490,7 +490,7 @@ class TemplateUseView(LoginRequiredMixin, View):
     def _base(self, request, template) -> dict:
         return {
             "template": template,
-            "heading": "テンプレートからタスクを作る",
+            "heading": "タスクテンプレートからタスクを作る",
             "action_url": request.get_full_path(),
             "back": BackNavigator(request),
             "cancel_url": _detail_url(template.pk),
@@ -595,7 +595,7 @@ class TemplateUseView(LoginRequiredMixin, View):
     def _created(self, request, template, data, plan, tasks):
         messages.success(
             request,
-            f"テンプレート「{template.name}」から、{len(tasks)}件のタスクを作りました。",
+            f"タスクテンプレート「{template.name}」から、{len(tasks)}件のタスクを作りました。",
         )
         if data["notify"]:
             _report_mail(

@@ -5,16 +5,16 @@
     {% if use_block %}
       <button type="button" class="app-icon-btn" disabled title="{{ use_block }}" aria-label="タスクを作る（できません：{{ use_block }}）"><i class="bi bi-play-circle-fill" aria-hidden="true"></i></button>
     {% else %}
-      <a href="{% url 'tasks:template_use' pk=template.pk %}" class="app-icon-btn js-event-window-link" title="タスクを作る" aria-label="このテンプレートからタスクを作る"><i class="bi bi-play-circle-fill" aria-hidden="true"></i></a>
+      <a href="{% url 'tasks:template_use' pk=template.pk %}" class="app-icon-btn js-event-window-link" title="タスクを作る" aria-label="このタスクテンプレートからタスクを作る"><i class="bi bi-play-circle-fill" aria-hidden="true"></i></a>
     {% endif %}
   {% endif %}
   {% if can_edit %}
     {% url 'tasks:template_update' pk=template.pk as edit_url %}
-    <a href="{% append_back_url edit_url back %}" class="app-icon-btn js-event-window-link" title="編集" aria-label="テンプレートを編集"><i class="bi bi-pencil-fill" aria-hidden="true"></i></a>
+    <a href="{% append_back_url edit_url back %}" class="app-icon-btn js-event-window-link" title="編集" aria-label="タスクテンプレートを編集"><i class="bi bi-pencil-fill" aria-hidden="true"></i></a>
     {% url 'tasks:template_item_create' pk=template.pk as item_url %}
     <a href="{% append_back_url item_url back %}" class="app-icon-btn js-event-window-link" title="項目を足す" aria-label="項目を足す"><i class="bi bi-node-plus-fill" aria-hidden="true"></i></a>
   {% endif %}
   {% if can_delete %}
-    <button type="button" class="app-icon-btn" data-action="open-modal" data-target="eventDeleteModal" title="削除" aria-label="テンプレートを削除"><i class="bi bi-trash-fill" aria-hidden="true"></i></button>
+    <button type="button" class="app-icon-btn" data-action="open-modal" data-target="eventDeleteModal" title="削除" aria-label="タスクテンプレートを削除"><i class="bi bi-trash-fill" aria-hidden="true"></i></button>
   {% endif %}
 </div>

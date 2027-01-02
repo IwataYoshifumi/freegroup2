@@ -517,8 +517,8 @@ class QuotationWizardAndSearchTests(TestCase):
 
         # 他アプリ画面では見積・請求は強調されず、自アプリだけが強調される
         for url, expected_label in (
-            (reverse("persons:person_list"), "名刺管理"),
-            (reverse("companies:company_list"), "会社管理"),
+            (reverse("persons:person_list"), "名刺・会社"),
+            (reverse("companies:company_list"), "名刺・会社"),
             (reverse("deals:deal_list"), "案件管理"),
         ):
             res = self.client.get(url)

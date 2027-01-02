@@ -2,12 +2,12 @@
 {% load back_tags %}
 {% load list_pref_tags %}
 
-{% block title %}テンプレート一覧 — FreeGroup2{% endblock %}
+{% block title %}タスクテンプレート一覧 — FreeGroup2{% endblock %}
 
 {% block content %}
 <div style="max-width:1200px; width:100%;">
   <div class="app-page-header">
-    <div><h1>テンプレート一覧</h1></div>
+    <div><h1>タスクテンプレート一覧</h1></div>
     <div class="app-action-area">
       {% back_all_link back %}
       {% back_link back %}
@@ -16,7 +16,7 @@
 
   {% if can_create %}
     <div class="app-action-area" style="justify-content:flex-start; margin-bottom:16px;">
-      <a href="{{ create_url }}" class="app-btn app-btn--primary js-open-window">新規テンプレート</a>
+      <a href="{{ create_url }}" class="app-btn app-btn--primary js-open-window">新規タスクテンプレート</a>
     </div>
   {% endif %}
 
@@ -26,7 +26,7 @@
         <thead>
           <tr>
             {% if can_use %}<th class="app-task-col-check">タスクを作る</th>{% endif %}
-            <th>テンプレート</th>
+            <th>タスクテンプレート</th>
             <th>項目</th>
             <th>タスクリスト</th>
             <th>更新日時</th>
@@ -45,7 +45,7 @@
                   {% endif %}
                 </td>
               {% endif %}
-              <td data-label="テンプレート">
+              <td data-label="タスクテンプレート">
                 <a href="{% append_back_url detail_url back %}" class="app-task-tree__title js-open-window">{{ row.template.name }}</a>
                 {% if row.template.description %}<div class="app-muted" style="overflow-wrap:anywhere;">{{ row.template.description|truncatechars:80 }}</div>{% endif %}
               </td>
@@ -54,7 +54,7 @@
               <td data-label="更新日時" style="white-space:nowrap;">{{ row.template.updated_at|date:"Y-m-d H:i" }}</td>
             </tr>
           {% empty %}
-            <tr><td colspan="5" class="app-muted" style="text-align:center; padding:24px;">テンプレートがありません。</td></tr>
+            <tr><td colspan="5" class="app-muted" style="text-align:center; padding:24px;">タスクテンプレートがありません。</td></tr>
           {% endfor %}
         </tbody>
       </table>

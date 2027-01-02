@@ -49,7 +49,7 @@ def _task_list_field(label):
 class TemplateForm(forms.Form):
     # 欄の名前を title にすると、ウインドウを開いたときに、この欄へ移る
     title = forms.CharField(
-        label="テンプレート名", max_length=255, widget=forms.TextInput(attrs=TEXT)
+        label="タスクテンプレート名", max_length=255, widget=forms.TextInput(attrs=TEXT)
     )
     task_list = _task_list_field("タスクリスト（置き場）")
     description = forms.CharField(

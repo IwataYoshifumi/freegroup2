@@ -241,7 +241,7 @@ class TemplateViewTests(TemplateTestBase):
             follow=True,
             **WINDOW,
         )
-        self.assertContains(response, 'data-window-title="テンプレートの詳細"')
+        self.assertContains(response, 'data-window-title="タスクテンプレートの詳細"')
         template = TaskTemplate.objects.get()
         create_url = url("template_item_create", pk=template.pk)
         response = self.client.get(create_url, **WINDOW)
@@ -286,7 +286,7 @@ class TemplateViewTests(TemplateTestBase):
         self.make_template()
         response = self.client.get(url("template_list"))
         self.assertContains(response, "入社手続き")
-        self.assertContains(response, "新規テンプレート")
+        self.assertContains(response, "新規タスクテンプレート")
         self.assertContains(self.client.get(url("task_list")), url("template_list"))
         self.client.force_login(self.outsider)
         self.assertNotContains(self.client.get(url("template_list")), "入社手続き")
@@ -300,8 +300,8 @@ class TemplateViewTests(TemplateTestBase):
         self.client.force_login(self.viewer)
         response = self.client.get(url("template_detail", pk=template.pk))
         self.assertContains(response, "入社手続き")
-        self.assertNotContains(response, "テンプレートを編集")
-        self.assertNotContains(response, "このテンプレートからタスクを作る")
+        self.assertNotContains(response, "タスクテンプレートを編集")
+        self.assertNotContains(response, "このタスクテンプレートからタスクを作る")
         self.assertNotContains(response, "eventDeleteModal")
         for path in (
             url("template_update", pk=template.pk),

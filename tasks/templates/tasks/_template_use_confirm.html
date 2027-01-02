@@ -13,7 +13,7 @@
   <input type="hidden" name="confirm" value="1">
 
   <section class="app-card">
-    <p style="margin:0 0 8px; overflow-wrap:anywhere;">テンプレート「{{ template.name }}」から、<strong>{{ plan.rows|length }}件</strong>のタスクを作ります。まだ作っていません。</p>
+    <p style="margin:0 0 8px; overflow-wrap:anywhere;">タスクテンプレート「{{ template.name }}」から、<strong>{{ plan.rows|length }}件</strong>のタスクを作ります。まだ作っていません。</p>
     <p style="margin:0 0 8px;">開始日：{{ start_date|date:"Y-m-d" }}／作り先：{{ task_list_label }}</p>
     <p style="margin:0 0 8px; overflow-wrap:anywhere;">案件：{% if deal %}{{ deal_name }}（すべてのタスクに付けます）{% else %}なし{% endif %}</p>
     <p class="app-muted" style="margin:0 0 8px;">担当者はあなたです（子のタスクは、最上位のタスクの担当者になります）。</p>

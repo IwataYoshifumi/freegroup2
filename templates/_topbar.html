@@ -18,8 +18,13 @@
     {% block app_switcher %}{% include "_app_switcher_nav.html" %}{% endblock %}
   </nav>
 
+  {# 900px以下だけに出す名刺画像アップロードの入口。出す条件はサイドバーの「名刺画像アップロード」と同じ #}
+  {% if perms.cards.add_originalimage %}
+    <a href="{% url 'cards:card_upload' %}" class="app-topbar__camera-btn" title="名刺画像アップロード" aria-label="名刺画像アップロード"><i class="bi bi-camera-fill" aria-hidden="true"></i></a>
+  {% endif %}
+
   <div class="app-user-menu" id="userMenu">
-    <button type="button" class="app-topbar__user-btn" data-action="toggle-user-menu" aria-haspopup="true">
+    <button type="button" class="app-topbar__user-btn" data-action="toggle-user-menu" aria-haspopup="true" title="{% if user.person %}{{ user.person }}{% else %}{{ user.username|default:'ゲスト' }}{% endif %}">
       {% if user.person %}{{ user.person }}{% else %}{{ user.username|default:"ゲスト" }}{% endif %}
     </button>
     <div class="app-user-dropdown" role="menu">

@@ -112,7 +112,7 @@ class HomeNoCandidatePromptTests(TestCase):
 
 
 class CrossAppNavDrawerTests(TestCase):
-    """横断ナビ（名刺管理・会社管理・案件管理・活動管理・メール配信・ユーザ管理の 6 アプリ構成）は
+    """横断ナビ（名刺・会社、案件管理、活動報告、メール配信、ユーザ管理など）は
     トップバー（PC横並び .app-app-switcher ＋ スマホ▼ .app-app-dropdown）に出し、
     ドロワー（≡）はアプリ内サイドバーのみ。≡ はサイドバーありページ（body.has-sidebar）でのみ。
     カウントは一意な nav aria-label で確認。
@@ -141,7 +141,7 @@ class CrossAppNavDrawerTests(TestCase):
         # 横断ナビは switcher＋▼dropdown の2箇所のみ（ドロワーには入れない）。
         self.assertContains(resp, 'aria-label="アプリ切り替え"', count=2)
         self.assertContains(resp, 'class="app-app-dropdown"')
-        self.assertContains(resp, "名刺管理", count=2)
+        self.assertContains(resp, "名刺・会社", count=2)
         self.assertContains(resp, "メール配信", count=2)
         # 権限の無いユーザにはユーザ管理は出ない（出し分け維持）。
         self.assertNotContains(resp, "ユーザ管理")
@@ -158,8 +158,7 @@ class CrossAppNavDrawerTests(TestCase):
         self.assertContains(resp, 'aria-label="アプリ切り替え"', count=2)
         self.assertContains(resp, 'class="app-app-dropdown"')
         for label in (
-            "名刺管理",
-            "会社管理",
+            "名刺・会社",
             "案件管理",
             "活動管理",
             "メール配信",
@@ -212,6 +211,6 @@ class CrossAppNavDrawerTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, '<body class="has-sidebar">')
         # cards サイドバー：app_content(1)＋ドロワー(1)＝2。
-        self.assertContains(resp, 'aria-label="名刺管理メニュー"', count=2)
+        self.assertContains(resp, 'aria-label="名刺・会社メニュー"', count=2)
         # 横断ナビは switcher＋▼dropdown の2のみ（ドロワーに横断ナビ無し）。
         self.assertContains(resp, 'aria-label="アプリ切り替え"', count=2)

@@ -123,7 +123,8 @@ a { color: inherit; text-decoration: none; }
 
 .app-user-menu { position: relative; }
 
-.app-topbar__menu-btn { display: none; }
+.app-topbar__menu-btn,
+.app-topbar__camera-btn { display: none; }
 
 .app-topbar__user-btn,
 .app-btn--icon {
@@ -685,6 +686,8 @@ a { color: inherit; text-decoration: none; }
   /* ロゴ横の▼トグルはスマホ幅のみ表示（横断ナビを▼ドロップダウンへ集約）。 */
   .app-app-menu__toggle { display: inline-flex; align-items: center; justify-content: center; }
   .app-app-switcher { display: none; }
+  /* 名刺画像アップロードのボタン。指で押せる大きさにし、右のユーザー名の隣に寄せる。上のバーは折り返さない */
+  .app-topbar__camera-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; margin-left: auto; font-size: 22px; }
   .app-sidebar { display: none; }
   /* ドロワー内に複製したサイドバーは隠さず表示を戻す（メインレイアウト側のみ非表示を維持）。
      .app-drawer .app-sidebar（0,2,0）が上の .app-sidebar（0,1,0）に特異度で勝つ。 */
@@ -708,11 +711,28 @@ a { color: inherit; text-decoration: none; }
 }
 
 @media (max-width: 520px) {
-  .app-topbar { padding: 0 var(--app-space-sm); }
+  .app-topbar { padding: 0 var(--app-space-sm); gap: var(--app-space-sm); }
+  /* カメラのボタンを足しても、幅 320px の端末で横にはみ出さないようにする */
+  .app-topbar__left { min-width: 0; }
   .app-topbar__user-btn { max-width: 90px; overflow: hidden; white-space: nowrap; }
   .app-page-header h1 { font-size: 21px; }
   .app-card { padding: var(--app-space-sm); }
   .app-action-area .app-btn { flex: 1; }
+}
+
+/* 上のメニュー（901px 以上）は1段。項目名は途中で改行せず、長いユーザー名は省略する */
+@media (min-width: 901px) {
+  .app-app-switcher a { white-space: nowrap; }
+  .app-topbar__user-btn { max-width: 200px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+
+/* 幅の狭い PC（901〜1199px）は、文字は小さくせず、余白を詰めて全部の項目を収める */
+@media (min-width: 901px) and (max-width: 1199.98px) {
+  .app-topbar { gap: var(--app-space-sm); padding: 0 var(--app-space-sm); }
+  .app-topbar__left { min-width: 0; }
+  .app-app-switcher { gap: 0; }
+  .app-app-switcher a { padding: 8px 5px; }
+  .app-topbar__user-btn { max-width: 110px; }
 }
 
 /* ===== スマホドロワー内セクション開閉 ===== */
@@ -4180,6 +4200,18 @@ ul.app-radio-list li label {
 .app-sidebar:has(.app-modal:not([hidden])) { position: relative; top: 0; }
 .app-drawer:has(.app-modal:not([hidden])) { z-index: var(--app-z-modal); }
 .app-drawer:has(.app-modal:not([hidden]))::after { content: ""; position: absolute; inset: 0; background: rgba(15, 23, 42, 0.42); }
+
+/* サイドバーの開閉するまとまり（details）。閉じていると ▶、開いていると ▼ */
+.app-sidebar-group { margin-top: 1.5rem; }
+.app-sidebar-group > summary { cursor: pointer; margin: 8px 0; user-select: none; list-style: none; }
+.app-sidebar-group > summary::-webkit-details-marker { display: none; }
+/* 2行目は、印を読み上げない指定（対応していないブラウザは1行目を使う） */
+.app-sidebar-group > summary::before { content: "▶"; content: "▶" / ""; display: inline-block; width: 1.5em; }
+.app-sidebar-group[open] > summary::before { content: "▼"; content: "▼" / ""; }
+
+/* サイドバーの下にまとめる、購読と管理への入口。出せる項目がないときは区切り線も出さない */
+.app-sidebar__footer { margin-top: var(--app-space-sm); padding-top: var(--app-space-sm); border-top: 1px solid var(--app-border); }
+.app-sidebar__footer:not(:has(a)) { display: none; }
 
 /* サイドバーのカレンダーの選択 */
 .app-calendar-sidebar { margin: var(--app-space-sm) 0; border-top: 1px solid var(--app-border); }

@@ -25,7 +25,7 @@ from tasks.permissions import (
 )
 from tasks.template_tree import ItemTree
 
-CHANGED_MESSAGE = "確認したあとに、テンプレートの内容が変わりました。もう一度確認してください。"
+CHANGED_MESSAGE = "確認したあとに、タスクテンプレートの内容が変わりました。もう一度確認してください。"
 ALREADY_CREATED_MESSAGE = "この内容のタスクは、もう作成しています。"
 NO_ITEMS_MESSAGE = "項目がないので、タスクを作れません。"
 
@@ -107,7 +107,7 @@ def _record(operator, template, action, data):
 def create_template(*, operator, name, task_list, description="") -> TaskTemplate:
     """[性質] 副作用あり（DB書き込み・ActionLog）"""
     with transaction.atomic():
-        _require(can_create_template(operator), "テンプレートを登録する権限がありません。")
+        _require(can_create_template(operator), "タスクテンプレートを登録する権限がありません。")
         _check_editable_list(operator, task_list)
         template = TaskTemplate(
             name=name,
@@ -131,7 +131,7 @@ def update_template(template_id, *, operator, name, task_list, description="") -
     """
     with transaction.atomic():
         template = _lock_template(template_id)
-        _require(can_edit_template(operator, template), "このテンプレートを変更する権限がありません。")
+        _require(can_edit_template(operator, template), "このタスクテンプレートを変更する権限がありません。")
         changed = [
             field
             for field, old, new in (
@@ -162,7 +162,7 @@ def delete_template(template_id, *, operator) -> tuple[str, int]:
     """
     with transaction.atomic():
         template = _lock_template(template_id)
-        _require(can_delete_template(operator, template), "このテンプレートを削除する権限がありません。")
+        _require(can_delete_template(operator, template), "このタスクテンプレートを削除する権限がありません。")
         name, count = template.name, template.items.count()
         _record(operator, template, "task_template_deleted", {"name": name, "item_count": count})
         template.delete()
@@ -218,7 +218,7 @@ def add_item(
     """
     with transaction.atomic():
         template = _lock_template(template_id)
-        _require(can_edit_template(operator, template), "このテンプレートを変更する権限がありません。")
+        _require(can_edit_template(operator, template), "このタスクテンプレートを変更する権限がありません。")
         tree = load_item_tree(template.pk)
         parent = _validate_item(
             tree, None, parent_id=parent_id, assignee=assignee, due_offset_days=due_offset_days
@@ -271,7 +271,7 @@ def update_item(
     """
     with transaction.atomic():
         template, tree, item = _lock_item(item_id)
-        _require(can_edit_template(operator, template), "このテンプレートを変更する権限がありません。")
+        _require(can_edit_template(operator, template), "このタスクテンプレートを変更する権限がありません。")
         parent = _validate_item(
             tree, item, parent_id=parent_id, assignee=assignee, due_offset_days=due_offset_days
         )
@@ -302,7 +302,7 @@ def delete_item(item_id, *, operator) -> tuple[TaskTemplate, str, int]:
     """
     with transaction.atomic():
         template, tree, item = _lock_item(item_id)
-        _require(can_edit_template(operator, template), "このテンプレートを変更する権限がありません。")
+        _require(can_edit_template(operator, template), "このタスクテンプレートを変更する権限がありません。")
         title, count = item.title, len(tree.descendants(item))
         TaskTemplateItem.objects.filter(pk=item.pk).delete()
         _touch(template, operator)
@@ -323,7 +323,7 @@ def reorder_item(item_id, *, operator, direction: str) -> bool:
         raise ValidationError("並べ替えの向きが正しくありません。")
     with transaction.atomic():
         template, tree, item = _lock_item(item_id)
-        _require(can_edit_template(operator, template), "このテンプレートを変更する権限がありません。")
+        _require(can_edit_template(operator, template), "このタスクテンプレートを変更する権限がありません。")
         siblings = list(tree.siblings(item))
         index = siblings.index(item)
         other = index - 1 if direction == "up" else index + 1
@@ -414,7 +414,7 @@ def create_tasks_from_template(
             can_view_template(operator, template)
             and operator.has_perm("tasks.view_task")
             and operator.has_perm("tasks.add_task"),
-            "このテンプレートからタスクを作る権限がありません。",
+            "このタスクテンプレートからタスクを作る権限がありません。",
         )
         _check_editable_list(operator, task_list)
         validate_task_deal(operator, deal)

@@ -5,7 +5,7 @@
   {% csrf_token %}
   {% hidden_back_field back %}
   <section class="app-card" style="display:flex; flex-direction:column; gap:16px;">
-    <p style="margin:0; overflow-wrap:anywhere;">テンプレート：<strong>{{ template.name }}</strong></p>
+    <p style="margin:0; overflow-wrap:anywhere;">タスクテンプレート：<strong>{{ template.name }}</strong></p>
     <div class="app-form__group">
       <label class="app-form__label" for="{{ form.start_date.id_for_label }}">{{ form.start_date.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
       {{ form.start_date }}

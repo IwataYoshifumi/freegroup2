@@ -1,12 +1,12 @@
-{# タスクアプリ用ベース。base.html を継承し、サイドバー（tasks/_sidebar.html）を組み込む。 #}
+{# スケジュール・タスクの画面用ベース（タスク側）。base.html を継承し、共通のサイドバー（schedules/_sidebar.html）を組み込む。 #}
 {% extends "base.html" %}
 
-{% block app_name %}タスク{% endblock %}
-{% block drawer_title %}タスク{% endblock %}
+{% block app_name %}スケジュール・タスク{% endblock %}
+{% block drawer_title %}スケジュール・タスク{% endblock %}
 
 {% block app_content %}
   <div class="app-main-area">
-    {% include "tasks/_sidebar.html" %}
+    {% include "schedules/_sidebar.html" %}
     <main class="app-main">
       {% block page_messages %}
         {% include "tasks/_messages.html" %}
@@ -21,5 +21,5 @@
 
 {% block drawer_content %}
   {# ドロワーはアプリ内サイドバーのみ（横断ナビはトップバー▼へ分離）。 #}
-  {% include "tasks/_sidebar.html" with in_drawer=True %}
+  {% include "schedules/_sidebar.html" with in_drawer=True %}
 {% endblock %}

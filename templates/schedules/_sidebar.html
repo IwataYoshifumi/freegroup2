@@ -1,14 +1,17 @@
-{# 予定サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
-<nav class="app-sidebar" aria-label="スケジュールメニュー">
-  <div class="app-sidebar__section-title">スケジュール</div>
-  <a href="{% url 'schedules:month' %}" {% if active_menu == 'schedules:month' %}class="is-active" aria-current="page"{% endif %}>月表示</a>
-  <a href="{% url 'schedules:event_list' %}" {% if active_menu == 'schedules:event_list' %}class="is-active"{% endif %}>一覧・検索</a>
-  <a href="{% url 'schedules:feed_settings' %}" {% if active_menu == 'schedules:feed_settings' %}class="is-active" aria-current="page"{% endif %}>カレンダーを購読する</a>
-  {% for item in list_nav_items %}
-    {% if item.key == "calendar_list" %}
-      <a href="{% url item.url_name %}">カレンダーの管理</a>
-    {% endif %}
-  {% endfor %}
+{# スケジュール・タスクの共通サイドバー部品（include 専用）。schedules と tasks の app_base.html から呼ばれる。 #}
+{# 予定の側とタスクの側は、上のメニューと同じ権限で出し分ける（片方の権限しかない人には、その分の項目だけを出す） #}
+<nav class="app-sidebar" aria-label="スケジュール・タスクメニュー">
+  <div class="app-sidebar__section-title">スケジュール・タスク</div>
+  {% if perms.schedules.view_event %}
+    <a href="{% url 'schedules:month' %}" {% if active_menu == 'schedules:month' or active_menu == 'schedules:week' or active_menu == 'schedules:day' %}class="is-active" aria-current="page"{% endif %}>カレンダー</a>
+    <a href="{% url 'schedules:event_list' %}" {% if active_menu == 'schedules:event_list' %}class="is-active"{% endif %}>予定一覧・検索</a>
+  {% endif %}
+  {% if perms.tasks.view_task %}
+    <a href="{% url 'tasks:task_list' %}" {% if active_menu == 'tasks:task_list' %}class="is-active" aria-current="page"{% endif %}>タスク一覧</a>
+  {% endif %}
+  {% if perms.tasks.view_tasktemplate %}
+    <a href="{% url 'tasks:template_list' %}" {% if active_menu == 'tasks:template_list' %}class="is-active" aria-current="page"{% endif %}>タスクテンプレート</a>
+  {% endif %}
   {% if show_calendar_sidebar %}
     {# 月・週・日の画面の、カレンダーの選択と色の説明。チェックは表示・非表示の設定で、押すとすぐ保存する #}
     {# 順番は、名前のドラッグか Alt+上下キーで入れ替える #}
@@ -40,11 +43,31 @@
         </div>
       {% endif %}
     </div>
-    {# 月・週・日に出すタスクリスト。順番はタスクのサイドバーで決める #}
-    {% if show_tasks %}
-      {% include "tasks/_sidebar_task_lists.html" %}
-    {% endif %}
+  {% endif %}
+  {# タスクリスト。月・週・日では表示の切り替えだけで、順番はタスク一覧の画面で入れ替える #}
+  {% if show_tasks %}
+    {% include "tasks/_sidebar_task_lists.html" %}
+  {% elif show_task_sidebar %}
+    {% include "tasks/_sidebar_task_lists.html" with sortable=True %}
+  {% endif %}
+  {% if show_calendar_sidebar %}
     {# 月・週・日の絞り込み。フォームは1つだけで、狭い画面では JavaScript がドロワーの側へ移す #}
     <div class="js-calendar-filter-slot">{% if not in_drawer %}{% include "schedules/_calendar_filter.html" %}{% endif %}</div>
   {% endif %}
+  {# 購読と、リストの管理。出せる項目がないときは、区切り線ごと隠す（CSS） #}
+  <div class="app-sidebar__footer">
+    {% if perms.schedules.view_event %}
+      <a href="{% url 'schedules:feed_settings' %}" {% if active_menu == 'schedules:feed_settings' %}class="is-active" aria-current="page"{% endif %}>カレンダーを購読する</a>
+    {% endif %}
+    {% for item in list_nav_items %}
+      {% if item.key == "calendar_list" %}
+        <a href="{% url item.url_name %}">カレンダーの管理</a>
+      {% endif %}
+    {% endfor %}
+    {% for item in list_nav_items %}
+      {% if item.key == "task_list" %}
+        <a href="{% url item.url_name %}">タスクリストの管理</a>
+      {% endif %}
+    {% endfor %}
+  </div>
 </nav>

@@ -4,11 +4,11 @@
   <div class="app-modal" id="eventDeleteModal" hidden role="dialog" aria-modal="true" aria-labelledby="eventDeleteModalTitle">
     <div class="app-modal__panel" style="width: min(460px, 95vw);">
       <div class="app-modal__header">
-        <h2 id="eventDeleteModalTitle">テンプレートを削除しますか？</h2>
+        <h2 id="eventDeleteModalTitle">タスクテンプレートを削除しますか？</h2>
         <button type="button" class="app-btn app-btn--sm" data-action="close-modal" aria-label="閉じる">閉じる</button>
       </div>
       <div class="app-modal__body">
-        <p style="margin: 0 0 16px; line-height: 1.6; overflow-wrap: anywhere;">テンプレート「{{ template.name }}」と、項目{{ rows|length }}件を削除します。元に戻せません。このテンプレートから作ったタスクは残ります。</p>
+        <p style="margin: 0 0 16px; line-height: 1.6; overflow-wrap: anywhere;">タスクテンプレート「{{ template.name }}」と、項目{{ rows|length }}件を削除します。元に戻せません。このタスクテンプレートから作ったタスクは残ります。</p>
         <form method="post" action="{% url 'tasks:template_delete' pk=template.pk %}" style="margin: 0;">
           {% csrf_token %}
           {% hidden_back_field back %}

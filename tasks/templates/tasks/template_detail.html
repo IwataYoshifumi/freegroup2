@@ -2,7 +2,7 @@
 {% load back_tags %}
 {% load static %}
 
-{% block title %}テンプレート: {{ template.name }} — FreeGroup2{% endblock %}
+{% block title %}タスクテンプレート: {{ template.name }} — FreeGroup2{% endblock %}
 
 {% block page_messages %}
   {% include "tasks/_messages.html" with closable=True %}
@@ -13,7 +13,7 @@
 <div data-keeps-page-scroll="{{ template.pk }}">
 <div style="max-width:900px; width:100%;">
   <div class="app-page-header">
-    <div><h1>テンプレートの詳細</h1></div>
+    <div><h1>タスクテンプレートの詳細</h1></div>
     <div class="app-action-area">
       {% if back.back_exist %}
         {% back_all_link back %}
