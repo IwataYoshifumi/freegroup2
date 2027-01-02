@@ -7,6 +7,8 @@
   const toast = document.querySelector('.app-toast');
   const loadingOverlay = document.querySelector('.app-loading-overlay');
   let activeModal = null;
+  // モーダルの上に別のモーダルを重ねたとき、閉じたら下のモーダルに戻すための控え
+  const modalStack = [];
   let toastTimer = null;
 
   function openDrawer() {
@@ -131,11 +133,18 @@
   initGroupedSidebarSections();
 
   // モーダルウィンドウ自体の移動（ヘッダードラッグ）およびモーダル画像パン＆ズーム（内容ドラッグ・ホイール／ピンチ拡大縮小）制御
-  let modalPanX = 0;
-  let modalPanY = 0;
-  let isPanelDragging = false;
+  /* ドラッグ中のパネル。移動した量は、パネルごとに data-pan-x / data-pan-y に持つ。
+     位置は left / top で動かす（transform にすると、中に重ねて開くダイアログが、
+     画面全体ではなくパネルの中に閉じ込められるため）。 */
+  let draggedPanel = null;
   let panelStartX = 0;
   let panelStartY = 0;
+  const narrowScreen = window.matchMedia ? window.matchMedia('(max-width: 640px)') : { matches: false };
+  const panelSizes = window.ResizeObserver
+    ? new ResizeObserver(function (entries) {
+        entries.forEach(function (entry) { keepPanelInView(entry.target); });
+      })
+    : null;
 
   let zoomScale = 1.0;
   let imagePanX = 0;
@@ -147,9 +156,7 @@
   let initialPinchScale = 1.0;
 
   function resetModalTransforms(modalEl) {
-    modalPanX = 0;
-    modalPanY = 0;
-    isPanelDragging = false;
+    draggedPanel = null;
 
     zoomScale = 1.0;
     imagePanX = 0;
@@ -159,7 +166,7 @@
     if (!modalEl) return;
     const panel = modalEl.querySelector('.app-modal__panel');
     if (panel) {
-      panel.style.transform = 'translate(0px, 0px)';
+      setPanelPan(panel, 0, 0);
     }
 
     const imgs = modalEl.querySelectorAll('.app-modal__body img, .js-image-zoom-img');
@@ -169,21 +176,43 @@
     });
   }
 
-  function applyPanelTransform(panel) {
-    if (!panel) return;
-    panel.style.transform = 'translate(' + modalPanX + 'px, ' + modalPanY + 'px)';
+  function panelPan(panel) {
+    return { x: parseFloat(panel.dataset.panX) || 0, y: parseFloat(panel.dataset.panY) || 0 };
   }
 
-  function clampPanelPan(panel) {
-    if (!panel) return;
-    const maxMoveX = Math.max(50, (window.innerWidth - 100) / 2);
-    const maxMoveY = Math.max(50, (window.innerHeight - 100) / 2);
-    // Prevent the modal header from moving behind the topbar
-    const topBarHeight = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--app-topbar-height')) || 0;
-    const minY = -(maxMoveY - topBarHeight);
-    modalPanX = Math.min(Math.max(modalPanX, -maxMoveX), maxMoveX);
-    modalPanY = Math.min(Math.max(modalPanY, minY), maxMoveY);
+  function setPanelPan(panel, x, y) {
+    panel.dataset.panX = x;
+    panel.dataset.panY = y;
+    panel.style.position = x || y ? 'relative' : '';
+    panel.style.left = x || y ? x + 'px' : '';
+    panel.style.top = x || y ? y + 'px' : '';
   }
+
+  /* パネル全体が画面の中に残る範囲に収める（画面の外へ出して戻せなくならないように）。
+     画面より大きいときは、左上（タイトルの側）を画面に残す。 */
+  function movePanel(panel, x, y) {
+    const rect = panel.getBoundingClientRect();
+    const pan = panelPan(panel);
+    const left = rect.left - pan.x;
+    const top = rect.top - pan.y;
+    const maxX = window.innerWidth - left - rect.width;
+    const maxY = window.innerHeight - top - rect.height;
+    setPanelPan(panel,
+      Math.round(Math.max(-left, Math.min(x, maxX))),
+      Math.round(Math.max(-top, Math.min(y, maxY))));
+  }
+
+  /* 動かしたあとで画面や中身の大きさが変わっても、外へはみ出さないようにする。 */
+  function keepPanelInView(panel) {
+    const pan = panelPan(panel);
+    if (!pan.x && !pan.y) return;
+    if (narrowScreen.matches) setPanelPan(panel, 0, 0);
+    else if (panel.getClientRects().length) movePanel(panel, pan.x, pan.y);
+  }
+
+  window.addEventListener('resize', function () {
+    document.querySelectorAll('.app-modal__panel[data-pan-x]').forEach(keepPanelInView);
+  });
 
   function applyImageTransform(img) {
     if (!img) return;
@@ -240,23 +269,212 @@
       }
     }
 
+    showModal(modal);
+  }
+
+  function showModal(modal) {
+    if (!modalBackdrop) return;
+    if (activeModal && activeModal !== modal && !activeModal.hidden) {
+      modalStack.push(activeModal);
+    }
     activeModal = modal;
     modalBackdrop.hidden = false;
     modal.hidden = false;
+    /* あとから開いたものが上（HTML の中の並びに左右されないように）。 */
+    modal.style.zIndex = modalStack.length ? 'calc(var(--app-z-modal) + ' + modalStack.length + ')' : '';
     resetModalTransforms(modal);
+    if (modal.hasAttribute('data-confirm-unsaved')) markModalClean(modal);
 
-    const firstFocus = modal.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    /* 隠し入力などには focus できないので、実際に移れる最初の部品へ移す。 */
+    const firstFocus = findTabbable(modal)[0];
     if (firstFocus) firstFocus.focus();
   }
 
-  function closeModal() {
-    if (activeModal) {
-      resetModalTransforms(activeModal);
-      activeModal.hidden = true;
-    }
-    if (modalBackdrop) modalBackdrop.hidden = true;
-    activeModal = null;
+  /* ---- 保存していない入力 ----
+     data-confirm-unsaved を付けたダイアログは、入力を変えたまま閉じようとすると確認を出す。
+     中身をあとから差し込んだときは、差し込んだあとで markClean を呼んで基準を取り直す。 */
+  function formState(form) {
+    const skip = ['csrfmiddlewaretoken', 'back_stack', 'next'];
+    const parts = [];
+    new FormData(form).forEach(function (value, name) {
+      if (skip.indexOf(name) !== -1) return;
+      const text = typeof value === 'string' ? value : (value.name ? value.name + ':' + value.size : '');
+      parts.push(name + '=' + text);
+    });
+    return parts.join('\n');
   }
+
+  function markFormClean(form) {
+    form.fg2CleanState = formState(form);
+  }
+
+  function markModalClean(modal) {
+    delete modal.dataset.dirty;
+    modal.querySelectorAll('form').forEach(markFormClean);
+  }
+
+  function isModalDirty(modal) {
+    if (modal.dataset.dirty) return true;
+    return Array.from(modal.querySelectorAll('form')).some(function (form) {
+      return form.fg2CleanState !== undefined && form.fg2CleanState !== formState(form);
+    });
+  }
+
+  let discardModal = null;
+  let discardTarget = null;
+
+  function askDiscard(modal) {
+    if (!discardModal) {
+      discardModal = document.createElement('div');
+      discardModal.className = 'app-modal';
+      discardModal.id = 'appDiscardModal';
+      discardModal.hidden = true;
+      discardModal.setAttribute('role', 'alertdialog');
+      discardModal.setAttribute('aria-modal', 'true');
+      discardModal.setAttribute('aria-labelledby', 'appDiscardModalTitle');
+      discardModal.innerHTML =
+        '<div class="app-modal__panel" style="width:min(440px, 100%);">' +
+        '<div class="app-modal__header"><h2 id="appDiscardModalTitle">入力を破棄しますか？</h2></div>' +
+        '<div class="app-modal__body"><p style="margin:0;"></p></div>' +
+        '<div class="app-modal__footer">' +
+        '<button type="button" class="app-btn app-btn--secondary" data-action="close-modal">入力に戻る</button>' +
+        '<button type="button" class="app-btn app-btn--danger" data-action="discard-modal"></button>' +
+        '</div></div>';
+    }
+    /* 閉じたあとの動きが違うダイアログは、data-discard-label / data-discard-message で言い方を変える。 */
+    discardModal.querySelector('.app-modal__body p').textContent =
+      modal.getAttribute('data-discard-message') || '保存していない入力があります。閉じると、入力は失われます。';
+    discardModal.querySelector('[data-action="discard-modal"]').textContent =
+      modal.getAttribute('data-discard-label') || '破棄して閉じる';
+    document.body.appendChild(discardModal);
+    discardTarget = modal;
+    showModal(discardModal);
+  }
+
+  function discardAndClose() {
+    const target = discardTarget;
+    discardTarget = null;
+    dismissModal(discardModal);
+    if (!target) return;
+    target.querySelectorAll('form').forEach(function (form) { form.reset(); });
+    delete target.dataset.dirty;
+    closeByUser(target);
+  }
+
+  let unloadAllowed = false;
+  window.addEventListener('beforeunload', function (event) {
+    if (unloadAllowed) return;
+    const dirty = Array.from(document.querySelectorAll('.app-modal[data-confirm-unsaved]')).some(function (modal) {
+      return !modal.hidden && isModalDirty(modal);
+    });
+    if (dirty) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
+
+  /* ダイアログの中で Tab で移れる部品（画面に出ているものだけ、並びの順）。 */
+  function findTabbable(root) {
+    const selector = 'a[href], area[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable="true"]';
+    const items = Array.from(root.querySelectorAll(selector)).filter(function (el) {
+      return !el.disabled && el.type !== 'hidden' && el.tabIndex >= 0 && isShown(el);
+    });
+    /* ラジオボタンは、選ばれているものが 1 つの止まり先になる。 */
+    return items.filter(function (el) {
+      if (el.type !== 'radio' || el.checked || !el.name) return true;
+      return !items.some(function (other) {
+        return other.type === 'radio' && other.name === el.name && other.form === el.form && other.checked;
+      });
+    });
+  }
+
+  function isShown(el) {
+    return el.getClientRects().length > 0 && window.getComputedStyle(el).visibility !== 'hidden';
+  }
+
+  /* 開いているダイアログ。画面ごとの JS が直接開くものもあるので、見えているものを調べる。 */
+  function findTopModal() {
+    if (activeModal && isShown(activeModal)) return activeModal;
+    const shown = Array.from(document.querySelectorAll('.app-modal')).filter(isShown);
+    return shown.length ? shown[shown.length - 1] : null;
+  }
+
+  /* Tab が後ろの画面へ抜けないように、ダイアログの中を回す。 */
+  function keepTabInModal(event) {
+    if (event.key !== 'Tab' || event.defaultPrevented) return;
+    const modal = findTopModal();
+    if (!modal) return;
+    const items = findTabbable(modal);
+    if (!items.length) {
+      event.preventDefault();
+      return;
+    }
+    const current = document.activeElement;
+    const first = items[0];
+    const last = items[items.length - 1];
+    let next = null;
+    if (!modal.contains(current)) {
+      next = event.shiftKey ? last : first;
+    } else if (event.shiftKey) {
+      const hasBefore = items.some(function (el) {
+        return el !== current && (current.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
+      });
+      if (!hasBefore) next = last;
+    } else {
+      const hasAfter = items.some(function (el) {
+        return el !== current && (current.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      if (!hasAfter) next = first;
+    }
+    if (next) {
+      event.preventDefault();
+      next.focus();
+    }
+  }
+  document.addEventListener('keydown', keepTabInModal);
+
+  /* 一番上のダイアログを閉じる（閉じるボタン・背景・Esc）。 */
+  function closeModal() {
+    if (activeModal && activeModal.hasAttribute('data-confirm-unsaved') && isModalDirty(activeModal)) {
+      askDiscard(activeModal);
+      return;
+    }
+    if (activeModal) {
+      closeByUser(activeModal);
+    } else if (modalBackdrop) {
+      modalBackdrop.hidden = true;
+    }
+  }
+
+  /* 閉じるボタン・背景・Esc で閉じる直前に知らせる。画面ごとの JS が preventDefault すると閉じない。 */
+  function closeByUser(modal) {
+    if (modal.dispatchEvent(new CustomEvent('app:modal-closing', { cancelable: true }))) dismissModal(modal);
+  }
+
+  /* 指定したダイアログを、確認を出さずに閉じる（保存できたあとなど）。 */
+  function dismissModal(modal) {
+    resetModalTransforms(modal);
+    modal.hidden = true;
+    const index = modalStack.indexOf(modal);
+    if (index !== -1) modalStack.splice(index, 1);
+    if (activeModal === modal) activeModal = null;
+    while (modalStack.length && !activeModal) {
+      const below = modalStack.pop();
+      if (!below.hidden) activeModal = below;
+    }
+    if (modalBackdrop) modalBackdrop.hidden = !activeModal;
+    modal.dispatchEvent(new CustomEvent('app:modal-closed'));
+  }
+
+  /* 画面ごとの JS から使う入口。 */
+  window.appModal = {
+    open: showModal,
+    dismiss: dismissModal,
+    markClean: markModalClean,
+    markFormClean: markFormClean,
+    isDirty: isModalDirty,
+    allowUnload: function () { unloadAllowed = true; }
+  };
 
   /* ステップ3b：data-preview-url から HTML フラグメントを取得し #previewModal の
      body に流し込んで開く。閉じる動作は既存 closeModal (Escape / 背景 / 閉じるボタン) と共有。 */
@@ -307,11 +525,27 @@
     const targetId = trigger.getAttribute('data-target');
     const el = targetId ? document.getElementById(targetId) : null;
     if (!el) return;
-    navigator.clipboard.writeText(el.textContent).then(function () {
-      const original = trigger.textContent;
-      trigger.textContent = 'コピーしました';
-      setTimeout(function () { trigger.textContent = original; }, 1500);
-    });
+    const original = trigger.textContent;
+    function say(text) {
+      trigger.textContent = text;
+      setTimeout(function () { trigger.textContent = original; }, 2000);
+    }
+    // http の画面などでは clipboard が使えないので、文字を選んでコピーする
+    function copySelection() {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+      say(copied ? 'コピーしました' : '選択しました。コピーしてください');
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(el.textContent).then(function () { say('コピーしました'); }, copySelection);
+    } else {
+      copySelection();
+    }
   }
 
   const actions = {
@@ -324,6 +558,7 @@
     'toggle-sidebar-section': toggleSidebarSection,
     'open-modal': openModal,
     'close-modal': closeModal,
+    'discard-modal': discardAndClose,
     'open-preview-modal': openPreviewModal,
     'show-toast': showToast,
     'toggle-loading': toggleLoading,
@@ -342,7 +577,8 @@
        .app-modal が backdrop より上の z-index なので背景クリックが backdrop に届かない。
        event.target が .app-modal 自身（panel やその子要素ではない、modal の余白）
        のときのみ closeModal を呼ぶ。 */
-    if (event.target.classList && event.target.classList.contains('app-modal')) {
+    /* パネルの中で押して余白で離した（文字の選択など）ときは、閉じない。 */
+    if (event.target.classList && event.target.classList.contains('app-modal') && pressedOn === event.target) {
       closeModal();
     }
 
@@ -355,8 +591,22 @@
     }
   });
 
+  /* ファイルを落とす枠（.attachment-dropzone）：Tab で移り、Enter・Space でファイルを選ぶ。
+     枠を押したときの動き（ファイルを選ぶ画面を開く）は、画面ごとの JS が持つ。 */
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const zone = event.target;
+    if (!zone.classList || !zone.classList.contains('attachment-dropzone')) return;
+    event.preventDefault();
+    zone.click();
+  });
+
+  let pressedOn = null;
+  document.addEventListener('pointerdown', function (event) { pressedOn = event.target; }, true);
+
+  document.addEventListener('keydown', function (event) {
+    /* 日本語の変換中の Esc と、部品が自分で使った Esc では閉じない。 */
+    if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
       closeDrawer();
       closeUserMenu();
       closeAppMenu();
@@ -373,25 +623,29 @@
 
   // モーダルウィンドウドラッグ（ヘッダー指定）および画像パン（内容ポインタードラッグ）
   document.addEventListener('pointerdown', function (e) {
-    if (!activeModal) return;
+    // ヘッダー部分をクリック・ドラッグした場合：モーダルウィンドウ枠（.app-modal__panel）を移動。
+    // 画面ごとの JS が直接開いたダイアログも動かせるように、押した場所から対象を決める。
+    // 画像比較モーダルは独自のドラッグがあるので除く。幅の狭い画面では動かさない。
+    const header = e.target.closest('.app-modal__header');
+    const owner = header && header.closest('.app-modal');
+    if (owner && owner.id !== 'review-img-modal-compare') {
+      if (e.button !== 0 || narrowScreen.matches || e.target.closest('button, a, input, select, textarea')) return;
+      const panel = header.closest('.app-modal__panel');
+      if (panel) {
+        const pan = panelPan(panel);
+        draggedPanel = panel;
+        panelStartX = e.clientX - pan.x;
+        panelStartY = e.clientY - pan.y;
+        if (panelSizes) panelSizes.observe(panel);
+        try { panel.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      return;
+    }
 
- 
+    if (!activeModal) return;
     // 手動切り出しモーダル・画像比較モーダルは除外（独自のドラッグロジックがあるため）
     if (activeModal.id === 'manualCropModal' || activeModal.id === 'review-img-modal-compare') return;
-    // ヘッダー部分をクリック・ドラッグした場合：モーダルウィンドウ枠（.app-modal__panel）を移動
-    const header = e.target.closest('.app-modal__header');
-    if (header && activeModal.contains(header)) {
-      if (e.target.closest('button, a, input, select, textarea')) return;
-      const panel = activeModal.querySelector('.app-modal__panel');
-      if (panel) {
-        isPanelDragging = true;
-        panelStartX = e.clientX - modalPanX;
-        panelStartY = e.clientY - modalPanY;
-        try { panel.setPointerCapture(e.pointerId); } catch (err) {}
-        return;
-      }
-    }
- 
+
     // 画像部分をクリック・ドラッグした場合：画像の中身をパン（拡大時移動）
     const img = e.target.closest('.app-modal__body img, .js-image-zoom-img');
     if (img && activeModal.contains(img)) {
@@ -403,19 +657,12 @@
   });
 
   document.addEventListener('pointermove', function (e) {
-    if (!activeModal) return;
-    if (activeModal.id === 'manualCropModal' || activeModal.id === 'review-img-modal-compare') return;
-
-    if (isPanelDragging) {
-      const panel = activeModal.querySelector('.app-modal__panel');
-      if (panel) {
-        modalPanX = e.clientX - panelStartX;
-        modalPanY = e.clientY - panelStartY;
-        clampPanelPan(panel);
-        applyPanelTransform(panel);
-      }
+    if (draggedPanel) {
+      movePanel(draggedPanel, e.clientX - panelStartX, e.clientY - panelStartY);
       return;
     }
+    if (!activeModal) return;
+    if (activeModal.id === 'manualCropModal' || activeModal.id === 'review-img-modal-compare') return;
 
     if (isImageDragging) {
       const img = activeModal.querySelector('.app-modal__body img, .js-image-zoom-img');
@@ -429,16 +676,14 @@
   });
 
   document.addEventListener('pointerup', function (e) {
+    if (draggedPanel) {
+      try { draggedPanel.releasePointerCapture(e.pointerId); } catch (err) {}
+      draggedPanel = null;
+      return;
+    }
     if (!activeModal) return;
     if (activeModal.id === 'manualCropModal' || activeModal.id === 'review-img-modal-compare') return;
 
-    if (isPanelDragging && activeModal) {
-      isPanelDragging = false;
-      const panel = activeModal.querySelector('.app-modal__panel');
-      if (panel) {
-        try { panel.releasePointerCapture(e.pointerId); } catch (err) {}
-      }
-    }
     if (isImageDragging && activeModal) {
       isImageDragging = false;
       const img = activeModal.querySelector('.app-modal__body img, .js-image-zoom-img');
@@ -450,7 +695,7 @@
   });
 
   document.addEventListener('pointercancel', function () {
-    isPanelDragging = false;
+    draggedPanel = null;
     isImageDragging = false;
   });
 
@@ -613,18 +858,24 @@
   applyFilter();
 })();
 
-/* PC向けツールチップ。テーブルのoverflowに邪魔されないようbody直下に表示する。 */
+/* ツールチップ。テーブルのoverflowに邪魔されないようbody直下に表示する。
+   マウスを乗せて出すのは PC だけ。説明の「ⓘ」（.js-info-tip）は、キーボードで選んだときと押したときにも出す。 */
 (function () {
   const canHover = window.matchMedia && window.matchMedia('(hover: hover)').matches;
-  if (!canHover) return;
 
   let tooltip = null;
+  let owner = null;
 
   function removeTooltip() {
     if (tooltip) {
       tooltip.remove();
       tooltip = null;
     }
+    owner = null;
+  }
+
+  function isInfoOpen() {
+    return !!owner && owner.classList.contains('js-info-tip');
   }
 
   function showTooltip(target) {
@@ -633,8 +884,10 @@
     removeTooltip();
     tooltip = document.createElement('div');
     tooltip.className = 'app-floating-tooltip';
+    if (target.classList.contains('js-info-tip')) tooltip.classList.add('app-floating-tooltip--info');
     tooltip.textContent = text;
     document.body.appendChild(tooltip);
+    owner = target;
     const rect = target.getBoundingClientRect();
     const tipRect = tooltip.getBoundingClientRect();
     let left = rect.left;
@@ -646,17 +899,47 @@
     tooltip.style.top = top + 'px';
   }
 
-  document.addEventListener('mouseover', function (event) {
-    const target = event.target.closest('[data-tooltip]');
-    if (target) showTooltip(target);
-  });
+  if (canHover) {
+    document.addEventListener('mouseover', function (event) {
+      const target = event.target.closest('[data-tooltip]');
+      if (target) showTooltip(target);
+    });
 
-  document.addEventListener('mouseout', function (event) {
-    if (event.target.closest('[data-tooltip]')) removeTooltip();
-  });
+    document.addEventListener('mouseout', function (event) {
+      if (event.target.closest('[data-tooltip]')) removeTooltip();
+    });
+  }
 
-  /* overflow:scroll要素内も拾いやすいよう、windowではなくdocumentのキャプチャフェーズで監視する。 */
-  document.addEventListener('scroll', removeTooltip, true);
+  function infoTipOf(event) {
+    return event.target.closest ? event.target.closest('.js-info-tip') : null;
+  }
+
+  document.addEventListener('focusin', function (event) {
+    const tip = infoTipOf(event);
+    if (tip) showTooltip(tip);
+  });
+  document.addEventListener('focusout', function (event) {
+    if (infoTipOf(event)) removeTooltip();
+  });
+  /* 指で押したときは、フォーカスが移らない端末があるので、押したことでも出す。ほかを押すと消える。 */
+  document.addEventListener('click', function (event) {
+    const tip = infoTipOf(event);
+    if (tip) showTooltip(tip);
+    else if (isInfoOpen()) removeTooltip();
+  });
+  /* 説明が出ている間の Esc は、説明だけを消す（ウインドウは閉じない）。 */
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || event.isComposing || !isInfoOpen()) return;
+    event.preventDefault();
+    removeTooltip();
+  }, true);
+
+  /* overflow:scroll要素内も拾いやすいよう、windowではなくdocumentのキャプチャフェーズで監視する。
+     キーボードで「ⓘ」へ移ったときに画面が送られた場合は、消さずに位置を合わせ直す。 */
+  document.addEventListener('scroll', function () {
+    if (isInfoOpen() && document.activeElement === owner) showTooltip(owner);
+    else removeTooltip();
+  }, true);
   window.addEventListener('resize', removeTooltip);
 })();
 
@@ -2096,3 +2379,57 @@
     init();
   }
 })();
+
+/* data-keeps-page-scroll のある画面（テンプレートの詳細）は、送信や操作のリンクで画面が変わって
+   同じ内容に戻ったときに、見ていた位置に戻す。ウインドウの中は schedules_calendar.js が扱う。 */
+(function () {
+  var KEY = 'fg2PageScroll';
+  function init() {
+    var box = document.querySelector('[data-keeps-page-scroll]');
+    if (!box) return;
+    var key = box.getAttribute('data-keeps-page-scroll');
+    try {
+      var saved = JSON.parse(window.sessionStorage.getItem(KEY));
+      if (saved && saved.key === key) {
+        window.sessionStorage.removeItem(KEY);
+        window.scrollTo(saved.left, saved.top);
+      }
+    } catch (e) { /* 読めなければ、いちばん上のまま */ }
+    function save() {
+      try {
+        window.sessionStorage.setItem(KEY, JSON.stringify({ key: key, top: window.scrollY, left: window.scrollX }));
+      } catch (e) { /* 保存できなくても、操作は続ける */ }
+    }
+    box.addEventListener('submit', save, true);
+    box.addEventListener('click', function (e) {
+      if (e.target.closest('a.js-event-window-link')) save();
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+
+/* 知らせの「×」（js-alert-close）。知らせが消えた分だけ中身が動かないように、見ていた位置を保つ。 */
+document.addEventListener('click', function (e) {
+  var button = e.target.closest && e.target.closest('.js-alert-close');
+  if (!button) return;
+  var alert = button.closest('.app-alert');
+  var box = alert.parentElement;
+  var gone = box.classList.contains('app-messages') && box.children.length === 1 ? box : alert;
+  var windowBody = button.closest('.app-modal__body');
+  var scroller = windowBody || document.scrollingElement;
+  var anchor = gone.nextElementSibling;
+  var scrolled = scroller.scrollTop > 0;
+  var before = anchor ? anchor.getBoundingClientRect().top : 0;
+  scroller.style.overflowAnchor = 'none';  // ブラウザの自動の位置合わせと、二重に動かさない
+  gone.remove();
+  if (scrolled && anchor) scroller.scrollTop += anchor.getBoundingClientRect().top - before;
+  scroller.style.overflowAnchor = '';
+  if (windowBody) {  // 押したボタンが消えるので、フォーカスはウインドウの「×」へ
+    var close = windowBody.closest('.app-modal').querySelector('.app-modal__header [data-action="close-modal"]');
+    if (close) close.focus({ preventScroll: true });
+  }
+});

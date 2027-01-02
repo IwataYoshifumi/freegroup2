@@ -1,6 +1,8 @@
 from activities.permissions import can_edit_activity, can_view_activity
 from attachments.models import Attachment
 from deals.permissions import can_edit_deal, can_view_deal
+from schedules.permissions import can_edit_event, can_view_event
+from tasks.permissions import can_edit_task, can_view_task
 
 
 def can_view_attachment(user, attachment: Attachment) -> bool:
@@ -9,6 +11,11 @@ def can_view_attachment(user, attachment: Attachment) -> bool:
         return can_view_deal(user, attachment.deal)
     if attachment.activity_id is not None:
         return can_view_activity(user, attachment.activity)
+    if attachment.event_id is not None:
+        return can_view_event(user, attachment.event)
+    if attachment.task_id is not None:
+        # 木の参加者は、木の全部のタスクの添付を見られる（仕様書 §14.4）
+        return can_view_task(user, attachment.task)
 
     from quotations.permissions import (
         can_view_cost,
@@ -33,6 +40,10 @@ def can_edit_attachment(user, attachment: Attachment) -> bool:
         return can_edit_deal(user, attachment.deal)
     if attachment.activity_id is not None:
         return can_edit_activity(user, attachment.activity)
+    if attachment.event_id is not None:
+        return can_edit_event(user, attachment.event)
+    if attachment.task_id is not None:
+        return can_edit_task(user, attachment.task)
 
     from quotations.permissions import can_edit_invoice, can_edit_quotation
 

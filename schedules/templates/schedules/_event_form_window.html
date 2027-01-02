@@ -1,0 +1,14 @@
+{# 予定の登録・編集・複製のウインドウの中身。検証と保存は、同じビューを通る。 #}
+{% load back_tags %}
+<div data-window-title="{{ heading }}" data-window-input="{% if not is_create %}edit{% elif source_event %}duplicate{% else %}create{% endif %}">
+  {% include "schedules/_event_form_alerts.html" %}
+  <form method="post" action="{{ action_url }}" {% if is_create %}enctype="multipart/form-data"{% endif %} class="js-event-form">
+    {% csrf_token %}
+    {% hidden_back_field back %}
+    {% include "schedules/_event_form_fields.html" %}
+    <div class="app-action-area app-calendar-preview__actions">
+      <button type="button" class="app-btn app-btn--secondary js-window-cancel" data-action="close-modal">キャンセル</button>
+      <button type="submit" class="app-btn {% if is_create %}app-btn--primary{% else %}app-btn--success{% endif %}">{% if is_create %}登録する{% else %}保存する{% endif %}</button>
+    </div>
+  </form>
+</div>

@@ -1,0 +1,202 @@
+{% extends "schedules/app_base.html" %}
+{% load back_tags %}
+{% load list_pref_tags %}
+{% load event_tags %}
+
+{% block title %}予定一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:1200px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>予定一覧</h1></div>
+    <div class="app-action-area">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% if can_create %}
+    <div class="app-action-area" style="justify-content:flex-start; margin-bottom:16px;">
+      {% url 'schedules:event_create' as create_url %}
+      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary">新規予定</a>
+    </div>
+  {% endif %}
+
+  <section class="app-card">
+    <form method="get" style="display:flex; flex-direction:column; gap:16px;">
+      <div class="app-form__group js-date-range">
+        <span class="app-form__label">期間</span>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <input type="date" name="date_from" value="{{ date_from|date:'Y-m-d' }}" class="app-input js-date-from" style="width:170px;" aria-label="開始日">
+          <span class="app-muted">〜</span>
+          <input type="date" name="date_to" value="{{ date_to|date:'Y-m-d' }}" class="app-input js-date-to" style="width:170px;" aria-label="終了日">
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
+          <button type="button" class="app-btn app-btn--secondary app-btn--sm js-date-quick" data-range="today">今日</button>
+          <button type="button" class="app-btn app-btn--secondary app-btn--sm js-date-quick" data-range="week">今週</button>
+          <button type="button" class="app-btn app-btn--secondary app-btn--sm js-date-quick" data-range="lastweek">先週</button>
+          <button type="button" class="app-btn app-btn--secondary app-btn--sm js-date-quick" data-range="month">今月</button>
+          <button type="button" class="app-btn app-btn--secondary app-btn--sm js-date-quick" data-range="lastmonth">先月</button>
+          <button type="button" class="app-btn app-btn--secondary app-btn--sm js-date-quick" data-range="clear">期間を外す</button>
+        </div>
+      </div>
+
+      <div class="app-form__group">
+        <label class="app-form__label" for="filter-q">キーワード</label>
+        <input type="text" id="filter-q" name="q" value="{{ current_q }}" class="app-input" placeholder="件名・場所・メモ・参加者名">
+      </div>
+
+      <div class="app-form__group">
+        <div style="display:flex; gap:12px; align-items:baseline; flex-wrap:wrap;">
+          <span class="app-form__label">カレンダー</span>
+          <a href="{% url 'permissions:list_pref_index' %}">色・表示名の設定</a>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:12px;">
+          {% for calendar in calendar_choices %}
+            <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" name="calendar" value="{{ calendar.pk }}" {% if calendar.pk in selected_calendar_ids %}checked{% endif %}>
+              {% list_badge calendar calendar_pref_map calendar.label %}
+            </label>
+          {% empty %}
+            <span class="app-muted">カレンダーがありません。</span>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="app-collapsible{% if detail_open %} is-open{% endif %}">
+        <button type="button" class="app-collapsible__header" data-action="toggle-collapsible" aria-expanded="{{ detail_open|yesno:'true,false' }}">
+          <span>詳しい条件（参加者・案件・相手先{% if facility_choices %}・施設{% endif %}・表示件数）</span>
+          <span class="app-collapsible__icon">{% if detail_open %}▾{% else %}▸{% endif %}</span>
+        </button>
+        <div class="app-collapsible-body">
+          <div style="display:flex; flex-direction:column; gap:16px;">
+            <div class="app-form__group">
+              <span class="app-form__label">参加者</span>
+              {% include "schedules/_user_picker.html" with picker_id="filterParticipant" field_name="participant" choices=participant_choices empty_label="（指定なし）" modal_title="参加者で絞り込む" open_label="参加者を選択" %}
+            </div>
+            <div class="app-form__group">
+              <label class="app-form__label" for="filter-deal">案件</label>
+              <select id="filter-deal" name="deal" class="app-select app-input">
+                <option value="">（指定なし）</option>
+                {% for deal in deal_choices %}
+                  <option value="{{ deal.pk }}" {% if deal.pk in selected_deal_ids %}selected{% endif %}>{{ deal.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="app-form__group">
+              <span class="app-form__label">相手先</span>
+              {% include "schedules/_person_picker.html" with picker_id="filterPerson" field_name="person" selected=selected_persons %}
+            </div>
+            {% if facility_choices %}
+              <div class="app-form__group">
+                <label class="app-form__label" for="filter-facility">施設</label>
+                <select id="filter-facility" name="facility" class="app-select app-input">
+                  <option value="">（指定なし）</option>
+                  {% for f in facility_choices %}
+                    <option value="{{ f.pk }}" {% if f.pk in selected_facility_ids %}selected{% endif %}>{{ f.name }}（{{ f.facility_list.name }}）</option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endif %}
+            <div class="app-form__group">
+              <label class="app-form__label" for="filter-per-page">表示件数</label>
+              <select id="filter-per-page" name="per_page" class="app-select app-input" style="max-width:140px;">
+                {% for n in per_page_choices %}
+                  <option value="{{ n }}" {% if n == per_page %}selected{% endif %}>{{ n }} 件</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="app-action-area">
+        <a href="{% url 'schedules:event_list' %}" class="app-btn app-btn--secondary">リセット</a>
+        <button type="submit" class="app-btn app-btn--primary">検索</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="app-card">
+    <div class="app-table-wrapper">
+      <table class="app-table">
+        <thead>
+          <tr>
+            <th style="white-space:nowrap;">操作</th>
+            <th style="white-space:nowrap;">日時</th>
+            <th>件名</th>
+            <th>カレンダー</th>
+            <th>場所</th>
+            <th>参加者</th>
+            <th>案件</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for event in events %}
+            {% url 'schedules:event_detail' pk=event.pk as detail_url %}
+            <tr>
+              <td style="white-space:nowrap;"><a href="{% append_back_url detail_url back %}" class="app-btn app-btn--secondary app-btn--sm">詳細</a></td>
+              <td style="white-space:nowrap;">{{ event|event_period }}</td>
+              <td><a href="{% append_back_url detail_url back %}" style="font-weight:600;">{{ event.title }}</a></td>
+              <td>{% calendar_badge event.calendar calendar_pref_map %}</td>
+              <td>{{ event.place|default:"-" }}</td>
+              <td>
+                {% for row in event.event_users.all %}{{ row.user.display_name|default:row.user.username }}{% if not forloop.last %}、{% endif %}{% empty %}-{% endfor %}
+              </td>
+              <td>
+                {% if event.can_view_related_deal %}
+                  {% url 'deals:deal_detail' pk=event.deal_id as deal_url %}
+                  <a href="{% append_back_url deal_url back %}">{{ event.deal.name }}</a>
+                {% else %}-{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7" class="app-muted" style="text-align:center; padding:24px;">該当する予定がありません。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if is_paginated %}
+      <div class="app-pagination" style="display:flex; justify-content:center; gap:8px; margin-top:16px;">
+        {% if page_obj.has_previous %}
+          <a href="?page={{ page_obj.previous_page_number }}{% if query_params %}&{{ query_params }}{% endif %}" class="app-btn app-btn--secondary app-btn--sm">前へ</a>
+        {% endif %}
+        <span style="align-self:center;">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+          <a href="?page={{ page_obj.next_page_number }}{% if query_params %}&{{ query_params }}{% endif %}" class="app-btn app-btn--secondary app-btn--sm">次へ</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+</div>
+
+{% include "schedules/_picker_scripts.html" %}
+<script>
+(function () {
+  var wrap = document.querySelector('.js-date-range');
+  if (!wrap) return;
+  var from = wrap.querySelector('.js-date-from');
+  var to = wrap.querySelector('.js-date-to');
+  function fmt(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  wrap.querySelectorAll('.js-date-quick').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var now = new Date();
+      var y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+      var monday = d - (now.getDay() + 6) % 7;
+      var range = {
+        today: [new Date(y, m, d), new Date(y, m, d)],
+        week: [new Date(y, m, monday), new Date(y, m, monday + 6)],
+        lastweek: [new Date(y, m, monday - 7), new Date(y, m, monday - 1)],
+        month: [new Date(y, m, 1), new Date(y, m + 1, 0)],
+        lastmonth: [new Date(y, m - 1, 1), new Date(y, m, 0)]
+      }[button.getAttribute('data-range')];
+      from.value = range ? fmt(range[0]) : '';
+      to.value = range ? fmt(range[1]) : '';
+    });
+  });
+})();
+</script>
+{% endblock %}

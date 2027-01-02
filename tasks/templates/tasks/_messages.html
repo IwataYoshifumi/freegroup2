@@ -1,0 +1,31 @@
+{# タスクの画面の知らせ。完了にした知らせには「元に戻す」を付ける（押した先は、今の「完了の取り消し」と同じ）。 #}
+{% load back_tags %}
+{% if messages %}
+  <div class="app-messages" style="margin-bottom: var(--app-space-md, 16px);">
+    {% for message in messages %}
+      {% if message.extra_tags|slice:":10" == "task-undo:" %}
+        {% with task_id=message.extra_tags|slice:"10:" %}
+          <div class="app-alert app-alert--info app-alert--action" role="status">
+            <span>{{ message }}</span>
+            <form method="post" action="{% url 'tasks:task_reopen' pk=task_id %}" data-keeps-window>
+              {% csrf_token %}
+              {% if back %}{% hidden_back_field back %}{% endif %}
+              <input type="hidden" name="return_to" value="{{ return_to }}">
+              <input type="hidden" name="anchor" value="task-{{ task_id }}">
+              <button type="submit" class="app-btn app-btn--secondary app-btn--sm">元に戻す</button>
+            </form>
+          </div>
+        {% endwith %}
+      {% else %}
+        <div class="app-alert app-alert--{% if message.level_tag == 'error' %}danger{% elif message.level_tag == 'warning' %}warning{% else %}info{% endif %}{% if closable %} app-alert--closable{% endif %}">
+          {% if closable %}
+            <span>{{ message }}</span>
+            <button type="button" class="app-icon-btn app-alert__close js-alert-close" title="閉じる" aria-label="メッセージを閉じる"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+          {% else %}
+            {{ message }}
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+{% endif %}

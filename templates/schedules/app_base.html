@@ -1,0 +1,25 @@
+{# 予定アプリ用ベース。base.html を継承し、サイドバー（schedules/_sidebar.html）を組み込む。 #}
+{% extends "base.html" %}
+
+{% block app_name %}スケジュール{% endblock %}
+{% block drawer_title %}スケジュール{% endblock %}
+
+{% block app_content %}
+  <div class="app-main-area">
+    {% include "schedules/_sidebar.html" %}
+    <main class="app-main">
+      {% block page_messages %}
+        {% include "core/includes/messages.html" %}
+      {% endblock %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+{% endblock %}
+
+{# サイドバーありページ＝≡（ハンバーガー）を出す（CSS は body.has-sidebar で限定）。 #}
+{% block body_class %}has-sidebar{% endblock %}
+
+{% block drawer_content %}
+  {# ドロワーはアプリ内サイドバーのみ（横断ナビはトップバー▼へ分離）。 #}
+  {% include "schedules/_sidebar.html" with in_drawer=True %}
+{% endblock %}

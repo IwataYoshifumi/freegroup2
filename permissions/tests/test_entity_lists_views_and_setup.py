@@ -140,7 +140,7 @@ class EntityListTests(TestCase):
             for spec in LIST_SPECS
             for action in ("add", "change", "delete")
         }
-        self.assertEqual(len(expected_codenames), 15)
+        self.assertEqual(len(expected_codenames), 24)
         actual = set(group.permissions.values_list("codename", flat=True))
         self.assertEqual(actual, expected_codenames)
 
@@ -580,7 +580,8 @@ class EntityListTests(TestCase):
             self.assertEqual(len(defaults), 1, msg=f"{spec.key} default count mismatch")
             obj = defaults[0]
             self.assertEqual(obj.name, spec.default_name)
-            self.assertEqual(obj.edit_scope, spec.default_edit_scope)
+            if spec.has_edit_scope:
+                self.assertEqual(obj.edit_scope, spec.default_edit_scope)
             self.assertFalse(obj.is_disabled)
             first_ids[spec.key] = obj.pk
 

@@ -1,0 +1,45 @@
+{% extends "facilities/calendar_base.html" %}
+{% load event_tags %}
+
+{% block board %}
+  <section class="app-card">
+    <div class="app-table-wrapper app-calendar-day-wrap">
+      <table class="app-table app-calendar-day app-calendar-day--facility app-table--stack">
+        {% if not groups %}
+          <tbody><tr><td colspan="3" class="app-muted">表示する施設はありません。</td></tr></tbody>
+        {% endif %}
+        {% for group in groups %}
+          <tbody>
+            {# 見出し行が、施設リスト名と列の見出しを兼ねる #}
+            <tr class="app-calendar-day__dept">
+              <th scope="col" class="app-calendar-day__name"><div class="app-calendar-day__person">{{ group.facility_list.name }}</div></th>
+              <th scope="col" class="app-calendar-day__time app-calendar-day__colcell"><span class="app-calendar-day__colhead">日時</span></th>
+              <th scope="col" class="app-calendar-day__event app-calendar-day__colcell"><span class="app-calendar-day__colhead">予約</span></th>
+            </tr>
+            {% for row in group.rows %}
+              {% for item in row.items %}
+                <tr data-date="{{ anchor|date:'Y-m-d' }}" data-facility="{{ row.facility.pk }}">
+                  {% if forloop.first %}<th scope="row" rowspan="{{ row.items|length }}" class="app-calendar-day__name"><div class="app-calendar-day__person">{{ row.facility.name }}{% if not row.facility.is_active %}（受付停止）{% endif %}</div></th>{% endif %}
+                  <td data-label="日時" class="app-calendar-day__time">{{ item.day_text }}</td>
+                  <td class="app-calendar-day__event">
+                    <div class="app-calendar-day__item">
+                      <button type="button" class="app-calendar__bar" style="background-color: {{ item.background_color }}; color: {{ item.text_color }};"
+                              data-action="open-event-window" data-window-url="{{ item.preview_url }}" data-menu-url="{{ item.menu_url }}" data-calendar="{{ item.event.calendar_id }}" title="{{ item.event|event_period }}&#10;{{ item.event.title }}" aria-label="{{ item.aria_text }}">
+                        <span class="app-calendar__bar-title">{{ item.event.title }}</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              {% empty %}
+                <tr data-date="{{ anchor|date:'Y-m-d' }}" data-facility="{{ row.facility.pk }}">
+                  <th scope="row" class="app-calendar-day__name">{{ row.facility.name }}{% if not row.facility.is_active %}（受付停止）{% endif %}</th>
+                  <td colspan="2" class="app-muted">予約はありません。</td>
+                </tr>
+              {% endfor %}
+            {% endfor %}
+          </tbody>
+        {% endfor %}
+      </table>
+    </div>
+  </section>
+{% endblock %}

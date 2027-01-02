@@ -1,0 +1,105 @@
+{% extends "schedules/app_base.html" %}
+{% load back_tags %}
+{% load static %}
+
+{% block title %}部署・社員の順番と非表示 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div class="app-order-page">
+  <div class="app-page-header">
+    <div style="display:flex; align-items:center; gap:4px;">
+      <h1>部署・社員の順番と非表示</h1>
+      {% include "schedules/_info_tip.html" with text="週・日の画面の行と、社員を選ぶ画面の並びです。非表示は自分の画面だけで、相手の予定を見られるかどうかは変わりません。予定の参加者の選択と、一覧・検索には影響しません。" %}
+    </div>
+    <div class="app-action-area">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        <a href="{% url 'schedules:month' %}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <form method="post" class="js-display-form">
+    {% csrf_token %}
+    {% hidden_back_field back %}
+
+    <div class="app-form__band"><h2>部署</h2></div>
+    <ul class="app-order-list js-order-list js-department-list">
+      {% for row in departments %}
+        <li class="app-order-list__item js-order-item" data-name="{{ row.department.name }}" data-department="{{ row.department.pk }}">
+          <input type="hidden" name="department_order" value="{{ row.department.pk }}">
+          <button type="button" class="app-icon-btn js-order-move" data-move="top" title="一番上へ" aria-label="「{{ row.department.name }}」を一番上へ"><i class="bi bi-skip-start-fill app-icon--turn" aria-hidden="true"></i></button>
+          <button type="button" class="app-icon-btn js-order-move" data-move="up" title="上へ" aria-label="「{{ row.department.name }}」を上へ"><i class="bi bi-caret-up-fill" aria-hidden="true"></i></button>
+          <button type="button" class="app-icon-btn js-order-move" data-move="down" title="下へ" aria-label="「{{ row.department.name }}」を下へ"><i class="bi bi-caret-down-fill" aria-hidden="true"></i></button>
+          <button type="button" class="app-icon-btn js-order-move" data-move="bottom" title="一番下へ" aria-label="「{{ row.department.name }}」を一番下へ"><i class="bi bi-skip-end-fill app-icon--turn" aria-hidden="true"></i></button>
+          <span class="app-order-list__name">{{ row.department.name }}<span class="app-order-list__off">非表示</span>{% if row.is_own %}<span class="app-order-list__note">自分の所属部署は隠せません</span>{% endif %}</span>
+          <label class="app-visibility-check" title="{% if row.is_own %}自分の所属部署は隠せません{% elif row.is_hidden %}表示する{% else %}非表示にする{% endif %}">
+            <input type="checkbox" name="department_hidden" value="{{ row.department.pk }}" autocomplete="off" aria-label="「{{ row.department.name }}」を非表示にする" {% if row.is_hidden %}checked{% endif %} {% if row.is_own %}disabled{% endif %}>
+            <i class="bi bi-eye-fill app-visibility-check__on" aria-hidden="true"></i><i class="bi bi-eye-slash-fill app-visibility-check__off" aria-hidden="true"></i>
+          </label>
+        </li>
+      {% empty %}
+        <li class="app-muted">部署がありません。</li>
+      {% endfor %}
+    </ul>
+
+    <div class="app-form__band" style="margin-top:var(--app-space-lg);"><h2>社員</h2></div>
+    <div class="js-user-groups">
+      {% for group in groups %}
+        <section class="app-order-group js-order-group{% if group.is_department_hidden %} is-department-hidden{% endif %}" data-department="{{ group.department.pk|default:'' }}">
+          <h3 class="app-order-group__title">{{ group.department.name|default:"所属なし" }}<span class="app-order-group__off">部署が非表示のため、出ません</span></h3>
+          <ul class="app-order-list js-order-list">
+            {% for row in group.rows %}
+              <li class="app-order-list__item js-order-item" data-name="{{ row.user.display_name|default:row.user.username }}">
+                <input type="hidden" name="user_order" value="{{ row.user.pk }}">
+                <button type="button" class="app-icon-btn js-order-move" data-move="top" title="一番上へ" aria-label="「{{ row.user.display_name|default:row.user.username }}」を一番上へ"><i class="bi bi-skip-start-fill app-icon--turn" aria-hidden="true"></i></button>
+                <button type="button" class="app-icon-btn js-order-move" data-move="up" title="上へ" aria-label="「{{ row.user.display_name|default:row.user.username }}」を上へ"><i class="bi bi-caret-up-fill" aria-hidden="true"></i></button>
+                <button type="button" class="app-icon-btn js-order-move" data-move="down" title="下へ" aria-label="「{{ row.user.display_name|default:row.user.username }}」を下へ"><i class="bi bi-caret-down-fill" aria-hidden="true"></i></button>
+                <button type="button" class="app-icon-btn js-order-move" data-move="bottom" title="一番下へ" aria-label="「{{ row.user.display_name|default:row.user.username }}」を一番下へ"><i class="bi bi-skip-end-fill app-icon--turn" aria-hidden="true"></i></button>
+                <span class="app-order-list__name">{{ row.user.display_name|default:row.user.username }}<span class="app-order-list__off">非表示</span>{% if row.is_own %}<span class="app-order-list__note">自分は隠せません</span>{% endif %}</span>
+                <label class="app-visibility-check" title="{% if row.is_own %}自分は隠せません{% elif row.is_hidden %}表示する{% else %}非表示にする{% endif %}">
+                  <input type="checkbox" name="user_hidden" value="{{ row.user.pk }}" autocomplete="off" aria-label="「{{ row.user.display_name|default:row.user.username }}」を非表示にする" {% if row.is_hidden %}checked{% endif %} {% if row.is_own %}disabled{% endif %}>
+                  <i class="bi bi-eye-fill app-visibility-check__on" aria-hidden="true"></i><i class="bi bi-eye-slash-fill app-visibility-check__off" aria-hidden="true"></i>
+                </label>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endfor %}
+    </div>
+    <p class="app-visually-hidden js-order-status" aria-live="polite"></p>
+
+    <div class="app-action-area app-order-page__actions">
+      <button type="button" class="app-btn app-btn--outline-secondary app-order-reset" data-action="open-modal" data-target="displayResetModal">既定に戻す</button>
+      {% if back.back_exist %}
+        {% back_link back %}
+      {% else %}
+        <a href="{% url 'schedules:month' %}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+      <button type="submit" class="app-btn app-btn--success">保存する</button>
+    </div>
+  </form>
+</div>
+
+<div class="app-modal" id="displayResetModal" hidden role="alertdialog" aria-modal="true" aria-labelledby="displayResetTitle">
+  <div class="app-modal__panel" style="width:min(440px, 95vw);">
+    <div class="app-modal__header">
+      <h2 id="displayResetTitle" style="font-size:16px; margin:0;">既定に戻しますか？</h2>
+    </div>
+    <div class="app-modal__body">
+      <p style="margin:0;">部署・社員の順番と非表示の設定を、すべて消します。</p>
+    </div>
+    <form method="post" class="app-modal__footer js-display-reset" style="margin:0;">
+      {% csrf_token %}
+      {% hidden_back_field back %}
+      <input type="hidden" name="action" value="reset">
+      <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">戻る</button>
+      <button type="submit" class="app-btn app-btn--warning">既定に戻す</button>
+    </form>
+  </div>
+</div>
+
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270103f" defer></script>
+{% endblock %}

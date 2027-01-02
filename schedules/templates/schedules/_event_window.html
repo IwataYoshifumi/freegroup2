@@ -1,0 +1,9 @@
+{# 帯を押したときのウインドウの中身。内容と操作は、予定の詳細画面と同じ。 #}
+{% load back_tags %}
+<div data-window-title="予定の詳細" data-detail-url="{{ attachment_next }}">
+  {% include "core/includes/messages.html" %}
+  {# 開いたあとで、ウインドウのタイトルの行の右上へ移す（schedules_calendar.js） #}
+  <div data-window-actions>{% include "schedules/_event_actions.html" %}</div>
+  {% include "schedules/_event_detail_body.html" %}
+  {% include "schedules/_event_detail_modals.html" %}
+</div>

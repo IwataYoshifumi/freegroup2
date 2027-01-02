@@ -1,0 +1,57 @@
+{% comment %}
+予定の入力欄の「施設」（選ぶダイアログと、1件1行の一覧）。<form> の中で include する。
+参加者の欄（_user_picker.html）と同じ作りで、_picker_scripts.html の js-user-picker がそのまま動く。
+{% endcomment %}
+<div class="js-user-picker" data-empty-label="">
+  <div class="app-form__band">
+    <span class="app-form__label">{{ form.facilities.label }}</span>
+    {% include "schedules/_info_tip.html" with text="予定の日時で予約します。繰り返しの予定は、全部の回を予約します。予約できる施設だけを選べます。" %}
+    {% if form.facility_options %}
+      <button type="button" class="app-icon-btn app-icon-btn--lg app-form__band-action" data-action="open-modal" data-target="eventFacilityModal" title="施設を追加" aria-label="施設を追加"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i></button>
+    {% endif %}
+  </div>
+  <ul class="js-user-picker-chips js-user-picker-list" style="list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px;"></ul>
+  {% with locked=form.locked_facility_labels %}
+    {% if locked %}
+      <ul style="list-style:none; margin:4px 0 0; padding:0; display:flex; flex-direction:column; gap:4px;">
+        {% for item in locked %}
+          <li><i class="bi bi-lock-fill" aria-hidden="true"></i> {{ item.name }}{% if item.list_name %}<span class="app-muted">（{{ item.list_name }}）</span>{% endif %}<span class="app-visually-hidden">（外せません）</span></li>
+        {% endfor %}
+      </ul>
+      <div class="app-muted">{{ form.facility_locked_message }}</div>
+    {% endif %}
+  {% endwith %}
+
+  <div class="app-modal" id="eventFacilityModal" hidden role="dialog" aria-modal="true" aria-labelledby="eventFacilityTitle">
+    <div class="app-modal__panel" style="width:min(640px, 95vw); max-height:85vh;">
+      <div class="app-modal__header">
+        <h2 id="eventFacilityTitle" style="font-size:16px; margin:0;">施設を選択</h2>
+        <button type="button" class="app-btn app-btn--sm" data-action="close-modal">閉じる</button>
+      </div>
+      <div class="app-modal__body" style="display:flex; flex-direction:column; gap:12px; overflow:hidden;">
+        <input type="text" class="app-input js-user-picker-search" placeholder="施設名・施設リストで検索..." autocomplete="off" aria-label="施設を検索">
+        <div style="overflow-y:auto; max-height:360px; border:1px solid var(--app-border, #cbd5e1); border-radius:6px;">
+          <table class="app-table" style="width:100%; min-width:0;">
+            <thead>
+              <tr><th style="width:40px;"></th><th>施設</th><th>施設リスト</th></tr>
+            </thead>
+            <tbody>
+              {% for f, checked in form.facility_choices %}
+                <tr class="js-user-picker-row" data-search="{{ f.name }} {{ f.facility_list.name }}">
+                  <td style="text-align:center;">
+                    <input type="checkbox" name="facilities" value="{{ f.pk }}" id="eventFacility-{{ f.pk }}" data-name="{{ f.name }}" data-department="{{ f.facility_list.name }}" {% if checked %}checked{% endif %}>
+                  </td>
+                  <td><label for="eventFacility-{{ f.pk }}">{{ f.name }}</label></td>
+                  <td>{{ f.facility_list.name }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex; justify-content:flex-end;">
+          <button type="button" class="app-btn app-btn--primary" data-action="close-modal">決定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

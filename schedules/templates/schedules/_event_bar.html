@@ -1,0 +1,8 @@
+{% load event_tags %}<button type="button" class="app-calendar__bar{% if band.span > 1 %} app-calendar__bar--multi{% endif %}"
+        style="grid-column: {{ band.col }} / span {{ band.span }}; grid-row: {{ band.row }}; background-color: {{ band.item.background_color }}; color: {{ band.item.text_color }};"
+        data-action="open-event-window" data-window-url="{{ band.item.preview_url }}" data-menu-url="{{ band.item.menu_url }}"
+        data-calendar="{{ band.item.event.calendar_id }}" data-col="{{ band.col }}" data-span="{{ band.span }}" data-lane="{{ band.lane }}"
+        {% if band.item.move_url %}data-move-url="{{ band.item.move_url }}" data-mail-count="{{ band.item.mail_count }}" data-updated-at="{{ band.item.updated_at_text }}" data-event-title="{{ band.item.event.title }}" data-first-day="{{ band.item.first_day|date:'Y-m-d' }}" data-last-day="{{ band.item.last_day|date:'Y-m-d' }}"{% endif %}
+        title="{{ band.item.event|event_period }}&#10;{{ band.item.event.title }}{% if band.item.lock_note %}&#10;{{ band.item.lock_note }}{% endif %}" aria-label="{{ band.item.aria_text }}{% if band.item.lock_note %}、{{ band.item.lock_note }}{% endif %}">
+  <span class="app-calendar__bar-text">{% if band.time_text %}<span class="app-calendar__bar-time">{{ band.time_text }}</span> {% endif %}<span class="app-calendar__bar-title">{{ band.item.event.title }}</span></span>
+</button>

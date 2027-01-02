@@ -1,0 +1,54 @@
+{# 予約の操作のダイアログ（詳細画面とウインドウで共通） #}
+{% load back_tags %}
+{% if can_change_owner %}
+  <div class="app-modal" id="eventOwnerModal" hidden {% if in_window %}data-confirm-unsaved{% endif %} role="dialog" aria-modal="true" aria-labelledby="eventOwnerModalTitle">
+    <div class="app-modal__panel" style="width:min(520px, 95vw);">
+      <div class="app-modal__header">
+        <h2 id="eventOwnerModalTitle">予約者を変える</h2>
+        <button type="button" class="app-btn app-btn--sm" data-action="close-modal">閉じる</button>
+      </div>
+      <div class="app-modal__body">
+        <form method="post" action="{% url 'facilities:reservation_change_owner' pk=reservation.pk %}" style="display:flex; flex-direction:column; gap:16px;">
+          {% csrf_token %}
+          {% hidden_back_field back %}
+          <p style="margin:0;">現在の予約者：{{ reservation.owner.display_name|default:reservation.owner.username }}</p>
+          <div class="app-form__group">
+            <label class="app-form__label" for="reservation-new-owner">新しい予約者（この施設リストの編集者以上）</label>
+            <select name="new_owner" id="reservation-new-owner" class="app-select app-input" required>
+              <option value="">--- 選択してください ---</option>
+              {% for u in owner_candidates %}
+                <option value="{{ u.pk }}">{{ u.display_name|default:u.username }}{% if u.department %}（{{ u.department.name }}）{% endif %}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="app-action-area">
+            <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">キャンセル</button>
+            <button type="submit" class="app-btn app-btn--success">予約者を変える</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% if can_cancel %}
+  <div class="app-modal" id="eventDeleteModal" hidden role="dialog" aria-modal="true" aria-labelledby="eventDeleteModalTitle">
+    <div class="app-modal__panel" style="width: min(460px, 95vw);">
+      <div class="app-modal__header">
+        <h2 id="eventDeleteModalTitle">予約を削除しますか？</h2>
+        <button type="button" class="app-btn app-btn--sm" data-action="close-modal" aria-label="閉じる">閉じる</button>
+      </div>
+      <div class="app-modal__body">
+        <p style="margin: 0 0 16px; color: var(--app-text, #0f172a); line-height: 1.6;">予約「{{ reservation.title }}」（{{ reservation.facility.name }}）を削除します。元に戻せません。</p>
+        <form method="post" action="{% url 'facilities:reservation_delete' pk=reservation.pk %}" style="margin: 0;">
+          {% csrf_token %}
+          {% if back %}{% hidden_back_field back %}{% endif %}
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button type="button" class="app-btn app-btn--outline-secondary" data-action="close-modal">キャンセル</button>
+            <button type="submit" class="app-btn app-btn--danger">削除する</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+{% endif %}

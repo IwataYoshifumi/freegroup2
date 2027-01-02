@@ -1,0 +1,21 @@
+{% extends "schedules/app_base.html" %}
+
+{% block title %}まとめて変更の確認 — {{ event.title }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div class="{% if conflicts %}app-confirm-fit app-confirm-fit--page{% endif %}" style="max-width:820px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>まとめて変更の確認</h1></div>
+  </div>
+
+  {# 下のボタンを画面に残す（sticky）ため、内容ごと form で囲む #}
+  <form method="post" action="{{ action_url }}" class="{% if conflicts %}app-confirm-fit{% endif %}">
+    {% include "schedules/_event_series_confirm_body.html" %}
+    {% include "schedules/_event_series_confirm_fields.html" %}
+    <div class="app-action-area app-confirm-actions">
+      <button type="submit" name="return_to_form" value="1" class="app-btn app-btn--secondary">入力に戻る</button>
+      <button type="submit" class="app-btn app-btn--success" {% if conflicts %}disabled title="施設が空いていない回があります"{% endif %}>{{ series_count }}件を変更する</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

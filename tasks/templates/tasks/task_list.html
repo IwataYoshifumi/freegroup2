@@ -1,0 +1,149 @@
+{% extends "tasks/app_base.html" %}
+{% load back_tags %}
+{% load list_pref_tags %}
+
+{% block title %}タスク一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:1200px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>タスク一覧</h1></div>
+    <div class="app-action-area">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% if can_create %}
+    <div class="app-action-area" style="justify-content:flex-start; margin-bottom:16px;">
+      <a href="{{ create_url }}" class="app-btn app-btn--primary js-open-window">新規タスク</a>
+    </div>
+  {% endif %}
+
+  <section class="app-card">
+    <form method="get" style="display:flex; flex-direction:column; gap:16px;">
+      <div style="display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end;">
+        <div class="app-form__group">
+          <label class="app-form__label" for="filter-status">状態</label>
+          <select id="filter-status" name="status" class="app-select app-input">
+            {% for value, label in status_choices %}
+              <option value="{{ value }}" {% if value == status %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="app-form__group">
+          <label class="app-form__label" for="filter-due">期限</label>
+          <select id="filter-due" name="due" class="app-select app-input">
+            {% for value, label in due_choices %}
+              <option value="{{ value }}" {% if value == due %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="app-form__group">
+          <label class="app-form__label" for="filter-task-list">タスクリスト</label>
+          <select id="filter-task-list" name="task_list" class="app-select app-input" data-list-order="task_list">
+            <option value="">サイドバーでチェックしたリスト</option>
+            {% for item in task_list_choices %}
+              <option value="{{ item.pk }}" {% if item.pk == task_list %}selected{% endif %}>{{ item.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="app-form__group">
+          <label class="app-form__label" for="filter-deal">案件</label>
+          <select id="filter-deal" name="deal" class="app-select app-input">
+            <option value="">（指定なし）</option>
+            {% for item in deal_choices %}
+              <option value="{{ item.pk }}" {% if item.pk == deal %}selected{% endif %}>{{ item.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="app-form__group">
+          <label class="app-form__label" for="filter-per-page">表示件数（最上位のタスク）</label>
+          <select id="filter-per-page" name="per_page" class="app-select app-input">
+            {% for n in per_page_choices %}
+              <option value="{{ n }}" {% if n == per_page %}selected{% endif %}>{{ n }} 件</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <label class="app-check-line__label"><input type="checkbox" name="mine" value="1" {% if mine %}checked{% endif %}> 自分が参加者のタスクだけ</label>
+      <div class="app-action-area">
+        <a href="{% url 'tasks:task_list' %}" class="app-btn app-btn--secondary">リセット</a>
+        <button type="submit" class="app-btn app-btn--primary">検索</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="app-card app-task-board">
+    <div class="app-table-wrapper">
+      <table class="app-table app-table--stack">
+        <thead>
+          <tr>
+            <th class="app-task-col-check">完了</th>
+            <th class="app-task-col-check">子を足す</th>
+            <th>タスク</th>
+            <th>期限</th>
+            <th>参加者</th>
+            <th>タスクリスト</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            {% url 'tasks:task_detail' pk=row.task.pk as detail_url %}
+            <tr id="task-{{ row.task.pk }}" class="app-task-row{% if row.is_context %} is-context{% endif %}{% if row.task.is_completed %} is-done{% endif %}">
+              <td data-label="完了" class="app-task-col-check">
+                {% include "tasks/_task_check.html" with task=row.task can_complete=row.can_complete blocked_reason=row.blocked_reason %}
+              </td>
+              <td data-label="子を足す" class="app-task-col-check">
+                {% if row.can_add_child %}
+                  {% if row.add_block %}
+                    <button type="button" class="app-icon-btn app-icon-btn--lg" disabled title="{{ row.add_block }}" aria-label="「{{ row.task.title }}」に子を足す（できません：{{ row.add_block }}）"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i></button>
+                  {% else %}
+                    <a href="{% url 'tasks:task_create' %}?parent={{ row.task.pk }}" class="app-icon-btn app-icon-btn--lg js-open-window" title="子を足す" aria-label="「{{ row.task.title }}」に子を足す"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i></a>
+                  {% endif %}
+                {% endif %}
+              </td>
+              <td data-label="タスク">
+                <div class="app-task-tree" style="--task-level: {{ row.level }};">
+                  <div>
+                    {% if row.level %}<span class="app-task-tree__branch" aria-hidden="true">└</span>{% endif %}
+                    {% if row.number %}<span class="app-task-tree__number">{{ row.number }}.</span>{% endif %}
+                    <a href="{% append_back_url detail_url back %}" class="app-task-tree__title js-open-window">{{ row.task.title }}</a>
+                    {% if row.overdue %}<span class="app-task-overdue">期限切れ</span>{% endif %}
+                  </div>
+                  {% if row.task.is_completed %}
+                    <div class="app-muted">完了：{{ row.task.completed_by.display_name|default:row.task.completed_by.username|default:"-" }}（{{ row.task.completed_at|date:"Y-m-d H:i" }}）</div>
+                  {% endif %}
+                  {% if row.blocked_reason and row.can_complete %}
+                    <div class="app-muted">{{ row.blocked_reason }}</div>
+                  {% endif %}
+                </div>
+              </td>
+              <td data-label="期限" style="white-space:nowrap;">{{ row.task.due_date|date:"Y-m-d"|default:"-" }}</td>
+              <td data-label="参加者">{{ row.participants|join:"、"|default:"-" }}</td>
+              <td data-label="タスクリスト">{% list_badge row.task_list task_pref_map row.list_label %}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="app-muted" style="text-align:center; padding:24px;">該当するタスクがありません。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.has_other_pages %}
+      <div class="app-pagination" style="display:flex; justify-content:center; gap:8px; margin-top:16px;">
+        {% if page_obj.has_previous %}
+          <a href="?page={{ page_obj.previous_page_number }}{% if query_params %}&{{ query_params }}{% endif %}" class="app-btn app-btn--secondary app-btn--sm">前へ</a>
+        {% endif %}
+        <span style="align-self:center;">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+          <a href="?page={{ page_obj.next_page_number }}{% if query_params %}&{{ query_params }}{% endif %}" class="app-btn app-btn--secondary app-btn--sm">次へ</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+</div>
+
+{% include "schedules/_calendar_pref_modal.html" with kind_label="タスクリスト" %}
+{% include "tasks/_window_setup.html" %}
+{% endblock %}

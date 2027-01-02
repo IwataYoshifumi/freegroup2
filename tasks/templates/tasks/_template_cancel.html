@@ -1,0 +1,9 @@
+{# 入力の画面の「やめる」。ウインドウでは詳細へ戻る（開いた元がなければ閉じる）。 #}
+{% load back_tags %}
+{% if in_window %}
+  <button type="button" class="app-btn app-btn--secondary js-window-cancel" data-action="close-modal">キャンセル</button>
+{% elif back.back_exist %}
+  {% back_link back %}
+{% else %}
+  <a href="{{ cancel_url }}" class="app-btn app-btn--secondary">戻る</a>
+{% endif %}

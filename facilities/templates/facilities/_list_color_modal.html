@@ -1,0 +1,53 @@
+{# 予約表の、施設リストの色の設定ダイアログ。作りと JavaScript は、予定のカレンダーの色の設定と同じ（表示名はない）。 #}
+{% load color_picker_tags %}
+<div class="app-modal app-modal--compact app-calendar-preview" id="calendarPrefModal" hidden data-confirm-unsaved role="dialog" aria-modal="true" aria-labelledby="calendarPrefModalTitle">
+  <div class="app-modal__panel" style="width:min(600px, 95vw); max-height:90vh;">
+    <form method="post" novalidate style="display:flex; flex-direction:column; min-height:0; margin:0;">
+      {% csrf_token %}
+      <div class="app-modal__header">
+        <h2 id="calendarPrefModalTitle">色の設定</h2>
+        <button type="button" class="app-btn app-btn--sm app-btn--secondary" data-action="close-modal">閉じる</button>
+      </div>
+      <div class="app-modal__body">
+        <div class="app-alert app-alert--danger js-pref-error" role="alert" hidden></div>
+
+        <div class="app-hform__row">
+          <span class="app-hform__label">施設リスト</span>
+          <div class="app-hform__control js-pref-original"></div>
+        </div>
+        <div class="app-hform__row">
+          <span class="app-hform__label">見本</span>
+          <div class="app-hform__control"><span class="app-list-badge app-list-badge--lg js-pref-sample"></span></div>
+        </div>
+        <div class="app-hform__row">
+          <span class="app-hform__label">既定の色</span>
+          <div class="app-hform__control" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="app-list-badge js-pref-default-sample">見本</span>
+            <button type="button" class="app-btn app-btn--secondary app-btn--sm js-pref-reset">既定に戻す</button>
+          </div>
+        </div>
+        <div class="app-hform__row">
+          <label class="app-hform__label" for="calendarPrefBg">背景色</label>
+          <div class="app-hform__control">
+            <input type="text" id="calendarPrefBg" name="background_color" maxlength="7" autocomplete="off" class="app-input">
+          </div>
+        </div>
+        <div class="app-hform__row">
+          <label class="app-hform__label" for="calendarPrefFg">文字色</label>
+          <div class="app-hform__control">
+            <input type="text" id="calendarPrefFg" name="text_color" maxlength="7" autocomplete="off" class="app-input">
+          </div>
+        </div>
+        <div class="app-hform__row">
+          <span class="app-hform__label">色の組み合わせ</span>
+          <div class="app-hform__control">{% color_palette_picker "calendarPrefBg" "calendarPrefFg" %}</div>
+        </div>
+        <p class="app-muted" style="margin:0;">色は、自分の画面だけに使います。</p>
+      </div>
+      <div class="app-modal__footer">
+        <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">戻る</button>
+        <button type="submit" class="app-btn app-btn--success">保存する</button>
+      </div>
+    </form>
+  </div>
+</div>

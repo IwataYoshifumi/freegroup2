@@ -13,6 +13,9 @@ from django.db.models import Q
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
+# 利用者ごとの表示名の最大文字数（リストの名前と同じ）
+DISPLAY_NAME_MAX_LENGTH = 100
+
 
 def validate_hex_color(value: str) -> None:
     """#RRGGBB 形式（空文字は既定色として許容）を検証する（§4.11.5）。"""
@@ -20,6 +23,23 @@ def validate_hex_color(value: str) -> None:
         return
     if not isinstance(value, str) or not _HEX_COLOR_RE.fullmatch(value):
         raise ValidationError("色は #RRGGBB 形式で入力してください（例: #e0f2fe）。")
+
+
+def validate_color_pair(background_color, text_color) -> tuple[str, str]:
+    """
+    背景色と文字色を組として検証し、小文字にそろえて返す（両方空は可、片方だけ空は不可）。
+
+    [性質] 副作用あり（ValidationError を raise）
+    [入力] background_color, text_color: str | None
+    [出力] (背景色, 文字色)
+    """
+    bg = (background_color or "").strip()
+    fg = (text_color or "").strip()
+    validate_hex_color(bg)
+    validate_hex_color(fg)
+    if bool(bg) != bool(fg):
+        raise ValidationError("背景色と文字色は、両方とも指定するか、両方とも空にしてください。")
+    return bg.lower(), fg.lower()
 
 
 class AclPermissionLevel(models.TextChoices):
@@ -207,7 +227,7 @@ class AccessListUserRole(models.Model):
 
 
 class BaseAccessScopedList(models.Model):
-    """5つのアクセス範囲リスト（DealList/PersonList/QuotationList/CampaignList/ActivityList）の共通基底モデル（別表F / §4.10）。"""
+    """8つのアクセス範囲リスト（案件・パーソン・見積・キャンペーン・活動・カレンダー・施設・タスク）の共通基底モデル（別表F / §4.10）。"""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField("名前", max_length=100)
@@ -230,6 +250,14 @@ class BaseAccessScopedList(models.Model):
         super().clean()
         if self.is_default and self.is_disabled:
             raise ValidationError("デフォルトのリストは無効化できません。")
+
+        from permissions.list_registry import get_list_spec_for_model
+
+        spec = get_list_spec_for_model(type(self))
+        if spec is not None and spec.has_default_color:
+            self.default_background_color, self.default_text_color = validate_color_pair(
+                self.default_background_color, self.default_text_color
+            )
 
     def delete(self, using=None, keep_parents=False):
         if self.is_default:
@@ -273,3 +301,46 @@ class BaseAccessScopedListPreference(models.Model):
         if self.text_color:
             self.text_color = self.text_color.strip().lower()
             validate_hex_color(self.text_color)
+
+
+class BaseColoredAccessScopedList(BaseAccessScopedList):
+    """リストの既定の色を持つリストの共通基底（スケジュール・タスク仕様書 §4.1.1）。
+
+    利用者が自分の色を決めていないときに、この色を使う。背景色と文字色は組で持つ。
+    """
+
+    default_background_color = models.CharField(
+        "既定の背景色",
+        max_length=7,
+        blank=True,
+        default="",
+        validators=[validate_hex_color],
+    )
+    default_text_color = models.CharField(
+        "既定の文字色",
+        max_length=7,
+        blank=True,
+        default="",
+        validators=[validate_hex_color],
+    )
+
+    class Meta:
+        abstract = True
+
+
+class BaseNamedListPreference(BaseAccessScopedListPreference):
+    """表示名と順番を持つ表示設定の共通基底（スケジュール・タスク仕様書 §4.1.2・§4.8）。
+
+    カレンダーとタスクリストだけで使う。
+    """
+
+    display_name = models.CharField(
+        "表示名",
+        max_length=DISPLAY_NAME_MAX_LENGTH,
+        blank=True,
+        default="",
+    )
+    sort_order = models.PositiveIntegerField("順番", null=True, blank=True)
+
+    class Meta:
+        abstract = True

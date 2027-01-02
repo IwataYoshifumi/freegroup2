@@ -1,15 +1,16 @@
-"""5リスト共通 Django Admin 設定（デフォルトリストの無効化・削除拒否、ACL管理者確認）。"""
+"""アクセス範囲リスト共通の Django Admin 設定（デフォルトリストの無効化・削除拒否、ACL管理者確認）。"""
 
 from __future__ import annotations
 
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied, ValidationError
 
+from permissions.list_registry import get_list_spec_for_model
 from permissions.models import AccessList
 
 
 class BaseAccessScopedListAdmin(admin.ModelAdmin):
-    """5つのアクセス範囲リスト共通の ModelAdmin。"""
+    """アクセス範囲リスト共通の ModelAdmin。"""
 
     list_display = (
         "name",
@@ -22,6 +23,14 @@ class BaseAccessScopedListAdmin(admin.ModelAdmin):
     list_filter = ("is_disabled", "is_default", "edit_scope")
     search_fields = ("name", "description")
     ordering = ("name",)
+
+    def __init__(self, model, admin_site):
+        super().__init__(model, admin_site)
+        # 編集範囲を持たない種類は、一覧と絞り込みから外す
+        spec = get_list_spec_for_model(model)
+        if spec is not None and not spec.has_edit_scope:
+            self.list_display = tuple(f for f in self.list_display if f != "edit_scope")
+            self.list_filter = tuple(f for f in self.list_filter if f != "edit_scope")
 
     def _can_manage_obj(self, request, obj) -> bool:
         from permissions.services import AccessListService
@@ -86,6 +95,19 @@ class BaseAccessScopedListAdmin(admin.ModelAdmin):
 
         if not change and not getattr(obj, "created_by_id", None):
             obj.created_by = request.user
+        spec = get_list_spec_for_model(self.model)
+        if (
+            not change
+            and spec is not None
+            and spec.has_default_color
+            and not obj.default_background_color
+            and not obj.default_text_color
+        ):
+            from permissions.list_services import get_next_default_list_colors
+
+            obj.default_background_color, obj.default_text_color = (
+                get_next_default_list_colors(self.model)
+            )
         super().save_model(request, obj, form, change)
 
     def get_deleted_objects(self, objs, request):
@@ -132,10 +154,27 @@ class BaseAccessScopedListAdmin(admin.ModelAdmin):
 
 
 def _filter_scoped_admin_queryset(model, user, qs):
+    """そのAdmin自身のモデルの絞り込み（get_queryset・検索用。§4.17）。
+
+    分岐のないモデルは、スーパーユーザー以外には0件にする（絞り忘れを事故にしない）。
+    """
+    scoped = _filter_known_admin_queryset(model, user, qs)
+    return qs.none() if scoped is None else scoped
+
+
+def _filter_related_admin_queryset(model, user, qs):
+    """外部キーの選択欄・絞り込みの相手側モデルの絞り込み。
+
+    分岐のないモデル（ユーザー・会社・部署・タグなど）は、そのまま通す。
+    """
+    scoped = _filter_known_admin_queryset(model, user, qs)
+    return qs if scoped is None else scoped
+
+
+def _filter_known_admin_queryset(model, user, qs):
     """Django Admin 用のモデル別可視範囲フィルタを一元化する（§4.17）。
 
-    全件閲覧はスーパーユーザーのみ。ModelAdmin の get_queryset / autocomplete /
-    formfield_for_foreignkey / list_filter から共通で呼び出す。
+    全件閲覧はスーパーユーザーのみ。分岐のないモデルには None を返す。
     """
     if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
         return qs.none()
@@ -194,6 +233,8 @@ def _filter_scoped_admin_queryset(model, user, qs):
         from activities.permissions import visible_activities_for
         from deals.models import Deal
         from quotations.permissions import visible_invoices_for, visible_quotations_for
+        from schedules.permissions import visible_events_for
+        from tasks.permissions import visible_tasks_for
 
         visible_deals = Deal.objects.visible_for(user).values("pk")
         visible_acts = visible_activities_for(user).values("pk")
@@ -205,6 +246,8 @@ def _filter_scoped_admin_queryset(model, user, qs):
             | Q(quotation_id__in=visible_quots)
             | Q(invoice_id__in=visible_invs)
             | Q(quotation_item__quotation_id__in=visible_quots)
+            | Q(event_id__in=visible_events_for(user).values("pk"))
+            | Q(task_id__in=visible_tasks_for(user).values("pk"))
         )
 
     if key == ("quotations", "quotation"):
@@ -254,7 +297,46 @@ def _filter_scoped_admin_queryset(model, user, qs):
 
         return qs.filter(pk__in=accessible_campaign_list_ids(user))
 
-    return qs
+    if key == ("schedules", "event"):
+        from schedules.permissions import visible_events_for
+
+        return qs.filter(pk__in=visible_events_for(user).values("pk"))
+    if key in {("schedules", "eventuser"), ("schedules", "eventperson")}:
+        from schedules.permissions import visible_events_for
+
+        return qs.filter(event_id__in=visible_events_for(user).values("pk"))
+    if key == ("schedules", "calendar"):
+        return qs.filter(pk__in=AccessListService.accessible_calendar_list_ids(user))
+    if key == ("facilities", "facilitylist"):
+        return qs.filter(pk__in=AccessListService.accessible_facility_list_ids(user))
+    if key == ("facilities", "facility"):
+        return qs.filter(
+            facility_list_id__in=AccessListService.accessible_facility_list_ids(user)
+        )
+    if key == ("facilities", "reservation"):
+        from facilities.permissions import admin_reservations_for
+
+        return qs.filter(pk__in=admin_reservations_for(user).values("pk"))
+    if key == ("tasks", "tasklist"):
+        return qs.filter(pk__in=AccessListService.accessible_task_list_ids(user))
+    if key == ("tasks", "task"):
+        from tasks.permissions import visible_tasks_for
+
+        return qs.filter(pk__in=visible_tasks_for(user).values("pk"))
+    if key in {("tasks", "taskuser"), ("tasks", "taskperson")}:
+        from tasks.permissions import visible_tasks_for
+
+        return qs.filter(task_id__in=visible_tasks_for(user).values("pk"))
+    if key == ("tasks", "tasktemplate"):
+        from tasks.permissions import visible_templates_for
+
+        return qs.filter(pk__in=visible_templates_for(user).values("pk"))
+    if key == ("tasks", "tasktemplateitem"):
+        from tasks.permissions import visible_templates_for
+
+        return qs.filter(template_id__in=visible_templates_for(user).values("pk"))
+
+    return None
 
 
 def _can_change_scoped_admin_obj(model, user, obj) -> bool:
@@ -355,8 +437,43 @@ def _can_change_scoped_admin_obj(model, user, obj) -> bool:
         return campaign is not None and can_edit_campaign(user, campaign)
     if key == ("mailings", "campaignlist"):
         return True
+    if key == ("schedules", "event"):
+        from schedules.permissions import can_edit_event
 
-    return True
+        return can_edit_event(user, obj)
+    if key in {("schedules", "eventuser"), ("schedules", "eventperson")}:
+        from schedules.permissions import can_edit_event
+
+        return obj.event_id is not None and can_edit_event(user, obj.event)
+    if key == ("tasks", "task"):
+        from tasks.permissions import can_edit_task
+
+        return can_edit_task(user, obj)
+    if key in {("tasks", "taskuser"), ("tasks", "taskperson")}:
+        from tasks.permissions import can_edit_task
+
+        return obj.task_id is not None and can_edit_task(user, obj.task)
+    if key == ("tasks", "tasktemplate"):
+        from tasks.permissions import can_edit_template
+
+        return can_edit_template(user, obj)
+    if key == ("tasks", "tasktemplateitem"):
+        from tasks.permissions import can_edit_template
+
+        return obj.template_id is not None and can_edit_template(user, obj.template)
+    if key == ("facilities", "facility"):
+        from facilities.permissions import can_change_facility
+
+        return can_change_facility(user, obj)
+    if key == ("facilities", "reservation"):
+        from facilities.permissions import can_change_reservation
+
+        return can_change_reservation(user, obj)
+    # リストの管理者かどうかは、BaseAccessScopedListAdmin が確かめる
+    if key in {("schedules", "calendar"), ("facilities", "facilitylist"), ("tasks", "tasklist")}:
+        return True
+
+    return False
 
 
 def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
@@ -445,8 +562,25 @@ def _can_delete_scoped_admin_obj(model, user, obj) -> bool:
         return campaign is not None and can_delete_campaign(user, campaign)
     if key == ("mailings", "campaignlist"):
         return True
+    # 予定・タスク・テンプレートの削除は、スーパーユーザーだけ（上で True を返している）
+    if key in {("schedules", "event"), ("schedules", "eventuser"), ("schedules", "eventperson")}:
+        return False
+    if key in {("tasks", "task"), ("tasks", "taskuser"), ("tasks", "taskperson")}:
+        return False
+    if key in {("tasks", "tasktemplate"), ("tasks", "tasktemplateitem")}:
+        return False
+    if key == ("facilities", "facility"):
+        from facilities.permissions import can_delete_facility
 
-    return True
+        return can_delete_facility(user, obj)
+    if key == ("facilities", "reservation"):
+        from facilities.permissions import can_cancel_reservation
+
+        return can_cancel_reservation(user, obj)
+    if key in {("schedules", "calendar"), ("facilities", "facilitylist"), ("tasks", "tasklist")}:
+        return True
+
+    return False
 
 
 class AccessScopedRelatedListFilter(admin.RelatedFieldListFilter):
@@ -454,7 +588,7 @@ class AccessScopedRelatedListFilter(admin.RelatedFieldListFilter):
 
     def field_choices(self, field, request, model_admin):
         target_model = field.remote_field.model
-        scoped_qs = _filter_scoped_admin_queryset(
+        scoped_qs = _filter_related_admin_queryset(
             target_model, request.user, target_model._default_manager.all()
         )
         return field.get_choices(
@@ -498,7 +632,7 @@ class AccessScopedAdminMixin:
             base_qs = kwargs.get("queryset")
             if base_qs is None:
                 base_qs = target_model._default_manager.all()
-            kwargs["queryset"] = _filter_scoped_admin_queryset(
+            kwargs["queryset"] = _filter_related_admin_queryset(
                 target_model, user, base_qs
             )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)

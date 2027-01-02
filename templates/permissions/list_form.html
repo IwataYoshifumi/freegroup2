@@ -72,15 +72,21 @@
           </div>
         </div>
 
-        <div class="app-hform__row">
-          <span class="app-hform__label">{{ form.edit_scope.label }}（必須）</span>
-          <div class="app-hform__control app-hform__radios">
-            <div class="app-radio-toggle">
-              {{ form.edit_scope }}
+        {% if spec.has_edit_scope %}
+          <div class="app-hform__row">
+            <span class="app-hform__label">{{ form.edit_scope.label }}（必須）</span>
+            <div class="app-hform__control app-hform__radios">
+              <div class="app-radio-toggle">
+                {{ form.edit_scope }}
+              </div>
+              {% if form.edit_scope.errors %}<div class="app-alert app-alert--danger" style="margin-top:6px; margin-bottom:0;">{{ form.edit_scope.errors }}</div>{% endif %}
             </div>
-            {% if form.edit_scope.errors %}<div class="app-alert app-alert--danger" style="margin-top:6px; margin-bottom:0;">{{ form.edit_scope.errors }}</div>{% endif %}
           </div>
-        </div>
+        {% endif %}
+
+        {% if spec.has_default_color %}
+          {% include "permissions/_list_default_color.html" %}
+        {% endif %}
 
         <div class="app-detail-page__footer app-detail-page__footer--end">
           <div class="app-detail-page__actions-right">

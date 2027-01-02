@@ -1,0 +1,33 @@
+{# 施設リストを付け替えるときの確認（画面とウインドウで共通） #}
+{% load back_tags %}
+  <section class="app-card">
+    <h2 style="font-size:16px; margin:0 0 8px;">変更内容の確認</h2>
+    <div class="app-hform__row">
+      <span class="app-hform__label">施設</span>
+      <div class="app-hform__control" style="font-weight:600;">{{ facility.name }}</div>
+    </div>
+    <div class="app-hform__row">
+      <span class="app-hform__label">変更前</span>
+      <div class="app-hform__control">{{ facility.facility_list.name }}</div>
+    </div>
+    <div class="app-hform__row">
+      <span class="app-hform__label">変更後</span>
+      <div class="app-hform__control" style="font-weight:600;">{{ target_list.name }}</div>
+    </div>
+  </section>
+
+  <div class="app-alert app-alert--info" role="status">※この施設の予約も、付け替え先の施設リストの権限で見ることになります。スーパーユーザーは一覧に含めません。</div>
+
+  {% include "schedules/_viewer_diff_table.html" with heading="この施設を見られなくなる人" rows=diff.lost_viewers empty_text="見られなくなる人はいません（0名）。" role_heading="元の権限レベル" %}
+  {% include "schedules/_viewer_diff_table.html" with heading="この施設を新たに見られるようになる人" rows=diff.gained_viewers empty_text="新たに見られるようになる人はいません（0名）。" role_heading="新しい権限レベル" %}
+
+  <form method="post" action="{{ action_url }}" class="js-event-form">
+    {% csrf_token %}
+    {% hidden_back_field back %}
+    {% for name, value in hidden_values %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="confirm_list_change" value="{{ target_list.pk }}">
+    <div class="app-action-area{% if in_window %} app-calendar-preview__actions{% endif %}">
+      <button type="submit" class="app-btn app-btn--secondary" name="return_to_form" value="1">入力へ戻る</button>
+      <button type="submit" class="app-btn app-btn--success">付け替える</button>
+    </div>
+  </form>

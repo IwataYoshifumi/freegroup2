@@ -19,7 +19,7 @@ def ensure_attachment_target_not_archived(
     invoice=None,
     quotation_item=None,
 ) -> None:
-    """添付先の案件・活動・見積書・請求書がアーカイブ済みなら操作を拒否する。"""
+    """添付先の案件・活動・見積書・請求書がアーカイブ済みなら操作を拒否する（予定はアーカイブがない）。"""
     ensure_not_archived(deal)
     ensure_not_archived(activity)
     ensure_not_archived(quotation)
@@ -35,8 +35,29 @@ def lock_and_ensure_attachment_target_not_archived(
     quotation_id=None,
     invoice_id=None,
     quotation_item_id=None,
+    event_id=None,
+    task_id=None,
 ) -> None:
-    """トランザクション内で対象行をロックし、最新のアーカイブ状態を再確認する。"""
+    """トランザクション内で対象行をロックし、最新のアーカイブ状態を再確認する。
+
+    予定はアーカイブがないので、行をロックして、残っていることだけを確かめる。
+    """
+    if event_id:
+        from schedules.models import Event
+        from schedules.services import lock_event_for_write
+
+        try:
+            lock_event_for_write(event_id)
+        except Event.DoesNotExist:
+            raise ValidationError("対象の予定はすでに削除されています。")
+    if task_id:
+        from tasks.models import Task
+        from tasks.services import lock_task_for_write
+
+        try:
+            lock_task_for_write(task_id)
+        except Task.DoesNotExist:
+            raise ValidationError("対象のタスクはすでに削除されています。")
     if deal_id:
         from deals.models import Deal
 
@@ -99,6 +120,10 @@ def _get_attachment_target_meta(attachment: Attachment) -> tuple[str, str, str]:
             str(attachment.quotation_item_id),
             str(attachment.quotation_item),
         )
+    if attachment.event_id:
+        return ("event", str(attachment.event_id), str(attachment.event))
+    if attachment.task_id:
+        return ("task", str(attachment.task_id), str(attachment.task))
     return ("unknown", "", "")
 
 
@@ -116,6 +141,8 @@ def delete_attachment(attachment: Attachment, user):
             quotation_id=attachment.quotation_id,
             invoice_id=attachment.invoice_id,
             quotation_item_id=attachment.quotation_item_id,
+            event_id=attachment.event_id,
+            task_id=attachment.task_id,
         )
         if not Attachment.objects.filter(pk=attachment.pk).exists():
             raise ValidationError("対象の添付ファイルはすでに削除されています。")

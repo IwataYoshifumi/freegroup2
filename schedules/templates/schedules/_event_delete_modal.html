@@ -1,0 +1,46 @@
+{# 予定の削除の確認。繰り返しの予定は「これ以降もまとめて」を選べる（§7）。 #}
+{% load back_tags %}
+<div class="app-modal" id="eventDeleteModal" hidden role="dialog" aria-modal="true" aria-labelledby="eventDeleteModalTitle">
+  <div class="app-modal__panel" style="width: min(460px, 95vw);">
+    <div class="app-modal__header">
+      <h2 id="eventDeleteModalTitle">予定を削除しますか？</h2>
+      <button type="button" class="app-btn app-btn--sm" data-action="close-modal" aria-label="閉じる">閉じる</button>
+    </div>
+    <div class="app-modal__body">
+      <p style="margin: 0 0 16px; color: var(--app-text, #0f172a); line-height: 1.6;">予定「{{ event.title }}」を削除します。参加者・相手・添付ファイルも一緒に削除され、元に戻せません。</p>
+      {% if not series and reserved_facility_names %}
+        <p style="margin: 0 0 16px; line-height: 1.6;">この予定の施設の予約（{{ reserved_facility_names|join:"、" }}）も削除されます。</p>
+      {% endif %}
+      <form method="post" action="{% url 'schedules:event_delete' pk=event.pk %}" style="margin: 0;">
+        {% csrf_token %}
+        {% if back %}{% hidden_back_field back %}{% endif %}
+        {% if series %}
+          <fieldset class="app-series-scope">
+            <legend class="app-muted"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> 繰り返しの予定です</legend>
+            <label class="app-check-line__label"><input type="radio" name="scope" value="one" data-mail-count="{{ mail_count }}" checked> この予定だけを削除する</label>
+            {% if reserved_facility_names %}
+              <div class="app-series-scope__note">施設の予約（{{ reserved_facility_names|join:"、" }}）も削除されます。</div>
+            {% endif %}
+            <label class="app-check-line__label"><input type="radio" name="scope" value="from_here" data-mail-count="{{ series.mail_count }}" {% if not series.deletable %}disabled{% endif %}> これ以降の予定もまとめて削除する{% if series.deletable %}（{{ series.count }}件：{{ series.first.start_at|date:"Y-m-d" }} 〜 {{ series.last.start_at|date:"Y-m-d" }}）{% endif %}</label>
+            {% if series.deletable and series.reserved_facility_names %}
+              <div class="app-series-scope__note">施設の予約（{{ series.reserved_facility_names|join:"、" }}）も削除されます。</div>
+            {% endif %}
+            {% if series.facility_locked %}
+              <div class="app-muted">あなたが変更できない施設の予約がある予定が含まれるため、まとめて削除はできません。施設を予約できる人に依頼してください。</div>
+            {% elif not series.deletable %}
+              <div class="app-muted">削除できない予定が含まれるため、まとめて削除はできません。</div>
+            {% endif %}
+          </fieldset>
+        {% endif %}
+        <div class="app-check-line js-mail-notify" data-count="{{ mail_count }}" style="margin-bottom: 16px;">
+          <label class="app-check-line__label"><input type="checkbox" name="notify" value="1"> 参加者にメールで知らせる</label>
+          <span class="app-muted js-mail-count" hidden></span>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="app-btn app-btn--outline-secondary" data-action="close-modal">キャンセル</button>
+          <button type="submit" class="app-btn app-btn--danger">削除する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,7 @@
+{# ウインドウの中身。内容と操作は、1つの画面で出すときと同じ。 #}
+<div data-window-title="{{ heading }}" {% if window_input %}data-window-input="{{ window_input }}"{% else %}data-detail-url="{{ window_detail_url }}"{% endif %}>
+  {% if not window_input %}{% include "core/includes/messages.html" %}{% endif %}
+  {% if actions_template %}<div data-window-actions>{% include actions_template %}</div>{% endif %}
+  {% include body_template %}
+  {% if modals_template %}{% include modals_template %}{% endif %}
+</div>

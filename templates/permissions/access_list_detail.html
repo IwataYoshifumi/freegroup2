@@ -111,18 +111,18 @@
       <div id="aclReorderErrorBox" class="app-alert app-alert--danger" hidden role="alert" style="margin-bottom:12px;"></div>
 
       <div class="app-table-wrapper">
-        <table class="app-table app-table--nowrap" id="aclEntriesTable">
+        <table class="app-table app-table--auto-nowrap" id="aclEntriesTable">
           <thead>
             <tr>
               {% if can_edit %}
-                <th class="app-table__col--action">操作</th>
+                <th class="app-table__col--action" style="width:1%;">操作</th>
               {% endif %}
               <th>並び順</th>
               <th>対象種別</th>
               <th>対象</th>
               <th>権限レベル</th>
               {% if can_edit %}
-                <th class="app-table__col--action" style="width:48px;"><span class="visually-hidden">削除</span></th>
+                <th class="app-table__col--action" style="width:1%;"><span class="visually-hidden">削除</span></th>
               {% endif %}
             </tr>
           </thead>

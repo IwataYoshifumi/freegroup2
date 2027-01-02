@@ -1,0 +1,42 @@
+{# テンプレートから作る：開始日と作り先 #}
+{% load back_tags %}
+{% include "schedules/_event_form_alerts.html" %}
+<form method="post" action="{{ action_url }}" class="js-event-form">
+  {% csrf_token %}
+  {% hidden_back_field back %}
+  <section class="app-card" style="display:flex; flex-direction:column; gap:16px;">
+    <p style="margin:0; overflow-wrap:anywhere;">テンプレート：<strong>{{ template.name }}</strong></p>
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.start_date.id_for_label }}">{{ form.start_date.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+      {{ form.start_date }}
+      {{ form.start_date.errors }}
+    </div>
+    <div class="app-form__group">
+      <div class="app-form__band">
+        <label class="app-form__label" for="{{ form.deal.id_for_label }}">{{ form.deal.label }}</label>
+        {% include "schedules/_info_tip.html" with text="選ぶと、作るタスクの全部にこの案件を付けます。" %}
+      </div>
+      {% url 'tasks:deal_search' as deal_search_url %}
+      {% include "schedules/_deal_picker.html" with search_url=deal_search_url record_param="task" record_id="" %}
+      {{ form.deal.errors }}
+    </div>
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.task_list.id_for_label }}">{{ form.task_list.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+      {{ form.task_list }}
+      {{ form.task_list.errors }}
+    </div>
+    <div class="app-form__group">
+      <div class="app-check-line js-mail-notify" data-count="{{ mail_count }}">
+        <label class="app-check-line__label">{{ form.notify }} {{ form.notify.label }}</label>
+        {% include "schedules/_info_tip.html" with text="参加者ごとに1通、その人が参加者のタスクの一覧を送ります。自分と、無効な人、メールアドレスのない人には送りません。" %}
+        <span class="app-muted js-mail-count" hidden></span>
+      </div>
+    </div>
+    {% if use_block %}<p class="app-muted" style="margin:0;">{{ use_block }}</p>{% endif %}
+  </section>
+  {# 次へ進むボタンは、幅が狭くても右端（確認画面の作るボタンと重ねない） #}
+  <div class="app-action-area{% if in_window %} app-calendar-preview__actions{% endif %}" style="justify-content:flex-end;">
+    {% include "tasks/_template_cancel.html" %}
+    <button type="submit" class="app-btn app-btn--primary" {% if use_block %}disabled{% endif %}>作るタスクを確認する</button>
+  </div>
+</form>

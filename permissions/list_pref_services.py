@@ -10,8 +10,16 @@ from django import forms
 from django.apps import apps
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import FilteredRelation, Q
 
-from permissions.models import _HEX_COLOR_RE, validate_hex_color
+from common.list_colors import calc_effective_list_colors
+from permissions.list_registry import LIST_SPEC_BY_KEY
+from permissions.models import (
+    _HEX_COLOR_RE,
+    DISPLAY_NAME_MAX_LENGTH,
+    validate_color_pair,
+    validate_hex_color,
+)
 
 
 @dataclass(frozen=True)
@@ -103,6 +111,45 @@ LIST_PREF_SPECS: tuple[ListPrefSpec, ...] = (
         colors_url_name="permissions:activity_list_pref_colors",
         toggle_visibility_url_name="permissions:activity_list_pref_toggle_visibility",
     ),
+    ListPrefSpec(
+        kind="calendar_list",
+        url_slug="calendar-lists",
+        kind_label="カレンダー",
+        item_label="予定",
+        list_app_label="schedules",
+        list_model_name="Calendar",
+        pref_app_label="schedules",
+        pref_model_name="CalendarPreference",
+        fk_field_name="calendar",
+        colors_url_name="permissions:calendar_list_pref_colors",
+        toggle_visibility_url_name="permissions:calendar_list_pref_toggle_visibility",
+    ),
+    ListPrefSpec(
+        kind="facility_list",
+        url_slug="facility-lists",
+        kind_label="施設リスト",
+        item_label="施設の予約",
+        list_app_label="facilities",
+        list_model_name="FacilityList",
+        pref_app_label="facilities",
+        pref_model_name="FacilityListPreference",
+        fk_field_name="facility_list",
+        colors_url_name="permissions:facility_list_pref_colors",
+        toggle_visibility_url_name="permissions:facility_list_pref_toggle_visibility",
+    ),
+    ListPrefSpec(
+        kind="task_list",
+        url_slug="task-lists",
+        kind_label="タスクリスト",
+        item_label="タスク",
+        list_app_label="tasks",
+        list_model_name="TaskList",
+        pref_app_label="tasks",
+        pref_model_name="TaskListPreference",
+        fk_field_name="task_list",
+        colors_url_name="permissions:task_list_pref_colors",
+        toggle_visibility_url_name="permissions:task_list_pref_toggle_visibility",
+    ),
 )
 
 LIST_PREF_SPEC_BY_KIND: dict[str, ListPrefSpec] = {
@@ -126,6 +173,40 @@ def _is_active_authenticated(user) -> bool:
         and getattr(user, "is_authenticated", False)
         and getattr(user, "is_active", False)
     )
+
+
+def has_display_name(kind: str) -> bool:
+    """
+    利用者ごとの表示名を持つ種類か（旗③）。色の組の必須と、非表示の効き方もこれで分ける。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    [入力] kind: str
+    [出力] bool
+    """
+    spec = LIST_SPEC_BY_KEY.get(kind)
+    return spec is not None and spec.has_display_name
+
+
+def normalize_display_name(value: str | None) -> str:
+    """
+    表示名の前後の空白を取り除く（空白だけなら空）。
+
+    [性質] 純関数（DB操作なし・副作用なし）
+    [入力] value: str | None
+    [出力] str
+    """
+    return (value or "").strip()
+
+
+def _clean_colors(kind: str, background_color, text_color) -> tuple[str, str]:
+    """[性質] 副作用あり（ValidationError を raise）。表示名を持つ種類は色を組で検証する。"""
+    if has_display_name(kind):
+        return validate_color_pair(background_color, text_color)
+    bg = (background_color or "").strip()
+    fg = (text_color or "").strip()
+    validate_hex_color(bg)
+    validate_hex_color(fg)
+    return bg.lower(), fg.lower()
 
 
 def _load_accessible_quotation_list_ids(user):
@@ -174,6 +255,9 @@ def accessible_list_ids_for_kind(user, kind: str):
         "quotation_list": _load_accessible_quotation_list_ids,
         "campaign_list": _load_accessible_campaign_list_ids,
         "activity_list": _load_accessible_activity_list_ids,
+        "calendar_list": AccessListService.accessible_calendar_list_ids,
+        "facility_list": AccessListService.accessible_facility_list_ids,
+        "task_list": AccessListService.accessible_task_list_ids,
     }
     return loaders[kind](user)
 
@@ -188,6 +272,9 @@ def editable_list_ids_for_kind(user, kind: str):
         "quotation_list": _load_editable_quotation_list_ids,
         "campaign_list": _load_editable_campaign_list_ids,
         "activity_list": _load_editable_activity_list_ids,
+        "calendar_list": AccessListService.editable_calendar_list_ids,
+        "facility_list": AccessListService.editable_facility_list_ids,
+        "task_list": AccessListService.editable_task_list_ids,
     }
     return loaders[kind](user)
 
@@ -199,17 +286,86 @@ def get_list_pref_map(user, kind: str) -> dict[uuid.UUID, dict]:
     spec = LIST_PREF_SPEC_BY_KIND[kind]
     pref_model = spec.get_pref_model()
     fk_id_field = f"{spec.fk_field_name}_id"
-    rows = pref_model.objects.filter(user_id=user.pk).values_list(
-        fk_id_field, "background_color", "text_color", "is_hidden"
-    )
-    return {
-        list_id: {
-            "background_color": sanitize_hex_color(bg),
-            "text_color": sanitize_hex_color(fg),
-            "is_hidden": bool(is_hidden),
+    with_name = has_display_name(kind)
+    fields = [fk_id_field, "background_color", "text_color", "is_hidden"]
+    if with_name:
+        fields.append("display_name")
+    result = {}
+    for row in pref_model.objects.filter(user_id=user.pk).values(*fields):
+        item = {
+            "background_color": sanitize_hex_color(row["background_color"]),
+            "text_color": sanitize_hex_color(row["text_color"]),
+            "is_hidden": bool(row["is_hidden"]),
         }
-        for list_id, bg, fg, is_hidden in rows
-    }
+        if with_name:
+            item["display_name"] = row["display_name"] or ""
+        result[row[fk_id_field]] = item
+    return result
+
+
+def get_named_list_pref_map(user, kind: str) -> dict[uuid.UUID, dict]:
+    """
+    閲覧できるリストごとの表示情報（名前・表示名・色・非表示・順番）を1クエリで辞書にする。
+
+    表示名と既定の色を持つ種類（カレンダー・タスクリスト）用。表示設定の行がないリストも含める。
+    予定などの帯を描く画面は、これを画面ごとに1回だけ呼ぶ（仕様書 §4.1.1・§4.1.2）。
+
+    [性質] 準関数（DB読み取り）
+    [入力] user, kind: "calendar_list" | "task_list"
+    [出力] {リストID: {name, label, display_name, background_color, text_color,
+           default_background_color, default_text_color, effective_background_color,
+           effective_text_color, is_hidden, sort_order, is_disabled}}
+           background_color・text_color は利用者自身の色（未設定は空）。
+    """
+    if not _is_active_authenticated(user):
+        return {}
+    list_model = LIST_PREF_SPEC_BY_KIND[kind].get_list_model()
+    rows = (
+        list_model.objects.filter(pk__in=accessible_list_ids_for_kind(user, kind))
+        .annotate(
+            my_pref=FilteredRelation(
+                "user_prefs", condition=Q(user_prefs__user_id=user.pk)
+            )
+        )
+        .values(
+            "pk",
+            "name",
+            "is_disabled",
+            "default_background_color",
+            "default_text_color",
+            "my_pref__display_name",
+            "my_pref__background_color",
+            "my_pref__text_color",
+            "my_pref__is_hidden",
+            "my_pref__sort_order",
+        )
+        .order_by("name", "pk")
+    )
+    result = {}
+    for row in rows:
+        display_name = row["my_pref__display_name"] or ""
+        bg = sanitize_hex_color(row["my_pref__background_color"])
+        fg = sanitize_hex_color(row["my_pref__text_color"])
+        default_bg = sanitize_hex_color(row["default_background_color"])
+        default_fg = sanitize_hex_color(row["default_text_color"])
+        effective_bg, effective_fg = calc_effective_list_colors(
+            bg, fg, default_bg, default_fg
+        )
+        result[row["pk"]] = {
+            "name": row["name"],
+            "label": display_name or row["name"],
+            "display_name": display_name,
+            "background_color": bg,
+            "text_color": fg,
+            "default_background_color": default_bg,
+            "default_text_color": default_fg,
+            "effective_background_color": effective_bg,
+            "effective_text_color": effective_fg,
+            "is_hidden": bool(row["my_pref__is_hidden"]),
+            "sort_order": row["my_pref__sort_order"],
+            "is_disabled": row["is_disabled"],
+        }
+    return result
 
 
 def hidden_list_ids(user, kind: str) -> set[uuid.UUID]:
@@ -229,6 +385,13 @@ def hidden_list_ids(user, kind: str) -> set[uuid.UUID]:
 def build_all_editable_hidden_warning(kind: str) -> str:
     """編集できる同種の有効リストがすべて非表示になったときの警告メッセージ（§4.11.4）。"""
     spec = LIST_PREF_SPEC_BY_KIND[kind]
+    if has_display_name(kind):
+        # カレンダー・タスクリストの非表示は、一覧・検索には効かない（§14.1）
+        return (
+            f"編集できる{spec.kind_label}をすべて非表示にすると、"
+            f"自分が扱う{spec.item_label}が月・週・日の画面と購読URLに出なくなります。"
+            "一覧・検索には出ます。"
+        )
     return (
         f"編集できる{spec.kind_label}をすべて非表示にすると、"
         f"自分が扱う{spec.item_label}が一覧に出なくなります。"
@@ -309,31 +472,35 @@ def save_list_colors(
     target_list,
     background_color: str = "",
     text_color: str = "",
+    display_name: str | None = None,
 ):
-    """本人用の背景色・文字色だけを保存する（非表示フラグは変更しない）。"""
+    """本人用の背景色・文字色（と表示名）を保存する（非表示フラグは変更しない）。
+
+    display_name は表示名を持つ種類だけで使い、None なら今の値のまま。
+    """
     spec = _validate_target_access(user, kind, target_list)
-    bg = (background_color or "").strip()
-    fg = (text_color or "").strip()
-    validate_hex_color(bg)
-    validate_hex_color(fg)
-    bg = bg.lower() if bg else ""
-    fg = fg.lower() if fg else ""
+    bg, fg = _clean_colors(kind, background_color, text_color)
+
+    values = {"background_color": bg, "text_color": fg}
+    if has_display_name(kind) and display_name is not None:
+        name = normalize_display_name(display_name)
+        if len(name) > DISPLAY_NAME_MAX_LENGTH:
+            raise ValidationError(
+                f"表示名は{DISPLAY_NAME_MAX_LENGTH}文字以内で入力してください。"
+            )
+        values["display_name"] = name
 
     def _apply_colors(pref):
-        pref.background_color = bg
-        pref.text_color = fg
-        pref.save(update_fields=["background_color", "text_color", "updated_at"])
+        for field_name, value in values.items():
+            setattr(pref, field_name, value)
+        pref.save(update_fields=[*values, "updated_at"])
 
     return _upsert_preference(
         user=user,
         spec=spec,
         target_list=target_list,
         updater=_apply_colors,
-        create_defaults={
-            "background_color": bg,
-            "text_color": fg,
-            "is_hidden": False,
-        },
+        create_defaults={**values, "is_hidden": False},
     )
 
 
@@ -371,6 +538,30 @@ def toggle_list_visibility(*, user, kind: str, target_list) -> tuple[object, boo
     return pref, should_warn
 
 
+def set_list_visibility(*, user, kind: str, target_list, is_hidden: bool):
+    """本人用の表示・非表示を、指定の値にする（色は変えない）。
+
+    切り替え（反転）ではないので、画面のチェックの状態をそのまま保存できる。
+
+    [性質] 副作用あり（DB書き込み。PermissionDenied を raise）
+    [入力] user, kind, target_list, is_hidden
+    [出力] 保存した表示設定
+    """
+    spec = _validate_target_access(user, kind, target_list)
+
+    def _apply(pref):
+        pref.is_hidden = is_hidden
+        pref.save(update_fields=["is_hidden", "updated_at"])
+
+    return _upsert_preference(
+        user=user,
+        spec=spec,
+        target_list=target_list,
+        updater=_apply,
+        create_defaults={"background_color": "", "text_color": "", "is_hidden": is_hidden},
+    )
+
+
 def save_list_preference(
     *,
     user,
@@ -382,12 +573,7 @@ def save_list_preference(
 ) -> tuple[object, bool]:
     """本人用のリスト表示設定を一括保存する（サービス層互換用）。"""
     spec = _validate_target_access(user, kind, target_list)
-    bg = (background_color or "").strip()
-    fg = (text_color or "").strip()
-    validate_hex_color(bg)
-    validate_hex_color(fg)
-    bg = bg.lower() if bg else ""
-    fg = fg.lower() if fg else ""
+    bg, fg = _clean_colors(kind, background_color, text_color)
     hidden_flag = bool(is_hidden)
 
     def _apply_all(pref):
@@ -450,3 +636,13 @@ class ListPrefColorForm(forms.Form):
 
     def clean_text_color(self) -> str:
         return self._clean_hex_field("text_color")
+
+
+class ListPrefColorNameForm(ListPrefColorForm):
+    """表示名を持つ種類の編集フォーム（色と表示名、旗③）。"""
+
+    display_name = forms.CharField(
+        label="表示名（空なら元の名前）",
+        max_length=DISPLAY_NAME_MAX_LENGTH,
+        required=False,
+    )

@@ -370,7 +370,7 @@ class QuotationInvoiceMergeTransferTests(TestCase):
         ).count() + ActionLog.objects.filter(action__startswith="invoice_").count()
         self.assertEqual(log_count_after, log_count_before)
 
-        # B -> A 復元: 戻り値辞書は既存 3 キーのまま
+        # B -> A 復元: 戻り値辞書に帳票の項目は増えない
         undo_result = self._run_person_undo(log_ba)
         self.assertEqual(
             set(undo_result.keys()),
@@ -378,6 +378,8 @@ class QuotationInvoiceMergeTransferTests(TestCase):
                 "contacts_restored_count",
                 "deal_persons_restored_count",
                 "activity_persons_restored_count",
+                "event_persons_restored_count",
+                "task_persons_restored_count",
             },
         )
 

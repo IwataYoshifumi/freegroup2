@@ -330,6 +330,98 @@ class AccessListService:
             .values_list("id", flat=True)
         )
 
+    @classmethod
+    def accessible_calendar_list_ids(cls, user):
+        """閲覧可能な Calendar の ID 集合（無効含む、スーパーユーザー全件）。
+
+        [性質] 準関数（DB読み取り）
+        """
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+        from permissions.list_services import accessible_entity_list_ids
+
+        model = LIST_SPEC_BY_KEY["calendar_list"].get_model()
+        return accessible_entity_list_ids(model, user)
+
+    @classmethod
+    def editable_calendar_list_ids(cls, user):
+        """編集者以上の有効な Calendar の ID 集合（予定を登録できる）。
+
+        [性質] 準関数（DB読み取り）
+        """
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+        from permissions.list_services import editable_entity_list_ids
+
+        model = LIST_SPEC_BY_KEY["calendar_list"].get_model()
+        return editable_entity_list_ids(model, user)
+
+    @classmethod
+    def accessible_facility_list_ids(cls, user):
+        """閲覧可能な FacilityList の ID 集合（無効含む、スーパーユーザー全件）。
+
+        [性質] 準関数（DB読み取り）
+        """
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+        from permissions.list_services import accessible_entity_list_ids
+
+        model = LIST_SPEC_BY_KEY["facility_list"].get_model()
+        return accessible_entity_list_ids(model, user)
+
+    @classmethod
+    def editable_facility_list_ids(cls, user):
+        """編集者以上の有効な FacilityList の ID 集合（施設を予約できる）。
+
+        [性質] 準関数（DB読み取り）
+        """
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+        from permissions.list_services import editable_entity_list_ids
+
+        model = LIST_SPEC_BY_KEY["facility_list"].get_model()
+        return editable_entity_list_ids(model, user)
+
+    @classmethod
+    def accessible_task_list_ids(cls, user):
+        """閲覧可能な TaskList の ID 集合（無効含む、スーパーユーザー全件）。
+
+        [性質] 準関数（DB読み取り）
+        """
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+        from permissions.list_services import accessible_entity_list_ids
+
+        model = LIST_SPEC_BY_KEY["task_list"].get_model()
+        return accessible_entity_list_ids(model, user)
+
+    @classmethod
+    def editable_task_list_ids(cls, user):
+        """編集者以上の有効な TaskList の ID 集合（タスクを登録できる）。
+
+        [性質] 準関数（DB読み取り）
+        """
+        from permissions.list_registry import LIST_SPEC_BY_KEY
+        from permissions.list_services import editable_entity_list_ids
+
+        model = LIST_SPEC_BY_KEY["task_list"].get_model()
+        return editable_entity_list_ids(model, user)
+
+    @classmethod
+    def get_calendar_list_pref_map(cls, user) -> dict[uuid.UUID, dict]:
+        """閲覧できる Calendar の表示情報（表示名・既定の色を含む）を 1 クエリで返す。
+
+        [性質] 準関数（DB読み取り）
+        """
+        from permissions.list_pref_services import get_named_list_pref_map
+
+        return get_named_list_pref_map(user, "calendar_list")
+
+    @classmethod
+    def get_task_list_pref_map(cls, user) -> dict[uuid.UUID, dict]:
+        """閲覧できる TaskList の表示情報（表示名・既定の色を含む）を 1 クエリで返す。
+
+        [性質] 準関数（DB読み取り）
+        """
+        from permissions.list_pref_services import get_named_list_pref_map
+
+        return get_named_list_pref_map(user, "task_list")
+
     @staticmethod
     def _is_active_authenticated(user) -> bool:
         return bool(

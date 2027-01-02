@@ -46,6 +46,17 @@
         <input type="hidden" name="company_id" value="{{ company_id }}">
       {% endif %}
 
+      {% if source_event %}
+        <input type="hidden" name="from_event" value="{{ source_event.pk }}">
+        <div class="app-alert app-alert--info" style="margin-bottom:16px;">
+          <div><strong>予定「{{ source_event.title }}」の内容を入れています。</strong></div>
+          <div>「次へ」で保存すると、予定の相手（社外）と参加者（あなた以外）も登録します。要らない人は、次の画面で外せます。</div>
+          {% for note in source_event_notes %}
+            <div style="margin-top:4px;"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> {{ note }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
       {% if selected_company or selected_person %}
         <div class="app-alert app-alert--info" style="margin-bottom:16px; display:flex; gap:16px; flex-wrap:wrap;">
           {% if selected_company %}

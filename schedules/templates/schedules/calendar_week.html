@@ -1,0 +1,42 @@
+{% extends "schedules/calendar_base.html" %}
+
+{% block board %}
+  {% include "schedules/_calendar_narrow.html" %}
+  <div class="app-calendar-scroll">
+    <div class="app-calendar app-calendar--week">
+      <div class="app-calendar__head app-calendar-week__row">
+        <div class="app-calendar__headcell app-calendar-week__rowhead">部署・社員名</div>
+        <div class="app-calendar__week">
+          {% for day in days %}
+            <a class="app-calendar__headcell{% if day.is_today %} app-calendar__headcell--today{% endif %}" href="{{ day.url }}">
+              {{ day.date|date:'n/j' }}（{{ day.weekday }}）{% if day.is_today %}<span class="app-calendar__today-mark">今日</span>{% endif %}
+            </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% if not rows %}
+        <div class="app-calendar-week__none">表示する予定{% if show_tasks %}・タスク{% endif %}はありません。</div>
+      {% endif %}
+      {% for row in rows %}
+        <div class="app-calendar-week__row">
+          <div class="app-calendar-week__rowhead">
+            {% if row.user %}
+              <span class="app-calendar-week__dept">{{ row.department.name|default:"所属なし" }}</span>
+              <span>{{ row.user.display_name|default:row.user.username }}</span>
+            {% else %}
+              <span>参加者なし</span>
+            {% endif %}
+          </div>
+          <div class="app-calendar__week app-calendar__week--staff" style="grid-template-rows: {{ row.grid_rows }};">
+            {% for day in days %}
+              <div class="app-calendar__cell{% if day.is_today %} app-calendar__cell--today{% endif %}" style="grid-column: {{ day.col }}; grid-row: 1 / span {{ row.background_span }};" data-date="{{ day.date|date:'Y-m-d' }}" data-day-url="{{ day.url }}" data-user="{{ row.user.pk|default_if_none:'' }}" aria-hidden="true"></div>
+            {% endfor %}
+            {% for band in row.bands %}
+              {% if band.item.is_task %}{% include "schedules/_task_bar.html" %}{% else %}{% include "schedules/_event_bar.html" %}{% endif %}
+            {% endfor %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+{% endblock %}

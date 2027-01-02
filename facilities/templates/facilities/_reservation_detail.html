@@ -1,0 +1,46 @@
+{# 予約の内容（詳細画面とウインドウで共通） #}
+{% load back_tags %}
+{% load event_tags %}
+  <section class="app-card">
+    <div style="display:flex; align-items:flex-start; gap:8px; margin-bottom:12px;">
+      <h2 style="margin:0; min-width:0; font-size:20px; word-break:break-word;">{{ display_title }}</h2>
+      {# ウインドウでは、同じ操作をタイトルの行の右上に置く #}
+      {% if not in_window %}
+        {% include "facilities/_reservation_actions.html" %}
+      {% endif %}
+    </div>
+    <div class="app-detail-grid">
+      <div class="app-detail-item">
+        <span class="app-detail-label">日時</span>
+        <div class="app-detail-value">{{ period|event_period }}</div>
+      </div>
+      <div class="app-detail-item">
+        <span class="app-detail-label">施設</span>
+        <div class="app-detail-value">{{ reservation.facility.name }}<span class="app-muted">（{{ reservation.facility.facility_list.name }}）</span></div>
+      </div>
+      <div class="app-detail-item">
+        <span class="app-detail-label">予約者</span>
+        <div class="app-detail-value">
+          {{ reservation.owner.display_name|default:reservation.owner.username }}
+          {% if can_change_owner %}
+            <button type="button" class="app-icon-btn app-icon-btn--lg" data-action="open-modal" data-target="eventOwnerModal" title="予約者を変える" aria-label="予約者を変える" style="margin-left:4px; vertical-align:middle;"><i class="bi bi-person-fill-gear" aria-hidden="true"></i></button>
+          {% endif %}
+        </div>
+      </div>
+      {% if reservation.event_id %}
+        <div class="app-detail-item">
+          <span class="app-detail-label">予定</span>
+          <div class="app-detail-value">
+            {% if event_url %}
+              <a href="{{ event_url }}" class="app-text-link js-event-window-link" data-window-url="{{ event_window_url }}">{{ reservation.event.title }}</a>
+            {% else %}-{% endif %}
+            <div class="app-muted">予定に付いた予約です。変更と削除は、予定の画面で行います。</div>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+    <div class="app-muted" style="display:flex; justify-content:flex-end; flex-wrap:wrap; gap:16px; margin-top:12px; font-size:12px;">
+      <span>登録日時: {{ reservation.created_at|date:"Y-m-d H:i" }}</span>
+      <span>更新日時: {{ reservation.updated_at|date:"Y-m-d H:i" }}</span>
+    </div>
+  </section>

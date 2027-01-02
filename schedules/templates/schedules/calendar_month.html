@@ -1,0 +1,34 @@
+{% extends "schedules/calendar_base.html" %}
+
+{# ページを縦スクロールせずに、全部の週が見える高さにする #}
+{% block body_class %}has-sidebar is-month-board{% endblock %}
+
+{% block board %}
+  {% include "schedules/_calendar_narrow.html" %}
+  <div class="app-calendar-scroll">
+    <div class="app-calendar app-calendar--month">
+      <div class="app-calendar__head app-calendar__week">
+        {% for weekday in weekdays %}<div class="app-calendar__headcell">{{ weekday }}</div>{% endfor %}
+      </div>
+      {% for week in weeks %}
+        <div class="app-calendar__week app-calendar__week--month" style="grid-template-rows: {{ week.grid_rows }};">
+          {% for day in week.days %}
+            <div class="app-calendar__cell{% if day.is_today %} app-calendar__cell--today{% endif %}{% if day.is_other_month %} app-calendar__cell--other-month{% endif %}" style="grid-column: {{ day.col }}; grid-row: 1 / span {{ week.background_span }};" data-date="{{ day.date|date:'Y-m-d' }}" data-day-url="{{ day.url }}" aria-hidden="true"></div>
+          {% endfor %}
+          {% for day in week.days %}
+            <a class="app-calendar__date" style="grid-column: {{ day.col }}; grid-row: 1;" href="{{ day.url }}" aria-label="{{ day.date|date:'n月j日' }}の予定を日の画面で見る">
+              {{ day.date|date:'n/j' }}{% if day.is_today %}<span class="app-calendar__today-mark">今日</span>{% endif %}
+            </a>
+          {% endfor %}
+          {% for band in week.bands %}
+            {% if band.item.is_task %}{% include "schedules/_task_bar.html" %}{% else %}{% include "schedules/_event_bar.html" %}{% endif %}
+          {% endfor %}
+          {# マスに入りきらない分の「その他 N 件」。件数と段は、画面の高さに合わせて JavaScript が入れる #}
+          {% for day in week.days %}
+            <a class="app-calendar__more" style="grid-column: {{ day.col }};" href="{{ day.url }}" data-col="{{ day.col }}" data-date-label="{{ day.date|date:'n月j日' }}" hidden></a>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+{% endblock %}

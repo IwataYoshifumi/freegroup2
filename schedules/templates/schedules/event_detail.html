@@ -1,0 +1,37 @@
+{% extends "schedules/app_base.html" %}
+{% load back_tags %}
+{% load list_pref_tags %}
+{% load event_tags %}
+{% load static %}
+
+{% block title %}予定詳細 — {{ event.title }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:1040px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>予定詳細</h1></div>
+    <div class="app-action-area">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% include "schedules/_event_detail_body.html" %}
+</div>
+
+{% include "schedules/_event_detail_modals.html" %}
+
+{# 右クリックの「削除」から来たとき（#delete）に、確認のダイアログを開く #}
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270103f" defer></script>
+<script>
+/* 添付の操作のあとは添付の欄へ戻るので、結果の知らせも、その欄の中に出す。 */
+(function () {
+  if (window.location.hash !== '#attachments') return;
+  var section = document.getElementById('attachments');
+  var notices = document.querySelector('.app-messages');
+  if (!section || !notices) return;
+  section.insertBefore(notices, section.firstChild);
+  section.scrollIntoView();
+})();
+</script>
+{% endblock %}

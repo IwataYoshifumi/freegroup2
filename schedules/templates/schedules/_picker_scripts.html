@@ -1,0 +1,474 @@
+<script>
+(function () {
+  function initUserPicker(root) {
+    var chips = root.querySelector('.js-user-picker-chips');
+    var boxes = Array.prototype.slice.call(root.querySelectorAll('input[type="checkbox"]:not(.js-user-picker-group)'));
+    var groups = Array.prototype.slice.call(root.querySelectorAll('.js-user-picker-group'));
+    var search = root.querySelector('.js-user-picker-search');
+    var max = parseInt(root.getAttribute('data-max') || '0', 10);
+    var limit = root.querySelector('.js-user-picker-limit');
+
+    function membersOf(group) {
+      return boxes.filter(function (box) {
+        return box.closest('tr').getAttribute('data-group') === group.getAttribute('data-group');
+      });
+    }
+
+    function checkedCount() {
+      return boxes.filter(function (box) { return box.checked; }).length;
+    }
+
+    /* 上限を超える分は、チェックできないようにする。 */
+    function setChecked(box, value) {
+      if (value && !box.checked && max && checkedCount() >= max) {
+        if (limit) limit.textContent = '選べるのは ' + max + ' 人までです。';
+        return;
+      }
+      box.checked = value;
+    }
+
+    /* 一覧の形：1 人 1 行で「氏名（部署名）」と丸い「×」（相手の欄と同じ見た目）。 */
+    function listItem(box) {
+      var name = box.getAttribute('data-name');
+      var department = box.getAttribute('data-department');
+      var item = document.createElement('li');
+      item.style.cssText = 'display:flex; align-items:center; gap:8px;';
+      var text = document.createElement('span');
+      text.textContent = name;
+      if (department) {
+        var muted = document.createElement('span');
+        muted.className = 'app-muted';
+        muted.textContent = '（' + department + '）';
+        text.appendChild(muted);
+      }
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'app-icon-btn';
+      remove.title = name + ' を外す';
+      remove.setAttribute('aria-label', name + ' を外す');
+      remove.innerHTML = '<i class="bi bi-x-circle-fill" aria-hidden="true"></i>';
+      remove.addEventListener('click', function (e) {
+        box.checked = false;
+        if (limit) limit.textContent = '';
+        render();
+        /* キーボードで外したときは、入力位置を追加のボタンへ移す（続けて押しても、ほかの人は外れない）。 */
+        if (e.detail === 0) root.querySelector('[data-action="open-modal"]').focus();
+      });
+      item.appendChild(text);
+      item.appendChild(remove);
+      return item;
+    }
+
+    function render() {
+      chips.textContent = '';
+      var checked = boxes.filter(function (box) { return box.checked; });
+      groups.forEach(function (group) {
+        var members = membersOf(group);
+        group.checked = members.length > 0 && members.every(function (box) { return box.checked; });
+      });
+      if (chips.classList.contains('js-user-picker-list')) {
+        checked.forEach(function (box) { chips.appendChild(listItem(box)); });
+        return;
+      }
+      if (!checked.length) {
+        var empty = document.createElement('span');
+        empty.className = 'app-muted';
+        empty.textContent = root.getAttribute('data-empty-label');
+        chips.appendChild(empty);
+        return;
+      }
+      checked.forEach(function (box) {
+        var chip = document.createElement('span');
+        chip.className = 'app-badge';
+        chip.textContent = box.getAttribute('data-name') + ' ';
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'app-icon-btn';
+        remove.setAttribute('aria-label', box.getAttribute('data-name') + ' を外す');
+        remove.textContent = '×';
+        remove.addEventListener('click', function () {
+          box.checked = false;
+          render();
+          root.dispatchEvent(new CustomEvent('app:picker-removed', { bubbles: true }));
+        });
+        chip.appendChild(remove);
+        chips.appendChild(chip);
+      });
+    }
+
+    boxes.forEach(function (box) {
+      box.addEventListener('change', function () {
+        if (limit) limit.textContent = '';
+        if (max && checkedCount() > max) {
+          box.checked = false;
+          if (limit) limit.textContent = '選べるのは ' + max + ' 人までです。';
+        }
+        render();
+      });
+    });
+    groups.forEach(function (group) {
+      group.addEventListener('change', function () {
+        var value = group.checked;
+        if (limit) limit.textContent = '';
+        membersOf(group).forEach(function (box) { setChecked(box, value); });
+        render();
+      });
+    });
+    if (search) {
+      search.addEventListener('input', function () {
+        var q = search.value.toLowerCase().trim();
+        root.querySelectorAll('.js-user-picker-row').forEach(function (row) {
+          var text = (row.getAttribute('data-search') || '').toLowerCase();
+          row.style.display = text.indexOf(q) === -1 ? 'none' : '';
+        });
+        root.querySelectorAll('.js-user-picker-heading').forEach(function (heading) {
+          var group = heading.getAttribute('data-group');
+          var visible = Array.prototype.some.call(
+            root.querySelectorAll('.js-user-picker-row[data-group="' + group + '"]'),
+            function (row) { return row.style.display !== 'none'; });
+          heading.style.display = visible ? '' : 'none';
+        });
+      });
+      search.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') e.preventDefault();
+      });
+    }
+    render();
+  }
+
+  function initPersonPicker(root) {
+    var field = root.getAttribute('data-field');
+    var list = root.querySelector('.js-person-picker-list');
+    var query = root.querySelector('.js-person-picker-query');
+    var button = root.querySelector('.js-person-picker-search');
+    var message = root.querySelector('.js-person-picker-message');
+    var results = root.querySelector('.js-person-picker-results');
+
+    function has(id) {
+      return Array.prototype.some.call(list.querySelectorAll('.js-person-picker-item'), function (item) {
+        return item.getAttribute('data-id') === id;
+      });
+    }
+
+    function add(person) {
+      if (has(person.id)) return;
+      var item = document.createElement('li');
+      item.className = 'js-person-picker-item';
+      item.setAttribute('data-id', person.id);
+      item.style.cssText = 'display:flex; align-items:center; gap:8px;';
+      var input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = field;
+      input.value = person.id;
+      var label = document.createElement('span');
+      label.textContent = person.name + (person.company ? '（' + person.company + '）' : '');
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'app-icon-btn js-person-picker-remove';
+      remove.title = person.name + ' を外す';
+      remove.setAttribute('aria-label', person.name + ' を外す');
+      remove.innerHTML = '<i class="bi bi-x-circle-fill" aria-hidden="true"></i>';
+      item.appendChild(input);
+      item.appendChild(label);
+      item.appendChild(remove);
+      list.appendChild(item);
+    }
+
+    function show(persons) {
+      results.textContent = '';
+      message.textContent = persons.length ? persons.length + ' 件' : '該当するパーソンがいません。';
+      persons.forEach(function (person) {
+        var row = document.createElement('tr');
+        var action = document.createElement('td');
+        action.style.width = '90px';
+        action.style.whiteSpace = 'nowrap';
+        var pick = document.createElement('button');
+        pick.type = 'button';
+        pick.className = 'app-btn app-btn--primary app-btn--sm';
+        pick.textContent = has(person.id) ? '追加済み' : '追加';
+        pick.disabled = has(person.id);
+        pick.addEventListener('click', function () {
+          add(person);
+          pick.textContent = '追加済み';
+          pick.disabled = true;
+        });
+        action.appendChild(pick);
+        var name = document.createElement('td');
+        name.textContent = person.name;
+        var company = document.createElement('td');
+        company.textContent = person.company || '-';
+        row.appendChild(action);
+        row.appendChild(name);
+        row.appendChild(company);
+        results.appendChild(row);
+      });
+    }
+
+    function run() {
+      var q = query.value.trim();
+      if (!q) return;
+      message.textContent = '検索中...';
+      fetch(root.getAttribute('data-search-url') + '?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function (data) { show(data.results || []); })
+        .catch(function () { message.textContent = '検索に失敗しました。'; });
+    }
+
+    button.addEventListener('click', run);
+    query.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        run();
+      }
+    });
+    list.addEventListener('click', function (e) {
+      var remove = e.target.closest('.js-person-picker-remove');
+      if (!remove) return;
+      remove.closest('.js-person-picker-item').remove();
+      root.dispatchEvent(new CustomEvent('app:picker-removed', { bubbles: true }));
+      /* 参加者と同じく、キーボードで外したときは入力位置を追加のボタンへ移す。 */
+      if (e.detail === 0) root.querySelector('[data-action="open-modal"]').focus();
+    });
+  }
+
+  /* 案件の選択：欄を開くと候補（相手の会社の案件が先）、入力で絞り込み、選ぶと名札になる。 */
+  var dealPickerCount = 0;
+
+  function initDealPicker(root) {
+    var value = root.querySelector('input[type="hidden"]');
+    var chip = root.querySelector('.js-deal-picker-chip');
+    var label = root.querySelector('.js-deal-picker-label');
+    var remove = root.querySelector('.js-deal-picker-remove');
+    var box = root.querySelector('.js-deal-picker-box');
+    var input = root.querySelector('.js-deal-picker-query');
+    var list = root.querySelector('.js-deal-picker-list');
+    var message = root.querySelector('.js-deal-picker-message');
+    var items = [];
+    var active = -1;
+    var opened = false;
+    var timer = null;
+    var latest = 0;  // あとから届いた古い検索結果は使わない
+    var keepClosed = false;  // 名札を外した直後は、入力位置が来ても開かない
+
+    list.id = 'dealPickerList' + (++dealPickerCount);
+    input.setAttribute('aria-controls', list.id);
+
+    function setActive(index) {
+      active = index;
+      Array.prototype.forEach.call(list.children, function (option, i) {
+        option.classList.toggle('is-active', i === index);
+        option.setAttribute('aria-selected', i === index ? 'true' : 'false');
+      });
+      var current = list.children[index];
+      if (current) {
+        input.setAttribute('aria-activedescendant', current.id);
+        current.scrollIntoView({ block: 'nearest' });
+      } else {
+        input.removeAttribute('aria-activedescendant');
+      }
+    }
+
+    function close() {
+      opened = false;
+      latest += 1;
+      clearTimeout(timer);
+      setActive(-1);
+      list.hidden = true;
+      message.textContent = '';
+      input.setAttribute('aria-expanded', 'false');
+    }
+
+    function choose(index) {
+      var deal = items[index];
+      if (!deal) return;
+      value.value = deal.id;
+      label.textContent = deal.label;
+      remove.setAttribute('aria-label', deal.label + ' を外す');
+      chip.hidden = false;
+      box.hidden = true;
+      close();
+      focusAfterChoose();
+    }
+
+    /* 欄より後ろの、次の入力欄。 */
+    function nextField() {
+      var fields = root.closest('form').querySelectorAll('input, select, textarea');
+      return Array.prototype.find.call(fields, function (el) {
+        return el.type !== 'hidden' && !el.disabled && !root.contains(el) && el.getClientRects().length > 0 &&
+          (root.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+    }
+
+    /* 移った先で Enter を受けても、何もしない（続けて押した Enter で、保存などが起きないように）。
+       そこから離れたら、元の動きに戻す。 */
+    function holdEnter(el) {
+      function stop(e) {
+        if (e.key === 'Enter') e.preventDefault();
+      }
+      function release() {
+        el.removeEventListener('keydown', stop);
+        el.removeEventListener('blur', release);
+      }
+      el.addEventListener('keydown', stop);
+      el.addEventListener('blur', release);
+    }
+
+    /* 選んだあとは、名札の「×」ではなく次の入力欄へ移る。なければ名札（Enter で何も起きない）。 */
+    function focusAfterChoose() {
+      var target = nextField() || chip;
+      holdEnter(target);
+      target.focus();
+      var scroller = root.closest('.app-modal__body');
+      var footer = scroller && scroller.querySelector('.app-calendar-preview__actions');
+      if (!footer) return;
+      var hidden = target.getBoundingClientRect().bottom + 8 - footer.getBoundingClientRect().top;
+      if (hidden > 0) scroller.scrollTop += hidden;
+    }
+
+    /* 欄を上へ寄せて、候補がウインドウ下のボタンの裏に隠れないようにする。
+       それでも高さが足りなければ、候補の高さを詰める。 */
+    function reveal() {
+      var group = root.closest('.app-form__group') || root;
+      var scroller = root.closest('.app-modal__body');
+      var bottom = window.innerHeight;
+      list.style.maxHeight = '';
+      if (scroller) {
+        scroller.scrollTop += group.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+        var footer = scroller.querySelector('.app-calendar-preview__actions');
+        var edge = footer ? footer.getBoundingClientRect().top : scroller.getBoundingClientRect().bottom;
+        bottom = Math.min(bottom, edge);
+      } else {
+        group.style.scrollMarginTop = '72px';  // 画面の上の帯の下まで
+        group.scrollIntoView({ block: 'start' });
+      }
+      if (list.hidden) return;
+      var room = bottom - list.getBoundingClientRect().top - message.offsetHeight - 12;
+      if (room < list.offsetHeight) list.style.maxHeight = Math.max(120, room) + 'px';
+    }
+
+    function line(text, className) {
+      var div = document.createElement('div');
+      if (className) div.className = className;
+      div.textContent = text;
+      return div;
+    }
+
+    function show(data) {
+      items = data.results || [];
+      list.textContent = '';
+      items.forEach(function (deal, i) {
+        var option = document.createElement('li');
+        option.id = list.id + '-' + i;
+        option.className = 'app-combobox__option';
+        option.setAttribute('role', 'option');
+        option.appendChild(line(deal.name));
+        option.appendChild(line(
+          [deal.company || '会社なし', deal.stage, deal.owner || '担当者なし'].join(' / '),
+          'app-combobox__sub'));
+        option.addEventListener('click', function () { choose(i); });
+        list.appendChild(option);
+      });
+      list.hidden = !items.length;
+      input.setAttribute('aria-expanded', items.length ? 'true' : 'false');
+      if (!items.length) message.textContent = '該当する案件がありません。';
+      else if (data.more) message.textContent = '上位' + items.length + '件を表示しています。言葉を足して絞り込んでください。';
+      else message.textContent = '';
+      /* 言葉を入れたときは、先頭を Enter で選べるようにする。 */
+      setActive(items.length && input.value.trim() ? 0 : -1);
+      reveal();
+    }
+
+    function load() {
+      opened = true;
+      clearTimeout(timer);
+      var mine = ++latest;
+      var params = new URLSearchParams();
+      params.set('q', input.value.trim());
+      /* 変更する予定（タスク）に今付いている案件を、候補に残すための指定 */
+      if (root.getAttribute('data-record')) {
+        params.set(root.getAttribute('data-record-param'), root.getAttribute('data-record'));
+      }
+      var form = root.closest('form');
+      form.querySelectorAll('.js-person-picker-item').forEach(function (item) {
+        params.append('person', item.getAttribute('data-id'));
+      });
+      fetch(root.getAttribute('data-search-url') + '?' + params.toString(), { credentials: 'same-origin' })
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          if (mine === latest) show(data);
+        })
+        .catch(function () {
+          if (mine === latest) message.textContent = '検索に失敗しました。';
+        });
+    }
+
+    input.addEventListener('focus', function () { if (!opened && !keepClosed) load(); });
+    input.addEventListener('click', function () { if (!opened) load(); });
+    input.addEventListener('input', function () {
+      opened = true;
+      latest += 1;
+      setActive(-1);
+      clearTimeout(timer);
+      timer = setTimeout(load, 200);
+    });
+    input.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;  // 日本語の変換中
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!opened) load();
+        else if (items.length && !list.hidden) setActive(Math.min(active + 1, items.length - 1));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (opened && !list.hidden) setActive(Math.max(active - 1, 0));
+      } else if (e.key === 'Enter') {
+        e.preventDefault();  // 検索の欄の Enter では、予定を保存しない
+        if (opened && active >= 0) choose(active);
+      } else if (e.key === 'Escape') {
+        if (!opened) return;  // 閉じているときの Esc は、ウインドウに任せる
+        e.preventDefault();
+        close();
+      } else if (e.key === 'Tab') {
+        close();
+      }
+    });
+    /* 候補を押しても、入力位置は欄のままにする。 */
+    list.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    /* 外を押したら閉じる。欄を離れた時点で閉じると、下のボタンがずれて押せないため、押したあとに閉じる。 */
+    function outside(e) {
+      if (!root.isConnected) document.removeEventListener('click', outside);
+      else if (opened && !root.contains(e.target)) close();
+    }
+    document.addEventListener('click', outside);
+    remove.addEventListener('click', function () {
+      value.value = '';
+      chip.hidden = true;
+      box.hidden = false;
+      input.value = '';
+      keepClosed = true;  // 欄を押すか、文字を入れたら開く
+      input.focus();
+      keepClosed = false;
+    });
+  }
+
+  function init(root) {
+    var scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('.js-user-picker').forEach(initUserPicker);
+    scope.querySelectorAll('.js-person-picker').forEach(initPersonPicker);
+    scope.querySelectorAll('.js-deal-picker').forEach(initDealPicker);
+  }
+  /* ウインドウのように、あとから差し込んだ中身に対して呼ぶ。 */
+  window.initEventPickers = init;
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>

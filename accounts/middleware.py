@@ -8,6 +8,9 @@ from .login_security.policy import is_two_factor_required
 from .login_security.totp import has_confirmed_totp
 from .login_security.user_lookup import get_security_setting
 
+# 購読URL（ログイン不要）。利用者やセッションを読まずに通す（スケジュール仕様書 §9）
+FEED_PATH_PREFIX = "/cal/"
+
 
 class TwoFactorEnforcementMiddleware:
     """ログイン済みで二段階認証が必須なのに未登録のユーザーを登録画面へ強制誘導する。"""
@@ -29,6 +32,9 @@ class TwoFactorEnforcementMiddleware:
         return path in exempt_paths
 
     def __call__(self, request):
+        if request.path.startswith(FEED_PATH_PREFIX):
+            return self.get_response(request)
+
         user = getattr(request, "user", None)
         if user is None or not user.is_authenticated:
             return self.get_response(request)
@@ -81,6 +87,9 @@ class PendingApprovalMiddleware:
         return any(path.startswith(prefix) for prefix in prefix_paths)
 
     def __call__(self, request):
+        if request.path.startswith(FEED_PATH_PREFIX):
+            return self.get_response(request)
+
         user = getattr(request, "user", None)
         if user is None or not user.is_authenticated:
             return self.get_response(request)

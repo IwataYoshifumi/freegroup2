@@ -45,7 +45,7 @@
             <span>無効も含める</span>
           </label>
         </div>
-        {% if supports_preferences %}
+        {% if supports_hidden_filter %}
           <div class="app-form__group" style="margin-bottom:0;">
             <label style="display:inline-flex; align-items:center; gap:6px; min-height:38px; font-weight:600; cursor:pointer;">
               <input type="checkbox" name="include_hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit();">
@@ -71,7 +71,7 @@
               <th>名前</th>
               <th>説明</th>
               <th>アクセスリスト</th>
-              <th>編集範囲</th>
+              {% if spec.has_edit_scope %}<th>編集範囲</th>{% endif %}
               <th>状態</th>
               <th>更新日時</th>
               <th class="app-table__col--action" style="width:48px;"><span class="visually-hidden">削除</span></th>
@@ -132,7 +132,7 @@
                     {{ row.obj.access_list.name }}
                   {% endif %}
                 </td>
-                <td>{{ row.obj.get_edit_scope_display }}</td>
+                {% if spec.has_edit_scope %}<td>{{ row.obj.get_edit_scope_display }}</td>{% endif %}
                 <td>
                   {% if row.obj.is_disabled %}
                     <span class="app-status-badge app-status-badge--muted">無効</span>
@@ -152,7 +152,7 @@
               </tr>
             {% empty %}
               <tr>
-                <td colspan="8">
+                <td colspan="{% if spec.has_edit_scope %}8{% else %}7{% endif %}">
                   {% if q or include_disabled or include_hidden %}
                     条件に一致する{{ spec.kind_label }}がありません。
                   {% else %}

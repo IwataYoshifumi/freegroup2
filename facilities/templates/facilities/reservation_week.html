@@ -1,0 +1,38 @@
+{% extends "facilities/calendar_base.html" %}
+
+{% block board %}
+  {% include "facilities/_calendar_narrow.html" %}
+  <div class="app-calendar-scroll">
+    <div class="app-calendar app-calendar--week">
+      <div class="app-calendar__head app-calendar-week__row">
+        <div class="app-calendar__headcell app-calendar-week__rowhead">施設</div>
+        <div class="app-calendar__week">
+          {% for day in days %}
+            <a class="app-calendar__headcell{% if day.is_today %} app-calendar__headcell--today{% endif %}" href="{{ day.url }}">
+              {{ day.date|date:'n/j' }}（{{ day.weekday }}）{% if day.is_today %}<span class="app-calendar__today-mark">今日</span>{% endif %}
+            </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% if not rows %}
+        <div class="app-calendar-week__none">表示する施設はありません。</div>
+      {% endif %}
+      {% for row in rows %}
+        <div class="app-calendar-week__row">
+          <div class="app-calendar-week__rowhead">
+            <span class="app-calendar-week__dept">{{ row.facility.facility_list.name }}</span>
+            <span>{{ row.facility.name }}{% if not row.facility.is_active %}（受付停止）{% endif %}</span>
+          </div>
+          <div class="app-calendar__week app-calendar__week--staff" style="grid-template-rows: {{ row.grid_rows }};">
+            {% for day in days %}
+              <div class="app-calendar__cell{% if day.is_today %} app-calendar__cell--today{% endif %}" style="grid-column: {{ day.col }}; grid-row: 1 / span {{ row.background_span }};" data-date="{{ day.date|date:'Y-m-d' }}" data-day-url="{{ day.url }}" data-facility="{{ row.facility.pk }}" aria-hidden="true"></div>
+            {% endfor %}
+            {% for band in row.bands %}
+              {% include "facilities/_week_bar.html" %}
+            {% endfor %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+{% endblock %}

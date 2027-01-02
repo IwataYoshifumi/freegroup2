@@ -1,0 +1,38 @@
+{# 施設の登録・変更の入力（画面とウインドウで共通） #}
+{% load back_tags %}
+  {% if form.non_field_errors %}
+    <div class="app-alert app-alert--danger" role="alert">{% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}</div>
+  {% elif form.errors %}
+    <div class="app-alert app-alert--danger" role="alert">入力内容を確認してください。</div>
+  {% endif %}
+  <form method="post" action="{{ action_url }}" class="js-event-form">
+    {% csrf_token %}
+    {% hidden_back_field back %}
+    <section class="app-card" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.name.id_for_label }}">{{ form.name.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+        {{ form.name }}
+        {% for error in form.name.errors %}<div class="app-form__error">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.facility_list.id_for_label }}">{{ form.facility_list.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+        {{ form.facility_list }}
+        {% for error in form.facility_list.errors %}<div class="app-form__error">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+        {{ form.description }}
+      </div>
+      <div class="app-check-line"><label class="app-check-line__label">{{ form.is_active }} {{ form.is_active.label }}</label></div>
+    </section>
+    <div class="app-action-area{% if in_window %} app-calendar-preview__actions{% endif %}">
+      {% if in_window %}
+        <button type="button" class="app-btn app-btn--secondary js-window-cancel" data-action="close-modal">キャンセル</button>
+      {% elif back.back_exist %}
+        {% back_link back %}
+      {% else %}
+        <a href="{{ cancel_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+      <button type="submit" class="app-btn {{ submit_class }}">{{ submit_label }}</button>
+    </div>
+  </form>

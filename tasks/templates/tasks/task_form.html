@@ -1,0 +1,42 @@
+{% extends "tasks/app_base.html" %}
+{% load back_tags %}
+{% load static %}
+
+{% block title %}{{ heading }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:820px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>{{ heading }}</h1></div>
+    <div class="app-action-area">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        <a href="{{ cancel_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% include "schedules/_event_form_alerts.html" %}
+
+  <form method="post" action="{{ action_url }}" {% if form.allow_files %}enctype="multipart/form-data"{% endif %} class="js-event-form">
+    {% csrf_token %}
+    {% hidden_back_field back %}
+
+    {% include "tasks/_task_form_fields.html" %}
+
+    <div class="app-action-area">
+      {% if back.back_exist %}
+        {% back_link back %}
+      {% else %}
+        <a href="{{ cancel_url }}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+      <button type="submit" class="app-btn {% if is_create %}app-btn--primary{% else %}app-btn--success{% endif %}">{% if is_create %}登録する{% else %}保存する{% endif %}</button>
+    </div>
+  </form>
+</div>
+
+{% include "schedules/_picker_scripts.html" %}
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270103f" defer></script>
+{% endblock %}

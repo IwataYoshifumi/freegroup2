@@ -1,0 +1,211 @@
+{# タスクの内容（詳細画面とウインドウで共通） #}
+{% load back_tags %}
+{% load list_pref_tags %}
+  <section class="app-card">
+    {% if ancestors %}
+      {# 親の並び（最上位から）。木を見られる人には、件名をそのまま出す #}
+      <nav class="app-task-crumbs" aria-label="親のタスク">
+        {% for node in ancestors %}
+          {% url 'tasks:task_detail' pk=node.pk as node_url %}
+          <a href="{% append_back_url node_url back %}" class="js-event-window-link">{{ node.title }}</a>
+          <span aria-hidden="true">›</span>
+        {% endfor %}
+      </nav>
+    {% endif %}
+    <div style="display:flex; align-items:flex-start; gap:8px; margin-bottom:12px;">
+      <h2 style="margin:0; min-width:0; font-size:20px; word-break:break-word;">{{ task.title }}</h2>
+      {# ウインドウでは、同じ操作をタイトルの行の右上に置く（_task_window.html） #}
+      {% if not in_window %}
+        {% include "tasks/_task_actions.html" %}
+      {% endif %}
+    </div>
+    <div class="app-detail-grid">
+      <div class="app-detail-item">
+        <span class="app-detail-label">状態</span>
+        <div class="app-detail-value">
+          {% if task.is_completed %}
+            完了
+            <div class="app-muted">{{ task.completed_by.display_name|default:task.completed_by.username|default:"-" }}（{{ task.completed_at|date:"Y-m-d H:i" }}）</div>
+          {% else %}
+            未完
+          {% endif %}
+          {% if blocked_reason and can_complete %}<div class="app-muted">{{ blocked_reason }}</div>{% endif %}
+        </div>
+      </div>
+      <div class="app-detail-item">
+        <span class="app-detail-label">期限</span>
+        <div class="app-detail-value">
+          {{ task.due_date|date:"Y-m-d"|default:"-" }}
+          {% if overdue %}<span class="app-task-overdue">期限切れ</span>{% endif %}
+        </div>
+      </div>
+      <div class="app-detail-item">
+        <span class="app-detail-label">タスクリスト</span>
+        <div class="app-detail-value">
+          {% list_badge task_list task_pref_map task_list_label %}
+          {% if list_candidates %}
+            <button type="button" class="app-icon-btn app-icon-btn--lg" data-action="open-modal" data-target="taskListModal" title="タスクリストを変える" aria-label="タスクリストを変える" style="margin-left:4px; vertical-align:middle;"><i class="bi bi-folder-symlink-fill" aria-hidden="true"></i></button>
+          {% endif %}
+        </div>
+      </div>
+      <div class="app-detail-item">
+        <span class="app-detail-label">案件</span>
+        <div class="app-detail-value">
+          {% if can_view_related_deal %}
+            {% url 'deals:deal_detail' pk=task.deal_id as deal_url %}
+            {{ task.deal.name }}
+            <a href="{% append_back_url deal_url back %}" class="app-icon-btn app-icon-btn--lg" title="案件の詳細" aria-label="案件の詳細" style="margin-left:4px; vertical-align:middle; color:var(--app-text);"><i class="bi bi-search" aria-hidden="true"></i></a>
+          {% else %}-{% endif %}
+        </div>
+      </div>
+      <div class="app-detail-item">
+        <span class="app-detail-label">担当者</span>
+        <div class="app-detail-value">
+          {{ root_task.owner.display_name|default:root_task.owner.username }}
+          {% if can_change_owner %}
+            <button type="button" class="app-icon-btn app-icon-btn--lg" data-action="open-modal" data-target="taskOwnerModal" title="担当者を変える" aria-label="担当者を変える" style="margin-left:4px; vertical-align:middle;"><i class="bi bi-person-fill-gear" aria-hidden="true"></i></button>
+          {% endif %}
+        </div>
+      </div>
+      <div class="app-detail-item app-form__group--full">
+        <span class="app-detail-label">メモ</span>
+        <div class="app-detail-value" style="white-space:pre-wrap;">{{ task.memo|default:"-" }}</div>
+      </div>
+    </div>
+    <div class="app-muted" style="display:flex; justify-content:flex-end; flex-wrap:wrap; gap:16px; margin-top:12px; font-size:12px;">
+      <span>作成者: {% if task.created_by %}{{ task.created_by.display_name|default:task.created_by.username }}{% else %}-{% endif %}</span>
+      <span>更新者: {% if task.updated_by %}{{ task.updated_by.display_name|default:task.updated_by.username }}{% else %}-{% endif %}</span>
+      <span>登録日時: {{ task.created_at|date:"Y-m-d H:i" }}</span>
+      <span>更新日時: {{ task.updated_at|date:"Y-m-d H:i" }}</span>
+    </div>
+  </section>
+
+  <section class="app-card">
+    <div class="app-section__header app-form__band">
+      <h2>子のタスク（{{ children|length }}件）{% if task.is_sequential %}<span class="app-muted">・順番どおりに行う</span>{% endif %}</h2>
+      {% if can_edit and not add_block %}
+        <a href="{% url 'tasks:task_create' %}?parent={{ task.pk }}" class="app-icon-btn app-icon-btn--lg app-form__band-action js-event-window-link" title="子を足す" aria-label="子のタスクを足す"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i></a>
+      {% endif %}
+    </div>
+    {# 子を足せない理由（5段目・完了した親）。ボタンを出さない代わりに、ここに書く #}
+    {% if add_block and can_edit %}<p class="app-muted">{{ add_block }}</p>{% endif %}
+    {% if reorder_block and children|length > 1 %}<p class="app-muted">{{ reorder_block }}</p>{% endif %}
+    <div class="app-table-wrapper">
+      <table class="app-table app-table--stack">
+        <thead><tr><th>件名</th><th>状態</th><th>期限</th><th>参加者</th>{% if can_reorder %}<th>並べ替え</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for child in children %}
+            {% url 'tasks:task_detail' pk=child.task.pk as child_url %}
+            <tr class="app-task-row{% if child.task.is_completed %} is-done{% endif %}">
+              <td data-label="件名">
+                {% if child.number %}<span class="app-task-tree__number">{{ child.number }}.</span>{% endif %}
+                <a href="{% append_back_url child_url back %}" class="app-task-tree__title js-event-window-link">{{ child.task.title }}</a>
+              </td>
+              <td data-label="状態">{% if child.task.is_completed %}<i class="bi bi-check-square-fill" aria-hidden="true"></i> 完了{% else %}未完{% endif %}</td>
+              <td data-label="期限" style="white-space:nowrap;">{{ child.task.due_date|date:"Y-m-d"|default:"-" }}{% if child.overdue %} <span class="app-task-overdue">期限切れ</span>{% endif %}</td>
+              <td data-label="参加者">{{ child.participants|join:"、"|default:"-" }}</td>
+              {% if can_reorder %}
+                <td data-label="並べ替え" style="white-space:nowrap;">
+                  <form method="post" action="{% url 'tasks:task_reorder' pk=child.task.pk %}" data-keeps-window style="display:inline;">
+                    {% csrf_token %}
+                    {% hidden_back_field back %}
+                    <input type="hidden" name="direction" value="up">
+                    <button type="submit" class="app-icon-btn app-icon-btn--lg" {% if not child.up %}disabled{% endif %} title="上へ" aria-label="「{{ child.task.title }}」を上へ"><i class="bi bi-arrow-up-circle-fill" aria-hidden="true"></i></button>
+                  </form>
+                  <form method="post" action="{% url 'tasks:task_reorder' pk=child.task.pk %}" data-keeps-window style="display:inline;">
+                    {% csrf_token %}
+                    {% hidden_back_field back %}
+                    <input type="hidden" name="direction" value="down">
+                    <button type="submit" class="app-icon-btn app-icon-btn--lg" {% if not child.down %}disabled{% endif %} title="下へ" aria-label="「{{ child.task.title }}」を下へ"><i class="bi bi-arrow-down-circle-fill" aria-hidden="true"></i></button>
+                  </form>
+                </td>
+              {% endif %}
+            </tr>
+          {% empty %}
+            <tr><td colspan="4" class="app-muted">子のタスクはありません。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="app-card">
+    <div class="app-section__header app-form__band"><h2>参加者（{{ participants|length }}名）</h2></div>
+    <div class="app-table-wrapper">
+      <table class="app-table app-table--stack">
+        <thead><tr><th>氏名</th><th>部署</th></tr></thead>
+        <tbody>
+          {% for u in participants %}
+            <tr><td data-label="氏名">{{ u.display_name|default:u.username }}</td><td data-label="部署">{{ u.department.name|default:"-" }}</td></tr>
+          {% empty %}
+            <tr><td colspan="2" class="app-muted">参加者はいません。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="app-card">
+    <div class="app-section__header app-form__band"><h2>相手（社外）</h2></div>
+    <div class="app-table-wrapper">
+      <table class="app-table app-table--stack">
+        <thead><tr><th>氏名</th><th>会社名</th></tr></thead>
+        <tbody>
+          {% for person in persons %}
+            {% url 'persons:person_detail' pk=person.effective_person.pk as person_url %}
+            <tr>
+              <td data-label="氏名"><a href="{% append_back_url person_url back %}">{{ person.display_name }}</a></td>
+              <td data-label="会社名">{{ person.effective_company_name|default:"-" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="2" class="app-muted">表示する相手はありません。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="app-card" id="attachments" style="scroll-margin-top:72px;">
+    <div class="app-section__header app-form__band">
+      <h2>添付ファイル</h2>
+      {% if can_upload %}
+        <button type="button" class="app-icon-btn app-icon-btn--lg app-form__band-action" data-action="open-modal" data-target="eventUploadModal" title="ファイルをアップロード" aria-label="ファイルをアップロード"><i class="bi bi-cloud-arrow-up-fill" aria-hidden="true"></i></button>
+      {% endif %}
+    </div>
+    <div class="app-table-wrapper">
+      <table class="app-table app-table--stack">
+        <thead><tr><th>ファイル名</th><th>メモ</th><th>アップロード者</th><th>日時</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for att in attachments %}
+            <tr>
+              <td data-label="ファイル名">{% include "attachments/_preview_icon.html" with attachment=att %}</td>
+              <td data-label="メモ">
+                {% if can_edit_memo %}
+                  {# ふだんは文字。押すと入力欄と「保存」になる（schedules_calendar.js） #}
+                  <form method="post" action="{% url 'attachments:attachment_update_memo' pk=att.pk %}" class="js-attachment-memo" data-name="{{ att.original_filename }}">
+                    {% csrf_token %}
+                    <button type="button" class="app-inline-edit__open js-memo-open" title="{% if att.memo %}メモを編集{% else %}メモを追加{% endif %}" aria-label="{{ att.original_filename }} のメモを{% if att.memo %}編集：{{ att.memo }}{% else %}追加{% endif %}">
+                      <span class="js-memo-text">{{ att.memo|default:"メモを追加" }}</span>
+                      <i class="bi bi-pencil-fill js-memo-icon" aria-hidden="true"{% if att.memo %} hidden{% endif %}></i>
+                    </button>
+                    <div class="app-inline-edit__form js-memo-edit" hidden>
+                      <input type="text" name="memo" value="{{ att.memo }}" class="app-input" maxlength="255" aria-label="{{ att.original_filename }} のメモ">
+                      <button type="submit" class="app-btn app-btn--success app-btn--sm" style="white-space:nowrap;">保存</button>
+                    </div>
+                    <span class="app-muted js-attachment-memo-status" aria-live="polite" style="white-space:nowrap;"></span>
+                  </form>
+                {% else %}
+                  {{ att.memo|default:"-" }}
+                {% endif %}
+              </td>
+              <td data-label="アップロード者">{{ att.uploaded_by|default:"-" }}</td>
+              <td data-label="日時" style="white-space:nowrap;">{{ att.created_at|date:"Y-m-d H:i" }}</td>
+              <td data-label="操作">{% include "attachments/_attachment_actions.html" with attachment=att can_delete=att.can_delete back=back next_url=attachment_next fill_trash=True in_app_confirm=True %}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="app-muted">添付ファイルはありません。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>

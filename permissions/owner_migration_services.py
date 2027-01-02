@@ -11,6 +11,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.urls import reverse
+from django.utils import timezone
 
 from actionlogs.models import ActionLog
 from activities.models import Activity, ActivityList
@@ -21,6 +22,11 @@ from permissions.migration_audit import eligible_active_user_q, is_roleless_acti
 from permissions.models import AccessListUserRole, AclRole
 from permissions.services import AccessListService
 from quotations.models import Invoice, Quotation, QuotationList
+from schedules.models import Calendar, Event
+from schedules.services import get_facility_services, lock_event_for_write
+from facilities.models import FacilityList, Reservation
+from tasks.models import Task, TaskList
+from tasks.services import lock_task_for_owner_transfer
 
 OWNER_KIND_CHOICES: tuple[tuple[str, str], ...] = (
     ("deal", "案件"),
@@ -29,6 +35,11 @@ OWNER_KIND_CHOICES: tuple[tuple[str, str], ...] = (
     ("campaign", "キャンペーン"),
     ("activity", "活動"),
     ("original_image", "元画像"),
+    ("event", "予定"),
+    # 単独の予約だけ。予定に付いた予約は、予定の担当者に合わせて変わる
+    ("reservation", "予約"),
+    # 最上位のタスクだけ（子は担当者を持たない）
+    ("task", "タスク"),
 )
 
 OWNER_KIND_LABELS: dict[str, str] = dict(OWNER_KIND_CHOICES)
@@ -137,9 +148,17 @@ def _editor_user_ids_by_acl(acl_ids: set[uuid.UUID]) -> dict[uuid.UUID, set[int]
 
 
 def get_entity_list_acl_ids() -> set[uuid.UUID]:
-    """担当者を持つ 4 モデルが参照し得るリストの AccessList ID 集合を返す。"""
+    """担当者を持つモデルが参照し得るリストの AccessList ID 集合を返す。"""
     acl_ids: set[uuid.UUID] = set()
-    for model_cls in (DealList, QuotationList, CampaignList, ActivityList):
+    for model_cls in (
+        DealList,
+        QuotationList,
+        CampaignList,
+        ActivityList,
+        Calendar,
+        FacilityList,
+        TaskList,
+    ):
         acl_ids.update(model_cls.objects.values_list("access_list_id", flat=True))
     return acl_ids
 
@@ -371,6 +390,90 @@ def _build_original_item(oi: OriginalImage) -> ProblematicOwnerItem:
     )
 
 
+def _build_event_item(
+    event: Event, editors_by_acl: dict[uuid.UUID, set[int]]
+) -> ProblematicOwnerItem:
+    acl = event.calendar.access_list
+    start = timezone.localtime(event.start_at)
+    return ProblematicOwnerItem(
+        kind="event",
+        kind_label=OWNER_KIND_LABELS["event"],
+        pk=str(event.pk),
+        token=f"event:{event.pk}",
+        title=event.title,
+        status_label=f"{start:%Y-%m-%d}",
+        is_archived=False,
+        current_owner_id=event.owner_id,
+        current_owner_label=_format_owner_label(event.owner),
+        current_owner_is_active=bool(event.owner and event.owner.is_active),
+        issue_code="retired_owner",
+        issue_label=ISSUE_REASON_LABELS["retired_owner"],
+        effective_list_name=f"カレンダー: {event.calendar.name}",
+        effective_access_list_id=acl.pk,
+        effective_access_list_name=acl.name,
+        effective_editor_count=len(editors_by_acl.get(acl.pk, set())),
+        detail_url=reverse("schedules:event_detail", kwargs={"pk": event.pk}),
+    )
+
+
+def _build_reservation_item(
+    reservation: Reservation, editors_by_acl: dict[uuid.UUID, set[int]]
+) -> ProblematicOwnerItem:
+    facility_list = reservation.facility.facility_list
+    acl = facility_list.access_list
+    start = timezone.localtime(reservation.start_at)
+    return ProblematicOwnerItem(
+        kind="reservation",
+        kind_label=OWNER_KIND_LABELS["reservation"],
+        pk=str(reservation.pk),
+        token=f"reservation:{reservation.pk}",
+        title=f"{reservation.facility.name}：{reservation.title}",
+        status_label=f"{start:%Y-%m-%d}",
+        is_archived=False,
+        current_owner_id=reservation.owner_id,
+        current_owner_label=_format_owner_label(reservation.owner),
+        current_owner_is_active=bool(reservation.owner and reservation.owner.is_active),
+        issue_code="retired_owner",
+        issue_label=ISSUE_REASON_LABELS["retired_owner"],
+        effective_list_name=f"施設リスト: {facility_list.name}",
+        effective_access_list_id=acl.pk,
+        effective_access_list_name=acl.name,
+        effective_editor_count=len(editors_by_acl.get(acl.pk, set())),
+        detail_url=reverse("facilities:reservation_detail", kwargs={"pk": reservation.pk}),
+    )
+
+
+def _build_task_item(
+    task: Task, editors_by_acl: dict[uuid.UUID, set[int]]
+) -> ProblematicOwnerItem:
+    acl = task.task_list.access_list
+    if task.completed_at is not None:
+        status_label = "完了"
+    elif task.due_date is not None:
+        status_label = f"期限 {task.due_date:%Y-%m-%d}"
+    else:
+        status_label = "期限なし"
+    return ProblematicOwnerItem(
+        kind="task",
+        kind_label=OWNER_KIND_LABELS["task"],
+        pk=str(task.pk),
+        token=f"task:{task.pk}",
+        title=task.title,
+        status_label=status_label,
+        is_archived=False,
+        current_owner_id=task.owner_id,
+        current_owner_label=_format_owner_label(task.owner),
+        current_owner_is_active=bool(task.owner and task.owner.is_active),
+        issue_code="retired_owner",
+        issue_label=ISSUE_REASON_LABELS["retired_owner"],
+        effective_list_name=f"タスクリスト: {task.task_list.name}",
+        effective_access_list_id=acl.pk,
+        effective_access_list_name=acl.name,
+        effective_editor_count=len(editors_by_acl.get(acl.pk, set())),
+        detail_url=reverse("tasks:task_detail", kwargs={"pk": task.pk}),
+    )
+
+
 def _collect_all_problematic_raw():
     confirmed_ids = _confirmed_document_ids()
 
@@ -431,12 +534,42 @@ def _collect_all_problematic_raw():
         .order_by("-created_at", "pk")
     )
 
-    return deals, quotations, invoices, campaigns, activities, originals
+    events = list(
+        Event.objects.filter(owner__is_active=False)
+        .select_related("owner", "calendar__access_list")
+        .order_by("-start_at", "pk")
+    )
+
+    reservations = list(
+        Reservation.objects.filter(owner__is_active=False, event__isnull=True)
+        .select_related("owner", "facility__facility_list__access_list")
+        .order_by("-start_at", "pk")
+    )
+
+    tasks = list(
+        Task.objects.filter(owner__is_active=False, parent__isnull=True)
+        .select_related("owner", "task_list__access_list")
+        .order_by("-created_at", "pk")
+    )
+
+    return (
+        deals,
+        quotations,
+        invoices,
+        campaigns,
+        activities,
+        originals,
+        events,
+        reservations,
+        tasks,
+    )
 
 
 def get_problematic_owner_counts() -> dict[str, int]:
     """§9.2.2 (a)〜(e) の問題レコード件数を種別ごとに返す（全体件数）。"""
-    deals, quotations, invoices, campaigns, activities, originals = _collect_all_problematic_raw()
+    deals, quotations, invoices, campaigns, activities, originals, events, reservations, tasks = (
+        _collect_all_problematic_raw()
+    )
     return {
         "deal": len(deals),
         "quotation": len(quotations),
@@ -444,6 +577,9 @@ def get_problematic_owner_counts() -> dict[str, int]:
         "campaign": len(campaigns),
         "activity": len(activities),
         "original_image": len(originals),
+        "event": len(events),
+        "reservation": len(reservations),
+        "task": len(tasks),
     }
 
 
@@ -462,9 +598,17 @@ def list_problematic_owner_items(
     ):
         return []
 
-    deals, quotations, invoices, campaigns, activities, originals = _collect_all_problematic_raw()
+    deals, quotations, invoices, campaigns, activities, originals, events, reservations, tasks = (
+        _collect_all_problematic_raw()
+    )
 
     acl_ids: set[uuid.UUID] = set()
+    for task in tasks:
+        acl_ids.add(task.task_list.access_list_id)
+    for reservation in reservations:
+        acl_ids.add(reservation.facility.facility_list.access_list_id)
+    for event in events:
+        acl_ids.add(event.calendar.access_list_id)
     for d in deals:
         if d.deal_list_id:
             acl_ids.add(d.deal_list.access_list_id)
@@ -504,6 +648,12 @@ def list_problematic_owner_items(
         items.append(_build_activity_item(act, editors_by_acl))
     for oi in originals:
         items.append(_build_original_item(oi))
+    for event in events:
+        items.append(_build_event_item(event, editors_by_acl))
+    for reservation in reservations:
+        items.append(_build_reservation_item(reservation, editors_by_acl))
+    for task in tasks:
+        items.append(_build_task_item(task, editors_by_acl))
 
     filtered: list[ProblematicOwnerItem] = []
     for item in items:
@@ -577,6 +727,21 @@ def _fetch_objects_by_tokens(tokens: list[str]) -> list[tuple[str, Any]]:
             "owner", "user"
         ):
             fetched[("original_image", str(obj.pk))] = obj
+    if "event" in ids_by_kind:
+        for obj in Event.objects.filter(pk__in=ids_by_kind["event"]).select_related(
+            "owner", "calendar__access_list"
+        ):
+            fetched[("event", str(obj.pk))] = obj
+    if "reservation" in ids_by_kind:
+        for obj in Reservation.objects.filter(
+            pk__in=ids_by_kind["reservation"], event__isnull=True
+        ).select_related("owner", "facility__facility_list__access_list"):
+            fetched[("reservation", str(obj.pk))] = obj
+    if "task" in ids_by_kind:
+        for obj in Task.objects.filter(
+            pk__in=ids_by_kind["task"], parent__isnull=True
+        ).select_related("owner", "task_list__access_list"):
+            fetched[("task", str(obj.pk))] = obj
 
     ordered: list[tuple[str, Any]] = []
     for k, pk in unique_parsed:
@@ -613,6 +778,12 @@ def _build_item_for_obj(
         return _build_activity_item(obj, editors_by_acl)
     if kind == "original_image":
         return _build_original_item(obj)
+    if kind == "event":
+        return _build_event_item(obj, editors_by_acl)
+    if kind == "reservation":
+        return _build_reservation_item(obj, editors_by_acl)
+    if kind == "task":
+        return _build_task_item(obj, editors_by_acl)
     raise ValidationError("不正なレコード種別です。")
 
 
@@ -637,6 +808,12 @@ def build_bulk_reassign_plan(
     for kind, obj in records:
         if kind == "deal" and obj.deal_list_id:
             acl_ids.add(obj.deal_list.access_list_id)
+        elif kind == "event":
+            acl_ids.add(obj.calendar.access_list_id)
+        elif kind == "reservation":
+            acl_ids.add(obj.facility.facility_list.access_list_id)
+        elif kind == "task":
+            acl_ids.add(obj.task_list.access_list_id)
         elif kind in ("quotation", "invoice"):
             if obj.quotation_list_id:
                 acl_ids.add(obj.quotation_list.access_list_id)
@@ -805,6 +982,49 @@ def execute_bulk_reassign(
                 counts_by_kind["original_image"] = counts_by_kind.get("original_image", 0) + 1
                 updated_records_meta.append(
                     {"kind": "original_image", "id": str(oi.pk), "old_owner_id": str(old_id) if old_id else ""}
+                )
+
+        if "event" in ids_by_kind:
+            for event_id in ids_by_kind["event"]:
+                event = lock_event_for_write(event_id)
+                old_id = event.owner_id
+                event.owner = locked_new_owner
+                event.updated_by = operator
+                event.save(update_fields=["owner", "updated_by", "updated_at"])
+                facility_services = get_facility_services()
+                if facility_services is not None:
+                    facility_services.follow_event_owner(event)
+                counts_by_kind["event"] = counts_by_kind.get("event", 0) + 1
+                updated_records_meta.append(
+                    {"kind": "event", "id": str(event.pk), "old_owner_id": str(old_id) if old_id else ""}
+                )
+
+        if "reservation" in ids_by_kind:
+            for reservation in Reservation.objects.select_for_update().filter(
+                pk__in=ids_by_kind["reservation"], event__isnull=True
+            ):
+                old_id = reservation.owner_id
+                reservation.owner = locked_new_owner
+                reservation.save(update_fields=["owner", "updated_at"])
+                counts_by_kind["reservation"] = counts_by_kind.get("reservation", 0) + 1
+                updated_records_meta.append(
+                    {
+                        "kind": "reservation",
+                        "id": str(reservation.pk),
+                        "old_owner_id": str(old_id) if old_id else "",
+                    }
+                )
+
+        if "task" in ids_by_kind:
+            for task_id in ids_by_kind["task"]:
+                task = lock_task_for_owner_transfer(task_id)
+                old_id = task.owner_id
+                task.owner = locked_new_owner
+                task.updated_by = operator
+                task.save(update_fields=["owner", "updated_by", "updated_at"])
+                counts_by_kind["task"] = counts_by_kind.get("task", 0) + 1
+                updated_records_meta.append(
+                    {"kind": "task", "id": str(task.pk), "old_owner_id": str(old_id) if old_id else ""}
                 )
 
         log = ActionLog.record(

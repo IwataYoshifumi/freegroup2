@@ -1,0 +1,8 @@
+{# 日の表の見出し行：部署名（か「参加者なし」）と、列の見出し。狭いときは、列の見出しは読み上げだけに残す。 #}
+<tr class="app-calendar-day__dept">
+  <th scope="col" class="app-calendar-day__name"><div class="app-calendar-day__person">{{ title }}{% if note %}<span class="app-visually-hidden">{{ note }}</span>{% endif %}</div></th>
+  <th scope="col" class="app-calendar-day__time app-calendar-day__colcell"><span class="app-calendar-day__colhead">日時</span></th>
+  <th scope="col" class="app-calendar-day__event app-calendar-day__colcell"><span class="app-calendar-day__colhead">予定{% if show_tasks %}・タスク{% endif %}</span></th>
+  <th scope="col" class="app-calendar-day__col app-calendar-day__col--place">場所</th>
+  <th scope="col" class="app-calendar-day__col app-calendar-day__col--memo">メモ</th>
+</tr>

@@ -1,0 +1,29 @@
+{# テンプレートの名前・置き場・説明 #}
+{% load back_tags %}
+{% include "schedules/_event_form_alerts.html" %}
+<form method="post" action="{{ action_url }}" class="js-event-form" {% if is_create %}data-keeps-window{% endif %}>
+  {% csrf_token %}
+  {% hidden_back_field back %}
+  <section class="app-card" style="display:flex; flex-direction:column; gap:16px;">
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.title.id_for_label }}">{{ form.title.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+      {{ form.title }}
+      {{ form.title.errors }}
+    </div>
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.task_list.id_for_label }}">{{ form.task_list.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+      {{ form.task_list }}
+      {{ form.task_list.errors }}
+      <span class="app-muted">このタスクリストを見られる人がテンプレートを使え、編集者以上の人が直せます。</span>
+    </div>
+    <div class="app-form__group">
+      <label class="app-form__label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+      {{ form.description }}
+      {{ form.description.errors }}
+    </div>
+  </section>
+  <div class="app-action-area{% if in_window %} app-calendar-preview__actions{% endif %}">
+    {% include "tasks/_template_cancel.html" %}
+    <button type="submit" class="app-btn {% if is_create %}app-btn--primary{% else %}app-btn--success{% endif %}">{% if is_create %}登録する{% else %}保存する{% endif %}</button>
+  </div>
+</form>

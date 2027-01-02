@@ -1,0 +1,78 @@
+{% extends "tasks/app_base.html" %}
+{% load back_tags %}
+{% load list_pref_tags %}
+
+{% block title %}テンプレート一覧 — FreeGroup2{% endblock %}
+
+{% block content %}
+<div style="max-width:1200px; width:100%;">
+  <div class="app-page-header">
+    <div><h1>テンプレート一覧</h1></div>
+    <div class="app-action-area">
+      {% back_all_link back %}
+      {% back_link back %}
+    </div>
+  </div>
+
+  {% if can_create %}
+    <div class="app-action-area" style="justify-content:flex-start; margin-bottom:16px;">
+      <a href="{{ create_url }}" class="app-btn app-btn--primary js-open-window">新規テンプレート</a>
+    </div>
+  {% endif %}
+
+  <section class="app-card app-task-board">
+    <div class="app-table-wrapper">
+      <table class="app-table app-table--stack">
+        <thead>
+          <tr>
+            {% if can_use %}<th class="app-task-col-check">タスクを作る</th>{% endif %}
+            <th>テンプレート</th>
+            <th>項目</th>
+            <th>タスクリスト</th>
+            <th>更新日時</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            {% url 'tasks:template_detail' pk=row.template.pk as detail_url %}
+            <tr class="app-task-row">
+              {% if can_use %}
+                <td data-label="タスクを作る" class="app-task-col-check">
+                  {% if row.use_block %}
+                    <button type="button" class="app-icon-btn app-icon-btn--lg" disabled title="{{ row.use_block }}" aria-label="「{{ row.template.name }}」からタスクを作る（できません：{{ row.use_block }}）"><i class="bi bi-play-circle-fill" aria-hidden="true"></i></button>
+                  {% else %}
+                    <a href="{% url 'tasks:template_use' pk=row.template.pk %}" class="app-icon-btn app-icon-btn--lg js-open-window" title="タスクを作る" aria-label="「{{ row.template.name }}」からタスクを作る"><i class="bi bi-play-circle-fill" aria-hidden="true"></i></a>
+                  {% endif %}
+                </td>
+              {% endif %}
+              <td data-label="テンプレート">
+                <a href="{% append_back_url detail_url back %}" class="app-task-tree__title js-open-window">{{ row.template.name }}</a>
+                {% if row.template.description %}<div class="app-muted" style="overflow-wrap:anywhere;">{{ row.template.description|truncatechars:80 }}</div>{% endif %}
+              </td>
+              <td data-label="項目" style="white-space:nowrap;">{{ row.template.item_count }}件</td>
+              <td data-label="タスクリスト">{% list_badge row.template.task_list task_pref_map row.list_label %}</td>
+              <td data-label="更新日時" style="white-space:nowrap;">{{ row.template.updated_at|date:"Y-m-d H:i" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="app-muted" style="text-align:center; padding:24px;">テンプレートがありません。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.has_other_pages %}
+      <div class="app-pagination" style="display:flex; justify-content:center; gap:8px; margin-top:16px;">
+        {% if page_obj.has_previous %}
+          <a href="?page={{ page_obj.previous_page_number }}" class="app-btn app-btn--secondary app-btn--sm">前へ</a>
+        {% endif %}
+        <span style="align-self:center;">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+          <a href="?page={{ page_obj.next_page_number }}" class="app-btn app-btn--secondary app-btn--sm">次へ</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+</div>
+
+{% include "tasks/_window_setup.html" %}
+{% endblock %}

@@ -7,7 +7,7 @@ from permissions.services import AccessListService
 
 
 class Command(BaseCommand):
-    help = "管理者用UserGroup・管理者用ACL・既定ACL・5種のデフォルトリスト（§9.1 (a)〜(d)）を冪等に作成する。"
+    help = "管理者用UserGroup・管理者用ACL・既定ACL・8種のデフォルトリスト（§9.1 (a)〜(d)）を冪等に作成する。"
 
     def handle(self, *args, **options):
         try:

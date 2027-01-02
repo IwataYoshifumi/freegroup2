@@ -6,7 +6,18 @@
      style="color: var(--app-text, #0f172a); text-decoration: none; font-size: 16px; line-height: 1; display: inline-flex; align-items: center; padding: 2px 4px;">
     <i class="bi bi-download" aria-hidden="true"></i>
   </a>
-  {% if can_delete %}
+  {% if can_delete and in_app_confirm %}
+    {# 確認は、呼び出し側が置く attachmentDeleteModal-<添付の ID> のダイアログで行う（タスクの詳細） #}
+    <button type="button"
+            class="app-icon-btn"
+            title="削除"
+            aria-label="削除"
+            data-action="open-modal"
+            data-target="attachmentDeleteModal-{{ attachment.pk }}"
+            style="color: var(--app-text, #0f172a); font-size: 16px; line-height: 1; padding: 2px 4px; background: none; border: none; cursor: pointer; display: inline-flex; align-items: center;">
+      <i class="bi {% if fill_trash %}bi-trash-fill{% else %}bi-trash{% endif %}" aria-hidden="true"></i>
+    </button>
+  {% elif can_delete %}
     <form method="post" action="{% url 'attachments:attachment_delete' pk=attachment.pk %}" style="display: inline; margin: 0;">
       {% csrf_token %}
       {% if back %}{% hidden_back_field back %}{% endif %}
@@ -17,7 +28,7 @@
               aria-label="削除"
               onclick="return confirm('この添付ファイルを削除しますか？');"
               style="color: var(--app-text, #0f172a); font-size: 16px; line-height: 1; padding: 2px 4px; background: none; border: none; cursor: pointer; display: inline-flex; align-items: center;">
-        <i class="bi bi-trash" aria-hidden="true"></i>
+        <i class="bi {% if fill_trash %}bi-trash-fill{% else %}bi-trash{% endif %}" aria-hidden="true"></i>
       </button>
     </form>
   {% endif %}

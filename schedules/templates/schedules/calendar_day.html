@@ -1,0 +1,32 @@
+{% extends "schedules/calendar_base.html" %}
+
+{% block board %}
+  <section class="app-card">
+    <div class="app-table-wrapper app-calendar-day-wrap">
+      {# 共通の見出し行は置かず、部署ごとの見出し行が、部署名と列の見出しを兼ねる #}
+      <table class="app-table app-calendar-day app-table--stack{% if not has_events %} app-calendar-day--empty{% endif %}">
+        {# 行が1つもないときだけ出す（社員の行があれば、行の「予定はありません。」で分かる） #}
+        {% if not departments and not nobody_items %}
+          <tbody>
+            <tr><td colspan="5" class="app-calendar-day__none">表示する予定{% if show_tasks %}・タスク{% endif %}はありません。</td></tr>
+          </tbody>
+        {% endif %}
+        {% for group in departments %}
+          <tbody>
+            {% include "schedules/_calendar_day_head.html" with title=group.department.name|default:"所属なし" note="の社員" %}
+            {% for row in group.rows %}
+              {% include "schedules/_calendar_day_rows.html" with name=row.user.display_name|default:row.user.username items=row.items user_id=row.user.pk %}
+            {% endfor %}
+          </tbody>
+        {% endfor %}
+        {# 参加者のいない予定は、ある日だけ、一番下に出す #}
+        {% if nobody_items %}
+          <tbody>
+            {% include "schedules/_calendar_day_head.html" with title="参加者なし" note="" %}
+            {% include "schedules/_calendar_day_rows.html" with name="" items=nobody_items user_id="" %}
+          </tbody>
+        {% endif %}
+      </table>
+    </div>
+  </section>
+{% endblock %}

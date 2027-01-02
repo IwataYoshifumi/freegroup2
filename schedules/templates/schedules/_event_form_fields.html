@@ -1,0 +1,122 @@
+{# 予定の入力欄（画面とウインドウで共通。<form> の中で include する） #}
+    <section class="app-card" style="display:flex; flex-direction:column; gap:16px;">
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.title.id_for_label }}">{{ form.title.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+        {{ form.title }}
+        {{ form.title.errors }}
+      </div>
+      <div class="app-form__group">
+        <span class="app-form__label">日時 <span style="color:var(--app-color-danger, #ef4444);">*</span></span>
+        {% include "schedules/_event_period_fields.html" %}
+        {{ form.start_date.errors }}{{ form.start_time.errors }}{{ form.end_date.errors }}{{ form.end_time.errors }}
+        {% if form.facility_locked %}<div class="app-muted">{{ form.facility_locked_message }}</div>{% endif %}
+      </div>
+      {% if "repeat_type" in form.fields %}
+        <div class="app-form__group">
+          <div class="app-repeat">
+            <div class="app-repeat__type">{{ form.repeat_type }}</div>
+            <div class="app-repeat__detail js-repeat-detail" {% if not form.repeat_type.value %}hidden{% endif %}>
+              <div class="app-repeat__interval">{{ form.repeat_interval }}</div>
+              <span class="js-repeat-unit">{% if form.repeat_type.value == "month" %}か月ごと{% elif form.repeat_type.value == "week" %}週ごと{% else %}日ごと{% endif %}</span>
+              <span class="app-repeat__end">
+                <span class="app-muted">終了日</span>
+                <span class="app-repeat__until">{{ form.repeat_until }}</span>
+              </span>
+            </div>
+          </div>
+          {{ form.repeat_type.errors }}{{ form.repeat_interval.errors }}{{ form.repeat_until.errors }}
+        </div>
+      {% elif series %}
+        <div class="app-form__group">
+          <fieldset class="app-series-scope js-series-scope" data-start-date="{{ series.start_date }}" data-end-date="{{ series.end_date }}">
+            <legend class="app-muted"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> 繰り返しの予定です</legend>
+            <label class="app-check-line__label"><input type="radio" name="scope" value="one" {% if not series.from_here %}checked{% endif %}> この予定だけ</label>
+            <label class="app-check-line__label"><input type="radio" name="scope" value="from_here" {% if series.from_here %}checked{% endif %} {% if not series.available %}disabled data-blocked{% endif %}> これ以降の予定もまとめて変更</label>
+            {% if series.available %}
+              <div class="app-muted js-series-date-note" role="status" hidden>日付を変えたので、この予定だけを変更します。</div>
+            {% else %}
+              <div class="app-muted">変更できない予定が含まれるため、まとめて変更はできません。</div>
+            {% endif %}
+          </fieldset>
+          <input type="hidden" name="base_updated_at" value="{{ series.updated_at }}">
+        </div>
+      {% endif %}
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.place.id_for_label }}">{{ form.place.label }}</label>
+        {{ form.place }}
+        {{ form.place.errors }}
+      </div>
+      {% if "facilities" in form.fields %}
+        <div class="app-form__group js-facility-fields">
+          {% include "schedules/_facility_picker.html" %}
+          {{ form.facilities.errors }}
+        </div>
+      {% endif %}
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.calendar.id_for_label }}">{{ form.calendar.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+        {{ form.calendar }}
+        {{ form.calendar.errors }}
+      </div>
+      <div class="app-form__group">
+        <label class="app-form__label" for="{{ form.memo.id_for_label }}">{{ form.memo.label }}</label>
+        {{ form.memo }}
+        {{ form.memo.errors }}
+      </div>
+      <div class="app-form__group">
+        {% include "schedules/_user_picker.html" with picker_id="eventParticipant" field_name="participants" choices=form.participant_choices modal_title="参加者を選択" open_label="参加者を追加" as_list=True heading=form.participants.label info="参加者は、このカレンダーを見られない人でも、この予定の内容（メモと添付を含む）を見られます。" %}
+        {{ form.participants.errors }}
+      </div>
+      <div class="app-form__group">
+        <div class="app-check-line js-mail-notify" data-mailable="{{ form.mailable_ids_text }}">
+          <label class="app-check-line__label">{{ form.notify }} {{ form.notify.label }}</label>
+          {% include "schedules/_info_tip.html" with text="社内の参加者に1通ずつ送ります。自分と、メールアドレスのない人には送りません。社外の相手には送りません。" %}
+          <span class="app-muted js-mail-count" hidden></span>
+        </div>
+      </div>
+      <div class="app-form__group">
+        {% include "schedules/_person_picker.html" with picker_id="eventPerson" field_name="persons" selected=form.selected_persons heading=form.persons.label %}
+        {{ form.persons.errors }}
+      </div>
+      {% if form.deal_locked %}
+        <div class="app-form__group">
+          <div class="app-form__band">
+            <span class="app-form__label">案件</span>
+            {% include "schedules/_info_tip.html" with text="この予定の案件は、そのまま残ります。" %}
+          </div>
+        </div>
+      {% else %}
+        <div class="app-form__group">
+          <div class="app-form__band">
+            <label class="app-form__label" for="{{ form.deal.id_for_label }}">{{ form.deal.label }}</label>
+          </div>
+          {% include "schedules/_deal_picker.html" %}
+          {{ form.deal.errors }}
+        </div>
+      {% endif %}
+      {% if form.allow_files %}
+        <div class="app-form__group js-attachment-fields">
+          <div class="app-form__band">
+            <label class="app-form__label" for="event-files">添付ファイル</label>
+            {% include "schedules/_info_tip.html" with text="15MB以下・複数選択可能。保存できなかったときは、選び直してください。" %}
+          </div>
+          <input type="file" name="files" id="event-files" class="app-input" multiple>
+        </div>
+        <div class="app-form__group js-attachment-fields">
+          <label class="app-form__label" for="{{ form.attachment_memo.id_for_label }}">{{ form.attachment_memo.label }}</label>
+          {{ form.attachment_memo }}
+          {{ form.attachment_memo.errors }}
+        </div>
+        {% if "repeat_type" in form.fields %}
+          <div class="app-form__group js-attachment-note" hidden>
+            <span class="app-muted">繰り返しの予定には、添付ファイルを付けられません。登録のあとで、1件ずつ追加してください。</span>
+          </div>
+        {% endif %}
+      {% elif not is_create %}
+        <div class="app-form__group">
+          <div class="app-form__band">
+            <span class="app-form__label">添付ファイル</span>
+            {% include "schedules/_info_tip.html" with text="添付ファイルは、予定の詳細画面で追加・削除します。" %}
+          </div>
+        </div>
+      {% endif %}
+    </section>

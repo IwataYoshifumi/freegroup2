@@ -162,6 +162,17 @@
             <p class="app-muted">対象なし</p>
           {% endif %}
         </div>
+        <div class="app-form__group">
+          <h3>予定の相手（{{ undo_preview.event_persons_to_restore_count }}件）</h3>
+          {% if not undo_preview.event_persons_to_restore_count %}
+            <p class="app-muted">対象なし</p>
+          {% endif %}
+        </div>
+        {% if undo_preview.task_persons_to_restore_count %}
+          <div class="app-form__group">
+            <h3>タスクの相手（{{ undo_preview.task_persons_to_restore_count }}件）</h3>
+          </div>
+        {% endif %}
       </div>
     </section>
   {% endif %}

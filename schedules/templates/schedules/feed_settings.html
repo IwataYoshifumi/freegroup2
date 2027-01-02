@@ -1,0 +1,97 @@
+{% extends "schedules/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}カレンダーを購読する — FreeGroup2{% endblock %}
+
+{% block content %}
+<div class="app-feed-page">
+  <div class="app-page-header">
+    <h1>カレンダーを購読する</h1>
+    <div class="app-action-area">
+      {% if back.back_exist %}
+        {% back_all_link back %}
+        {% back_link back %}
+      {% else %}
+        <a href="{% url 'schedules:month' %}" class="app-btn app-btn--secondary">戻る</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="app-card">
+    <p>スマホのカレンダーアプリで、FG2 の予定とタスクを見られます（見るだけで、スマホで直しても FG2 には戻りません）。</p>
+    <p class="app-muted">予定は、見られる予定のうち、非表示にしていないカレンダーのもの（30日前から1年先まで）が載ります。自分が参加していない予定も載ります。</p>
+    <p class="app-muted">タスクは、自分が参加者で、未完で、期限が30日前から1年先までのものが載ります。期限の日の終日の予定として、件名の頭に「[タスク]」を付けて出ます。期限のないタスク、完了したタスク、非表示にしたタスクリストのタスクは載りません。</p>
+
+    <div class="app-alert app-alert--warning">
+      予定とタスクの内容（メモを含む）は、購読するスマホのカレンダーのサービス（Apple や Google など）のサーバーを通ります。メモに、外に出したくないことを書かないでください。<br>
+      URL を知っている人は、ログインしなくても予定とタスクを読めます。人に教えないでください。
+    </div>
+
+    {% if feed_url %}
+      <div class="app-feed-url" role="status">
+        <div class="app-feed-url__label">あなたの URL（今だけ表示します。閉じると、もう表示できません）</div>
+        <div class="app-feed-url__row">
+          <code class="app-feed-url__text" id="feedUrl">{{ feed_url }}</code>
+          <button type="button" class="app-btn app-btn--primary app-btn--sm" data-action="copy-to-clipboard" data-target="feedUrl" aria-live="polite">コピー</button>
+        </div>
+      </div>
+    {% endif %}
+
+    {% if record %}
+      <p>発行日時：{{ record.issued_at|date:"Y-m-d H:i" }}</p>
+      {% if not feed_url %}
+        <p class="app-muted">URL は、発行したときに1回だけ表示します。分からなくなったら、再発行してください。</p>
+      {% endif %}
+      <button type="button" class="app-btn app-btn--secondary" data-action="open-modal" data-target="feedReissueModal">URL を再発行</button>
+      <p class="app-muted">再発行すると、古い URL は使えなくなります。</p>
+    {% else %}
+      <form method="post">
+        {% csrf_token %}
+        {% hidden_back_field back %}
+        <input type="hidden" name="version" value="{{ version }}">
+        <button type="submit" class="app-btn app-btn--primary">URL を発行</button>
+      </form>
+    {% endif %}
+  </div>
+
+  <div class="app-card">
+    <h2 class="app-feed-page__title">設定の手順</h2>
+    <h3 class="app-feed-page__subtitle">iPhone</h3>
+    <ol>
+      <li>「カレンダー」アプリで、下の「カレンダー」を押します。</li>
+      <li>「カレンダーを追加」→「照会カレンダーを追加」を押します。</li>
+      <li>URL を貼り付けて、「検索」（または「照会」）を押し、追加します。</li>
+    </ol>
+    <h3 class="app-feed-page__subtitle">Android（Google カレンダー）</h3>
+    <ol>
+      <li>パソコンで Google カレンダーを開きます。</li>
+      <li>左の「他のカレンダー」の「+」→「URL で追加」を押します。</li>
+      <li>URL を貼り付けて、「カレンダーを追加」を押します。</li>
+    </ol>
+    <p class="app-muted">Android の Google カレンダーにも出ます（出ないときは、アプリのメニューで表示にしてください）。予定やタスクの変更が届くまで、時間がかかることがあります。画面の言葉は、機種や版で少し違うことがあります。</p>
+  </div>
+</div>
+
+{% if record %}
+  <div class="app-modal" id="feedReissueModal" hidden role="dialog" aria-modal="true" aria-labelledby="feedReissueTitle">
+    <div class="app-modal__panel" style="width: min(460px, 95vw);">
+      <div class="app-modal__header">
+        <h2 id="feedReissueTitle">URL を再発行しますか？</h2>
+        <button type="button" class="app-btn app-btn--sm" data-action="close-modal" aria-label="閉じる">閉じる</button>
+      </div>
+      <div class="app-modal__body">
+        <p style="margin: 0 0 16px; line-height: 1.6;">今の URL は使えなくなります。スマホでは、新しい URL で追加し直してください。</p>
+        <form method="post" style="margin: 0;">
+          {% csrf_token %}
+          {% hidden_back_field back %}
+          <input type="hidden" name="version" value="{{ version }}">
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button type="button" class="app-btn app-btn--outline-secondary" data-action="close-modal">キャンセル</button>
+            <button type="submit" class="app-btn app-btn--danger">再発行する</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

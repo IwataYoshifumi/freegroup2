@@ -1,0 +1,17 @@
+{# ウインドウの土台（予定の月・週・日の画面と同じ部品と JavaScript を使う） #}
+{% load static %}
+<div id="calendarActions" data-quick-url="" data-not-found="タスクが見つかりません。画面を更新してください。" hidden></div>
+<button type="button" id="quickEventOpener" data-action="open-modal" data-target="quickEventModal" hidden></button>
+<div class="app-modal app-modal--sheet app-calendar-preview" id="quickEventModal" hidden data-confirm-unsaved role="dialog" aria-modal="true" aria-labelledby="quickEventModalTitle">
+  <div class="app-modal__panel" style="width:min(680px, 95vw); max-height:85vh;">
+    <div class="app-modal__header">
+      <h2 id="quickEventModalTitle" style="font-size:16px; margin:0;">タスクの登録</h2>
+      <div class="app-event-actions"><button type="button" class="app-icon-btn" data-action="close-modal" title="閉じる" aria-label="閉じる"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div>
+    </div>
+    <div class="app-modal__body" style="overflow-y:auto;"></div>
+  </div>
+</div>
+<div class="app-context-menu" id="calendarMenu" role="menu" hidden></div>
+{# ウインドウの中の、参加者・相手の欄の動き #}
+{% include "schedules/_picker_scripts.html" %}
+<script src="{% static 'js/schedules_calendar.js' %}?v=20270103f" defer></script>

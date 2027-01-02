@@ -1,0 +1,40 @@
+{% extends "facilities/app_base.html" %}
+{% load back_tags %}
+
+{% block title %}施設予約 {{ period_label }} — FreeGroup2{% endblock %}
+
+{% block content %}
+<div class="app-calendar-page">
+  <div class="app-calendar-toolbar">
+    <h1 class="app-calendar-toolbar__title">施設予約</h1>
+    {% if create_url %}
+      <a href="{% append_back_url create_url back %}" class="app-btn app-btn--primary app-btn--sm js-open-window">新規予約</a>
+    {% endif %}
+    <div class="app-btn-group" role="group" aria-label="表示の切り替え">
+      <a href="{{ month_url }}" class="app-btn app-btn--sm {% if mode == 'month' %}app-btn--primary{% else %}app-btn--secondary{% endif %}" {% if mode == 'month' %}aria-current="page"{% endif %}>月</a>
+      <a href="{{ week_url }}" class="app-btn app-btn--sm {% if mode == 'week' %}app-btn--primary{% else %}app-btn--secondary{% endif %}" {% if mode == 'week' %}aria-current="page"{% endif %}>週</a>
+      <a href="{{ day_view_url }}" class="app-btn app-btn--sm {% if mode == 'day' %}app-btn--primary{% else %}app-btn--secondary{% endif %}" {% if mode == 'day' %}aria-current="page"{% endif %}>日</a>
+    </div>
+    <a href="{{ today_url }}" class="app-btn app-btn--secondary app-btn--sm">今日</a>
+    <div class="app-calendar-toolbar__period">
+      <a href="{{ previous_url }}" class="app-btn app-btn--secondary app-btn--sm" aria-label="前へ" title="前へ"><i class="bi bi-caret-left-fill" aria-hidden="true"></i></a>
+      <span class="app-calendar-toolbar__label">{{ period_label }}</span>
+      <a href="{{ next_url }}" class="app-btn app-btn--secondary app-btn--sm" aria-label="次へ" title="次へ"><i class="bi bi-caret-right-fill" aria-hidden="true"></i></a>
+    </div>
+    <div class="app-action-area app-calendar-toolbar__back">
+      {% back_all_link back %}
+      {# 日の画面を直接開いたときは、その日を含む月の画面へ戻る #}
+      {% if mode == "day" and not back.back_exist %}
+        <a class="app-btn app-btn--secondary app-btn--sm" href="{{ month_url }}">戻る</a>
+      {% else %}
+        {% back_link back %}
+      {% endif %}
+    </div>
+  </div>
+
+  {% block board %}{% endblock %}
+</div>
+
+{% include "facilities/_list_color_modal.html" %}
+{% include "facilities/_window_setup.html" %}
+{% endblock %}

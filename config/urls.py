@@ -9,6 +9,7 @@ from accounts.views_password import (
     AdminPasswordChangeRedirectView,
 )
 from home.views import HomeView
+from schedules.feed_views import calendar_feed
 
 urlpatterns = [
     path("admin/login/", AdminLoginRedirectView.as_view()),
@@ -28,6 +29,11 @@ urlpatterns = [
     path("deals/", include("deals.urls", namespace="deals")),
     path("activities/", include("activities.urls", namespace="activities")),
     path("companies/", include("companies.urls", namespace="companies")),
+    # 購読URL（ログイン不要）。画面と混ざらないように /schedules/ の外に置く
+    path("cal/<slug:token>.ics", calendar_feed, name="calendar_feed"),
+    path("tasks/", include("tasks.urls")),
+    path("schedules/", include("schedules.urls", namespace="schedules")),
+    path("facilities/", include("facilities.urls", namespace="facilities")),
     path("attachments/", include("attachments.urls", namespace="attachments")),
     path("", include("quotations.urls", namespace="quotations")),
     # 仕様書 v1.6 §5.1 / §5.2.1：mailings アプリは通常 URL（`/mailings/` 配下）と

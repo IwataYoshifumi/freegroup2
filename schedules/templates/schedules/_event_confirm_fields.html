@@ -1,0 +1,9 @@
+{# 確認のあとで送り直す入力内容（<form> の中で include する） #}
+{% load back_tags %}
+    {% csrf_token %}
+    {% hidden_back_field back %}
+    {% for name, value in hidden_values %}
+      <textarea name="{{ name }}" hidden>
+{{ value }}</textarea>
+    {% endfor %}
+    <input type="hidden" name="confirm_calendar_change" value="{{ target_calendar.pk }}">

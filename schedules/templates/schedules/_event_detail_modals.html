@@ -1,0 +1,66 @@
+{# 詳細の操作のダイアログ（詳細画面とウインドウで共通） #}
+{% load back_tags %}
+{% if can_upload %}
+  <div class="app-modal" id="eventUploadModal" hidden {% if in_window %}data-confirm-unsaved{% endif %} role="dialog" aria-modal="true" aria-labelledby="eventUploadModalTitle">
+    <div class="app-modal__panel" style="width:min(600px, 95vw);">
+      <div class="app-modal__header">
+        <h2 id="eventUploadModalTitle">ファイルを添付</h2>
+        <button type="button" class="app-btn app-btn--sm" data-action="close-modal">閉じる</button>
+      </div>
+      <div class="app-modal__body">
+        <form method="post" action="{% url 'attachments:attachment_upload' %}" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:16px;">
+          {% csrf_token %}
+          <input type="hidden" name="event_id" value="{{ event.pk }}">
+          <input type="hidden" name="next" value="{{ attachment_next }}">
+          <div class="app-form__group">
+            <label class="app-form__label" for="event-upload-files">ファイル（15MB以下・複数選択可能）</label>
+            <input type="file" name="files" id="event-upload-files" class="app-input" multiple required>
+          </div>
+          <div class="app-form__group">
+            <label class="app-form__label" for="event-upload-memo">メモ（任意：全ファイル共通）</label>
+            <input type="text" name="memo" id="event-upload-memo" class="app-input" maxlength="255">
+          </div>
+          <div class="app-action-area">
+            <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">キャンセル</button>
+            <button type="submit" class="app-btn app-btn--primary">アップロード</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% if can_change_owner %}
+  <div class="app-modal" id="eventOwnerModal" hidden {% if in_window %}data-confirm-unsaved{% endif %} role="dialog" aria-modal="true" aria-labelledby="eventOwnerModalTitle">
+    <div class="app-modal__panel" style="width:min(520px, 95vw);">
+      <div class="app-modal__header">
+        <h2 id="eventOwnerModalTitle">担当者を変える</h2>
+        <button type="button" class="app-btn app-btn--sm" data-action="close-modal">閉じる</button>
+      </div>
+      <div class="app-modal__body">
+        <form method="post" action="{% url 'schedules:event_change_owner' pk=event.pk %}" style="display:flex; flex-direction:column; gap:16px;">
+          {% csrf_token %}
+          {% hidden_back_field back %}
+          <p style="margin:0;">現在の担当者：{{ event.owner.display_name|default:event.owner.username }}</p>
+          <div class="app-form__group">
+            <label class="app-form__label" for="event-new-owner">新しい担当者（このカレンダーの編集者以上）</label>
+            <select name="new_owner" id="event-new-owner" class="app-select app-input" required>
+              <option value="">--- 選択してください ---</option>
+              {% for u in owner_candidates %}
+                <option value="{{ u.pk }}">{{ u.display_name|default:u.username }}{% if u.department %}（{{ u.department.name }}）{% endif %}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="app-action-area">
+            <button type="button" class="app-btn app-btn--secondary" data-action="close-modal">キャンセル</button>
+            <button type="submit" class="app-btn app-btn--success">担当者を変える</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% if can_delete %}
+  {% include "schedules/_event_delete_modal.html" %}
+{% endif %}

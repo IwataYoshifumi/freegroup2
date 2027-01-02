@@ -11,3 +11,6 @@ staticfiles/
 _scratch/
 logs/
 nginx/certs/
+db.sqlite3.bak_*
+media.bak_*/
+protected_media.bak_*/

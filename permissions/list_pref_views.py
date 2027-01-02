@@ -11,19 +11,44 @@ from django.urls import reverse
 from django.views import View
 
 from back_navigator.back_navigator import BackNavigator
+from common.list_colors import calc_effective_list_colors
 
 from .list_pref_services import (
     LIST_PREF_SPECS,
     LIST_PREF_SPEC_BY_KIND,
     ListPrefColorForm,
+    ListPrefColorNameForm,
     accessible_list_ids_for_kind,
     build_all_editable_hidden_warning,
     editable_list_ids_for_kind,
     get_list_pref_map,
+    has_display_name,
+    sanitize_hex_color,
     save_list_colors,
     toggle_list_visibility,
     will_hiding_list_hide_all_editable,
 )
+from .list_registry import LIST_SPEC_BY_KEY
+
+
+def _has_default_color(kind: str) -> bool:
+    spec = LIST_SPEC_BY_KEY.get(kind)
+    return spec is not None and spec.has_default_color
+
+
+def _default_colors(list_obj) -> tuple[str, str]:
+    """利用者の色がないときに効く色（リストの既定の色、なければ灰色）。"""
+    return calc_effective_list_colors(
+        "",
+        "",
+        sanitize_hex_color(list_obj.default_background_color),
+        sanitize_hex_color(list_obj.default_text_color),
+    )
+
+
+def _effective_label(list_obj, pref) -> str:
+    """利用者の画面で呼ぶ名前（表示名が空なら元の名前）。"""
+    return (pref or {}).get("display_name") or list_obj.name
 
 
 class ListPrefIndexView(LoginRequiredMixin, View):
@@ -36,6 +61,8 @@ class ListPrefIndexView(LoginRequiredMixin, View):
         back.push_current("リスト表示設定", ["page"])
 
         sections = []
+        any_display_name = False
+        any_default_color = False
         for spec in LIST_PREF_SPECS:
             list_model = spec.get_list_model()
             accessible_ids = set(accessible_list_ids_for_kind(request.user, spec.kind))
@@ -49,13 +76,24 @@ class ListPrefIndexView(LoginRequiredMixin, View):
             lists = list(
                 list_model.objects.filter(pk__in=accessible_ids).order_by("name")
             )
+            with_name = has_display_name(spec.kind)
+            with_default_color = _has_default_color(spec.kind)
+            any_display_name = any_display_name or with_name
+            any_default_color = any_default_color or with_default_color
             rows = []
             for obj in lists:
                 pref = pref_map.get(obj.pk, {})
                 is_hidden = bool(pref.get("is_hidden", False))
+                default_bg, default_fg = (
+                    _default_colors(obj) if with_default_color else ("", "")
+                )
                 rows.append(
                     {
                         "obj": obj,
+                        "label": _effective_label(obj, pref),
+                        "display_name": pref.get("display_name", ""),
+                        "default_background_color": default_bg,
+                        "default_text_color": default_fg,
                         "pref": pref,
                         "background_color": pref.get("background_color", ""),
                         "text_color": pref.get("text_color", ""),
@@ -77,6 +115,8 @@ class ListPrefIndexView(LoginRequiredMixin, View):
             sections.append(
                 {
                     "spec": spec,
+                    "has_display_name": with_name,
+                    "has_default_color": with_default_color,
                     "pref_map": pref_map,
                     "all_editable_warning": build_all_editable_hidden_warning(spec.kind),
                     "rows": rows,
@@ -90,6 +130,8 @@ class ListPrefIndexView(LoginRequiredMixin, View):
                 "active_app": "list_prefs",
                 "back": back,
                 "sections": sections,
+                "any_display_name": any_display_name,
+                "any_default_color": any_default_color,
             },
         )
 
@@ -127,7 +169,9 @@ class _BaseListPrefColorUpdateView(_BaseListPrefActionView):
     def post(self, request: HttpRequest, list_pk) -> HttpResponse:
         spec = self._get_spec()
         target_list = self._get_accessible_list(request, list_pk)
-        form = ListPrefColorForm(request.POST)
+        with_name = has_display_name(spec.kind)
+        form_class = ListPrefColorNameForm if with_name else ListPrefColorForm
+        form = form_class(request.POST)
 
         if not form.is_valid():
             errors = {
@@ -152,6 +196,12 @@ class _BaseListPrefColorUpdateView(_BaseListPrefActionView):
                 target_list=target_list,
                 background_color=form.cleaned_data["background_color"],
                 text_color=form.cleaned_data["text_color"],
+                # 項目が送られてこないときは、今の表示名を変えない
+                display_name=(
+                    form.cleaned_data["display_name"]
+                    if with_name and "display_name" in request.POST
+                    else None
+                ),
             )
         except (PermissionDenied, ValidationError) as exc:
             msg = "; ".join(exc.messages) if hasattr(exc, "messages") else str(exc)
@@ -159,7 +209,14 @@ class _BaseListPrefColorUpdateView(_BaseListPrefActionView):
                 return JsonResponse({"ok": False, "error": msg}, status=400)
             return HttpResponse(msg, status=400)
 
-        success_msg = f"「{target_list.name}」の色設定を保存しました。"
+        extra = {}
+        if with_name:
+            label = pref.display_name or target_list.name
+            success_msg = f"「{label}」の色・表示名の設定を保存しました。"
+            extra["display_name"] = pref.display_name
+            extra["label"] = label
+        else:
+            success_msg = f"「{target_list.name}」の色設定を保存しました。"
         if self._wants_json(request):
             return JsonResponse(
                 {
@@ -167,6 +224,7 @@ class _BaseListPrefColorUpdateView(_BaseListPrefActionView):
                     "background_color": pref.background_color,
                     "text_color": pref.text_color,
                     "message": success_msg,
+                    **extra,
                 }
             )
 
@@ -186,10 +244,13 @@ class _BaseListPrefToggleVisibilityView(_BaseListPrefActionView):
             kind=spec.kind,
             target_list=target_list,
         )
+        label = target_list.name
+        if has_display_name(spec.kind):
+            label = pref.display_name or target_list.name
         if pref.is_hidden:
-            messages.success(request, f"「{target_list.name}」を非表示にしました。")
+            messages.success(request, f"「{label}」を非表示にしました。")
         else:
-            messages.success(request, f"「{target_list.name}」を表示中に戻しました。")
+            messages.success(request, f"「{label}」を表示中に戻しました。")
         if should_warn:
             messages.warning(request, build_all_editable_hidden_warning(spec.kind))
 
@@ -255,3 +316,39 @@ class ActivityListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityVi
     """活動リストの表示・非表示切替。"""
 
     pref_kind = "activity_list"
+
+
+class CalendarPreferenceColorUpdateView(_BaseListPrefColorUpdateView):
+    """カレンダー表示色の保存。"""
+
+    pref_kind = "calendar_list"
+
+
+class CalendarPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView):
+    """カレンダーの表示・非表示切替。"""
+
+    pref_kind = "calendar_list"
+
+
+class FacilityListPreferenceColorUpdateView(_BaseListPrefColorUpdateView):
+    """施設リスト表示色の保存。"""
+
+    pref_kind = "facility_list"
+
+
+class FacilityListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView):
+    """施設リストの表示・非表示切替。"""
+
+    pref_kind = "facility_list"
+
+
+class TaskListPreferenceColorUpdateView(_BaseListPrefColorUpdateView):
+    """タスクリスト表示色の保存。"""
+
+    pref_kind = "task_list"
+
+
+class TaskListPreferenceToggleVisibilityView(_BaseListPrefToggleVisibilityView):
+    """タスクリストの表示・非表示切替。"""
+
+    pref_kind = "task_list"

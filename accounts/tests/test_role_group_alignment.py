@@ -217,7 +217,8 @@ class RoleDefaultGroupsTests(TestCase):
     注：§4（admin←contact_admin,card_admin / sales←contact_editor,card_editor /
     viewer←contact_viewer,card_viewer・既存は set しない）どおり実装すると、card_* は
     0005 で既に束ねられているため純増は contact_* のみ。結果 0008 時点は admin=6・sales=5・viewer=5
-    （その後 deal/activity/company/document/list_admin 追加により現在は admin=11・sales=9・viewer=9）。
+    （その後 deal/activity/company/document/list_admin 追加により admin=11・sales=9・viewer=9、
+    schedule/task 追加により現在は admin=13・sales=11・viewer=11）。
     """
 
     def _names(self, code):
@@ -225,7 +226,7 @@ class RoleDefaultGroupsTests(TestCase):
 
     def test_admin_groups(self):
         names = self._names("admin")
-        self.assertEqual(len(names), 11)
+        self.assertEqual(len(names), 13)
         self.assertIn("contact_admin", names)
         self.assertIn("card_admin", names)
         self.assertIn("deal_admin", names)
@@ -233,10 +234,14 @@ class RoleDefaultGroupsTests(TestCase):
         self.assertIn("company_admin", names)
         self.assertIn("document_admin", names)
         self.assertIn("list_admin", names)
+        self.assertIn("schedule_editor", names)
+        self.assertIn("task_editor", names)
 
     def test_sales_groups(self):
         names = self._names("sales")
-        self.assertEqual(len(names), 9)
+        self.assertEqual(len(names), 11)
+        self.assertIn("schedule_editor", names)
+        self.assertIn("task_editor", names)
         self.assertIn("contact_editor", names)
         self.assertIn("card_editor", names)
         self.assertIn("deal_editor", names)
@@ -246,7 +251,9 @@ class RoleDefaultGroupsTests(TestCase):
 
     def test_viewer_groups(self):
         names = self._names("viewer")
-        self.assertEqual(len(names), 9)
+        self.assertEqual(len(names), 11)
+        self.assertIn("schedule_viewer", names)
+        self.assertIn("task_viewer", names)
         self.assertIn("contact_viewer", names)
         self.assertIn("card_viewer", names)
         self.assertIn("deal_viewer", names)

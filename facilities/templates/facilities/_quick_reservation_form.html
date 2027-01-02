@@ -1,0 +1,31 @@
+{# 予約表の登録ダイアログの中身。検証と保存は、予約の登録と同じ。 #}
+{% load back_tags %}
+<form method="post" action="{{ action_url }}" data-full-url="{% url 'facilities:reservation_create' %}" class="js-quick-form" style="display:flex; flex-direction:column; gap:12px;">
+  {% csrf_token %}
+  {% hidden_back_field back %}
+
+  {% if form.errors %}
+    <div class="app-alert app-alert--danger" role="alert">
+      {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+      {% for field in form %}{% for error in field.errors %}<div>{{ field.label }}：{{ error }}</div>{% endfor %}{% endfor %}
+    </div>
+  {% endif %}
+
+  <div class="app-form__group">
+    <label class="app-form__label" for="{{ form.title.id_for_label }}">{{ form.title.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+    {{ form.title }}
+  </div>
+  <div class="app-form__group">
+    <label class="app-form__label" for="{{ form.facility.id_for_label }}">{{ form.facility.label }} <span style="color:var(--app-color-danger, #ef4444);">*</span></label>
+    {{ form.facility }}
+  </div>
+  <div class="app-form__group">
+    <span class="app-form__label">日時 <span style="color:var(--app-color-danger, #ef4444);">*</span></span>
+    {% include "schedules/_event_period_fields.html" %}
+  </div>
+
+  <div class="app-action-area app-calendar-preview__actions">
+    <button type="button" class="app-btn app-btn--secondary js-quick-full">詳しく入力</button>
+    <button type="submit" class="app-btn app-btn--primary">登録する</button>
+  </div>
+</form>
