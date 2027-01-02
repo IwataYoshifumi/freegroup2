@@ -2672,3 +2672,28 @@ document.addEventListener('click', function (e) {
   });
   setUpAll();
 })();
+
+// 一覧の左の固定列（操作・氏名。table.js-pin-name、HIG 6.5）
+// 固定する列（右端のアイコンの列も数える）が、表の見える幅の半分を超えるときは固定しない
+(function () {
+  document.querySelectorAll('table.js-pin-name').forEach(function (table) {
+    const wrap = table.closest('.app-table-wrapper');
+    const name = table.querySelector('thead th[data-col-key="name"]');
+    if (!wrap || !name) return;
+    const action = table.querySelector('thead th.app-table__col--action');
+    const icon = table.querySelector('thead th.app-table__col--columns');
+    function width(cell) { return cell ? cell.getBoundingClientRect().width : 0; }
+    function update() {
+      const left = width(action);
+      table.style.setProperty('--app-pin-left', left + 'px');
+      table.classList.toggle('is-name-pinned', left + width(name) + width(icon) <= wrap.clientWidth / 2);
+    }
+    if (window.ResizeObserver) {
+      const observer = new ResizeObserver(update);
+      [wrap, table, action, name].forEach(function (el) { if (el) observer.observe(el); });
+    } else {
+      window.addEventListener('resize', update);
+    }
+    update();
+  });
+})();

@@ -231,7 +231,9 @@
               </td>
               <td class="app-doc-list-table__nowrap app-activity-list-table__date">{{ activity.occurred_at|date:"Y-m-d H:i" }}</td>
               <td class="app-doc-list-table__wrap app-activity-list-table__title">
-                <a href="{% append_back_url detail_url back %}" style="font-size: 13px; font-weight:600; color:var(--app-text, #0f172a); text-decoration:none;">{{ activity.title|default:"（タイトルなし）" }}</a>
+                <div class="app-activity-list-table__name" title="{{ activity.title|default:'' }}">
+                  <a href="{% append_back_url detail_url back %}" style="font-size: 13px; font-weight:600; color:var(--app-text, #0f172a); text-decoration:none;">{{ activity.title|default:"（タイトルなし）" }}</a>
+                </div>
                 {% if activity.is_acl_visible and activity.activity_list_id %}
                   {% if activity.deal_id or activity.campaign_id %}
                     <div class="app-doc-list-table__hidden-list-mark">
@@ -248,9 +250,19 @@
               <td class="app-doc-list-table__nowrap" data-col-key="direction">{% if activity.direction %}<span class="app-badge app-badge--info" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ activity.get_direction_display }}</span>{% else %}-{% endif %}</td>
               <td class="app-doc-list-table__nowrap" data-col-key="user">{{ activity.user|default:"-" }}</td>
               <td class="app-doc-list-table__wrap" data-col-key="persons">
-                {% for ap in activity.grouped_activity_persons %}
-                  {{ ap.person }}{% if not forloop.last %}, {% endif %}
-                {% empty %}-{% endfor %}
+                {# 1人を1行にする。4人以上は2人と残りの人数にして、行の高さをそろえる（全員の名前は乗せると出る） #}
+                {% with people=activity.grouped_activity_persons %}
+                  {% if people %}
+                    <div{% if people|length > 3 %} title="{% for ap in people %}{{ ap.person }}{% if not forloop.last %}、{% endif %}{% endfor %}"{% endif %}>
+                      {% for ap in people %}
+                        {% if people|length <= 3 or forloop.counter <= 2 %}
+                          <span class="app-activity-list-table__person" title="{{ ap.person }}">{{ ap.person }}</span>
+                        {% endif %}
+                      {% endfor %}
+                      {% if people|length > 3 %}<span class="app-activity-list-table__person app-muted">ほか {{ people|length|add:"-2" }} 人</span>{% endif %}
+                    </div>
+                  {% else %}-{% endif %}
+                {% endwith %}
               </td>
               <td class="app-doc-list-table__wrap" data-col-key="deal">
                 {% if activity.deal and activity.can_view_related_deal %}

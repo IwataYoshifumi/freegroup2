@@ -1175,8 +1175,11 @@ a { color: inherit; text-decoration: none; }
 .app-activity-list-table td[data-col-key="access_list"] { min-width: 11em; }
 .app-table.app-activity-list-table td[data-col-key="access_list"] .app-list-badge { max-width: 12em; }
 
-/* 内容メモは3行まで（全文は乗せると出る）。行の高さをそろえる */
+/* タイトルと内容メモは3行まで（全文は乗せると出る）。行の高さをそろえる */
+.app-activity-list-table__name,
 .app-activity-list-table__memo { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* 相手方参加者は1人を1行にする。列の幅は一番長い名前に合わせる（14em を超える名前は省略する） */
+.app-activity-list-table__person { display: block; white-space: nowrap; max-width: 14em; overflow: hidden; text-overflow: ellipsis; }
 
 /* PC の中くらいの幅では、実施日時を日付と時刻の2段にして、ほかの列に幅を回す */
 @media (min-width: 769px) and (max-width: 1600px) {
@@ -1185,15 +1188,17 @@ a { color: inherit; text-decoration: none; }
 
 /* 1500px 以下は、下限を詰めて、横スクロールなしに収める */
 @media (max-width: 1500px) {
-  .app-activity-list-table .app-activity-list-table__title { min-width: 10em; }
+  .app-table.app-activity-list-table th,
+  .app-table.app-activity-list-table td { padding-left: 2px; padding-right: 2px; }
+  .app-activity-list-table .app-activity-list-table__title { min-width: 9.5em; }
   .app-activity-list-table th[data-col-key="memo"],
-  .app-activity-list-table td[data-col-key="memo"] { min-width: 9em; }
+  .app-activity-list-table td[data-col-key="memo"] { min-width: 8em; }
   .app-activity-list-table th[data-col-key="persons"],
   .app-activity-list-table td[data-col-key="persons"] { min-width: 6em; }
   .app-activity-list-table th[data-col-key="deal"],
-  .app-activity-list-table td[data-col-key="deal"] { min-width: 8em; }
+  .app-activity-list-table td[data-col-key="deal"] { min-width: 7em; }
   .app-activity-list-table th[data-col-key="place"],
-  .app-activity-list-table td[data-col-key="place"] { min-width: 8em; }
+  .app-activity-list-table td[data-col-key="place"] { min-width: 7em; }
   .app-activity-list-table th[data-col-key="access_list"],
   .app-activity-list-table td[data-col-key="access_list"] { min-width: 9em; }
 }
@@ -4958,6 +4963,23 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
 .app-table.app-person-list-table [data-col-key="updated_at"] { min-width: 6.5em; }
 .app-table.app-person-list-table [data-col-key="person_list"] { min-width: 8em; }
 .app-table.app-person-list-table .app-list-badge { max-width: 12em; white-space: normal; overflow-wrap: anywhere; }
+
+/* パーソン一覧・コンタクト一覧は、操作と氏名の列を左に固定する（HIG 6.5）。
+   固定するかどうかと、氏名の列の左端の位置は app.js の js-pin-name が決める。下の行が透けないように地を塗る */
+.app-table.is-name-pinned th.app-table__col--action,
+.app-table.is-name-pinned td.app-table__col--action,
+.app-table.is-name-pinned th[data-col-key="name"],
+.app-table.is-name-pinned td[data-col-key="name"] {
+  position: sticky; left: 0; z-index: 1; background: var(--app-surface);
+  box-shadow: inset 0 -1px 0 var(--app-border);
+}
+.app-table.is-name-pinned th[data-col-key="name"],
+.app-table.is-name-pinned td[data-col-key="name"] {
+  left: var(--app-pin-left, 0px);
+  box-shadow: 6px 0 6px -6px rgba(15, 23, 42, 0.25), inset 0 -1px 0 var(--app-border);
+}
+.app-table.is-name-pinned th.app-table__col--action,
+.app-table.is-name-pinned th[data-col-key="name"] { background: #f8fafc; }
 
 /* サイドバーのリスト名（アクセスリストの絞り込み・タスクリスト）は、2行まで折り返して区別できるようにする */
 .js-list-filter-sidebar .app-calendar-sidebar__name,
