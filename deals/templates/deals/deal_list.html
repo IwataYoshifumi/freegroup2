@@ -66,24 +66,32 @@
     </form>
   </section>
 
+  {# js-deal-board の中は、サイドバーの表示の切り替えで取り直す #}
   {% if current_view == "kanban" %}
-    {% include "deals/_deal_kanban.html" %}
+    <div class="js-deal-board">
+      {% include "deals/_deal_kanban.html" %}
+    </div>
   {% else %}
     <section class="app-card">
+      {# HIG 6.2：表示列選択は表の左上に置く。 #}
+      <div style="display:flex; justify-content:flex-start; margin-bottom:12px;">
+        {% include "deals/_column_toggle.html" %}
+      </div>
+      <div class="js-deal-board">
       <div class="app-table-wrapper">
-        <table class="app-table app-doc-list-table" style="font-size: 13px;">
+        <table class="app-table app-doc-list-table js-deal-table" style="font-size: 13px;">
           <thead>
             <tr>
               <th style="width:1%; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);">操作</th>
               <th style="font-size: 12px; color: var(--app-muted, #64748b);">案件名</th>
-              <th style="font-size: 12px; color: var(--app-muted, #64748b);">案件リスト</th>
-              <th style="font-size: 12px; color: var(--app-muted, #64748b);">会社名</th>
-              <th style="font-size: 12px; color: var(--app-muted, #64748b);">相手方主担当</th>
-              <th style="width:1%; font-size: 12px; color: var(--app-muted, #64748b);">ステージ</th>
-              <th style="width:1%; text-align: right; font-size: 12px; color: var(--app-muted, #64748b);">確度</th>
-              <th style="width:1%; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--app-muted, #64748b);">金額</th>
-              <th style="font-size: 12px; color: var(--app-muted, #64748b);">社内担当</th>
-              <th style="width:1%; font-size: 12px; color: var(--app-muted, #64748b);">最終接触日</th>
+              <th data-col-key="deal_list" style="font-size: 12px; color: var(--app-muted, #64748b);">案件リスト</th>
+              <th data-col-key="company" style="font-size: 12px; color: var(--app-muted, #64748b);">会社名</th>
+              <th data-col-key="partner" style="font-size: 12px; color: var(--app-muted, #64748b);">相手方主担当</th>
+              <th data-col-key="stage" style="width:1%; font-size: 12px; color: var(--app-muted, #64748b);">ステージ</th>
+              <th data-col-key="probability" style="width:1%; text-align: right; font-size: 12px; color: var(--app-muted, #64748b);">確度</th>
+              <th data-col-key="amount" style="width:1%; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--app-muted, #64748b);">金額</th>
+              <th data-col-key="owner" style="font-size: 12px; color: var(--app-muted, #64748b);">社内担当</th>
+              <th data-col-key="last_contact" style="width:1%; font-size: 12px; color: var(--app-muted, #64748b);">最終接触日</th>
             </tr>
           </thead>
           <tbody>
@@ -96,28 +104,28 @@
                 <td class="app-doc-list-table__wrap">
                   <a href="{% append_back_url detail_url back %}" style="font-size: 13px; font-weight: 600; color: var(--app-text, #0f172a); text-decoration: none;">{{ deal.name }}</a>
                 </td>
-                <td class="app-doc-list-table__wrap">{% list_badge deal.deal_list deal_list_pref_map %}</td>
-                <td class="app-doc-list-table__wrap">
+                <td data-col-key="deal_list" class="app-doc-list-table__wrap">{% list_badge deal.deal_list deal_list_pref_map %}</td>
+                <td data-col-key="company" class="app-doc-list-table__wrap">
                   {% if deal.company %}
                     {{ deal.company.organization }}
                   {% else %}-{% endif %}
                 </td>
-                <td class="app-doc-list-table__wrap">
+                <td data-col-key="partner" class="app-doc-list-table__wrap">
                   {% if deal.primary_partner %}
                     {{ deal.primary_partner }}
                   {% else %}-{% endif %}
                 </td>
-                <td class="app-doc-list-table__nowrap">
+                <td data-col-key="stage" class="app-doc-list-table__nowrap">
                   <span class="app-badge" style="{{ deal.stage_badge_style }} font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ deal.get_stage_display }}</span>
                 </td>
-                <td class="app-doc-list-table__nowrap" style="text-align: right;">
+                <td data-col-key="probability" class="app-doc-list-table__nowrap" style="text-align: right;">
                   {% if deal.probability is not None %}{{ deal.probability }}%{% else %}-{% endif %}
                 </td>
-                <td class="app-doc-list-table__nowrap" style="text-align: right; font-variant-numeric: tabular-nums;">
+                <td data-col-key="amount" class="app-doc-list-table__nowrap" style="text-align: right; font-variant-numeric: tabular-nums;">
                   {% if deal.amount is not None %}¥{{ deal.amount|floatformat:"0g" }}{% else %}-{% endif %}
                 </td>
-                <td class="app-doc-list-table__wrap">{{ deal.owner.display_name|default:"-" }}</td>
-                <td class="app-doc-list-table__nowrap">
+                <td data-col-key="owner" class="app-doc-list-table__wrap">{{ deal.owner.display_name|default:"-" }}</td>
+                <td data-col-key="last_contact" class="app-doc-list-table__nowrap">
                   {% if deal.last_contact_date %}
                     {{ deal.last_contact_date|date:"Y-m-d H:i" }}
                   {% else %}-{% endif %}
@@ -143,6 +151,7 @@
           {% endif %}
         </div>
       {% endif %}
+      </div>
     </section>
   {% endif %}
 </div>

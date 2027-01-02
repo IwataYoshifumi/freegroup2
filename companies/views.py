@@ -477,7 +477,7 @@ class CompanyDuplicateCandidateListView(LoginRequiredMixin, PermissionRequiredMi
         context = super().get_context_data(**kwargs)
         context["candidates"] = context["groups"]
         back = BackNavigator(self.request)
-        back.push_current(title="重複会社候補", keys=["page"])
+        back.push_current(title="重複候補（会社）", keys=["page"])
         context["back"] = back
         context["active_menu"] = "companies:company_candidate_list"
         return context

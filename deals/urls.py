@@ -14,6 +14,7 @@ from deals.views import (
     DealDeleteUserView,
     DealDetailView,
     DealListView,
+    DealListVisibilityView,
     DealMembersView,
     DealPersonManageView,
     DealReassignListView,
@@ -28,6 +29,7 @@ app_name = "deals"
 
 urlpatterns = [
     path("", DealListView.as_view(), name="deal_list"),
+    path("list-visibility/", DealListVisibilityView.as_view(), name="list_visibility"),
     path("company-search/", CompanySearchView.as_view(), name="company_search"),
     path("create/", DealCreateView.as_view(), name="deal_create"),
     path("<uuid:pk>/", DealDetailView.as_view(), name="deal_detail"),

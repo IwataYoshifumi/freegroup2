@@ -1,5 +1,25 @@
 {# 案件管理サイドバー部品（include 専用）。app_base.html から呼ばれる。 #}
+{% load list_pref_tags %}
 <nav class="app-sidebar" aria-label="案件管理メニュー">
   <div class="app-sidebar__section-title">案件管理</div>
   <a href="{% url 'deals:deal_list' %}" {% if active_menu == 'deals:deal_list' %}class="is-active"{% endif %}>案件一覧</a>
+  {% if show_deal_list_sidebar %}
+    {# 案件一覧に出す案件リストの選択。チェックは「リスト表示設定」の表示・非表示と同じ設定で、押すとすぐ保存する #}
+    {# 非表示のリストも、チェックを外した状態で出し続ける。色は一覧の札と同じ #}
+    {# チェックは、JavaScript が動き出してから押せるようになる（その前に押すと保存されないため） #}
+    <div class="app-calendar-sidebar js-deal-list-sidebar" data-visibility-url="{% url 'deals:list_visibility' %}">
+      {% csrf_token %}
+      <div class="app-sidebar__section-title">案件リスト<span class="app-visually-hidden">（チェックで表示を切り替えます）</span></div>
+      {% for item in sidebar_deal_lists %}
+        <div class="app-calendar-sidebar__row">
+          <label class="app-calendar-sidebar__item" title="{{ item.name }}{% if item.is_disabled %}（無効）{% endif %}">
+            <input type="checkbox" class="js-deal-list-toggle" value="{{ item.pk }}" autocomplete="off" {% if item.pk not in hidden_deal_list_ids %}checked{% endif %} disabled>
+            <span class="app-calendar-sidebar__name">{% list_badge item deal_list_pref_map %}{% if item.is_disabled %}（無効）{% endif %}</span>
+          </label>
+        </div>
+      {% empty %}
+        <div class="app-calendar-sidebar__item app-muted">表示できる案件リストがありません。</div>
+      {% endfor %}
+    </div>
+  {% endif %}
 </nav>

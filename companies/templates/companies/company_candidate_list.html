@@ -1,12 +1,12 @@
 {% extends "companies/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}重複会社候補レビュー一覧 — FreeGroup2{% endblock %}
+{% block title %}重複候補（会社） — FreeGroup2{% endblock %}
 
 {% block content %}
   <div class="app-page-header">
     <div>
-      <h1>重複会社候補レビュー</h1>
+      <h1>重複候補（会社）</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
@@ -153,7 +153,7 @@
       </section>
     {% empty %}
       <section class="app-card" style="text-align:center; padding:36px 16px;">
-        <p class="app-muted" style="margin:0; font-size:15px;">現在、レビュー待ちの重複会社候補はありません。</p>
+        <p class="app-muted" style="margin:0; font-size:15px;">現在、レビュー待ちの重複候補（会社）はありません。</p>
       </section>
     {% endfor %}
   </div>

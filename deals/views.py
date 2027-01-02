@@ -33,7 +33,7 @@ from deals.forms import (
     DealUpdateForm,
     DealUserForm,
 )
-from deals.models import Deal, DealPerson, DealUser, PersonRole, Stage, UserRole
+from deals.models import Deal, DealList, DealPerson, DealUser, PersonRole, Stage, UserRole
 from deals.permissions import (
     can_archive_deal,
     can_edit_deal,
@@ -59,6 +59,7 @@ from deals.services import (
     reassign_deal_primary_person,
     unarchive_deal,
 )
+from permissions.list_pref_services import accessible_list_ids_for_kind, set_list_visibility
 from permissions.services import AccessListService
 from persons.models import Person
 
@@ -98,6 +99,34 @@ KANBAN_COLUMNS_CONFIG = [
         "stages": [Stage.NEGOTIATION],
     },
 ]
+
+
+class DealListVisibilityView(LoginRequiredMixin, View):
+    """案件一覧のサイドバーのチェックの保存。「リスト表示設定」の表示・非表示と同じ設定を書く。
+
+    切り替え（反転）ではなく、画面のチェックの状態を受け取る（押し直しや別のタブで食い違わない）。
+    """
+
+    def post(self, request):
+        shown = request.POST.get("shown")
+        if shown not in ("0", "1"):
+            return JsonResponse({"ok": False}, status=400)
+        try:
+            list_id = uuid.UUID(request.POST.get("deal_list", ""))
+        except ValueError:
+            list_id = None
+        deal_list = None
+        if list_id:
+            deal_list = DealList.objects.filter(
+                pk=list_id,
+                pk__in=accessible_list_ids_for_kind(request.user, "deal_list"),
+            ).first()
+        if deal_list is None:
+            return JsonResponse({"ok": False}, status=404)
+        set_list_visibility(
+            user=request.user, kind="deal_list", target_list=deal_list, is_hidden=shown == "0"
+        )
+        return JsonResponse({"ok": True})
 
 
 class DealListView(LoginRequiredMixin, ListView):
@@ -178,6 +207,11 @@ class DealListView(LoginRequiredMixin, ListView):
             self.request.user
         )
         context["active_menu"] = "deals:deal_list"
+        context["show_deal_list_sidebar"] = True
+        context["sidebar_deal_lists"] = DealList.objects.filter(
+            pk__in=accessible_list_ids_for_kind(self.request.user, "deal_list")
+        ).order_by("name", "pk")
+        context["hidden_deal_list_ids"] = AccessListService.hidden_deal_list_ids(self.request.user)
 
         current_view = self.request.GET.get("view", "list")
         if current_view not in ["list", "kanban"]:

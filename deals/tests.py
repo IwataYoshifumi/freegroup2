@@ -15,7 +15,9 @@ from accounts.services import apply_role
 from companies.models import Company
 from contacts.models import Contact
 from deals.admin import DealAdmin, DealPersonAdmin, DealUserAdmin
-from deals.models import Deal, DealPerson, DealType, DealUser, PersonRole, Stage, UserRole
+from deals.models import (
+    Deal, DealListPreference, DealPerson, DealType, DealUser, PersonRole, Stage, UserRole,
+)
 from persons.models import Person
 from back_navigator.back_navigator import BackNavigator
 from permissions.test_helpers import (
@@ -3903,9 +3905,57 @@ class DealPhase4bGroupingDeleteAndAdminTests(TestCase):
         self.assertFalse(DealPerson.objects.filter(pk=self.dp_sub_normal.pk).exists())
 
 
+class DealListSidebarTests(TestCase):
+    """案件一覧のサイドバーの案件リスト（表示・非表示は「リスト表示設定」と同じ設定を使う）。"""
 
+    def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="side_user", password="password", role=viewer_role)
+        self.other = User.objects.create_user(username="side_other", password="password", role=viewer_role)
+        self.user.user_permissions.add(Permission.objects.get(codename="view_deal"))
+        self.mine = create_restricted_deal_list(self.user, name="自分の案件リスト")
+        self.theirs = create_restricted_deal_list(self.other, name="他人の案件リスト")
+        create_test_deal(name="サイドバー確認案件", owner=self.user, deal_list=self.mine)
+        self.client.login(username="side_user", password="password")
 
+    def _post(self, list_id, shown):
+        return self.client.post(
+            reverse("deals:list_visibility"), {"deal_list": str(list_id), "shown": shown}
+        )
 
+    def _checkbox(self, response):
+        pattern = rf'<input type="checkbox" class="js-deal-list-toggle" value="{self.mine.pk}"[^>]*>'
+        match = re.search(pattern, response.content.decode())
+        self.assertIsNotNone(match)
+        return match.group(0)
 
+    def test_sidebar_lists_only_viewable_lists(self):
+        for params in ({}, {"view": "kanban"}):
+            response = self.client.get(reverse("deals:deal_list"), params)
+            self.assertEqual(list(response.context["sidebar_deal_lists"]), [self.mine])
+            self.assertIn(" checked", self._checkbox(response))
+            self.assertNotContains(response, "他人の案件リスト")
 
+    def test_check_saves_existing_hidden_setting(self):
+        self.assertEqual(self._post(self.mine.pk, "0").status_code, 200)
+        self.assertTrue(DealListPreference.objects.get(user=self.user, deal_list=self.mine).is_hidden)
+        response = self.client.get(reverse("deals:deal_list"))
+        # 非表示のリストは、案件は出ないが、サイドバーにはチェックを外した状態で残る
+        self.assertNotContains(response, "サイドバー確認案件")
+        self.assertNotIn(" checked", self._checkbox(response))
 
+        self.assertEqual(self._post(self.mine.pk, "1").status_code, 200)
+        self.assertFalse(DealListPreference.objects.get(user=self.user, deal_list=self.mine).is_hidden)
+        self.assertContains(self.client.get(reverse("deals:deal_list")), "サイドバー確認案件")
+
+    def test_cannot_change_list_without_access(self):
+        self.assertEqual(self._post(self.theirs.pk, "0").status_code, 404)
+        self.assertEqual(self._post("not-a-uuid", "0").status_code, 404)
+        self.assertEqual(self._post(self.mine.pk, "x").status_code, 400)
+        self.assertFalse(DealListPreference.objects.exists())
+
+    def test_visibility_requires_login_and_post(self):
+        self.assertEqual(self.client.get(reverse("deals:list_visibility")).status_code, 405)
+        self.client.logout()
+        self.assertEqual(self._post(self.mine.pk, "0").status_code, 302)
+        self.assertFalse(DealListPreference.objects.exists())

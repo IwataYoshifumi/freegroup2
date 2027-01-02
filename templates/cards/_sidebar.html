@@ -27,7 +27,7 @@
     </summary>
     {% if perms.persons.merge_person %}
       <a href="{% url 'duplicates:duplicate_group_list' %}" {% if active_menu == 'duplicates:duplicate_group_list' %}class="is-active"{% endif %}>
-        重複候補一覧（パーソン）
+        重複候補（パーソン）
         {% if person_duplicate_count > 0 %}
           <span style="color:#e11d48; margin-left:4px; font-size:10px;">●</span>
         {% endif %}
@@ -35,7 +35,7 @@
     {% endif %}
     {% if perms.companies.merge_company %}
       <a href="{% url 'companies:company_candidate_list' %}" {% if active_menu == 'companies:company_candidate_list' or active_menu == 'companies:candidate_list' %}class="is-active"{% endif %}>
-        重複会社候補
+        重複候補（会社）
         {% if company_duplicate_count > 0 %}
           <span style="color:#e11d48; margin-left:4px; font-size:10px;">●</span>
         {% endif %}

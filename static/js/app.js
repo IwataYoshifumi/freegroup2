@@ -2433,3 +2433,89 @@ document.addEventListener('click', function (e) {
     if (close) close.focus({ preventScroll: true });
   }
 });
+
+/* 案件一覧のサイドバーの案件リスト（js-deal-list-toggle）。チェックは「リスト表示設定」の表示・非表示で、
+   押したらすぐ保存して、一覧（js-deal-board）だけを取り直す。サイドバーとドロワーの両方をそろえる。
+   checked は今の表示、defaultChecked は保存できた状態。 */
+(function () {
+  var sidebars = document.querySelectorAll('.js-deal-list-sidebar');
+  if (!sidebars.length) return;
+  var queue = Promise.resolve();
+  var waiting = 0;  // 保存の途中の数
+
+  function toggles(id) {
+    return document.querySelectorAll('.js-deal-list-toggle[value="' + id + '"]');
+  }
+
+  function showError(text) {
+    sidebars.forEach(function (sidebar) {
+      var box = sidebar.querySelector('.app-alert');
+      if (!box) {
+        if (!text) return;
+        box = document.createElement('div');
+        box.className = 'app-alert app-alert--danger';
+        box.setAttribute('role', 'alert');
+        sidebar.insertBefore(box, sidebar.querySelector('.app-calendar-sidebar__row'));
+      }
+      box.textContent = text;
+      box.hidden = !text;
+    });
+  }
+
+  function refreshBoard() {
+    // 表示するリストを変えると件数が変わるので、1ページ目を取り直す
+    var url = new URL(window.location.href);
+    url.searchParams.delete('page');
+    window.history.replaceState(window.history.state, '', url);
+    return fetch(url, { credentials: 'same-origin' })
+      .then(function (res) {
+        if (!res.ok || res.redirected) throw new Error('HTTP ' + res.status);
+        return res.text();
+      })
+      .then(function (html) {
+        if (waiting) return;  // 後から押した分の保存が終わったときに、取り直す
+        var fresh = new DOMParser().parseFromString(html, 'text/html').querySelector('.js-deal-board');
+        document.querySelector('.js-deal-board').innerHTML = fresh.innerHTML;
+        document.dispatchEvent(new CustomEvent('app:board-refreshed'));  // 表示列の選択を掛け直す
+      });
+  }
+
+  document.addEventListener('change', function (e) {
+    var box = e.target;
+    if (!box.classList.contains('js-deal-list-toggle')) return;
+    var sidebar = box.closest('.js-deal-list-sidebar');
+    var checked = box.checked;
+    toggles(box.value).forEach(function (other) { other.checked = checked; });
+    var data = new FormData();
+    data.append('csrfmiddlewaretoken', sidebar.querySelector('[name="csrfmiddlewaretoken"]').value);
+    data.append('deal_list', box.value);
+    data.append('shown', checked ? '1' : '0');
+    showError('');
+    waiting += 1;
+    queue = queue.then(function () {
+      return fetch(sidebar.getAttribute('data-visibility-url'), {
+        method: 'POST', credentials: 'same-origin', keepalive: true, body: data
+      })
+        .then(function (res) {
+          if (!res.ok || res.redirected) throw new Error('HTTP ' + res.status);
+          toggles(box.value).forEach(function (other) { other.defaultChecked = checked; });
+        })
+        .catch(function () {
+          toggles(box.value).forEach(function (other) { other.checked = other.defaultChecked; });
+          showError('保存できませんでした。画面を読み直してから、もう一度お試しください。');
+        })
+        .then(function () {
+          waiting -= 1;
+          if (!waiting) refreshBoard().catch(function () { window.location.reload(); });
+        });
+    });
+  });
+
+  // 押した内容が捨てられないように、チェックはここまでは押せない
+  document.querySelectorAll('.js-deal-list-toggle').forEach(function (box) { box.disabled = false; });
+
+  // ブラウザの「戻る」で戻ったときは、ほかの画面で変えた設定に合わせるために読み直す
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) window.location.reload();
+  });
+})();
