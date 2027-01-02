@@ -734,8 +734,8 @@ class QuotationWizardAndSearchTests(TestCase):
         picker_url = res_s1.context["search_person_url"]
         res_filtered = self.client.get(picker_url)
         self.assertEqual(res_filtered.status_code, 200)
-        self.assertContains(res_filtered, "検索対象アルファ社の担当者に絞っています")
-        self.assertContains(res_filtered, "すべての担当者を表示")
+        self.assertContains(res_filtered, "検索対象アルファ社の相手先担当者に絞っています")
+        self.assertContains(res_filtered, "すべての相手先担当者を表示")
         self.assertContains(res_filtered, self.person_with_comp.display_name)
         self.assertContains(res_filtered, "統合元担当")
         self.assertNotContains(res_filtered, "他社ベータ担当")
@@ -752,23 +752,23 @@ class QuotationWizardAndSearchTests(TestCase):
             },
         )
         self.assertNotContains(res_kw, "他社ベータ担当")
-        self.assertContains(res_kw, "この会社に登録された担当者はいません")
+        self.assertContains(res_kw, "この会社に登録された相手先担当者はいません")
 
-        # 3. 「すべての担当者を表示」で絞り込みを外すと全パーソンが出る
+        # 3. 「すべての相手先担当者を表示」で絞り込みを外すと全パーソンが出る
         clear_url = res_filtered.context["clear_company_filter_url"]
         res_cleared = self.client.get(clear_url)
         self.assertEqual(res_cleared.status_code, 200)
         self.assertContains(res_cleared, self.person_with_comp.display_name)
         self.assertContains(res_cleared, "他社ベータ担当")
         self.assertContains(res_cleared, self.person_no_comp.display_name)
-        self.assertNotContains(res_cleared, "の担当者に絞っています")
+        self.assertNotContains(res_cleared, "の相手先担当者に絞っています")
 
         # 会社未選択時も全パーソンが出る
         res_no_comp = self.client.get(search_persons_url)
         self.assertContains(res_no_comp, self.person_with_comp.display_name)
         self.assertContains(res_no_comp, "他社ベータ担当")
 
-        # 4. 所属が0件の会社では案内文と「すべての担当者を表示」リンクが出る
+        # 4. 所属が0件の会社では案内文と「すべての相手先担当者を表示」リンクが出る
         res_zero = self.client.get(
             search_persons_url,
             {
@@ -777,8 +777,8 @@ class QuotationWizardAndSearchTests(TestCase):
                 "company_id": str(comp_empty.pk),
             },
         )
-        self.assertContains(res_zero, "この会社に登録された担当者はいません")
-        self.assertContains(res_zero, "すべての担当者を表示")
+        self.assertContains(res_zero, "この会社に登録された相手先担当者はいません")
+        self.assertContains(res_zero, "すべての相手先担当者を表示")
 
         # 5. 「元の画面に戻る」を押しても Step1 の会社選択が消えない
         back_match = re.search(

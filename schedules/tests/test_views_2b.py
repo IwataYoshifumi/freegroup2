@@ -496,7 +496,7 @@ class QuickCreateTests(BoardTestBase):
             self.client.post(url("event_create"), self.data(participants=[], from_quick="1")),
             self.client.get(url("event_create")),
         ):
-            for heading in ("参加者（社内）", "相手（社外）", "案件", "添付ファイル"):
+            for heading in ("参加者（社内）", "関係者（社外）", "案件", "添付ファイル"):
                 self.assertContains(response, heading)
             self.assertNotContains(response, "app-collapsible-body")
 

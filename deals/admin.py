@@ -133,7 +133,7 @@ class DealAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
                 and is_roleless_active_user(obj.owner)
             ):
                 raise PermissionDenied(
-                    "ロールが設定されていないユーザーは担当者に指定できません。"
+                    "ロールが設定されていないユーザーは案件オーナーに指定できません。"
                 )
             old_dl_id = (
                 Deal.objects.filter(pk=obj.pk)
@@ -161,7 +161,7 @@ class DealAdmin(AccessScopedAdminMixin, admin.ModelAdmin):
                 raise PermissionDenied("選択した案件リストへの編集権限がありません。")
         if not change and getattr(obj, "owner", None) is not None and is_roleless_active_user(obj.owner):
             raise PermissionDenied(
-                "ロールが設定されていないユーザーは担当者に指定できません。"
+                "ロールが設定されていないユーザーは案件オーナーに指定できません。"
             )
 
         super().save_model(request, obj, form, change)

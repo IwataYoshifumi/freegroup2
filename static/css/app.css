@@ -4902,6 +4902,14 @@ label.app-calendar-sidebar__item:hover { background: #eef2ff; }
   box-shadow: -6px 0 6px -6px rgba(15, 23, 42, 0.25), inset 0 -1px 0 var(--app-border);
 }
 .app-table th.app-table__col--columns { background: #f8fafc; }
+/* アイコンを左端の「詳細」の列の見出しに置く表（活動報告一覧）は、その列を左に固定する */
+.app-table th.app-table__col--pinned-start,
+.app-table td.app-table__col--pinned-start {
+  position: sticky; left: 0; z-index: 1; background: var(--app-surface);
+  box-shadow: 6px 0 6px -6px rgba(15, 23, 42, 0.25), inset 0 -1px 0 var(--app-border);
+}
+.app-table th.app-table__col--pinned-start { background: #f8fafc; text-align: center; }
+.app-table th.app-table__col--pinned-start .app-column-toggle__btn { margin-left: 0; margin-right: 0; }
 /* 列の幅を固定で割り付ける表でも、アイコンの列はアイコンが入る幅を取る */
 .app-table--nowrap th.app-table__col--columns { width: 48px; }
 .app-column-toggle__btn {

@@ -382,7 +382,7 @@ class ActivityListView(LoginRequiredMixin, ListView):
         context["column_defs"] = [
             {"key": "direction", "label": "方向"},
             {"key": "user", "label": "実施者"},
-            {"key": "persons", "label": "相手方参加者"},
+            {"key": "persons", "label": "相手方関係者"},
             {"key": "deal", "label": "関連案件"},
             {"key": "place", "label": "場所・URL"},
             {"key": "memo", "label": "内容メモ"},
@@ -1027,7 +1027,7 @@ class ActivityAddUserView(LoginRequiredMixin, View):
         if form.is_valid():
             cd = form.cleaned_data
             if activity.user_id and cd["user"].id == activity.user_id:
-                messages.error(request, "実施者本人を同席者に追加することはできません。")
+                messages.error(request, "実施者本人を社内関係者に追加することはできません。")
             else:
                 try:
                     rel = add_activity_user(
@@ -1037,9 +1037,9 @@ class ActivityAddUserView(LoginRequiredMixin, View):
                         memo=cd.get("memo") or "",
                     )
                     if not _is_wizard_request(request):
-                        messages.success(request, f"同席者「{rel.user}」を追加しました。")
+                        messages.success(request, f"社内関係者「{rel.user}」を追加しました。")
                 except Exception as e:
-                    messages.error(request, f"同席者の追加に失敗しました: {format_validation_error(e)}")
+                    messages.error(request, f"社内関係者の追加に失敗しました: {format_validation_error(e)}")
         else:
             messages.error(request, "入力内容をご確認ください。")
         return redirect(
@@ -1062,7 +1062,7 @@ class ActivityDeleteUserView(LoginRequiredMixin, View):
         try:
             delete_activity_user(activity, user_rel_id)
             if not _is_wizard_request(request):
-                messages.success(request, "同席者を解除しました。")
+                messages.success(request, "社内関係者を解除しました。")
         except (ValidationError, ValueError) as e:
             messages.error(request, format_validation_error(e))
         return redirect(
@@ -1117,9 +1117,9 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
         activity_detail_url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})
         is_wizard = request.GET.get("wizard") == "1"
         if not is_wizard:
-            back.push_current(title=f"関係者管理: {activity}", keys=["q"])
+            back.push_current(title=f"相手方関係者（社外）管理: {activity}", keys=["q"])
         else:
-            back.push_current(title=f"相手方関係者: {activity}", keys=["wizard", "q"])
+            back.push_current(title=f"社外関係者: {activity}", keys=["wizard", "q"])
 
         is_edit_mode = request.GET.get("edit") == "1"
 
@@ -1172,7 +1172,7 @@ class ActivityPersonManageView(LoginRequiredMixin, View):
                 updated_count += 1
 
         if not _is_wizard_request(request):
-            messages.success(request, f"社外関係者情報を一括更新しました（{updated_count}件）。")
+            messages.success(request, f"相手方関係者（社外）の情報を一括更新しました（{updated_count}件）。")
         redirect_url = reverse("activities:activity_persons_manage", kwargs={"pk": activity.pk})
         params = []
         if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":
@@ -1248,9 +1248,9 @@ class ActivityUserManageView(LoginRequiredMixin, View):
         activity_detail_url = reverse("activities:activity_detail", kwargs={"pk": activity.pk})
         is_wizard = request.GET.get("wizard") == "1"
         if not is_wizard:
-            back.push_current(title=f"同席者管理: {activity}", keys=["q"])
+            back.push_current(title=f"社内関係者管理: {activity}", keys=["q"])
         else:
-            back.push_current(title=f"社内同席者: {activity}", keys=["wizard", "q"])
+            back.push_current(title=f"社内関係者: {activity}", keys=["wizard", "q"])
 
         is_edit_mode = request.GET.get("edit") == "1"
 
@@ -1323,7 +1323,7 @@ class ActivityUserManageView(LoginRequiredMixin, View):
                 updated_count += 1
 
         if not _is_wizard_request(request):
-            messages.success(request, f"社内同席者情報を一括更新しました（{updated_count}件）。")
+            messages.success(request, f"社内関係者情報を一括更新しました（{updated_count}件）。")
         redirect_url = reverse("activities:activity_users_manage", kwargs={"pk": activity.pk})
         params = []
         if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":

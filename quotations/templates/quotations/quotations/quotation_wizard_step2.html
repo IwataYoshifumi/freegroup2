@@ -48,7 +48,7 @@
               <strong>{{ selected_deal_extra.name }}</strong>
               <span class="app-badge app-badge--neutral" style="margin-left: 6px;">{{ selected_deal_extra.get_stage_display }}</span>
               <div style="color: var(--app-muted, #64748b);">
-                会社: {{ selected_deal_extra.company.organization|default:"未設定" }} / 担当: {{ selected_deal_extra.owner|default:"-" }}
+                会社: {{ selected_deal_extra.company.organization|default:"未設定" }} / 案件オーナー: {{ selected_deal_extra.owner|default:"-" }}
               </div>
             </div>
           </label>
@@ -61,7 +61,7 @@
               <strong>{{ d.name }}</strong>
               <span class="app-badge app-badge--neutral" style="margin-left: 6px;">{{ d.get_stage_display }}</span>
               <div style="color: var(--app-muted, #64748b);">
-                会社: {{ d.company.organization|default:"未設定" }} / 担当: {{ d.owner|default:"-" }}
+                会社: {{ d.company.organization|default:"未設定" }} / 案件オーナー: {{ d.owner|default:"-" }}
               </div>
             </div>
           </label>

@@ -703,7 +703,7 @@ class QuotationCreateWizardStep2View(_WizardPermissionMixin, View):
         company, person, deal = _resolve_wizard_entities(state, request.user)
         back = BackNavigator(request)
         if company is None and person is None:
-            messages.warning(request, "先にステップ 1 で宛先（会社または担当者）を選択してください。")
+            messages.warning(request, "先にステップ 1 で宛先（会社または相手先担当者）を選択してください。")
             return redirect(back.append_url(reverse("quotations:quotation_create")))
         if state.get("locked_from_deal") and deal is not None:
             step3_url = reverse("quotations:quotation_create_step3")
@@ -868,7 +868,7 @@ class QuotationCreateWizardStep3View(_WizardPermissionMixin, View):
         company, person, deal = _resolve_wizard_entities(state, request.user)
         back = BackNavigator(request)
         if company is None and person is None:
-            messages.warning(request, "先にステップ 1 で宛先（会社または担当者）を選択してください。")
+            messages.warning(request, "先にステップ 1 で宛先（会社または相手先担当者）を選択してください。")
             return redirect(back.append_url(reverse("quotations:quotation_create")))
 
         if (

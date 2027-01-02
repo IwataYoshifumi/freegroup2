@@ -130,11 +130,20 @@ class CompanyPickerView(_BasePickerSearchView):
 class PersonPickerView(_BasePickerSearchView):
     """パーソン検索画面（active のみ、§1 / Step 3a-2）。"""
 
-    page_title = "相手先担当者を検索して選択"
     search_placeholder = "氏名・会社名・メールアドレスで検索"
     default_param_name = "person_id"
     table_headers = ("氏名", "所属会社", "部署・役職")
     back_keys = ["q", "next", "param", "company_id", "page"]
+
+    @property
+    def person_role_label(self) -> str:
+        """選ぶ人の呼び名。請求書の画面から来たときは「請求先担当者」。"""
+        path = urlparse(self.get_next_url()).path
+        return "請求先担当者" if "/invoices/" in path else "相手先担当者"
+
+    @property
+    def page_title(self) -> str:
+        return f"{self.person_role_label}を検索して選択"
 
     def test_func(self):
         u = self.request.user
@@ -202,6 +211,7 @@ class PersonPickerView(_BasePickerSearchView):
         context = super().get_context_data(**kwargs)
         filter_company = self._get_filter_company()
         context["filter_company"] = filter_company
+        context["person_role_label"] = self.person_role_label
         if filter_company is not None:
             context["extra_hidden_params"] = list(context["extra_hidden_params"]) + [
                 ("company_id", str(filter_company.pk))

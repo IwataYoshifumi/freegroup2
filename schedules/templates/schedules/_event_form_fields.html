@@ -69,7 +69,7 @@
       <div class="app-form__group">
         <div class="app-check-line js-mail-notify" data-mailable="{{ form.mailable_ids_text }}">
           <label class="app-check-line__label">{{ form.notify }} {{ form.notify.label }}</label>
-          {% include "schedules/_info_tip.html" with text="社内の参加者に1通ずつ送ります。自分と、メールアドレスのない人には送りません。社外の相手には送りません。" %}
+          {% include "schedules/_info_tip.html" with text="社内の参加者に1通ずつ送ります。自分と、メールアドレスのない人には送りません。社外の関係者には送りません。" %}
           <span class="app-muted js-mail-count" hidden></span>
         </div>
       </div>

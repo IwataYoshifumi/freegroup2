@@ -934,7 +934,7 @@ class DealReassignOwnerView(LoginRequiredMixin, FormView):
             return redirect(_get_safe_deal_redirect_url(self.request, self.deal))
         messages.success(
             self.request,
-            f"案件「{self.deal.name}」の担当者を「{new_owner}」に変更しました。",
+            f"案件「{self.deal.name}」の案件オーナーを「{new_owner}」に変更しました。",
         )
         url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
         back = BackNavigator(self.request)
@@ -1260,9 +1260,9 @@ class DealAddUserView(LoginRequiredMixin, View):
                     user_rel.full_clean()
                     user_rel.save()
                 if not _is_wizard_request(request):
-                    messages.success(request, f"社内担当者「{user_rel.user}」を追加しました。")
+                    messages.success(request, f"案件関係者（社内）「{user_rel.user}」を追加しました。")
             except Exception as e:
-                messages.error(request, f"社内担当者の追加に失敗しました: {format_validation_error(e)}")
+                messages.error(request, f"案件関係者（社内）の追加に失敗しました: {format_validation_error(e)}")
         else:
             messages.error(request, "入力内容をご確認ください。")
         return redirect(
@@ -1287,7 +1287,7 @@ class DealDeleteUserView(LoginRequiredMixin, View):
             messages.error(request, format_validation_error(exc))
             return redirect(_get_safe_deal_redirect_url(request, deal))
         if not _is_wizard_request(request):
-            messages.success(request, "社内担当者を解除しました。")
+            messages.success(request, "案件関係者（社内）を解除しました。")
         return redirect(
             resolve_safe_next_url(request, reverse("deals:deal_detail", kwargs={"pk": deal.pk}))
         )
@@ -1338,9 +1338,9 @@ class DealPersonManageView(LoginRequiredMixin, View):
         deal_detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         is_wizard = request.GET.get("wizard") == "1"
         if not is_wizard:
-            back.push_current(title=f"関係者管理: {deal.name}", keys=["q"])
+            back.push_current(title=f"案件関係者（社外）管理: {deal.name}", keys=["q"])
         else:
-            back.push_current(title=f"社外関係者: {deal.name}", keys=["wizard", "q"])
+            back.push_current(title=f"案件関係者（社外）: {deal.name}", keys=["wizard", "q"])
 
         is_edit_mode = request.GET.get("edit") == "1"
 
@@ -1398,7 +1398,7 @@ class DealPersonManageView(LoginRequiredMixin, View):
                 updated_count += 1
 
         if not _is_wizard_request(request):
-            messages.success(request, f"社外関係者情報を一括更新しました（{updated_count}件）。")
+            messages.success(request, f"案件関係者（社外）の情報を一括更新しました（{updated_count}件）。")
         redirect_url = reverse("deals:deal_persons_manage", kwargs={"pk": deal.pk})
         params = []
         if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":
@@ -1466,9 +1466,9 @@ class DealUserManageView(LoginRequiredMixin, View):
         deal_detail_url = reverse("deals:deal_detail", kwargs={"pk": deal.pk})
         is_wizard = request.GET.get("wizard") == "1"
         if not is_wizard:
-            back.push_current(title=f"担当者管理: {deal.name}", keys=["q"])
+            back.push_current(title=f"案件関係者（社内）管理: {deal.name}", keys=["q"])
         else:
-            back.push_current(title=f"社内担当者: {deal.name}", keys=["wizard", "q"])
+            back.push_current(title=f"案件関係者（社内）: {deal.name}", keys=["wizard", "q"])
 
         is_edit_mode = request.GET.get("edit") == "1"
 
@@ -1529,7 +1529,7 @@ class DealUserManageView(LoginRequiredMixin, View):
                 updated_count += 1
 
         if not _is_wizard_request(request):
-            messages.success(request, f"社内担当者情報を一括更新しました（{updated_count}件）。")
+            messages.success(request, f"案件関係者（社内）の情報を一括更新しました（{updated_count}件）。")
         redirect_url = reverse("deals:deal_users_manage", kwargs={"pk": deal.pk})
         params = []
         if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":
@@ -1649,7 +1649,7 @@ class DealMembersView(LoginRequiredMixin, View):
                 updated_count += 1
 
         if not _is_wizard_request(request):
-            messages.success(request, f"社外関係者情報を一括更新しました（{updated_count}件）。")
+            messages.success(request, f"案件関係者（社外）の情報を一括更新しました（{updated_count}件）。")
         redirect_url = reverse("deals:deal_members", kwargs={"pk": deal.pk})
         params = []
         if request.POST.get("wizard") == "1" or request.GET.get("wizard") == "1":

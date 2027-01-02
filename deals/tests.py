@@ -781,12 +781,12 @@ class DealViewTests(TestCase):
         # 3. 上部アクション帯からテキストの「担当者変更」ボタンが撤去されていること
         self.assertNotIn('>担当者変更</a>', html)
 
-        # 4. 基本情報カード内の担当者欄にボーダーレストグル（▼矢印）と横並び緑ボタン「担当者を変更」が存在すること
+        # 4. 基本情報カード内の担当者欄にボーダーレストグル（▼矢印）と横並び緑ボタン「案件オーナーを変更」が存在すること
         self.assertIn("owner-reassign-details", html)
         self.assertIn("toggle-arrow", html)
         self.assertIn("▼", html)
         self.assertIn('class="app-btn app-btn--success app-btn--sm"', html)
-        self.assertIn("担当者を変更", html)
+        self.assertIn("案件オーナーを変更", html)
         reassign_url = reverse("deals:deal_reassign_owner", kwargs={"pk": self.deal.pk})
         self.assertIn(reassign_url, html)
 
@@ -813,18 +813,18 @@ class DealViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode("utf-8")
 
-        # 1. 「関係者を管理・追加」「担当者を管理・追加」テキストボタンが存在しないこと
-        self.assertNotIn(">関係者を管理・追加</a>", html)
-        self.assertNotIn(">担当者を管理・追加</a>", html)
+        # 1. 「案件関係者（社外）を管理・追加」「案件関係者（社内）を管理・追加」テキストボタンが存在しないこと
+        self.assertNotIn(">案件関係者（社外）を管理・追加</a>", html)
+        self.assertNotIn(">案件関係者（社内）を管理・追加</a>", html)
 
         # 2. 社外関係者カードおよび社内担当者カードに app-icon-btn の編集アイコン（bi-pencil-fill）が存在すること
         self.assertRegex(
             html,
-            r'<a\s+href="[^"]*persons/manage[^"]*"\s+class="app-icon-btn[^"]*"\s+title="案件関係者を管理・追加"\s+aria-label="案件関係者を管理・追加"[^>]*>\s*<i class="bi bi-pencil-fill"></i>\s*</a>',
+            r'<a\s+href="[^"]*persons/manage[^"]*"\s+class="app-icon-btn[^"]*"\s+title="案件関係者（社外）を管理・追加"\s+aria-label="案件関係者（社外）を管理・追加"[^>]*>\s*<i class="bi bi-pencil-fill"></i>\s*</a>',
         )
         self.assertRegex(
             html,
-            r'<a\s+href="[^"]*users/manage[^"]*"\s+class="app-icon-btn[^"]*"\s+title="案件担当者を管理・追加"\s+aria-label="案件担当者を管理・追加"[^>]*>\s*<i class="bi bi-pencil-fill"></i>\s*</a>',
+            r'<a\s+href="[^"]*users/manage[^"]*"\s+class="app-icon-btn[^"]*"\s+title="案件関係者（社内）を管理・追加"\s+aria-label="案件関係者（社内）を管理・追加"[^>]*>\s*<i class="bi bi-pencil-fill"></i>\s*</a>',
         )
 
         # 3. 添付ファイル一覧のメモが常時フォームではなくテキスト表示＋編集トリガー（memo-edit-btn）になっていること
@@ -862,9 +862,9 @@ class DealViewTests(TestCase):
         self.assertNotIn("<select", html)
         self.assertIn('type="hidden" name="new_owner"', html)
 
-        # 確定ボタンが緑色（app-btn--success HIG 3.6準拠）で文言が「担当者を変更する」であること
+        # 確定ボタンが緑色（app-btn--success HIG 3.6準拠）で文言が「案件オーナーを変更する」であること
         self.assertIn('class="app-btn app-btn--success"', html)
-        self.assertIn("担当者を変更する", html)
+        self.assertIn("案件オーナーを変更する", html)
         self.assertIn("submit-reassign-btn", html)
 
         # 2. 検索機能の検証（GET ?q=...）
@@ -1136,8 +1136,8 @@ class DealViewTests(TestCase):
         response = self.client.get(reverse("deals:deal_detail", kwargs={"pk": self.deal.pk}))
         self.assertEqual(response.status_code, 200)
         html = response.content.decode("utf-8")
-        self.assertIn("関係者を管理・追加", html)
-        self.assertIn("担当者を管理・追加", html)
+        self.assertIn("案件関係者（社外）を管理・追加", html)
+        self.assertIn("案件関係者（社内）を管理・追加", html)
         self.assertIn(reverse("deals:deal_persons_manage", kwargs={"pk": self.deal.pk}), html)
         self.assertIn(reverse("deals:deal_users_manage", kwargs={"pk": self.deal.pk}), html)
         self.assertNotIn('id="person-search-input"', html)
@@ -1518,9 +1518,9 @@ class DealViewTests(TestCase):
         # 6. 「予想売上」が完全撤去されていること
         self.assertNotIn("予想売上", html)
 
-        # 7. 管理情報カードの撤去、担当者の合流・Person表示名・メタ情報の存在確認（仕様書用語準拠）
+        # 7. 管理情報カードの撤去、案件オーナーの合流・Person表示名・メタ情報の存在確認（仕様書用語準拠）
         self.assertNotIn("管理情報", html)
-        self.assertIn("担当者:", html)
+        self.assertIn("案件オーナー:", html)
         self.assertNotIn("社内主担当者:", html)
         self.assertIn("鈴木 一郎", html)
         self.assertIn("作成者:", html)
@@ -1533,15 +1533,15 @@ class DealViewTests(TestCase):
         self.assertIn("発生源キャンペーン:", html)
         self.assertIn("概要メモ:", html)
         self.assertIn("案件関係者（社外）", html)
-        self.assertIn("案件担当者（社内）", html)
+        self.assertIn("案件関係者（社内）", html)
         self.assertIn("実施日時", html)
         self.assertIn("実施者", html)
         self.assertIn("内容メモ", html)
 
-        # 9. 項目の並び順（案件名 -> 会社 -> 担当者 -> 金額 -> 種別 -> 概要メモ -> 作成者）
+        # 9. 項目の並び順（案件名 -> 会社 -> 案件オーナー -> 金額 -> 種別 -> 概要メモ -> 作成者）
         idx_name = html.index(self.deal.name)
         idx_company = html.index("会社:")
-        idx_owner = html.index("担当者:")
+        idx_owner = html.index("案件オーナー:")
         idx_amount = html.index("¥5,000,000")
         idx_type = html.index("種別:")
         idx_memo = html.index("概要メモ:")
@@ -1550,7 +1550,7 @@ class DealViewTests(TestCase):
 
         # 10. 活動履歴が案件関係者・案件担当者の下に配置されていること
         idx_persons = html.index("案件関係者（社外）")
-        idx_users = html.index("案件担当者（社内）")
+        idx_users = html.index("案件関係者（社内）")
         idx_activities = html.index("活動履歴")
         self.assertTrue(idx_persons < idx_activities)
         self.assertTrue(idx_users < idx_activities)
@@ -1591,7 +1591,7 @@ class DealViewTests(TestCase):
         self.assertEqual(res_empty.status_code, 200)
         html_empty = res_empty.content.decode("utf-8")
         self.assertIn("関係者は登録されていません。", html_empty)
-        self.assertIn("担当者は登録されていません。", html_empty)
+        self.assertIn("案件関係者（社内）は登録されていません。", html_empty)
 
         # 2. 関係者・担当者を登録して取得
         person = create_test_person()
@@ -1608,15 +1608,14 @@ class DealViewTests(TestCase):
         self.assertEqual(res.status_code, 200)
         html = res.content.decode("utf-8")
 
-        # テーブル構成の確認（社外：会社名・部署・名前・権限、社内：部署名・名前・役割・編集可否）
+        # テーブル構成の確認（社外：会社名・部署・氏名・役割、社内：部署名・氏名・役割・編集権限）
         self.assertIn('<table class="app-table"', html)
         self.assertIn("会社名</th>", html)
         self.assertIn("部署</th>", html)
-        self.assertIn("名前</th>", html)
-        self.assertIn("権限</th>", html)
+        self.assertIn("氏名</th>", html)
         self.assertIn("部署名</th>", html)
         self.assertIn("役割</th>", html)
-        self.assertIn("編集可否</th>", html)
+        self.assertIn("編集権限</th>", html)
 
         # 案件関係者（社外）の確認
         self.assertIn(reverse("persons:person_detail", kwargs={"pk": person.pk}), html)
@@ -2132,11 +2131,11 @@ class DealWizardTests(TestCase):
         self.assertEqual(res2.status_code, 200)
         self.assertTrue(res2.context.get("is_wizard"))
         content2 = res2.content.decode("utf-8")
-        self.assertIn("案件関係者設定 (2/3) 社外関係者", content2)
+        self.assertIn("案件関係者設定 (2/3) 案件関係者（社外）", content2)
         self.assertContains(res2, "次へ")
         self.assertNotContains(res2, "スキップ")
         self.assertNotContains(res2, "(現在)")
-        self.assertContains(res2, "2. 社外関係者")
+        self.assertContains(res2, "2. 案件関係者（社外）")
         self.assertNotContains(res2, "4. 添付ファイル")
         self.assertTrue(res2.context["back"].back_exist)
 
@@ -2147,11 +2146,11 @@ class DealWizardTests(TestCase):
         self.assertEqual(res3.status_code, 200)
         self.assertTrue(res3.context.get("is_wizard"))
         content3 = res3.content.decode("utf-8")
-        self.assertIn("案件関係者設定 (3/3) 社内担当者", content3)
+        self.assertIn("案件関係者設定 (3/3) 案件関係者（社内）", content3)
         self.assertContains(res3, "完了")
         self.assertNotContains(res3, "スキップ")
         self.assertNotContains(res3, "(現在)")
-        self.assertContains(res3, "3. 社内担当者")
+        self.assertContains(res3, "3. 案件関係者（社内）")
         self.assertNotContains(res3, "4. 添付ファイル")
         self.assertNotContains(res3, reverse("deals:deal_attachments_manage", kwargs={"pk": deal.pk}))
         self.assertTrue(res3.context["back"].back_exist)

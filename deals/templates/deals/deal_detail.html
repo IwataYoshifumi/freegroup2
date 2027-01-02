@@ -128,10 +128,10 @@
         </div>
       </div>
 
-      {# 3. 担当者 / ステージ / 確度（3列横並び、900px以下は1列） #}
+      {# 3. 案件オーナー / ステージ / 確度（3列横並び、900px以下は1列） #}
       <div class="deal-info-row-grid">
         <div style="display:flex; align-items:center; gap:8px;">
-          <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">担当者:</span>
+          <span style="display:inline-block; min-width:118px; width:118px; font-size:14px; color:var(--app-muted, #64748b); white-space:nowrap;">案件オーナー:</span>
           <div style="flex:1; min-width:0; display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;">
             <span style="word-break:break-word; font-size:14px; font-weight:500; color:var(--app-text, #0f172a);">
               {{ deal.owner.display_name|default:"-" }}
@@ -139,11 +139,11 @@
             {% if can_reassign_owner and not deal.is_archived %}
               {% url 'deals:deal_reassign_owner' pk=deal.id as reassign_owner_url %}
               <details class="owner-reassign-details" style="display:inline-flex; align-items:center; margin-left:2px;">
-                <summary style="cursor:pointer; list-style:none; outline:none; background:none; border:none; padding:0 2px; color:var(--app-muted, #64748b); display:inline-flex; align-items:center;" title="担当者を変更">
+                <summary style="cursor:pointer; list-style:none; outline:none; background:none; border:none; padding:0 2px; color:var(--app-muted, #64748b); display:inline-flex; align-items:center;" title="案件オーナーを変更">
                   <span class="toggle-arrow" style="display:inline-block; font-size:12px; transition:transform 0.2s ease;">▼</span>
                 </summary>
                 <a href="{% append_back_url reassign_owner_url back %}" class="app-btn app-btn--success app-btn--sm" style="margin-left:6px; padding:2px 8px; line-height:1.4; text-decoration:none; white-space:nowrap;">
-                  担当者を変更
+                  案件オーナーを変更
                 </a>
               </details>
             {% endif %}
@@ -291,10 +291,10 @@
         {% url 'deals:deal_persons_manage' pk=deal.id as persons_manage_url %}
         {% url 'deals:deal_users_manage' pk=deal.id as users_manage_url %}
       {% endif %}
-      {% include "_people_collapsible.html" with title="案件関係者（社外）" count=deal_persons|length body_template="_people/_external_table.html" rows=deal_persons role_header="権限" show_memo=False empty_text="関係者は登録されていません。" edit_url=persons_manage_url edit_label="案件関係者を管理・追加" %}
+      {% include "_people_collapsible.html" with title="案件関係者（社外）" count=deal_persons|length body_template="_people/_external_table.html" rows=deal_persons role_header="役割" show_memo=False empty_text="関係者は登録されていません。" edit_url=persons_manage_url edit_label="案件関係者（社外）を管理・追加" %}
 
-      {# 折りたたみ: 案件担当者（社内） #}
-      {% include "_people_collapsible.html" with title="案件担当者（社内）" count=deal.deal_users.count body_template="_people/_deal_user_table.html" rows=deal_users edit_url=users_manage_url edit_label="案件担当者を管理・追加" %}
+      {# 折りたたみ: 案件関係者（社内） #}
+      {% include "_people_collapsible.html" with title="案件関係者（社内）" count=deal.deal_users.count body_template="_people/_deal_user_table.html" rows=deal_users edit_url=users_manage_url edit_label="案件関係者（社内）を管理・追加" %}
 
     </div>
   </section>

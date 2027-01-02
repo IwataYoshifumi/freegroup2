@@ -342,9 +342,9 @@ class AclStage32bEditingAndDeletingTests(TestCase):
         html_v = resp_v.content.decode("utf-8")
         self.assertNotIn("案件を編集", html_v)
         self.assertNotIn('data-target="dealArchiveModal"', html_v)
-        self.assertNotIn("担当者を変更", html_v)
-        self.assertNotIn("案件関係者を管理・追加", html_v)
-        self.assertNotIn("案件担当者を管理・追加", html_v)
+        self.assertNotIn("案件オーナーを変更", html_v)
+        self.assertNotIn("案件関係者（社外）を管理・追加", html_v)
+        self.assertNotIn("案件関係者（社内）を管理・追加", html_v)
 
         c_viewer = self._login(self.viewer_user)
         for url in (

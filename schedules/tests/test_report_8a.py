@@ -172,7 +172,7 @@ class ReportSaveTests(ReportTestBase):
         self.assertEqual(self.persons_of(activity), {})
         self.assertEqual(self.users_of(activity), {})
         warnings = self.warnings_of(response)
-        self.assertIn("予定の相手のうち1名は", warnings)
+        self.assertIn("予定の関係者のうち1名は", warnings)
         self.assertIn(self.outsider.username, warnings)
         self.assertNotIn("秘密 花子", warnings)
 

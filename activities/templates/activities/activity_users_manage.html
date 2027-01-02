@@ -1,7 +1,7 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}{% if is_wizard %}活動報告参加者設定 (3/4) 社内同席者 — {{ activity }} — FreeGroup2{% else %}社内同席者管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
+{% block title %}{% if is_wizard %}活動報告参加者設定 (3/4) 社内関係者 — {{ activity }} — FreeGroup2{% else %}社内関係者管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
 <div style="max-width: 800px; margin-left: 0; margin-right: auto;">
@@ -10,7 +10,7 @@
       <div style="font-size:13px; color:var(--app-muted); margin-bottom:4px;">
         活動報告: <strong>{{ activity }}</strong>
       </div>
-      <h1>{% if is_wizard %}活動報告参加者設定 (3/4) 社内同席者{% else %}社内同席者（ユーザー）管理{% endif %}</h1>
+      <h1>{% if is_wizard %}活動報告参加者設定 (3/4) 社内関係者{% else %}社内関係者（ユーザー）管理{% endif %}</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
@@ -27,9 +27,9 @@
     <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
       <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">1. 基本情報</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
-      <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">2. 相手方関係者</span>
+      <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">2. 社外関係者</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
-      <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">3. 社内同席者</span>
+      <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">3. 社内関係者</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
       <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">4. 添付ファイル</span>
     </div>
@@ -49,14 +49,14 @@
         <span class="app-muted" style="font-size:13px;">未設定</span>
       {% endif %}
     </div>
-    <span style="font-size:12px; color:var(--app-muted);">※ 実施者本人は同席者として追加できません。</span>
+    <span style="font-size:12px; color:var(--app-muted);">※ 実施者本人は社内関係者として追加できません。</span>
   </div>
 
-  {# 1. 登録済み同席者セクション（一括編集対応） #}
+  {# 1. 登録済み社内関係者セクション（一括編集対応） #}
   <section class="app-card" style="margin-bottom:24px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
       <div style="display:flex; align-items:center; gap:8px;">
-        <h2 style="font-size:16px; margin:0;">登録済みの同席者</h2>
+        <h2 style="font-size:16px; margin:0;">登録済みの社内関係者</h2>
         <span class="app-status-badge">{{ activity_users|length }}名</span>
       </div>
       {% if not is_edit_mode and activity_users %}
@@ -76,7 +76,7 @@
           <table class="app-table">
             <thead>
               <tr>
-                <th style="min-width:160px;">ユーザー</th>
+                <th style="min-width:160px;">氏名</th>
                 <th style="min-width:160px;">役割</th>
                 <th style="min-width:200px;">メモ</th>
                 <th style="width:50px; text-align:center;"></th>
@@ -108,7 +108,7 @@
                 </tr>
               {% empty %}
                 <tr>
-                  <td colspan="4" class="app-muted" style="text-align:center; padding:16px;">登録されている同席者はいません。</td>
+                  <td colspan="4" class="app-muted" style="text-align:center; padding:16px;">登録されている社内関係者はいません。</td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -124,7 +124,7 @@
         <table class="app-table">
           <thead>
             <tr>
-              <th>ユーザー</th>
+              <th>氏名</th>
               <th>役割</th>
               <th>メモ</th>
               <th style="width:50px; text-align:center;">操作</th>
@@ -145,7 +145,7 @@
                   <form method="post" action="{% url 'activities:activity_delete_user' pk=activity.id user_rel_id=au.id %}" style="margin:0; display:inline;">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" class="app-icon-btn" style="border:none; background:none; padding:4px; cursor:pointer; color:var(--app-text, #0f172a);" title="削除" aria-label="削除" onclick="return confirm('この同席者を解除しますか？');">
+                    <button type="submit" class="app-icon-btn" style="border:none; background:none; padding:4px; cursor:pointer; color:var(--app-text, #0f172a);" title="削除" aria-label="削除" onclick="return confirm('この社内関係者を解除しますか？');">
                       <i class="bi bi-trash-fill"></i>
                     </button>
                   </form>
@@ -153,7 +153,7 @@
               </tr>
             {% empty %}
               <tr>
-                <td colspan="4" class="app-muted" style="text-align:center; padding:16px;">登録されている同席者はいません。</td>
+                <td colspan="4" class="app-muted" style="text-align:center; padding:16px;">登録されている社内関係者はいません。</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -162,10 +162,10 @@
     {% endif %}
   </section>
 
-  {# 2. 同席者検索・追加セクション（追加ボタンを左端に配置） #}
+  {# 2. 社内関係者の検索・追加セクション（追加ボタンを左端に配置） #}
   <section class="app-card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-      <h2 style="font-size:16px; margin:0;">同席者（ユーザー）を検索・追加</h2>
+      <h2 style="font-size:16px; margin:0;">社内関係者（ユーザー）を検索・追加</h2>
     </div>
     <div class="app-alert app-alert--info" style="margin-bottom:16px; font-size:13px;">
       {% if effective_list_label %}この活動の実効リスト（{{ effective_list_label }}）{% else %}この活動の実効リスト{% endif %}の閲覧権限以上を持つユーザーのみ追加できます。候補に表示されないユーザーを追加したい場合は、リストの管理者にアクセスリスト（ACL）への追加を依頼してください。

@@ -44,7 +44,7 @@
 
   <section class="app-card" style="padding: 14px 18px;">
     <p style="color: var(--app-muted, #64748b); margin: 0 0 12px;">
-      宛先会社または相手先担当者を検索画面から選択してください（どちらか一方は必須です）。担当者を選択すると所属会社が自動入力されます。
+      宛先会社または相手先担当者を検索画面から選択してください（どちらか一方は必須です）。相手先担当者を選択すると所属会社が自動入力されます。
     </p>
 
     <form method="post">
@@ -85,11 +85,11 @@
                   <div style="color: var(--app-muted, #64748b);">{{ person.primary_contact.company.organization }}</div>
                 {% endif %}
               {% else %}
-                <span style="color: var(--app-muted, #64748b);">（担当者未設定）</span>
+                <span style="color: var(--app-muted, #64748b);">（相手先担当者未設定）</span>
               {% endif %}
             </div>
             <div style="display: flex; gap: 8px; flex-shrink: 0;">
-              <a href="{{ search_person_url }}" class="app-btn app-btn--secondary app-btn--sm">担当者を検索して選ぶ</a>
+              <a href="{{ search_person_url }}" class="app-btn app-btn--secondary app-btn--sm">相手先担当者を検索して選ぶ</a>
               {% if person %}
                 <button type="submit" name="wizard_action" value="clear_person" class="app-btn app-btn--sm">クリア</button>
               {% endif %}

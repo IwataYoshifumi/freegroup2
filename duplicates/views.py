@@ -1492,7 +1492,7 @@ class PersonMergeLogConfirmUndoView(LoginRequiredMixin, PermissionRequiredMixin,
         activity_persons_count = undo_result["activity_persons_restored_count"]
         event_persons_count = undo_result["event_persons_restored_count"]
         event_text = (
-            f"、予定の相手 {event_persons_count} 件" if event_persons_count else ""
+            f"、予定の関係者 {event_persons_count} 件" if event_persons_count else ""
         )
         messages.success(
             request,

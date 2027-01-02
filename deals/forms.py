@@ -168,7 +168,7 @@ class DealForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelForm):
             "name": "案件名",
             "deal_list": "案件リスト",
             "company": "会社名",
-            "owner": "社内担当者",
+            "owner": "案件オーナー",
             "stage": "ステージ",
             "probability": "確度（%）",
             "deal_type": "商談種別",
@@ -237,7 +237,7 @@ class DealCreateForm(SafeDealModelFormMixin, DealAmountCleanMixin, forms.ModelFo
             "name": "案件名",
             "deal_list": "案件リスト",
             "company": "会社名",
-            "owner": "社内担当者",
+            "owner": "案件オーナー",
             "stage": "ステージ",
             "amount": "金額（円）",
             "expected_close_date": "成約目標日",
@@ -381,7 +381,7 @@ class DealReassignOwnerForm(forms.Form):
     new_owner = forms.ModelChoiceField(
         queryset=User.objects.filter(eligible_active_user_q()),
         widget=forms.HiddenInput(),
-        label="新担当者（社内）",
+        label="新しい案件オーナー",
     )
 
     def __init__(self, *args, deal=None, **kwargs):
@@ -469,12 +469,12 @@ class DealPersonForm(forms.ModelForm):
         labels = {
             "person": "相手方関係者（パーソン）",
             "role": "役割",
-            "memo": "関係メモ",
+            "memo": "メモ",
         }
         widgets = {
             "person": forms.Select(attrs={"class": "app-select app-input"}),
             "role": forms.Select(attrs={"class": "app-select app-input"}),
-            "memo": forms.TextInput(attrs={"class": "app-input", "placeholder": "関係性・役割メモ"}),
+            "memo": forms.TextInput(attrs={"class": "app-input", "placeholder": "メモ"}),
         }
 
 
@@ -502,14 +502,14 @@ class DealUserForm(forms.ModelForm):
         model = DealUser
         fields = ["user", "role", "can_edit", "memo"]
         labels = {
-            "user": "社内担当者",
-            "role": "担当役割",
+            "user": "案件関係者（社内）",
+            "role": "役割",
             "can_edit": "編集を許可する",
-            "memo": "担当メモ",
+            "memo": "メモ",
         }
         widgets = {
             "user": forms.Select(attrs={"class": "app-select app-input"}),
             "role": forms.Select(attrs={"class": "app-select app-input"}),
-            "memo": forms.TextInput(attrs={"class": "app-input", "placeholder": "社内役割・担当メモ"}),
+            "memo": forms.TextInput(attrs={"class": "app-input", "placeholder": "メモ"}),
         }
 

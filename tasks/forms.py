@@ -117,7 +117,7 @@ class TaskForm(SelectedDealMixin, forms.Form):
         widget=forms.MultipleHiddenInput,
     )
     persons = _LabeledModelMultipleChoiceField(
-        label="相手（社外）",
+        label="関係者（社外）",
         queryset=Person.objects.none(),
         required=False,
         widget=forms.MultipleHiddenInput,

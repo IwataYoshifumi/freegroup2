@@ -919,7 +919,7 @@ class InvoiceCreateWizardStep2View(_InvoiceWizardPermissionMixin, View):
             return redirect(back.append_url(reverse("quotations:invoice_create")))
         if mode == "empty" and company is None and person is None:
             messages.warning(
-                request, "先にステップ 1 で宛先（会社または担当者）を選択してください。"
+                request, "先にステップ 1 で宛先（会社または請求先担当者）を選択してください。"
             )
             return redirect(back.append_url(reverse("quotations:invoice_create")))
 

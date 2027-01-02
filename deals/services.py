@@ -215,16 +215,16 @@ def reassign_deal_owner(deal: Deal, new_owner, user) -> Deal:
         locked_deal = Deal.objects.select_for_update(of=("self",)).get(pk=deal.pk)
         ensure_not_archived(locked_deal)
         if not getattr(new_owner, "is_active", False):
-            raise ValidationError("新担当者が有効ユーザーではありません。")
+            raise ValidationError("新しい案件オーナーが有効ユーザーではありません。")
         from permissions.migration_audit import is_roleless_active_user
 
         if is_roleless_active_user(new_owner):
-            raise ValidationError("ロールが設定されていないユーザーは新しい担当者に指定できません。")
+            raise ValidationError("ロールが設定されていないユーザーは新しい案件オーナーに指定できません。")
         if locked_deal.deal_list_id and not AccessListService.is_user_deal_list_editor_or_admin(
             locked_deal.deal_list, new_owner
         ):
             raise ValidationError(
-                "新担当者はこの案件リストの編集者以上である必要があります。"
+                "新しい案件オーナーはこの案件リストの編集者以上である必要があります。"
             )
         old_owner = locked_deal.owner
         old_owner_id = locked_deal.owner_id

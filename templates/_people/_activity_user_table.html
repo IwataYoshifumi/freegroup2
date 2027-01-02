@@ -1,12 +1,12 @@
 {% comment %}
-社内同席者の表（活動報告詳細）。引数: rows（ActivityUser の並び）
+社内関係者の表（活動報告詳細）。引数: rows（ActivityUser の並び）
 {% endcomment %}
 <div class="app-table-wrapper" style="min-width: 0;">
   <table class="app-table app-people__table">
     <thead>
       <tr>
         <th style="width: 28%;">部署名</th>
-        <th style="width: 34%;">名前</th>
+        <th style="width: 34%;">氏名</th>
         <th style="width: 18%;">役割</th>
         <th style="width: 20%;">メモ</th>
       </tr>
@@ -20,7 +20,7 @@
           <td>{{ row.memo|default:"-" }}</td>
         </tr>
       {% empty %}
-        <tr><td colspan="4" class="app-muted app-people__empty">同席者は登録されていません。</td></tr>
+        <tr><td colspan="4" class="app-muted app-people__empty">社内関係者は登録されていません。</td></tr>
       {% endfor %}
     </tbody>
   </table>

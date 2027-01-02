@@ -1,7 +1,7 @@
 {% extends "activities/app_base.html" %}
 {% load back_tags %}
 
-{% block title %}{% if is_wizard %}活動報告参加者設定 (2/4) 相手方関係者 — {{ activity }} — FreeGroup2{% else %}社外関係者管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
+{% block title %}{% if is_wizard %}活動報告参加者設定 (2/4) 社外関係者 — {{ activity }} — FreeGroup2{% else %}相手方関係者（社外）管理 — {{ activity }} — FreeGroup2{% endif %}{% endblock %}
 
 {% block content %}
 <div style="max-width: 800px; margin-left: 0; margin-right: auto;">
@@ -16,7 +16,7 @@
           / キャンペーン: <span>{{ activity.campaign }}</span>
         {% endif %}
       </div>
-      <h1>{% if is_wizard %}活動報告参加者設定 (2/4) 相手方関係者{% else %}社外関係者（パーソン）管理{% endif %}</h1>
+      <h1>{% if is_wizard %}活動報告参加者設定 (2/4) 社外関係者{% else %}相手方関係者（社外）管理{% endif %}</h1>
     </div>
     <div class="app-action-area">
       {% back_all_link back %}
@@ -36,9 +36,9 @@
     <div class="wizard-steps" style="display:flex; align-items:center; gap:12px; background:var(--app-bg-subtle, #f8fafc); border:1px solid var(--app-border, #e2e8f0); border-radius:8px; padding:12px 16px; margin-bottom:20px; flex-wrap:wrap;">
       <span style="color:var(--app-muted, #64748b); font-weight:500; font-size:13px;">1. 基本情報</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
-      <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">2. 相手方関係者</span>
+      <span style="background:#f59e0b; color:#0f172a; font-weight:600; border-radius:6px; padding:4px 10px; font-size:13px;">2. 社外関係者</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
-      <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">3. 社内同席者</span>
+      <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">3. 社内関係者</span>
       <i class="bi bi-chevron-right" style="color:#cbd5e1; font-size:12px;"></i>
       <span style="color:var(--app-subtle, #94a3b8); font-weight:500; font-size:13px;">4. 添付ファイル</span>
     </div>
@@ -48,7 +48,7 @@
   <section class="app-card" style="margin-bottom:24px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
       <div style="display:flex; align-items:center; gap:8px;">
-        <h2 style="font-size:16px; margin:0;">登録済みの関係者</h2>
+        <h2 style="font-size:16px; margin:0;">登録済みの相手方関係者（社外）</h2>
         <span class="app-status-badge">{{ activity_persons|length }}名</span>
       </div>
       {% if not is_edit_mode and activity_persons %}
@@ -72,7 +72,7 @@
                 <th style="min-width:140px;">会社名</th>
                 <th style="min-width:100px;">役職</th>
                 <th style="min-width:160px;">役割</th>
-                <th style="min-width:200px;">関係メモ</th>
+                <th style="min-width:200px;">メモ</th>
                 <th style="width:50px; text-align:center;"></th>
               </tr>
             </thead>
@@ -105,7 +105,7 @@
                     </select>
                   </td>
                   <td>
-                    <input type="text" name="person_{{ ap.id }}_memo" value="{{ ap.memo }}" class="app-input" style="padding:4px 8px; font-size:13px;" placeholder="関係メモ">
+                    <input type="text" name="person_{{ ap.id }}_memo" value="{{ ap.memo }}" class="app-input" style="padding:4px 8px; font-size:13px;" placeholder="メモ">
                   </td>
                   <td style="text-align:center;">
                     <span class="app-muted" style="font-size:12px;">-</span>
@@ -133,7 +133,7 @@
               <th>会社名</th>
               <th>役職</th>
               <th>役割</th>
-              <th>関係メモ</th>
+              <th>メモ</th>
               <th style="width:50px; text-align:center;">操作</th>
             </tr>
           </thead>
@@ -183,7 +183,7 @@
   {# 2. 関係者検索・追加セクション（追加ボタンを左端に配置） #}
   <section class="app-card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-      <h2 style="font-size:16px; margin:0;">関係者（パーソン）を検索・追加</h2>
+      <h2 style="font-size:16px; margin:0;">相手方関係者（社外）を検索・追加</h2>
     </div>
     <form method="get" style="display:flex; gap:8px; margin-bottom:16px;">
       {% if is_wizard %}<input type="hidden" name="wizard" value="1">{% endif %}

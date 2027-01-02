@@ -489,7 +489,7 @@ class ActivityViewTests(TestCase):
         # ソート、表示件数フォーム要素、プレースホルダー
         self.assertContains(response, 'name="sort"')
         self.assertContains(response, 'name="per_page"')
-        self.assertContains(response, 'placeholder="内容・場所・案件名・会社名・担当者名..."')
+        self.assertContains(response, 'placeholder="内容・場所・案件名・会社名・氏名..."')
         # 関連案件リンクに back_stack が含まれていること
         deal_url = reverse("deals:deal_detail", kwargs={"pk": self.deal.pk})
         self.assertIn(f'href="{deal_url}?back_stack=', response.content.decode("utf-8"))
@@ -946,7 +946,7 @@ class ActivityViewTests(TestCase):
         self.assertTrue(len(back.back_stack) >= 1)
         self.assertEqual(back.back_stack[-1]["url"], detail_url)
 
-        # テキストボタン「編集」「アーカイブ」「関係者を管理・追加」「同席者を管理・追加」が存在しないこと
+        # テキストボタン「編集」「アーカイブ」「相手方関係者（社外）を管理・追加」「社内関係者を管理・追加」が存在しないこと
         content = response.content.decode("utf-8")
         self.assertNotIn('class="app-btn app-btn--success">編集<', content)
         self.assertNotIn('class="app-btn app-btn--warning">アーカイブ<', content)
@@ -962,9 +962,9 @@ class ActivityViewTests(TestCase):
         self.assertIn('class="app-icon-btn" title="アーカイブ" aria-label="アーカイブ"', content)
         self.assertIn('bi bi-archive-fill', content)
 
-        # 相手方関係者・社内同席者カードに編集アイコン（app-icon-btn, bi-pencil-fill）が存在すること
-        self.assertIn('title="関係者を管理・追加"', content)
-        self.assertIn('title="同席者を管理・追加"', content)
+        # 相手方関係者・社内関係者カードに編集アイコン（app-icon-btn, bi-pencil-fill）が存在すること
+        self.assertIn('title="相手方関係者（社外）を管理・追加"', content)
+        self.assertIn('title="社内関係者を管理・追加"', content)
 
         # アイコンリンクに back_stack が付与されていること（アーカイブは共通モーダルへ POST）
         edit_url = reverse("activities:activity_update", kwargs={"pk": self.activity.pk})
@@ -1053,8 +1053,8 @@ class ActivityViewTests(TestCase):
         self.client.login(username="act_owner", password="password")
         resp = self.client.get(manage_url)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "社外関係者（パーソン）管理")
-        self.assertContains(resp, "登録済みの関係者")
+        self.assertContains(resp, "相手方関係者（社外）管理")
+        self.assertContains(resp, "登録済みの相手方関係者（社外）")
         self.assertContains(resp, "検索条件を入力して候補を検索してください")
         self.assertEqual(list(resp.context["candidate_persons"]), [])
         self.assertNotContains(resp, "鈴木 一郎")
@@ -1115,8 +1115,8 @@ class ActivityViewTests(TestCase):
         self.client.login(username="act_owner", password="password")
         resp = self.client.get(manage_url)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "社内同席者（ユーザー）管理")
-        self.assertContains(resp, "登録済みの同席者")
+        self.assertContains(resp, "社内関係者（ユーザー）管理")
+        self.assertContains(resp, "登録済みの社内関係者")
         self.assertContains(resp, "検索条件を入力して候補を検索してください")
         self.assertEqual(list(resp.context["candidate_users"]), [])
 
@@ -1587,11 +1587,11 @@ class ActivityWizardTests(TestCase):
         self.assertEqual(res2.status_code, 200)
         self.assertTrue(res2.context.get("is_wizard"))
         content2 = res2.content.decode("utf-8")
-        self.assertIn("活動報告参加者設定 (2/4) 相手方関係者", content2)
+        self.assertIn("活動報告参加者設定 (2/4) 社外関係者", content2)
         self.assertContains(res2, "次へ")
         self.assertNotContains(res2, "スキップ")
         self.assertNotContains(res2, "(現在)")
-        self.assertContains(res2, "2. 相手方関係者")
+        self.assertContains(res2, "2. 社外関係者")
         # BackNavigator: 直前の Step 1 への戻るリンクが存在すること
         self.assertTrue(res2.context["back"].back_exist)
 
@@ -1602,11 +1602,11 @@ class ActivityWizardTests(TestCase):
         self.assertEqual(res3.status_code, 200)
         self.assertTrue(res3.context.get("is_wizard"))
         content3 = res3.content.decode("utf-8")
-        self.assertIn("活動報告参加者設定 (3/4) 社内同席者", content3)
+        self.assertIn("活動報告参加者設定 (3/4) 社内関係者", content3)
         self.assertContains(res3, "次へ")
         self.assertNotContains(res3, "スキップ")
         self.assertNotContains(res3, "(現在)")
-        self.assertContains(res3, "3. 社内同席者")
+        self.assertContains(res3, "3. 社内関係者")
         # BackNavigator: 直前の Step 2 への戻るリンクが存在すること
         self.assertTrue(res3.context["back"].back_exist)
 

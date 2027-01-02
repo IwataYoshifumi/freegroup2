@@ -2562,8 +2562,9 @@ document.addEventListener('click', function (e) {
     var upward = below < 240 && above > below;
     var width = document.documentElement.clientWidth;
     menu.style.maxHeight = Math.max(120, Math.min(420, upward ? above : below)) + 'px';
-    // アイコンは表の右端にあるので、右端をそろえて左向きに開く
-    menu.style.left = Math.max(8, Math.min(button.right - menu.offsetWidth, width - menu.offsetWidth - 8)) + 'px';
+    // 画面の右半分のアイコンは右端をそろえて左向きに、左半分（左端に置く表）は左端をそろえて右向きに開く
+    var x = button.left < width / 2 ? button.left : button.right - menu.offsetWidth;
+    menu.style.left = Math.max(8, Math.min(x, width - menu.offsetWidth - 8)) + 'px';
     menu.style.top = upward ? 'auto' : button.bottom + 'px';
     menu.style.bottom = upward ? (window.innerHeight - button.top) + 'px' : 'auto';
   }

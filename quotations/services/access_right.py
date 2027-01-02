@@ -105,7 +105,7 @@ def _deal_viewer_map(deal: Deal) -> dict:
             .get()
             .owner
         )
-        result[owner.pk] = _make_viewer_row(owner, "案件担当（権限設定なし）")
+        result[owner.pk] = _make_viewer_row(owner, "案件オーナー（権限設定なし）")
 
     deal_users = DealUser.objects.filter(
         deal=deal,
@@ -115,7 +115,7 @@ def _deal_viewer_map(deal: Deal) -> dict:
     for du in deal_users:
         if du.user_id not in result:
             result[du.user_id] = _make_viewer_row(
-                du.user, f"案件参加者（{du.get_role_display()}）"
+                du.user, f"案件関係者（社内・{du.get_role_display()}）"
             )
     return result
 

@@ -7,7 +7,7 @@
       <button type="button" class="app-btn app-btn--sm" data-action="close-modal" aria-label="閉じる">閉じる</button>
     </div>
     <div class="app-modal__body">
-      <p style="margin: 0 0 16px; color: var(--app-text, #0f172a); line-height: 1.6;">予定「{{ event.title }}」を削除します。参加者・相手・添付ファイルも一緒に削除され、元に戻せません。</p>
+      <p style="margin: 0 0 16px; color: var(--app-text, #0f172a); line-height: 1.6;">予定「{{ event.title }}」を削除します。参加者・関係者・添付ファイルも一緒に削除され、元に戻せません。</p>
       {% if not series and reserved_facility_names %}
         <p style="margin: 0 0 16px; line-height: 1.6;">この予定の施設の予約（{{ reserved_facility_names|join:"、" }}）も削除されます。</p>
       {% endif %}

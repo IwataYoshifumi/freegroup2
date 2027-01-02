@@ -140,11 +140,11 @@
                 {% if person %}
                   <strong>{{ person.display_name }}</strong>
                 {% else %}
-                  <span style="color: var(--app-muted, #64748b);">（担当者未設定）</span>
+                  <span style="color: var(--app-muted, #64748b);">（請求先担当者未設定）</span>
                 {% endif %}
               </div>
               <div style="display: flex; gap: 8px; flex-shrink: 0;">
-                <a href="{{ search_person_url }}" class="app-btn app-btn--secondary app-btn--sm">担当者を検索して選ぶ</a>
+                <a href="{{ search_person_url }}" class="app-btn app-btn--secondary app-btn--sm">請求先担当者を検索して選ぶ</a>
                 {% if person %}
                   <button type="submit" name="wizard_action" value="clear_person" class="app-btn app-btn--sm">クリア</button>
                 {% endif %}

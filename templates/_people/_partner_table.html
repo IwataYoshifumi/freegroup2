@@ -1,6 +1,6 @@
 {% load back_tags %}
 {% comment %}
-相手（社外）の表（予定・タスクの詳細）。引数: rows（見られる Person の並び）
+関係者（社外）の表（予定・タスクの詳細）。引数: rows（見られる Person の並び）
 {% endcomment %}
 <div class="app-table-wrapper">
   <table class="app-table app-table--stack">
@@ -13,7 +13,7 @@
           <td data-label="会社名">{{ person.effective_company_name|default:"-" }}</td>
         </tr>
       {% empty %}
-        <tr><td colspan="2" class="app-muted">表示する相手はありません。</td></tr>
+        <tr><td colspan="2" class="app-muted">表示する関係者はありません。</td></tr>
       {% endfor %}
     </tbody>
   </table>

@@ -106,7 +106,7 @@ def create_activity_members_from_event(activity, event, operator) -> list:
     hidden_count = len(set(event.event_persons.values_list("person_id", flat=True))) - len(persons)
     if hidden_count:
         warnings.append(
-            f"予定の相手のうち{hidden_count}名は、あなたが見られないパーソンのため入れていません。"
+            f"予定の関係者のうち{hidden_count}名は、あなたが見られないパーソンのため入れていません。"
         )
     inactive_names = []
     for person in persons:
@@ -118,7 +118,7 @@ def create_activity_members_from_event(activity, event, operator) -> list:
         add_activity_person(activity, person, role=PersonRole.ATTENDEE)
     if inactive_names:
         warnings.append(
-            f"{'、'.join(inactive_names)}は、有効なパーソンではないため相手に入れていません。"
+            f"{'、'.join(inactive_names)}は、有効なパーソンではないため関係者に入れていません。"
         )
 
     refused_names = []
@@ -133,6 +133,6 @@ def create_activity_members_from_event(activity, event, operator) -> list:
     if refused_names:
         warnings.append(
             f"{'、'.join(refused_names)}さんは、この活動の閲覧権限がないか無効なユーザーのため、"
-            "同席者に入れていません。"
+            "社内関係者に入れていません。"
         )
     return warnings

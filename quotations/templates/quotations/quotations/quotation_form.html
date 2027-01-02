@@ -58,11 +58,11 @@
               {% if selected_person %}
                 <strong>{{ selected_person.display_name }}</strong>
               {% else %}
-                <span style="color: var(--app-muted, #64748b);">（担当者なし）</span>
+                <span style="color: var(--app-muted, #64748b);">（相手先担当者なし）</span>
               {% endif %}
             </span>
             <div style="display: flex; gap: 8px;">
-              <button type="submit" name="pick_target" value="person" formnovalidate class="app-btn app-btn--secondary app-btn--sm">担当者を検索して選ぶ</button>
+              <button type="submit" name="pick_target" value="person" formnovalidate class="app-btn app-btn--secondary app-btn--sm">相手先担当者を検索して選ぶ</button>
               {% if selected_person %}
                 <button type="submit" name="clear_target" value="person" formnovalidate class="app-btn app-btn--sm">クリア</button>
               {% endif %}

@@ -21,8 +21,8 @@
     </div>
   </div>
 
-  {# 相手先は、指定しているときだけ開いて出す #}
-  <button type="button" class="app-calendar-filter__toggle js-person-toggle" data-action="toggle-collapsible" data-target="boardPersonFilter" aria-controls="boardPersonFilter" aria-expanded="{{ selected_persons|yesno:'true,false' }}">相手先 <span class="app-calendar-filter__mark" aria-hidden="true"></span></button>
+  {# 関係者は、指定しているときだけ開いて出す #}
+  <button type="button" class="app-calendar-filter__toggle js-person-toggle" data-action="toggle-collapsible" data-target="boardPersonFilter" aria-controls="boardPersonFilter" aria-expanded="{{ selected_persons|yesno:'true,false' }}">関係者 <span class="app-calendar-filter__mark" aria-hidden="true"></span></button>
   <div class="app-collapsible{% if selected_persons %} is-open{% endif %}" id="boardPersonFilter">
     <div class="app-collapsible-body">
       <div class="app-calendar-filter__row">

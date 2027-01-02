@@ -66,7 +66,7 @@ SERIES_ITEM_LABELS = {
     "memo": "メモ",
     "calendar": "カレンダー",
     "participants": "参加者",
-    "persons": "相手",
+    "persons": "関係者",
     "deal": "案件",
 }
 SERIES_BLOCKED_MESSAGE = "変更できない予定が含まれるため、まとめて変更できません。"
@@ -235,7 +235,7 @@ def _validate_new_persons(operator, persons):
         .values_list("pk", flat=True)
     )
     if ids - allowed:
-        raise ValidationError({"persons": "相手に追加できないパーソンが含まれています。"})
+        raise ValidationError({"persons": "関係者に追加できないパーソンが含まれています。"})
 
 
 def _calendar_in_editable(operator, calendar) -> bool:

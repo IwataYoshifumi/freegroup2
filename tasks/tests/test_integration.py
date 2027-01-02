@@ -71,7 +71,7 @@ class PersonMergeTests(TaskTestBase):
 
         self.client.force_login(self.superuser)
         response = self.client.get(reverse("duplicates:merge_log_confirm_undo", args=[log.pk]))
-        self.assertContains(response, "タスクの相手")
+        self.assertContains(response, "タスクの関係者")
 
         form = MergeUndoForm(data={"confirmed": "True", "note": ""})
         self.assertTrue(form.is_valid(), form.errors)
@@ -83,7 +83,7 @@ class PersonMergeTests(TaskTestBase):
         log = self._merge(self.make_person("統合 先"), self.make_person("統合 元"))
         self.client.force_login(self.superuser)
         response = self.client.get(reverse("duplicates:merge_log_confirm_undo", args=[log.pk]))
-        self.assertNotContains(response, "タスクの相手")
+        self.assertNotContains(response, "タスクの関係者")
 
 
 class OwnerTests(TaskTestBase):

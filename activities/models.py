@@ -278,7 +278,7 @@ class ActivityList(BaseAccessScopedList):
 
     class EditScope(models.TextChoices):
         CREATOR_ONLY = "creator_only", "作成者のみ"
-        CREATOR_AND_PARTICIPANTS = "creator_and_participants", "作成者・同席者"
+        CREATOR_AND_PARTICIPANTS = "creator_and_participants", "作成者・社内関係者"
         ALL_EDITORS = "all_editors", "編集者全員"
 
     access_list = models.ForeignKey(

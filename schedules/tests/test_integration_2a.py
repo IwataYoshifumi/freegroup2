@@ -70,7 +70,7 @@ class PersonMergeTests(ScheduleTestBase):
 
         self.client.force_login(self.superuser)
         response = self.client.get(reverse("duplicates:merge_log_confirm_undo", args=[log.pk]))
-        self.assertContains(response, "予定の相手")
+        self.assertContains(response, "予定の関係者")
 
         form = MergeUndoForm(data={"confirmed": "True", "note": ""})
         self.assertTrue(form.is_valid(), form.errors)

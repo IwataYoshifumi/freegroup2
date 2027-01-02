@@ -50,10 +50,10 @@
       {# ブロック2：キーワード検索 #}
       <div class="app-form__group app-activity-search__keyword">
         <label class="app-form__label" for="filter-q" style="font-size:12px; font-weight:600; color:var(--app-muted, #64748b);">キーワード検索</label>
-        <input type="text" id="filter-q" name="q" value="{{ current_q }}" class="app-input" style="width:100%; box-sizing:border-box; font-size:13px;" placeholder="内容・場所・案件名・会社名・担当者名...">
+        <input type="text" id="filter-q" name="q" value="{{ current_q }}" class="app-input" style="width:100%; box-sizing:border-box; font-size:13px;" placeholder="内容・場所・案件名・会社名・氏名...">
       </div>
 
-      {# ブロック3：実施者 ＆ 同席者（モーダル複数選択） #}
+      {# ブロック3：実施者 ＆ 社内関係者（モーダル複数選択） #}
       <div class="app-activity-search__group">
         {# 実施者（user） #}
         <div class="app-form__group app-activity-search__user">
@@ -79,9 +79,9 @@
           </div>
         </div>
 
-        {# 同席者（ActivityUser） #}
+        {# 社内関係者（ActivityUser） #}
         <div class="app-form__group app-activity-search__user">
-          <label class="app-form__label" style="font-size:12px; font-weight:600; color:var(--app-muted, #64748b);">同席者</label>
+          <label class="app-form__label" style="font-size:12px; font-weight:600; color:var(--app-muted, #64748b);">社内関係者</label>
           <input type="hidden" name="attendee_user_ids" id="id_attendee_user_ids" value="{{ selected_attendee_ids_str }}">
           <div class="app-activity-search__userline">
           <div id="attendee-chips-container" class="app-activity-search__chips" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:36px; padding:4px 8px; border:1px solid var(--app-border, #cbd5e1); border-radius:6px; background:#fff;">
@@ -96,7 +96,7 @@
           </div>
           <div>
             <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="attendeeSelectModal" style="font-size:12px;">
-              同席者を選択 / 変更
+              社内関係者を選択 / 変更
             </button>
           </div>
           </div>
@@ -208,25 +208,24 @@
       <table class="app-table app-doc-list-table app-activity-list-table js-doc-list-table" style="font-size: 13px;">
         <thead>
           <tr>
-            <th style="width:44px; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);" aria-label="操作"></th>
+            <th class="app-table__col--pinned-start" style="width:44px; white-space:nowrap;" aria-label="表示列の選択">{% include "_column_toggle.html" with columns=column_defs storage_key=column_storage_key %}</th>
             <th class="app-activity-list-table__date" style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">実施日時</th>
             <th class="app-activity-list-table__title" style="font-size: 12px; color: var(--app-muted, #64748b);">タイトル</th>
             <th style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">種別</th>
             <th data-col-key="direction" style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">方向</th>
             <th data-col-key="user" style="white-space:nowrap; font-size: 12px; color: var(--app-muted, #64748b);">実施者</th>
-            <th data-col-key="persons" style="font-size: 12px; color: var(--app-muted, #64748b);">相手方参加者</th>
+            <th data-col-key="persons" style="font-size: 12px; color: var(--app-muted, #64748b);">相手方関係者</th>
             <th data-col-key="deal" style="font-size: 12px; color: var(--app-muted, #64748b);">関連案件</th>
             <th data-col-key="place" style="font-size: 12px; color: var(--app-muted, #64748b);">場所・URL</th>
             <th data-col-key="memo" style="font-size: 12px; color: var(--app-muted, #64748b);">内容メモ</th>
             <th data-col-key="access_list" style="font-size: 12px; color: var(--app-muted, #64748b);">リスト</th>
-            <th class="app-table__col--columns" aria-label="表示列の選択">{% include "_column_toggle.html" with columns=column_defs storage_key=column_storage_key %}</th>
           </tr>
         </thead>
         <tbody>
           {% for activity in activities %}
             {% url 'activities:activity_detail' pk=activity.id as detail_url %}
             <tr>
-              <td class="app-doc-list-table__nowrap" style="text-align:center;">
+              <td class="app-doc-list-table__nowrap app-table__col--pinned-start" style="text-align:center;">
                 <a href="{% append_back_url detail_url back %}" class="app-btn app-btn--ghost app-btn--sm" style="display:inline-block; white-space:nowrap; font-size: 12px;" title="詳細">詳細</a>
               </td>
               <td class="app-doc-list-table__nowrap app-activity-list-table__date">{{ activity.occurred_at|date:"Y-m-d H:i" }}</td>
@@ -296,11 +295,10 @@
                   -
                 {% endif %}
               </td>
-              <td class="app-table__col--columns"></td>
             </tr>
           {% empty %}
             <tr>
-              <td colspan="12" class="app-muted" style="text-align:center; padding:24px;">該当する活動報告がありません。</td>
+              <td colspan="11" class="app-muted" style="text-align:center; padding:24px;">該当する活動報告がありません。</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -371,13 +369,13 @@
 </div>
 
 {# ============================================================ #}
-{# 同席者 選択モーダル                                          #}
+{# 社内関係者 選択モーダル                                          #}
 {# ============================================================ #}
 <div id="attendeeSelectModal" class="app-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="attendeeSelectModalTitle">
   <div class="app-modal__backdrop" data-action="close-modal"></div>
   <div class="app-modal__panel" style="width: min(640px, 95vw); max-height: 85vh;">
     <div class="app-modal__header">
-      <h2 id="attendeeSelectModalTitle" style="font-size:16px; font-weight:700; margin:0;">同席者を選択</h2>
+      <h2 id="attendeeSelectModalTitle" style="font-size:16px; font-weight:700; margin:0;">社内関係者を選択</h2>
       <button type="button" class="app-btn--icon" data-action="close-modal" aria-label="閉じる" style="border:none; background:transparent; font-size:18px; cursor:pointer; color:var(--app-muted);">&times;</button>
     </div>
     <div class="app-modal__body" style="padding:16px; display:flex; flex-direction:column; gap:12px; overflow:hidden;">
@@ -555,7 +553,7 @@
         applyBtnId: 'btn-apply-modal-users'
       });
 
-      // 6. 同席者モーダル & チップ制御
+      // 6. 社内関係者モーダル & チップ制御
       setupUserSelectionModal({
         openBtnSelector: '[data-action="open-modal"][data-target="attendeeSelectModal"]',
         modalId: 'attendeeSelectModal',

@@ -222,7 +222,7 @@ class ActivityPersonForm(forms.ModelForm):
         widgets = {
             "person": forms.Select(attrs={"class": "app-select app-input"}),
             "role": forms.Select(attrs={"class": "app-select app-input"}),
-            "memo": forms.TextInput(attrs={"class": "app-input", "placeholder": "関係メモ"}),
+            "memo": forms.TextInput(attrs={"class": "app-input", "placeholder": "メモ"}),
         }
 
 
@@ -245,14 +245,14 @@ class ActivityUserForm(forms.ModelForm):
         model = ActivityUser
         fields = ["user", "role", "memo"]
         labels = {
-            "user": "社内同席者",
-            "role": "担当役割",
+            "user": "社内関係者",
+            "role": "役割",
             "memo": "メモ",
         }
         widgets = {
             "user": forms.Select(attrs={"class": "app-select app-input"}),
             "role": forms.Select(attrs={"class": "app-select app-input"}),
-            "memo": forms.TextInput(attrs={"class": "app-input", "placeholder": "担当役割メモ"}),
+            "memo": forms.TextInput(attrs={"class": "app-input", "placeholder": "メモ"}),
         }
 
 

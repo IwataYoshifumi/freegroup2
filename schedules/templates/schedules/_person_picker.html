@@ -1,5 +1,5 @@
 {% comment %}
-社外の相手（パーソン）の検索と選択。<form> の中で include する。
+社外の関係者（パーソン）の検索と選択。<form> の中で include する。
 必要な値：picker_id, field_name, selected（選択中のパーソンの一覧）
 search_url を渡すと、検索先を変える（予定以外の画面が使う）。
 heading を渡すと、タイトル行（見出し・右端の「＋」）を上に出し、下のボタンは出さない。
@@ -9,7 +9,7 @@ _picker_scripts.html を同じ画面で 1 回 include すること。
   {% if heading %}
     <div class="app-form__band">
       <span class="app-form__label">{{ heading }}</span>
-      <button type="button" class="app-icon-btn app-icon-btn--lg app-form__band-action" data-action="open-modal" data-target="{{ picker_id }}Modal" title="相手を追加" aria-label="相手を追加"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i></button>
+      <button type="button" class="app-icon-btn app-icon-btn--lg app-form__band-action" data-action="open-modal" data-target="{{ picker_id }}Modal" title="関係者を追加" aria-label="関係者を追加"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i></button>
     </div>
   {% endif %}
   <ul class="js-person-picker-list" style="list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px;">
@@ -23,14 +23,14 @@ _picker_scripts.html を同じ画面で 1 回 include すること。
   </ul>
   {% if not heading %}
     <div style="margin-top:6px;">
-      <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="{{ picker_id }}Modal">相手を検索して追加</button>
+      <button type="button" class="app-btn app-btn--secondary app-btn--sm" data-action="open-modal" data-target="{{ picker_id }}Modal">関係者を検索して追加</button>
     </div>
   {% endif %}
 
   <div class="app-modal" id="{{ picker_id }}Modal" hidden role="dialog" aria-modal="true" aria-labelledby="{{ picker_id }}Title">
     <div class="app-modal__panel" style="width:min(640px, 95vw); max-height:85vh;">
       <div class="app-modal__header">
-        <h2 id="{{ picker_id }}Title" style="font-size:16px; margin:0;">相手（パーソン）を追加</h2>
+        <h2 id="{{ picker_id }}Title" style="font-size:16px; margin:0;">関係者（パーソン）を追加</h2>
         <button type="button" class="app-btn app-btn--sm" data-action="close-modal">閉じる</button>
       </div>
       <div class="app-modal__body" style="display:flex; flex-direction:column; gap:12px; overflow:hidden;">

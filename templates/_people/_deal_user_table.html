@@ -1,14 +1,14 @@
 {% comment %}
-案件担当者（社内）の表。引数: rows（DealUser の並び）
+案件関係者（社内）の表。引数: rows（DealUser の並び）
 {% endcomment %}
 <div class="app-table-wrapper" style="min-width: 0;">
   <table class="app-table app-people__table">
     <thead>
       <tr>
         <th style="width: 30%;">部署名</th>
-        <th style="width: 25%;">名前</th>
+        <th style="width: 25%;">氏名</th>
         <th style="width: 25%;">役割</th>
-        <th style="width: 20%;">編集可否</th>
+        <th style="width: 20%;">編集権限</th>
       </tr>
     </thead>
     <tbody>
@@ -26,7 +26,7 @@
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="4" class="app-muted app-people__empty">担当者は登録されていません。</td></tr>
+        <tr><td colspan="4" class="app-muted app-people__empty">案件関係者（社内）は登録されていません。</td></tr>
       {% endfor %}
     </tbody>
   </table>

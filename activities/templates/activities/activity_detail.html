@@ -184,13 +184,13 @@
         <div>登録日時: {{ activity.created_at|date:"Y-m-d H:i" }}</div>
       </div>
 
-      {# 折りたたみ: 相手方関係者（社外）・社内同席者（案件詳細と同じ形） #}
+      {# 折りたたみ: 相手方関係者（社外）・社内関係者（案件詳細と同じ形） #}
       {% if can_edit %}
         {% url 'activities:activity_persons_manage' pk=activity.id as persons_manage_url %}
         {% url 'activities:activity_users_manage' pk=activity.id as users_manage_url %}
       {% endif %}
-      {% include "_people_collapsible.html" with title="相手方関係者（社外）" count=activity_persons|length body_template="_people/_external_table.html" rows=activity_persons role_header="役割" show_memo=True empty_text="関係者は登録されていません。" edit_url=persons_manage_url edit_label="関係者を管理・追加" %}
-      {% include "_people_collapsible.html" with title="社内同席者" count=activity_users|length body_template="_people/_activity_user_table.html" rows=activity_users edit_url=users_manage_url edit_label="同席者を管理・追加" %}
+      {% include "_people_collapsible.html" with title="相手方関係者（社外）" count=activity_persons|length body_template="_people/_external_table.html" rows=activity_persons role_header="役割" show_memo=True empty_text="関係者は登録されていません。" edit_url=persons_manage_url edit_label="相手方関係者（社外）を管理・追加" %}
+      {% include "_people_collapsible.html" with title="社内関係者" count=activity_users|length body_template="_people/_activity_user_table.html" rows=activity_users edit_url=users_manage_url edit_label="社内関係者を管理・追加" %}
 
     </div>
   </section>

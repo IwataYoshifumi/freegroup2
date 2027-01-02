@@ -366,7 +366,7 @@
         option.setAttribute('role', 'option');
         option.appendChild(line(deal.name));
         option.appendChild(line(
-          [deal.company || '会社なし', deal.stage, deal.owner || '担当者なし'].join(' / '),
+          [deal.company || '会社なし', deal.stage, deal.owner || '案件オーナーなし'].join(' / '),
           'app-combobox__sub'));
         option.addEventListener('click', function () { choose(i); });
         list.appendChild(option);

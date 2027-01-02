@@ -165,7 +165,7 @@ def _validate_new_persons(operator, persons):
         .values_list("pk", flat=True)
     )
     if ids - allowed:
-        raise ValidationError({"persons": "相手に追加できないパーソンが含まれています。"})
+        raise ValidationError({"persons": "関係者に追加できないパーソンが含まれています。"})
 
 
 def _create_attachments(task, files, *, operator, memo):
