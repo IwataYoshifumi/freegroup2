@@ -350,6 +350,169 @@
     });
   })();
 
+  /* ここまでと下の2つは、予定の画面でなくても動かす（一覧画面のサイドバーの歯車でも使う） */
+  /* ---- ダイアログ：開いたら中へ、閉じたら元の所へ戻る（Tab を中で回すのは app.js） ---- */
+  var paletteModal = document.getElementById('colorPalette-calendarPrefBg');
+  var prefModal = document.getElementById('calendarPrefModal');
+  var moveModal = document.getElementById('moveEventModal');
+  var dialogs = [paletteModal, document.getElementById('quickEventModal'), prefModal, moveModal].filter(Boolean);
+  var returnFocus = {};
+  document.addEventListener('click', function (e) {
+    var button = e.target.closest('[data-action="open-modal"]');
+    if (button && (button.classList.contains('js-calendar-setting') || paletteModal &&
+        button.getAttribute('data-target') === paletteModal.id)) {
+      returnFocus[button.getAttribute('data-target')] = button;
+    }
+  }, true);
+  dialogs.forEach(function (modal) {
+    new MutationObserver(function () {
+      if (!modal.hidden) {
+        var first = modal === prefModal ? modal.querySelector('[name="display_name"]') : null;
+        (first || modal.querySelector('[data-action="close-modal"]')).focus();
+      } else if (returnFocus[modal.id]) {
+        returnFocus[modal.id].focus();
+        delete returnFocus[modal.id];
+      }
+    }).observe(modal, { attributes: true, attributeFilter: ['hidden'] });
+  });
+
+  /* ---- カレンダーの色・表示名の設定 ----
+     保存はリスト表示設定と同じ所へ送る。保存したら、サイドバーと帯の色をその場で変える。 */
+  (function () {
+    if (!prefModal) return;
+    var form = prefModal.querySelector('form');
+    var nameInput = form.querySelector('[name="display_name"]');
+    var bgInput = form.querySelector('[name="background_color"]');
+    var fgInput = form.querySelector('[name="text_color"]');
+    var sample = form.querySelector('.js-pref-sample');
+    var defaultSample = form.querySelector('.js-pref-default-sample');
+    var originalName = form.querySelector('.js-pref-original');
+    var error = form.querySelector('.js-pref-error');
+    var submit = form.querySelector('[type="submit"]');
+    var HEX = /^#[0-9a-fA-F]{6}$/;
+    var current = null;  // 開いている間の、対象のカレンダー
+
+    function paint(element, bg, fg) {
+      element.style.backgroundColor = HEX.test(bg) ? bg : '';
+      element.style.color = HEX.test(fg) ? fg : '';
+    }
+
+    /* 両方とも空なら既定の色。片方だけなら、もう片方は今の色。 */
+    function shownColors() {
+      var bg = bgInput.value.trim();
+      var fg = fgInput.value.trim();
+      if (!bg && !fg) return { bg: current.defaultBg, fg: current.defaultFg };
+      return { bg: bg || current.effectiveBg, fg: fg || current.effectiveFg };
+    }
+
+    function updateSample() {
+      var colors = shownColors();
+      paint(sample, colors.bg, colors.fg);
+      sample.textContent = (nameInput && nameInput.value.trim()) || current.name;
+      bgInput.placeholder = current.defaultBg;
+      fgInput.placeholder = current.defaultFg;
+    }
+
+    function showError(text) {
+      error.textContent = text;
+      error.hidden = !text;
+    }
+
+    document.addEventListener('click', function (e) {
+      var button = e.target.closest('.js-calendar-setting');
+      if (!button) return;
+      var ownBg = button.getAttribute('data-bg');
+      var ownFg = button.getAttribute('data-fg');
+      current = {
+        id: button.getAttribute('data-calendar-id'),
+        name: button.getAttribute('data-name'),
+        saveUrl: button.getAttribute('data-save-url'),
+        defaultBg: button.getAttribute('data-default-bg'),
+        defaultFg: button.getAttribute('data-default-fg')
+      };
+      current.effectiveBg = ownBg || current.defaultBg;
+      current.effectiveFg = ownFg || current.defaultFg;
+      if (nameInput) nameInput.value = button.getAttribute('data-display-name');
+      bgInput.value = ownBg;
+      fgInput.value = ownFg;
+      originalName.textContent = current.name;
+      prefModal.querySelectorAll('.js-pref-kind').forEach(function (label) {
+        label.textContent = button.getAttribute('data-kind') || label.getAttribute('data-default');
+      });
+      paint(defaultSample, current.defaultBg, current.defaultFg);
+      submit.disabled = false;
+      showError('');
+      updateSample();
+    }, true);
+
+    form.addEventListener('input', updateSample);
+    form.querySelector('.js-pref-reset').addEventListener('click', function () {
+      bgInput.value = '';
+      fgInput.value = '';
+      current.effectiveBg = current.defaultBg;
+      current.effectiveFg = current.defaultFg;
+      updateSample();
+    });
+
+    function apply(calendarId, defaults, data) {
+      var bg = data.background_color || defaults.bg;
+      var fg = data.text_color || defaults.fg;
+      document.querySelectorAll('[data-calendar="' + calendarId + '"]').forEach(function (bar) {
+        paint(bar, bg, fg);
+      });
+      document.querySelectorAll('[data-calendar-label="' + calendarId + '"]').forEach(function (label) {
+        paint(label, bg, fg);
+        if (data.label) label.textContent = data.label;  // 表示名のない種類は、名前を変えない
+        var item = label.closest('.app-calendar-sidebar__item[title]');
+        if (item) item.title = label.parentNode.textContent;  // 名前が切れたときのキャプション
+      });
+      document.querySelectorAll('.js-calendar-setting[data-calendar-id="' + calendarId + '"]').forEach(function (button) {
+        button.setAttribute('data-bg', data.background_color);
+        button.setAttribute('data-fg', data.text_color);
+        if (!data.label) return;
+        button.setAttribute('data-display-name', data.display_name);
+        button.setAttribute('aria-label', '「' + data.label + '」の色・表示名の設定');
+      });
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!current || submit.disabled) return;
+      var target = current;
+      if (bgInput.value.trim() || fgInput.value.trim()) {
+        var colors = shownColors();
+        bgInput.value = colors.bg;
+        fgInput.value = colors.fg;
+      }
+      submit.disabled = true;
+      showError('');
+      fetch(target.saveUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+        body: new FormData(form)
+      })
+        .then(function (resp) { return resp.json(); })
+        .then(function (data) {
+          submit.disabled = false;
+          if (!data.ok) {
+            showError(data.message || data.error || '入力内容を確認してください。');
+            return;
+          }
+          apply(target.id, { bg: target.defaultBg, fg: target.defaultFg }, data);
+          document.dispatchEvent(new CustomEvent('app:list-colors-saved'));  // 一覧の札も取り直す（app.js）
+          if (!prefModal.hidden && current === target) {
+            window.appModal.markClean(prefModal);
+            prefModal.querySelector('[data-action="close-modal"]').click();
+          }
+        })
+        .catch(function () {
+          submit.disabled = false;
+          showError('保存できませんでした。通信の状態を確かめて、もう一度お試しください。');
+        });
+    });
+  })();
+
   var config = document.getElementById('calendarActions');
   if (!config) return;
 
@@ -982,30 +1145,6 @@
     });
   })();
 
-  /* ---- ダイアログ：開いたら中へ、閉じたら元の所へ戻る（Tab を中で回すのは app.js） ---- */
-  var paletteModal = document.getElementById('colorPalette-calendarPrefBg');
-  var prefModal = document.getElementById('calendarPrefModal');
-  var moveModal = document.getElementById('moveEventModal');
-  var dialogs = [paletteModal, quickModal, prefModal, moveModal].filter(Boolean);
-  var returnFocus = {};
-  document.addEventListener('click', function (e) {
-    var button = e.target.closest('[data-action="open-modal"]');
-    if (button && (button.classList.contains('js-calendar-setting') || paletteModal &&
-        button.getAttribute('data-target') === paletteModal.id)) {
-      returnFocus[button.getAttribute('data-target')] = button;
-    }
-  }, true);
-  dialogs.forEach(function (modal) {
-    new MutationObserver(function () {
-      if (!modal.hidden) {
-        var first = modal === prefModal ? modal.querySelector('[name="display_name"]') : null;
-        (first || modal.querySelector('[data-action="close-modal"]')).focus();
-      } else if (returnFocus[modal.id]) {
-        returnFocus[modal.id].focus();
-        delete returnFocus[modal.id];
-      }
-    }).observe(modal, { attributes: true, attributeFilter: ['hidden'] });
-  });
   /* ---- 予定のウインドウ（詳細・登録・編集・複製） ----
      中身は、それぞれの画面と同じビューが返す部品。保存・検証・権限は、画面と同じ処理を通る。 */
   var windowCount = 0;
@@ -1460,141 +1599,6 @@
     openWindow(form.getAttribute('data-full-url'), { body: data, dirty: dirty });
   });
 
-  /* ---- カレンダーの色・表示名の設定 ----
-     保存はリスト表示設定と同じ所へ送る。保存したら、サイドバーと帯の色をその場で変える。 */
-  (function () {
-    if (!prefModal) return;
-    var form = prefModal.querySelector('form');
-    var nameInput = form.querySelector('[name="display_name"]');
-    var bgInput = form.querySelector('[name="background_color"]');
-    var fgInput = form.querySelector('[name="text_color"]');
-    var sample = form.querySelector('.js-pref-sample');
-    var defaultSample = form.querySelector('.js-pref-default-sample');
-    var originalName = form.querySelector('.js-pref-original');
-    var error = form.querySelector('.js-pref-error');
-    var submit = form.querySelector('[type="submit"]');
-    var HEX = /^#[0-9a-fA-F]{6}$/;
-    var current = null;  // 開いている間の、対象のカレンダー
-
-    function paint(element, bg, fg) {
-      element.style.backgroundColor = HEX.test(bg) ? bg : '';
-      element.style.color = HEX.test(fg) ? fg : '';
-    }
-
-    /* 両方とも空なら既定の色。片方だけなら、もう片方は今の色。 */
-    function shownColors() {
-      var bg = bgInput.value.trim();
-      var fg = fgInput.value.trim();
-      if (!bg && !fg) return { bg: current.defaultBg, fg: current.defaultFg };
-      return { bg: bg || current.effectiveBg, fg: fg || current.effectiveFg };
-    }
-
-    function updateSample() {
-      var colors = shownColors();
-      paint(sample, colors.bg, colors.fg);
-      sample.textContent = (nameInput && nameInput.value.trim()) || current.name;
-      bgInput.placeholder = current.defaultBg;
-      fgInput.placeholder = current.defaultFg;
-    }
-
-    function showError(text) {
-      error.textContent = text;
-      error.hidden = !text;
-    }
-
-    document.addEventListener('click', function (e) {
-      var button = e.target.closest('.js-calendar-setting');
-      if (!button) return;
-      var ownBg = button.getAttribute('data-bg');
-      var ownFg = button.getAttribute('data-fg');
-      current = {
-        id: button.getAttribute('data-calendar-id'),
-        name: button.getAttribute('data-name'),
-        saveUrl: button.getAttribute('data-save-url'),
-        defaultBg: button.getAttribute('data-default-bg'),
-        defaultFg: button.getAttribute('data-default-fg')
-      };
-      current.effectiveBg = ownBg || current.defaultBg;
-      current.effectiveFg = ownFg || current.defaultFg;
-      if (nameInput) nameInput.value = button.getAttribute('data-display-name');
-      bgInput.value = ownBg;
-      fgInput.value = ownFg;
-      originalName.textContent = current.name;
-      prefModal.querySelectorAll('.js-pref-kind').forEach(function (label) {
-        label.textContent = button.getAttribute('data-kind') || label.getAttribute('data-default');
-      });
-      paint(defaultSample, current.defaultBg, current.defaultFg);
-      submit.disabled = false;
-      showError('');
-      updateSample();
-    }, true);
-
-    form.addEventListener('input', updateSample);
-    form.querySelector('.js-pref-reset').addEventListener('click', function () {
-      bgInput.value = '';
-      fgInput.value = '';
-      current.effectiveBg = current.defaultBg;
-      current.effectiveFg = current.defaultFg;
-      updateSample();
-    });
-
-    function apply(calendarId, defaults, data) {
-      var bg = data.background_color || defaults.bg;
-      var fg = data.text_color || defaults.fg;
-      document.querySelectorAll('[data-calendar="' + calendarId + '"]').forEach(function (bar) {
-        paint(bar, bg, fg);
-      });
-      document.querySelectorAll('[data-calendar-label="' + calendarId + '"]').forEach(function (label) {
-        paint(label, bg, fg);
-        if (data.label) label.textContent = data.label;  // 表示名のない種類は、名前を変えない
-        var item = label.closest('.app-calendar-sidebar__item[title]');
-        if (item) item.title = label.parentNode.textContent;  // 名前が切れたときのキャプション
-      });
-      document.querySelectorAll('.js-calendar-setting[data-calendar-id="' + calendarId + '"]').forEach(function (button) {
-        button.setAttribute('data-bg', data.background_color);
-        button.setAttribute('data-fg', data.text_color);
-        if (!data.label) return;
-        button.setAttribute('data-display-name', data.display_name);
-        button.setAttribute('aria-label', '「' + data.label + '」の色・表示名の設定');
-      });
-    }
-
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      if (!current || submit.disabled) return;
-      var target = current;
-      if (bgInput.value.trim() || fgInput.value.trim()) {
-        var colors = shownColors();
-        bgInput.value = colors.bg;
-        fgInput.value = colors.fg;
-      }
-      submit.disabled = true;
-      showError('');
-      fetch(target.saveUrl, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
-        body: new FormData(form)
-      })
-        .then(function (resp) { return resp.json(); })
-        .then(function (data) {
-          submit.disabled = false;
-          if (!data.ok) {
-            showError(data.message || data.error || '入力内容を確認してください。');
-            return;
-          }
-          apply(target.id, { bg: target.defaultBg, fg: target.defaultFg }, data);
-          if (!prefModal.hidden && current === target) {
-            window.appModal.markClean(prefModal);
-            prefModal.querySelector('[data-action="close-modal"]').click();
-          }
-        })
-        .catch(function () {
-          submit.disabled = false;
-          showError('保存できませんでした。通信の状態を確かめて、もう一度お試しください。');
-        });
-    });
-  })();
 
   /* ---- ダブルクリック・右クリック・ドラッグは、マウスで操作する画面だけ ----
      指で操作する画面では、「新規予定」ボタンと、帯を押す詳細・編集画面を使う。 */

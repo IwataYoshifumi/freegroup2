@@ -7,12 +7,10 @@
   current_sort: str  ← 現在の sort（view 側で _resolve_sort 後の値）
   current_dir: str   ← 現在の dir（asc / desc）
   extra_style: str   ← 任意の追加 inline style（例：min-width:240px）
-  toggle_storage_key: str ← 左端の見出しにだけ渡す。「表示列を選択」のアイコンを置く（HIG 6.4）
 
 要望2 の列切替で data-col-key を使うため、ここでも自動で付ける（key と同値）。
 {% endcomment %}
 <th data-sort-key="{{ key }}" data-col-key="{{ key }}"{% if extra_style %} style="{{ extra_style }}"{% endif %}>
-  {% if toggle_storage_key %}{% include "mailings/_column_toggle.html" with storage_key=toggle_storage_key %}{% endif %}
   {{ label }}
   {% if current_sort == key %}
     <i class="bi bi-arrow-{% if current_dir == 'asc' %}up{% else %}down{% endif %}"

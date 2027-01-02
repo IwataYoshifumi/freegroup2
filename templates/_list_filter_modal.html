@@ -1,0 +1,9 @@
+{% comment %}
+サイドバーの歯車（_sidebar_list_filter.html）で開く、色の設定の小窓とその JavaScript。
+小窓は施設予約と同じ部品、動きは予定のカレンダーの色の設定と同じ schedules_calendar.js。
+{% endcomment %}
+{% load static %}
+{% if sidebar_list_filter %}
+  {% include "facilities/_list_color_modal.html" with kind_label=sidebar_list_filter.label %}
+  <script src="{% static 'js/schedules_calendar.js' %}?v=20270103g" defer></script>
+{% endif %}

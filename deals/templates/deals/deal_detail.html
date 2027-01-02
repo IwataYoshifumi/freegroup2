@@ -287,135 +287,14 @@
       </div>
 
       {# 折りたたみ: 案件関係者（社外） #}
-      <style>
-        .app-collapsible:not(.is-open) .deal-collapsible-edit-link { display: none; }
-      </style>
-      <div class="app-collapsible qt-detail-collapsible" aria-label="案件関係者（社外）">
-        <div style="display: flex; align-items: center; gap: 6px;">
-          <button type="button"
-                  class="app-collapsible__header"
-                  data-action="toggle-collapsible"
-                  aria-expanded="false"
-                  style="flex: 1;">
-            <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
-            <span>案件関係者（社外）（{{ deal_persons|length }}名）</span>
-          </button>
-          {% if can_edit %}
-            {% url 'deals:deal_persons_manage' pk=deal.id as persons_manage_url %}
-            <a href="{% append_back_url persons_manage_url back %}" class="app-icon-btn deal-collapsible-edit-link" title="案件関係者を管理・追加" aria-label="案件関係者を管理・追加" style="color:var(--app-text, #0f172a); text-decoration:none;">
-              <i class="bi bi-pencil-fill"></i>
-            </a>
-          {% endif %}
-        </div>
-        <div class="app-collapsible-body" style="margin-top: 6px;">
-          <div class="app-table-wrapper" style="min-width: 0;">
-            <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 14px;">
-              <thead>
-                <tr>
-                  <th style="width: 30%; color: var(--app-muted, #64748b);">会社名</th>
-                  <th style="width: 25%; color: var(--app-muted, #64748b);">部署</th>
-                  <th style="width: 25%; color: var(--app-muted, #64748b);">名前</th>
-                  <th style="width: 20%; color: var(--app-muted, #64748b);">権限</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for dp in deal_persons %}
-                  <tr>
-                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      {% if dp.person.effective_company %}
-                        {% url 'companies:company_detail' pk=dp.person.effective_company.id as dp_company_url %}
-                        <a href="{% append_back_url dp_company_url back %}">{{ dp.person.effective_company.organization }}</a>
-                      {% elif dp.person.effective_company_name %}
-                        {{ dp.person.effective_company_name }}
-                      {% else %}
-                        -
-                      {% endif %}
-                    </td>
-                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      {{ dp.person.effective_department|default:"-" }}
-                    </td>
-                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      {% if dp.can_view_person %}
-                        {% url 'persons:person_detail' pk=dp.person.effective_person.id as dp_person_url %}
-                        <a href="{% append_back_url dp_person_url back %}" style="font-weight:600;">{{ dp.person.display_name }}</a>
-                      {% else %}
-                        <span style="font-weight:600;">{{ dp.person.display_name }}</span>
-                      {% endif %}
-                    </td>
-                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      <span class="app-badge app-badge--neutral" style="font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ dp.role_display }}</span>
-                    </td>
-                  </tr>
-                {% empty %}
-                  <tr>
-                    <td colspan="4" class="app-muted" style="text-align:center; padding:12px;">関係者は登録されていません。</td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
+      {% if can_edit %}
+        {% url 'deals:deal_persons_manage' pk=deal.id as persons_manage_url %}
+        {% url 'deals:deal_users_manage' pk=deal.id as users_manage_url %}
+      {% endif %}
+      {% include "_people_collapsible.html" with title="案件関係者（社外）" count=deal_persons|length body_template="_people/_external_table.html" rows=deal_persons role_header="権限" show_memo=False empty_text="関係者は登録されていません。" edit_url=persons_manage_url edit_label="案件関係者を管理・追加" %}
 
       {# 折りたたみ: 案件担当者（社内） #}
-      <div class="app-collapsible qt-detail-collapsible" aria-label="案件担当者（社内）">
-        <div style="display: flex; align-items: center; gap: 6px;">
-          <button type="button"
-                  class="app-collapsible__header"
-                  data-action="toggle-collapsible"
-                  aria-expanded="false"
-                  style="flex: 1;">
-            <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
-            <span>案件担当者（社内）（{{ deal.deal_users.count }}名）</span>
-          </button>
-          {% if can_edit %}
-            {% url 'deals:deal_users_manage' pk=deal.id as users_manage_url %}
-            <a href="{% append_back_url users_manage_url back %}" class="app-icon-btn deal-collapsible-edit-link" title="案件担当者を管理・追加" aria-label="案件担当者を管理・追加" style="color:var(--app-text, #0f172a); text-decoration:none;">
-              <i class="bi bi-pencil-fill"></i>
-            </a>
-          {% endif %}
-        </div>
-        <div class="app-collapsible-body" style="margin-top: 6px;">
-          <div class="app-table-wrapper" style="min-width: 0;">
-            <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 14px;">
-              <thead>
-                <tr>
-                  <th style="width: 30%; color: var(--app-muted, #64748b);">部署名</th>
-                  <th style="width: 25%; color: var(--app-muted, #64748b);">名前</th>
-                  <th style="width: 25%; color: var(--app-muted, #64748b);">役割</th>
-                  <th style="width: 20%; color: var(--app-muted, #64748b);">編集可否</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for du in deal_users %}
-                  <tr>
-                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      {{ du.user.department|default:"-" }}
-                    </td>
-                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      <strong>{{ du.user.display_name }}</strong>
-                    </td>
-                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      <span class="app-badge app-badge--neutral" style="font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ du.get_role_display }}</span>
-                    </td>
-                    <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                      {% if du.can_edit %}
-                        <span class="app-badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">編集可</span>
-                      {% else %}
-                        <span class="app-muted" style="font-size:14px;">閲覧のみ</span>
-                      {% endif %}
-                    </td>
-                  </tr>
-                {% empty %}
-                  <tr>
-                    <td colspan="4" class="app-muted" style="text-align:center; padding:12px;">担当者は登録されていません。</td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
+      {% include "_people_collapsible.html" with title="案件担当者（社内）" count=deal.deal_users.count body_template="_people/_deal_user_table.html" rows=deal_users edit_url=users_manage_url edit_label="案件担当者を管理・追加" %}
 
     </div>
   </section>

@@ -125,7 +125,7 @@
           <table class="app-table app-table--nowrap js-tag-page-sort">
             <thead>
               <tr>
-                <th class="app-table__col--action" aria-label="操作">{% include "tags/_column_toggle.html" %}</th>
+                <th class="app-table__col--action" aria-label="操作"></th>
                 <th data-col-key="category" data-sort-col>カテゴリ</th>
                 <th data-col-key="name" data-sort-col>タグ名</th>
                 <th data-col-key="person_count" data-sort-col>付与 Person 数</th>
@@ -133,6 +133,7 @@
                 <th data-col-key="status">状態</th>
                 <th data-col-key="created_by" data-sort-col>作成者</th>
                 <th class="app-table__col--date" data-col-key="updated_at" data-sort-col>更新日時</th>
+                <th class="app-table__col--columns" aria-label="表示列の選択">{% include "tags/_column_toggle.html" %}</th>
               </tr>
             </thead>
             <tbody>
@@ -161,6 +162,7 @@
                   </td>
                   <td data-col-key="created_by">{{ tag.created_by.username|default:"-" }}</td>
                   <td data-col-key="updated_at">{{ tag.updated_at|date:"Y/m/d H:i" }}</td>
+                  <td class="app-table__col--columns"></td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -171,7 +173,7 @@
           {% include "persons/_pagination.html" %}
         {% endif %}
       {% else %}
-        {% include "tags/_column_toggle.html" %}
+        <div class="app-column-toggle-end">{% include "tags/_column_toggle.html" %}</div>
         <p class="app-muted">
           条件に一致するタグがありません（状態トグルや絞り込みを変更してください）。
         </p>

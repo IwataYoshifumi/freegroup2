@@ -1,0 +1,22 @@
+{% load back_tags %}
+{% comment %}
+詳細画面の、関係者・担当者・参加者の開閉（HIG 7.6）。案件詳細の形で、活動報告・予定・タスクの詳細と共通。
+基本情報のカードの下部に並べ、最初は閉じる。鉛筆は、開いている間だけ出す。
+引数: title（呼び名）, count（人数）, body_template（中の表。この部品への引数はそのまま表に渡る）,
+     edit_url（編集の行き先。空なら鉛筆を出さない）, edit_label（鉛筆の読み上げ名）
+編集できる人の条件は、呼ぶ側で決める（edit_url を渡すかどうか）。
+{% endcomment %}
+<div class="app-collapsible qt-detail-collapsible app-people" aria-label="{{ title }}">
+  <div class="app-people__header">
+    <button type="button" class="app-collapsible__header" data-action="toggle-collapsible" aria-expanded="false">
+      <span class="qt-detail-collapsible__icon" aria-hidden="true">▶</span>
+      <span>{{ title }}（{{ count }}名）</span>
+    </button>
+    {% if edit_url %}
+      <a href="{% append_back_url edit_url back %}" class="app-icon-btn app-people__edit" title="{{ edit_label }}" aria-label="{{ edit_label }}"><i class="bi bi-pencil-fill"></i></a>
+    {% endif %}
+  </div>
+  <div class="app-collapsible-body">
+    {% include body_template %}
+  </div>
+</div>

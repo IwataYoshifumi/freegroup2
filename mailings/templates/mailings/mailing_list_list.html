@@ -123,14 +123,15 @@
           <thead>
             <tr>
               {% if not is_export_mode %}
-                <th class="app-table__col--action" style="width:1%;" aria-label="操作">{% include "_column_toggle.html" with columns=column_defs storage_key=column_storage_key %}</th>
+                <th class="app-table__col--action" style="width:1%;" aria-label="操作"></th>
               {% endif %}
-              <th data-sort-col>{% if is_export_mode %}{% include "_column_toggle.html" with columns=column_defs storage_key=column_storage_key %} {% endif %}リスト名</th>
+              <th data-sort-col>リスト名</th>
               <th data-col-key="description" data-sort-col>説明</th>
               <th style="width:1%;" data-col-key="member_count" data-sort-col>メンバー数</th>
               <th style="width:1%;" data-col-key="status" data-sort-col>状態</th>
               <th style="width:1%;" data-col-key="created_by" data-sort-col>作成者</th>
               <th class="app-table__col--date" style="width:1%;" data-col-key="updated_at" data-sort-col>更新日時</th>
+              <th class="app-table__col--columns" aria-label="表示列の選択">{% include "_column_toggle.html" with columns=column_defs storage_key=column_storage_key %}</th>
             </tr>
           </thead>
           <tbody>
@@ -184,6 +185,7 @@
                 </td>
                 <td class="app-doc-list-table__nowrap" data-col-key="created_by">{{ ml.created_by.username|default:"-" }}</td>
                 <td class="app-doc-list-table__nowrap" data-col-key="updated_at">{{ ml.updated_at|date:"Y/m/d H:i" }}</td>
+                <td class="app-table__col--columns"></td>
               </tr>
             {% endfor %}
           </tbody>
@@ -194,7 +196,7 @@
         {% include "persons/_pagination.html" %}
       {% endif %}
     {% else %}
-      {% include "_column_toggle.html" with columns=column_defs storage_key=column_storage_key %}
+      <div class="app-column-toggle-end">{% include "_column_toggle.html" with columns=column_defs storage_key=column_storage_key %}</div>
       <p class="app-muted">
         条件に一致する配信リストがありません（状態トグルや絞り込みを変更、または「新規リスト作成」から作成してください）。
       </p>

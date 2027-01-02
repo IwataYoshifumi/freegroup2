@@ -139,8 +139,7 @@
     text-align: center;
     white-space: nowrap;
   }
-  .item-col-currency,
-  .item-list-table td:nth-last-child(3) {
+  .item-col-currency {
     width: 104px;
     min-width: 104px;
     white-space: nowrap;
@@ -174,6 +173,10 @@
   }
   .item-list-table:not(.item-memo-hidden) {
     min-width: 1222px;
+  }
+  /* 原価を見られる人には、右端に表示列の切り替えの列（48px）がある */
+  .item-col-columns {
+    width: 48px;
   }
   .item-list-table input[type="number"]::-webkit-outer-spin-button,
   .item-list-table input[type="number"]::-webkit-inner-spin-button {
@@ -384,11 +387,11 @@
           <col class="item-col-currency">
           <col class="item-col-status">
           <col class="item-col-actions">
+          {% if can_view_cost %}<col class="item-col-columns">{% endif %}
         </colgroup>
         <thead>
           <tr>
             <th class="item-col-category">
-              {% if can_view_cost %}{% include "quotations/masters/_item_column_toggle.html" %}{% endif %}
               <a href="{{ sort_headers.category.url }}" class="item-sort-link">
                 <span>カテゴリー</span>{% if sort_headers.category.indicator %}<span class="item-sort-indicator" aria-hidden="true">{{ sort_headers.category.indicator }}</span>{% endif %}
               </a>
@@ -437,6 +440,9 @@
               </a>
             </th>
             <th class="item-col-actions">操作</th>
+            {% if can_view_cost %}
+              <th class="item-col-columns app-table__col--columns">{% include "quotations/masters/_item_column_toggle.html" %}</th>
+            {% endif %}
           </tr>
         </thead>
         <tbody>
@@ -473,7 +479,7 @@
                 <td class="item-col-cost">{{ item.cost_unit_price_display }}</td>
                 <td class="item-col-memo js-item-memo-cell"{% if item.memo %} title="{{ item.memo }}"{% endif %}>{{ item.memo|default:"-" }}</td>
               {% endif %}
-              <td>{{ item.currency_display }}</td>
+              <td class="item-col-currency">{{ item.currency_display }}</td>
               <td class="item-col-status">{% if item.is_active %}有効{% else %}無効{% endif %}</td>
               <td class="item-col-actions">
                 <div class="item-inline-actions-group js-item-view-actions">
@@ -500,11 +506,12 @@
                   </div>
                 {% endif %}
               </td>
+              {% if can_view_cost %}<td class="item-col-columns app-table__col--columns"></td>{% endif %}
             </tr>
           {% empty %}
             <tr>
-              {# colspan は見えている列数（社内メモを出すと下のスクリプトが 11 にする） #}
-              <td class="item-empty-cell" colspan="{% if can_view_cost %}10{% else %}9{% endif %}" style="color: var(--app-muted, #64748b);">
+              {# colspan は見えている列数（社内メモを出すと下のスクリプトが 12 にする） #}
+              <td class="item-empty-cell" colspan="{% if can_view_cost %}11{% else %}9{% endif %}" style="color: var(--app-muted, #64748b);">
                 <div class="item-list-empty">該当する品目はありません。</div>
               </td>
             </tr>
@@ -635,7 +642,7 @@
         table.classList.toggle('item-memo-hidden', !show);
         memoToggle.checked = Boolean(show);
         var emptyCell = table.querySelector('.item-empty-cell');
-        if (emptyCell) emptyCell.colSpan = show ? 11 : 10;
+        if (emptyCell) emptyCell.colSpan = show ? 12 : 11;
       }
       var savedShowMemo = false;
       try {

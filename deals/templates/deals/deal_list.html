@@ -66,21 +66,20 @@
     </form>
   </section>
 
-  {# js-deal-board の中は、サイドバーの表示の切り替えで取り直す #}
+  {# js-list-board の中は、サイドバーの表示の切り替えと色の保存で取り直す #}
   {% if current_view == "kanban" %}
-    <div class="js-deal-board">
+    <div class="js-deal-board js-list-board">
       {% include "deals/_deal_kanban.html" %}
     </div>
   {% else %}
     <section class="app-card">
-      <div class="js-deal-board">
+      <div class="js-deal-board js-list-board">
       <div class="app-table-wrapper">
         <table class="app-table app-doc-list-table js-deal-table" style="font-size: 13px;">
           <thead>
             <tr>
-              <th style="width:1%; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);" aria-label="操作">{% include "deals/_column_toggle.html" %}</th>
+              <th style="width:1%; white-space:nowrap; text-align:center; font-size: 12px; color: var(--app-muted, #64748b);" aria-label="操作"></th>
               <th style="font-size: 12px; color: var(--app-muted, #64748b);">案件名</th>
-              <th data-col-key="deal_list" style="font-size: 12px; color: var(--app-muted, #64748b);">案件リスト</th>
               <th data-col-key="company" style="font-size: 12px; color: var(--app-muted, #64748b);">会社名</th>
               <th data-col-key="partner" style="font-size: 12px; color: var(--app-muted, #64748b);">相手方主担当</th>
               <th data-col-key="stage" style="width:1%; font-size: 12px; color: var(--app-muted, #64748b);">ステージ</th>
@@ -88,6 +87,8 @@
               <th data-col-key="amount" style="width:1%; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--app-muted, #64748b);">金額</th>
               <th data-col-key="owner" style="font-size: 12px; color: var(--app-muted, #64748b);">社内担当</th>
               <th data-col-key="last_contact" style="width:1%; font-size: 12px; color: var(--app-muted, #64748b);">最終接触日</th>
+              <th data-col-key="deal_list" style="font-size: 12px; color: var(--app-muted, #64748b);">案件リスト</th>
+              <th class="app-table__col--columns" aria-label="表示列の選択">{% include "deals/_column_toggle.html" %}</th>
             </tr>
           </thead>
           <tbody>
@@ -100,7 +101,6 @@
                 <td class="app-doc-list-table__wrap">
                   <a href="{% append_back_url detail_url back %}" style="font-size: 13px; font-weight: 600; color: var(--app-text, #0f172a); text-decoration: none;">{{ deal.name }}</a>
                 </td>
-                <td data-col-key="deal_list" class="app-doc-list-table__wrap">{% list_badge deal.deal_list deal_list_pref_map %}</td>
                 <td data-col-key="company" class="app-doc-list-table__wrap">
                   {% if deal.company %}
                     {{ deal.company.organization }}
@@ -126,10 +126,12 @@
                     {{ deal.last_contact_date|date:"Y-m-d H:i" }}
                   {% else %}-{% endif %}
                 </td>
+                <td data-col-key="deal_list" class="app-doc-list-table__wrap">{% list_badge deal.deal_list deal_list_pref_map %}</td>
+                <td class="app-table__col--columns"></td>
               </tr>
             {% empty %}
               <tr>
-                <td colspan="10" class="app-muted" style="text-align:center; padding:24px;">該当する案件がありません。</td>
+                <td colspan="11" class="app-muted" style="text-align:center; padding:24px;">該当する案件がありません。</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -151,4 +153,5 @@
     </section>
   {% endif %}
 </div>
+{% include "_list_filter_modal.html" %}
 {% endblock %}

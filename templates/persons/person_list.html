@@ -26,17 +26,17 @@
     {% include "persons/_search_form.html" with show_sort_control=True show_include_hidden=True %}
   </section>
 
-  <section class="app-card">
+  <section class="app-card js-list-board">
     <div class="app-table-wrapper">
       {% comment %}
         js-person-page-sort：列見出しクリックの「現在ページ内DOMソート」対象（app.js）。
         サーバー側多段フォームソート（?sort=）とは別系統で、URLは書き換えない。
         ※複数行のメモは comment タグで囲む（波カッコ＃…＃の形は単一行専用で、複数行だと画面に漏れる）。
       {% endcomment %}
-      <table class="app-table app-table--auto-nowrap js-person-page-sort">
+      <table class="app-table app-table--auto-nowrap app-person-list-table js-person-page-sort">
         <thead>
           <tr>
-            <th class="app-table__col--action" aria-label="操作">{% include "persons/_column_toggle.html" %}</th>
+            <th class="app-table__col--action" aria-label="操作"></th>
             <th class="app-table__col--name" data-col-key="name" data-sort-col>氏名</th>
             <th data-col-key="phonetic_name" data-sort-col>ヨミカナ</th>
             <th class="app-table__col--status" data-col-key="status" data-sort-col>状態</th>
@@ -51,6 +51,7 @@
             <th data-col-key="lang" data-sort-col>言語</th>
             <th class="app-table__col--date" data-col-key="updated_at" data-sort-col>更新日時</th>
             <th data-col-key="person_list" data-sort-col>パーソンリスト</th>
+            <th class="app-table__col--columns" aria-label="表示列の選択">{% include "persons/_column_toggle.html" %}</th>
           </tr>
         </thead>
         <tbody>
@@ -100,9 +101,10 @@
               <td data-col-key="lang" data-sort-key="{{ person.primary_contact.lang }}">{{ person.primary_contact.lang|lang_label }}</td>
               <td data-col-key="updated_at">{{ person.updated_at|date:"Y/m/d H:i" }}</td>
               <td data-col-key="person_list">{% list_badge person.person_list person_list_pref_map %}</td>
+              <td class="app-table__col--columns"></td>
             </tr>
           {% empty %}
-            <tr><td colspan="15" class="app-muted">
+            <tr><td colspan="16" class="app-muted">
               該当するパーソンがいません。新しい名刺を取り込めばパーソンが自動で作られます。
               <a href="{% url 'cards:card_upload' %}">名刺を取り込む →</a>
             </td></tr>
@@ -141,4 +143,5 @@
       {% include "persons/_pagination.html" %}
     {% endif %}
   </section>
+{% include "_list_filter_modal.html" %}
 {% endblock %}

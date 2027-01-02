@@ -2482,11 +2482,11 @@ class QuotationScreenTests(TestCase):
         self.assertIn('data-col-key="deal"', html)
         self.assertIn("qt-col-deal", html)
 
-        # 列ヘッダの並び順（操作 → 見積番号 → 宛先 → 件名 → 状態 → 金額 → 案件 → リスト → 見積日 → 有効期限）
+        # 列ヘッダの並び順（操作 → 見積番号 → 宛先 → 件名 → 状態 → 金額 → 案件 → 見積日 → 有効期限 → リスト）
         thead_html = html.split("<thead>")[1].split("</thead>")[0]
-        # 「操作」の見出しに置いた「表示列を選択」の小窓は、列の順番の確認から外す
+        # 見出しに置いた「表示列を選択」の小窓は、列の順番の確認から外す
         thead_html = re.sub(r'<div class="app-column-toggle__menu.*?</div>', "", thead_html, flags=re.S)
-        labels = ["操作", "見積番号", "宛先", "件名", "状態", "金額", "案件", "リスト", "見積日", "有効期限"]
+        labels = ["操作", "見積番号", "宛先", "件名", "状態", "金額", "案件", "見積日", "有効期限", "リスト"]
         positions = [thead_html.index(lbl) for lbl in labels]
         self.assertEqual(positions, sorted(positions))
 

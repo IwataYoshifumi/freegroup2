@@ -1,0 +1,20 @@
+{% load back_tags %}
+{% comment %}
+相手（社外）の表（予定・タスクの詳細）。引数: rows（見られる Person の並び）
+{% endcomment %}
+<div class="app-table-wrapper">
+  <table class="app-table app-table--stack">
+    <thead><tr><th>氏名</th><th>会社名</th></tr></thead>
+    <tbody>
+      {% for person in rows %}
+        {% url 'persons:person_detail' pk=person.effective_person.pk as person_url %}
+        <tr>
+          <td data-label="氏名"><a href="{% append_back_url person_url back %}">{{ person.display_name }}</a></td>
+          <td data-label="会社名">{{ person.effective_company_name|default:"-" }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="2" class="app-muted">表示する相手はありません。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

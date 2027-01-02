@@ -2111,6 +2111,7 @@
     });
     var headers = Array.prototype.slice.call(table.querySelectorAll('th[data-sort-col]'));
     var current = null; // { th, dir }
+    table.fg2PageSort = true;
 
     headers.forEach(function (th) {
       th.addEventListener('click', function () {
@@ -2365,7 +2366,14 @@
   function init() {
     // persons / contacts / tags / mailings 一覧の各テーブルに同じ現在ページ内DOMソートを適用する
     // （フック追加のみ・挙動は共通）。
-    document.querySelectorAll('.js-person-page-sort, .js-contact-page-sort, .js-tag-page-sort, .js-mailings-page-sort').forEach(initTable);
+    var sortTables = '.js-person-page-sort, .js-contact-page-sort, .js-tag-page-sort, .js-mailings-page-sort';
+    document.querySelectorAll(sortTables).forEach(initTable);
+    // サイドバーのリストの切り替えで一覧を取り直したら、新しい表にも掛ける
+    document.addEventListener('app:board-refreshed', function () {
+      document.querySelectorAll(sortTables).forEach(function (table) {
+        if (!table.fg2PageSort) initTable(table);
+      });
+    });
     // 重複候補レビュー画面のマージ理由相互排他制御
     initMergeReasonMutualExclusion();
     // 重複候補レビュー画面の右パネルドラッグ機能
@@ -2434,17 +2442,18 @@ document.addEventListener('click', function (e) {
   }
 });
 
-/* 案件一覧のサイドバーの案件リスト（js-deal-list-toggle）。チェックは「リスト表示設定」の表示・非表示で、
-   押したらすぐ保存して、一覧（js-deal-board）だけを取り直す。サイドバーとドロワーの両方をそろえる。
+/* 一覧画面のサイドバーの「○○リスト」（js-list-filter-toggle。_sidebar_list_filter.html）。チェックは
+   「リスト表示設定」の表示・非表示で、押したらすぐ保存して、一覧（js-list-board）だけを取り直す。
+   色を保存したときも取り直す。サイドバーとドロワーの両方をそろえる。
    checked は今の表示、defaultChecked は保存できた状態。 */
 (function () {
-  var sidebars = document.querySelectorAll('.js-deal-list-sidebar');
+  var sidebars = document.querySelectorAll('.js-list-filter-sidebar');
   if (!sidebars.length) return;
   var queue = Promise.resolve();
   var waiting = 0;  // 保存の途中の数
 
   function toggles(id) {
-    return document.querySelectorAll('.js-deal-list-toggle[value="' + id + '"]');
+    return document.querySelectorAll('.js-list-filter-toggle[value="' + id + '"]');
   }
 
   function showError(text) {
@@ -2474,21 +2483,21 @@ document.addEventListener('click', function (e) {
       })
       .then(function (html) {
         if (waiting) return;  // 後から押した分の保存が終わったときに、取り直す
-        var fresh = new DOMParser().parseFromString(html, 'text/html').querySelector('.js-deal-board');
-        document.querySelector('.js-deal-board').innerHTML = fresh.innerHTML;
+        var fresh = new DOMParser().parseFromString(html, 'text/html').querySelector('.js-list-board');
+        document.querySelector('.js-list-board').innerHTML = fresh.innerHTML;
         document.dispatchEvent(new CustomEvent('app:board-refreshed'));  // 表示列の選択を掛け直す
       });
   }
 
   document.addEventListener('change', function (e) {
     var box = e.target;
-    if (!box.classList.contains('js-deal-list-toggle')) return;
-    var sidebar = box.closest('.js-deal-list-sidebar');
+    if (!box.classList.contains('js-list-filter-toggle')) return;
+    var sidebar = box.closest('.js-list-filter-sidebar');
     var checked = box.checked;
     toggles(box.value).forEach(function (other) { other.checked = checked; });
     var data = new FormData();
     data.append('csrfmiddlewaretoken', sidebar.querySelector('[name="csrfmiddlewaretoken"]').value);
-    data.append('deal_list', box.value);
+    data.append(sidebar.getAttribute('data-field'), box.value);
     data.append('shown', checked ? '1' : '0');
     showError('');
     waiting += 1;
@@ -2511,8 +2520,12 @@ document.addEventListener('click', function (e) {
     });
   });
 
+  document.addEventListener('app:list-colors-saved', function () {
+    if (!waiting) refreshBoard().catch(function () { window.location.reload(); });
+  });
+
   // 押した内容が捨てられないように、チェックはここまでは押せない
-  document.querySelectorAll('.js-deal-list-toggle').forEach(function (box) { box.disabled = false; });
+  document.querySelectorAll('.js-list-filter-toggle').forEach(function (box) { box.disabled = false; });
 
   // ブラウザの「戻る」で戻ったときは、ほかの画面で変えた設定に合わせるために読み直す
   window.addEventListener('pageshow', function (e) {
@@ -2539,7 +2552,7 @@ document.addEventListener('click', function (e) {
     if (focusButton) current.button.focus();
   }
 
-  /* アイコンの下に出す。下が狭いときは上へ。画面の左右からはみ出さない。 */
+  /* アイコンの下に出す。下が狭いときは上へ。左向きに開き、画面の左右からはみ出さない。 */
   function place() {
     if (!opened) return;
     var menu = opened.menu;
@@ -2549,7 +2562,8 @@ document.addEventListener('click', function (e) {
     var upward = below < 240 && above > below;
     var width = document.documentElement.clientWidth;
     menu.style.maxHeight = Math.max(120, Math.min(420, upward ? above : below)) + 'px';
-    menu.style.left = Math.max(8, Math.min(button.left, width - menu.offsetWidth - 8)) + 'px';
+    // アイコンは表の右端にあるので、右端をそろえて左向きに開く
+    menu.style.left = Math.max(8, Math.min(button.right - menu.offsetWidth, width - menu.offsetWidth - 8)) + 'px';
     menu.style.top = upward ? 'auto' : button.bottom + 'px';
     menu.style.bottom = upward ? (window.innerHeight - button.top) + 'px' : 'auto';
   }

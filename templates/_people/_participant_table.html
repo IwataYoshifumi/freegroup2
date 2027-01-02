@@ -1,0 +1,15 @@
+{% comment %}
+参加者（社内）の表（予定・タスクの詳細）。引数: rows（User の並び）
+{% endcomment %}
+<div class="app-table-wrapper">
+  <table class="app-table app-table--stack">
+    <thead><tr><th>氏名</th><th>部署</th></tr></thead>
+    <tbody>
+      {% for u in rows %}
+        <tr><td data-label="氏名">{{ u.display_name|default:u.username }}</td><td data-label="部署">{{ u.department.name|default:"-" }}</td></tr>
+      {% empty %}
+        <tr><td colspan="2" class="app-muted">参加者はいません。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

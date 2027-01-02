@@ -93,21 +93,22 @@
     </form>
   </section>
 
-  <section class="app-card" style="padding: 16px;">
+  <section class="app-card js-list-board" style="padding: 16px;">
     <div class="app-table-wrapper">
-      <table class="app-table app-doc-list-table js-doc-list-table">
+      <table class="app-table app-doc-list-table app-doc-list-table--whole-badge js-doc-list-table">
         <thead>
           <tr>
-            <th style="width: 48px; text-align: left;" aria-label="操作">{% include "quotations/_column_toggle.html" with doc_kind="invoice" %}</th>
+            <th style="width: 48px; text-align: left;" aria-label="操作"></th>
             <th>請求番号</th>
             <th>状態</th>
             <th data-col-key="title">件名</th>
             <th data-col-key="recipient">宛先</th>
             <th data-col-key="deal">案件</th>
-            <th data-col-key="access_list">リスト</th>
             <th data-col-key="issued_on">請求日</th>
             <th data-col-key="due_date">支払期限</th>
             <th data-col-key="total" style="text-align: right;">税込合計</th>
+            <th data-col-key="access_list">リスト</th>
+            <th class="app-table__col--columns" aria-label="表示列の選択">{% include "quotations/_column_toggle.html" with doc_kind="invoice" %}</th>
           </tr>
         </thead>
         <tbody>
@@ -151,6 +152,15 @@
                   <span class="app-doc-list-table__nowrap" style="color: var(--app-muted, #64748b);">案件なし</span>
                 {% endif %}
               </td>
+              <td class="app-doc-list-table__nowrap" data-col-key="issued_on">{{ inv.issued_on|date:"Y-m-d" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="due_date">{{ inv.due_on|date:"Y-m-d"|default:"-" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="total" style="text-align: right;">
+                {% if inv.list_total_info.is_reference %}
+                  <span style="color: var(--app-muted, #64748b);">{{ inv.list_total_info.text }}</span>
+                {% else %}
+                  {{ inv.list_total_info.text }}
+                {% endif %}
+              </td>
               <td class="app-doc-list-table__wrap" data-col-key="access_list">
                 {% if inv.quotation_list_id %}
                   <div class="app-doc-list-table__list-stack">
@@ -168,19 +178,11 @@
                   -
                 {% endif %}
               </td>
-              <td class="app-doc-list-table__nowrap" data-col-key="issued_on">{{ inv.issued_on|date:"Y-m-d" }}</td>
-              <td class="app-doc-list-table__nowrap" data-col-key="due_date">{{ inv.due_on|date:"Y-m-d"|default:"-" }}</td>
-              <td class="app-doc-list-table__nowrap" data-col-key="total" style="text-align: right;">
-                {% if inv.list_total_info.is_reference %}
-                  <span style="color: var(--app-muted, #64748b);">{{ inv.list_total_info.text }}</span>
-                {% else %}
-                  {{ inv.list_total_info.text }}
-                {% endif %}
-              </td>
+              <td class="app-table__col--columns"></td>
             </tr>
           {% empty %}
             <tr>
-              <td colspan="10" style="text-align: center; color: var(--app-muted, #64748b);">
+              <td colspan="11" style="text-align: center; color: var(--app-muted, #64748b);">
                 該当する請求書はありません。
               </td>
             </tr>
@@ -226,4 +228,5 @@
     });
   })();
 </script>
+{% include "_list_filter_modal.html" %}
 {% endblock %}

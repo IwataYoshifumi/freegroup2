@@ -31,6 +31,7 @@ from django.views.generic import (
 )
 
 from back_navigator.back_navigator import BackNavigator
+from permissions.list_pref_services import build_sidebar_list_filter
 from persons.models import Person
 from tags.models import Tag, TagCategory
 
@@ -3484,6 +3485,9 @@ class CampaignListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         ctx["campaign_list_pref_map"] = AccessListService.get_campaign_list_pref_map(
             self.request.user
         )
+        ctx["sidebar_list_filter"] = build_sidebar_list_filter(
+            self.request.user, "campaign_list"
+        )
         ctx["active_app"] = "mailings"
         ctx["active_menu"] = "mailings:campaign_list"
         # 検索フォームの現在値・選択肢（テンプレートで再表示）。
@@ -3498,7 +3502,6 @@ class CampaignListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         ctx["column_storage_key"] = "campaign_list_visible_columns"
         ctx["column_defs"] = [
             {"key": "status", "label": "状態"},
-            {"key": "access_list", "label": "リスト"},
             {"key": "total", "label": "配信件数"},
             {"key": "sent", "label": "送信成功"},
             {"key": "bounced", "label": "バウンス"},
@@ -3506,6 +3509,7 @@ class CampaignListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
             {"key": "unsub", "label": "配信停止"},
             {"key": "created_by", "label": "作成者"},
             {"key": "created_at", "label": "作成日時"},
+            {"key": "access_list", "label": "リスト"},
         ]
         ctx.update(
             _multi_sort_context(

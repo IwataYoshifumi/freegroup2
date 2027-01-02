@@ -1,4 +1,4 @@
-{# 予約表の、施設リストの色の設定ダイアログ。作りと JavaScript は、予定のカレンダーの色の設定と同じ（表示名はない）。 #}
+{# サイドバーの歯車で開く、リストの色の設定ダイアログ。作りと JavaScript は、予定のカレンダーの色の設定と同じ（表示名はない）。kind_label は対象の種類（既定は施設リスト）。 #}
 {% load color_picker_tags %}
 <div class="app-modal app-modal--compact app-calendar-preview" id="calendarPrefModal" hidden data-confirm-unsaved role="dialog" aria-modal="true" aria-labelledby="calendarPrefModalTitle">
   <div class="app-modal__panel" style="width:min(600px, 95vw); max-height:90vh;">
@@ -12,7 +12,7 @@
         <div class="app-alert app-alert--danger js-pref-error" role="alert" hidden></div>
 
         <div class="app-hform__row">
-          <span class="app-hform__label">施設リスト</span>
+          <span class="app-hform__label">{{ kind_label|default:"施設リスト" }}</span>
           <div class="app-hform__control js-pref-original"></div>
         </div>
         <div class="app-hform__row">

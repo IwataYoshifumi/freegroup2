@@ -103,7 +103,7 @@ class EventListViewTests(EventViewTestBase):
     def test_app_switcher_link_opens_the_month_view(self):
         self.client.force_login(self.editor)
         response = self.client.get(url("event_list"))
-        self.assertContains(response, f'href="{url("month")}" class="is-active active">スケジュール</a>')
+        self.assertContains(response, f'href="{url("month")}" class="is-active active">スケジュール・タスク</a>')
         self.assertContains(response, url("event_create"))
 
 

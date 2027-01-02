@@ -184,6 +184,14 @@
         <div>登録日時: {{ activity.created_at|date:"Y-m-d H:i" }}</div>
       </div>
 
+      {# 折りたたみ: 相手方関係者（社外）・社内同席者（案件詳細と同じ形） #}
+      {% if can_edit %}
+        {% url 'activities:activity_persons_manage' pk=activity.id as persons_manage_url %}
+        {% url 'activities:activity_users_manage' pk=activity.id as users_manage_url %}
+      {% endif %}
+      {% include "_people_collapsible.html" with title="相手方関係者（社外）" count=activity_persons|length body_template="_people/_external_table.html" rows=activity_persons role_header="役割" show_memo=True empty_text="関係者は登録されていません。" edit_url=persons_manage_url edit_label="関係者を管理・追加" %}
+      {% include "_people_collapsible.html" with title="社内同席者" count=activity_users|length body_template="_people/_activity_user_table.html" rows=activity_users edit_url=users_manage_url edit_label="同席者を管理・追加" %}
+
     </div>
   </section>
 
@@ -205,126 +213,6 @@
       </div>
     </div>
   {% endif %}
-
-  {# 社外関係者 ＋ 社内同席者 2列グリッド（合計幅 100% = 1040px） #}
-  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
-    {# 左：相手方関係者（社外）カード #}
-    <section class="app-card" style="margin: 0; width: 100%; min-width: 0; box-sizing: border-box;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <h2 style="font-size:16px; margin:0;">相手方関係者（社外）</h2>
-          <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ activity_persons|length }}名</span>
-        </div>
-        {% if can_edit %}
-          {% url 'activities:activity_persons_manage' pk=activity.id as persons_manage_url %}
-          <a href="{% append_back_url persons_manage_url back %}" class="app-icon-btn" title="関係者を管理・追加" aria-label="関係者を管理・追加" style="color:var(--app-text, #0f172a); text-decoration:none;">
-            <i class="bi bi-pencil-fill"></i>
-          </a>
-        {% endif %}
-      </div>
-
-      <div class="app-table-wrapper" style="min-width: 0;">
-        <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 13px;">
-          <thead>
-            <tr>
-              <th style="width: 28%; font-size: 12px; color: var(--app-muted, #64748b);">会社名</th>
-              <th style="width: 22%; font-size: 12px; color: var(--app-muted, #64748b);">部署</th>
-              <th style="width: 22%; font-size: 12px; color: var(--app-muted, #64748b);">名前</th>
-              <th style="width: 14%; font-size: 12px; color: var(--app-muted, #64748b);">役割</th>
-              <th style="width: 14%; font-size: 12px; color: var(--app-muted, #64748b);">メモ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for ap in activity_persons %}
-              <tr>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {% if ap.person.effective_company %}
-                    {% url 'companies:company_detail' pk=ap.person.effective_company.id as ap_company_url %}
-                    <a href="{% append_back_url ap_company_url back %}">{{ ap.person.effective_company.organization }}</a>
-                  {% elif ap.person.effective_company_name %}
-                    {{ ap.person.effective_company_name }}
-                  {% else %}-{% endif %}
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {{ ap.person.effective_department|default:"-" }}
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {% if ap.can_view_person %}
-                    {% url 'persons:person_detail' pk=ap.person.effective_person.id as ap_person_url %}
-                    <a href="{% append_back_url ap_person_url back %}" style="font-weight:600;">{{ ap.person.display_name }}</a>
-                  {% else %}
-                    <span style="font-weight:600;">{{ ap.person.display_name }}</span>
-                  {% endif %}
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ ap.role_display }}</span>
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {% if ap.memo_display %}{{ ap.memo_display|linebreaksbr }}{% else %}-{% endif %}
-                </td>
-              </tr>
-            {% empty %}
-              <tr>
-                <td colspan="5" class="app-muted" style="text-align:center; padding:12px;">関係者は登録されていません。</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    {# 右：社内同席者カード #}
-    <section class="app-card" style="margin: 0; width: 100%; min-width: 0; box-sizing: border-box;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <h2 style="font-size:16px; margin:0;">社内同席者</h2>
-          <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ activity_users.count }}名</span>
-        </div>
-        {% if can_edit %}
-          {% url 'activities:activity_users_manage' pk=activity.id as users_manage_url %}
-          <a href="{% append_back_url users_manage_url back %}" class="app-icon-btn" title="同席者を管理・追加" aria-label="同席者を管理・追加" style="color:var(--app-text, #0f172a); text-decoration:none;">
-            <i class="bi bi-pencil-fill"></i>
-          </a>
-        {% endif %}
-      </div>
-
-      <div class="app-table-wrapper" style="min-width: 0;">
-        <table class="app-table" style="table-layout: fixed; width: 100%; min-width: 0; font-size: 13px;">
-          <thead>
-            <tr>
-              <th style="width: 28%; font-size: 12px; color: var(--app-muted, #64748b);">部署名</th>
-              <th style="width: 34%; font-size: 12px; color: var(--app-muted, #64748b);">名前</th>
-              <th style="width: 18%; font-size: 12px; color: var(--app-muted, #64748b);">役割</th>
-              <th style="width: 20%; font-size: 12px; color: var(--app-muted, #64748b);">メモ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for au in activity_users %}
-              <tr>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {{ au.user.department|default:"-" }}
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  <strong>{{ au.user.display_name }}</strong>
-                  <span style="color:var(--app-muted); font-size:12px;">@{{ au.user.username }}</span>
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  <span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">{{ au.get_role_display }}</span>
-                </td>
-                <td style="word-break: break-word; overflow: hidden; text-overflow: ellipsis;">
-                  {{ au.memo|default:"-" }}
-                </td>
-              </tr>
-            {% empty %}
-              <tr>
-                <td colspan="4" class="app-muted" style="text-align:center; padding:12px;">同席者は登録されていません。</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </div>
 
   {# 添付ファイルカード（幅 100% = 1040px） #}
   <section class="app-card" style="width: 100%; box-sizing: border-box;">

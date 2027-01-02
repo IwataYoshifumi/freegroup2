@@ -21,9 +21,10 @@ from contacts.models import Contact
 from contacts.services.normalization import normalize_organization, normalize_phone_value
 
 
-class CompanyListView(LoginRequiredMixin, ListView):
+class CompanyListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
     """会社一覧画面（仕様書 v1.5 第6章）。"""
 
+    permission_required = "companies.view_company"
     model = Company
     template_name = "companies/company_list.html"
     context_object_name = "companies"
@@ -64,9 +65,10 @@ class CompanyListView(LoginRequiredMixin, ListView):
         return context
 
 
-class CompanyDetailView(LoginRequiredMixin, DetailView):
+class CompanyDetailView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
     """会社詳細画面（仕様書 v1.5 第6章）。"""
 
+    permission_required = "companies.view_company"
     model = Company
     template_name = "companies/company_detail.html"
     context_object_name = "company"

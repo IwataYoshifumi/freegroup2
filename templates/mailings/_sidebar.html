@@ -57,4 +57,7 @@ active_menu（各 View が context で渡す）と一致する項目に is-activ
     配信設定
   </a>
   {% endif %}
+  {% if sidebar_list_filter %}
+    {% include "_sidebar_list_filter.html" %}
+  {% endif %}
 </nav>

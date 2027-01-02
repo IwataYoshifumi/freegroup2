@@ -3,7 +3,11 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.contrib.auth.mixins import (
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    UserPassesTestMixin,
+)
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
 from django.db.models import OuterRef, Q, Subquery
@@ -59,7 +63,11 @@ from deals.services import (
     reassign_deal_primary_person,
     unarchive_deal,
 )
-from permissions.list_pref_services import accessible_list_ids_for_kind, set_list_visibility
+from permissions.list_pref_services import (
+    accessible_list_ids_for_kind,
+    build_sidebar_list_filter,
+    set_list_visibility,
+)
 from permissions.services import AccessListService
 from persons.models import Person
 
@@ -207,11 +215,12 @@ class DealListView(LoginRequiredMixin, ListView):
             self.request.user
         )
         context["active_menu"] = "deals:deal_list"
-        context["show_deal_list_sidebar"] = True
-        context["sidebar_deal_lists"] = DealList.objects.filter(
-            pk__in=accessible_list_ids_for_kind(self.request.user, "deal_list")
-        ).order_by("name", "pk")
-        context["hidden_deal_list_ids"] = AccessListService.hidden_deal_list_ids(self.request.user)
+        context["sidebar_list_filter"] = build_sidebar_list_filter(
+            self.request.user,
+            "deal_list",
+            visibility_url=reverse("deals:list_visibility"),
+            field="deal_list",
+        )
 
         current_view = self.request.GET.get("view", "list")
         if current_view not in ["list", "kanban"]:
@@ -782,8 +791,19 @@ class DealUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
         return context
 
 
-class CompanySearchView(LoginRequiredMixin, View):
-    """案件フォーム用会社検索エンドポイント（JSON返却）。"""
+class CompanySearchView(LoginRequiredMixin, UserPassesTestMixin, View):
+    """案件フォーム用会社検索エンドポイント（JSON返却）。
+
+    会社を見られる人か、案件フォームを使える人（案件の作成・編集権限）だけが呼べる。
+    """
+
+    def test_func(self):
+        u = self.request.user
+        return (
+            u.has_perm("companies.view_company")
+            or u.has_perm("deals.add_deal")
+            or u.has_perm("deals.change_deal")
+        )
 
     def get(self, request, *args, **kwargs):
         q = request.GET.get("q", "").strip()

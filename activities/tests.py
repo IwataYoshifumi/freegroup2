@@ -462,8 +462,8 @@ class ActivityViewTests(TestCase):
         response = self.client.get(reverse("activities:activity_list") + "?mode=all")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "初回訪問議事録")
-        # HIG準拠レイアウト・表示（コンテナ幅、種別バッジ、方向バッジ、省略メモ）
-        self.assertContains(response, "max-width: 1200px;")
+        # HIG準拠レイアウト・表示（幅はカードいっぱい、種別バッジ、方向バッジ、省略メモ）
+        self.assertNotContains(response, "max-width: 1200px;")
         self.assertContains(response, '<span class="app-badge app-badge--neutral" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">訪問</span>')
         self.assertContains(response, '<span class="app-badge app-badge--info" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px;">発信</span>')
         self.assertContains(response, 'white-space:nowrap;')
@@ -978,10 +978,10 @@ class ActivityViewTests(TestCase):
         self.assertIn('id="attachment-file-input"', content)
         self.assertIn('multiple', content)
 
-        # コンテナ幅（1040px）およびグリッド（1fr 1fr）のレイアウト検証
+        # コンテナ幅（1040px）と、基本情報カード下部の2つの開閉（案件詳細と同じ形）の検証
         self.assertIn('class="activity-detail-container"', content)
         self.assertIn('max-width: 1040px;', content)
-        self.assertIn('grid-template-columns: 1fr 1fr;', content)
+        self.assertEqual(content.count('app-collapsible qt-detail-collapsible app-people'), 2)
 
     def test_activity_detail_attachment_memo_inline_ui(self):
         """活動詳細画面において添付ファイルメモが常時フォームではなくテキスト＋編集トリガーであることを検証。"""

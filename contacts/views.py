@@ -40,6 +40,7 @@ from cards.tasks.ocr_pipeline import _update_original_image_status
 from config.constants import DUPLICATE_CHECK_FIELDS, PersonChangeReason
 from duplicates.models import DuplicateCandidate
 from duplicates.services.duplicate_detection import find_duplicate_contacts
+from permissions.list_pref_services import build_sidebar_list_filter
 from permissions.services import AccessListService
 from persons.models import Person, PersonList
 
@@ -334,6 +335,9 @@ class ContactListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
         context["person_list_pref_map"] = AccessListService.get_person_list_pref_map(
             self.request.user
+        )
+        context["sidebar_list_filter"] = build_sidebar_list_filter(
+            self.request.user, "person_list"
         )
 
         context["active_app"] = "contacts"

@@ -371,6 +371,7 @@ class CompanyViewTests(TestCase):
             role=viewer_role,
         )
         self.user.user_permissions.add(
+            Permission.objects.get(codename="view_company", content_type__app_label="companies"),
             Permission.objects.get(codename="add_company"),
             Permission.objects.get(codename="change_company"),
             Permission.objects.get(codename="delete_company"),
@@ -1016,6 +1017,9 @@ class CompanyListViewTests(TestCase):
     def setUp(self):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="testuser", password="password", role=viewer_role)
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_company", content_type__app_label="companies")
+        )
         self.client.login(username="testuser", password="password")
 
     def test_company_list_displays_website_url(self):
@@ -1061,6 +1065,7 @@ class CompanyDetailActionButtonsTests(TestCase):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="comp_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
+            Permission.objects.get(codename="view_company", content_type__app_label="companies"),
             Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
             Permission.objects.get(codename="view_contact", content_type__app_label="contacts"),
             Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
@@ -1141,6 +1146,7 @@ class CompanyDetailActivityTitleTests(TestCase):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="comp_act_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
+            Permission.objects.get(codename="view_company", content_type__app_label="companies"),
             Permission.objects.get(codename="view_deal", content_type__app_label="deals"),
             Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
         )
@@ -1183,6 +1189,7 @@ class CompanyDetailContactPhoneTests(TestCase):
         viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
         self.user = User.objects.create_user(username="comp_phone_user", password="password", role=viewer_role)
         self.user.user_permissions.add(
+            Permission.objects.get(codename="view_company", content_type__app_label="companies"),
             Permission.objects.get(codename="view_contact", content_type__app_label="contacts"),
         )
         self.client.login(username="comp_phone_user", password="password")
@@ -1598,13 +1605,34 @@ class CompanyDuplicateRankingV115Tests(TestCase):
         self.assertEqual(normalize_website("https://example.com/companyA/products"), "example.com/companya")
 
 
+class CompanyViewPermissionTests(TestCase):
+    """会社一覧・会社詳細は「会社を見る」権限が必要（URL 直打ちでも開けない）。"""
 
+    def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.user = User.objects.create_user(username="perm_user", password="password", role=viewer_role)
+        self.company = Company.objects.create(organization="権限テスト株式会社")
+        self.urls = [
+            reverse("companies:company_list"),
+            reverse("companies:company_detail", kwargs={"pk": self.company.pk}),
+        ]
 
+    def test_anonymous_is_redirected(self):
+        for url in self.urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 302)
 
+    def test_without_view_company_is_forbidden(self):
+        self.client.force_login(self.user)
+        for url in self.urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 403)
 
-
-
-
-
-
-
+    def test_with_view_company_is_allowed(self):
+        self.user.user_permissions.add(
+            Permission.objects.get(codename="view_company", content_type__app_label="companies")
+        )
+        self.client.force_login(self.user)
+        for url in self.urls:
+            with self.subTest(url=url):
+                self.assertContains(self.client.get(url), "権限テスト株式会社")

@@ -44,6 +44,7 @@ from common.urls import resolve_safe_next_url
 from companies.models import Company
 from deals.models import PersonRole, UserRole
 from mailings.models import Campaign
+from permissions.list_pref_services import build_sidebar_list_filter
 from persons.models import Person
 from schedules import activity_report
 
@@ -368,6 +369,9 @@ class ActivityListView(LoginRequiredMixin, ListView):
         context["activity_list_pref_map"] = AccessListService.get_activity_list_pref_map(
             self.request.user
         )
+        context["sidebar_list_filter"] = build_sidebar_list_filter(
+            self.request.user, "activity_list"
+        )
         context["deal_list_pref_map"] = AccessListService.get_deal_list_pref_map(
             self.request.user
         )
@@ -380,9 +384,9 @@ class ActivityListView(LoginRequiredMixin, ListView):
             {"key": "user", "label": "実施者"},
             {"key": "persons", "label": "相手方参加者"},
             {"key": "deal", "label": "関連案件"},
-            {"key": "access_list", "label": "リスト"},
             {"key": "place", "label": "場所・URL"},
             {"key": "memo", "label": "内容メモ"},
+            {"key": "access_list", "label": "リスト"},
         ]
         context["activity_types"] = ActivityType.choices
         context["directions"] = Direction.choices

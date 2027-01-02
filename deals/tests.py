@@ -1839,6 +1839,7 @@ class DealViewTests(TestCase):
         self.owner.user_permissions.add(
             Permission.objects.get(codename="view_campaign", content_type__app_label="mailings"),
             Permission.objects.get(codename="view_activity", content_type__app_label="activities"),
+            Permission.objects.get(codename="view_company", content_type__app_label="companies"),
         )
         self.client.login(username="deal_owner", password="password")
 
@@ -3924,7 +3925,7 @@ class DealListSidebarTests(TestCase):
         )
 
     def _checkbox(self, response):
-        pattern = rf'<input type="checkbox" class="js-deal-list-toggle" value="{self.mine.pk}"[^>]*>'
+        pattern = rf'<input type="checkbox" class="js-list-filter-toggle" value="{self.mine.pk}"[^>]*>'
         match = re.search(pattern, response.content.decode())
         self.assertIsNotNone(match)
         return match.group(0)
@@ -3932,7 +3933,9 @@ class DealListSidebarTests(TestCase):
     def test_sidebar_lists_only_viewable_lists(self):
         for params in ({}, {"view": "kanban"}):
             response = self.client.get(reverse("deals:deal_list"), params)
-            self.assertEqual(list(response.context["sidebar_deal_lists"]), [self.mine])
+            self.assertEqual(
+                [item["pk"] for item in response.context["sidebar_list_filter"]["items"]], [self.mine.pk]
+            )
             self.assertIn(" checked", self._checkbox(response))
             self.assertNotContains(response, "他人の案件リスト")
 
@@ -3959,3 +3962,40 @@ class DealListSidebarTests(TestCase):
         self.client.logout()
         self.assertEqual(self._post(self.mine.pk, "0").status_code, 302)
         self.assertFalse(DealListPreference.objects.exists())
+
+
+class CompanySearchPermissionTests(TestCase):
+    """案件フォーム用の会社検索（JSON）は、会社を見る権限か案件の作成・編集権限が必要。"""
+
+    def setUp(self):
+        viewer_role, _ = Role.objects.get_or_create(code="viewer", defaults={"name": "閲覧者"})
+        self.role = viewer_role
+        Company.objects.create(organization="検索権限テスト株式会社")
+        self.url = reverse("deals:company_search")
+
+    def _login_with(self, username, *perms):
+        user = User.objects.create_user(username=username, password="password", role=self.role)
+        for app_label, codename in perms:
+            user.user_permissions.add(
+                Permission.objects.get(codename=codename, content_type__app_label=app_label)
+            )
+        self.client.force_login(user)
+
+    def test_without_permission_is_forbidden(self):
+        # 案件を見られるだけの人は会社を検索できない
+        self._login_with("search_none", ("deals", "view_deal"))
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 403)
+        self.assertNotIn("検索権限テスト株式会社", res.content.decode())
+
+    def test_allowed_permissions(self):
+        for app_label, codename in (
+            ("companies", "view_company"),
+            ("deals", "add_deal"),
+            ("deals", "change_deal"),
+        ):
+            with self.subTest(perm=codename):
+                self._login_with(f"search_{codename}", (app_label, codename))
+                res = self.client.get(self.url)
+                self.assertEqual(res.status_code, 200)
+                self.assertEqual(len(res.json()["results"]), 1)

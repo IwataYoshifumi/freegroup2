@@ -8,7 +8,6 @@
   {% include "_column_toggle_option.html" with key="title" label="件名" only %}
   {% include "_column_toggle_option.html" with key="recipient" label="宛先" only %}
   {% include "_column_toggle_option.html" with key="deal" label="案件" only %}
-  {% include "_column_toggle_option.html" with key="access_list" label="リスト" only %}
   {% if doc_kind == 'invoice' %}
     {% include "_column_toggle_option.html" with key="issued_on" label="請求日" only %}
   {% else %}
@@ -24,4 +23,5 @@
   {% else %}
     {% include "_column_toggle_option.html" with key="total" label="金額" only %}
   {% endif %}
+  {% include "_column_toggle_option.html" with key="access_list" label="リスト" only %}
 {% endblock %}

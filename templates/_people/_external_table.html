@@ -1,0 +1,46 @@
+{% load back_tags %}
+{% comment %}
+社外の関係者の表（案件詳細・活動報告詳細）。
+引数: rows（person・can_view_person・role_display を持つ行）, role_header（役割の列の呼び名）,
+     show_memo（メモの列を出す）, empty_text
+{% endcomment %}
+<div class="app-table-wrapper" style="min-width: 0;">
+  <table class="app-table app-people__table">
+    <thead>
+      <tr>
+        <th style="width: {% if show_memo %}28{% else %}30{% endif %}%;">会社名</th>
+        <th style="width: {% if show_memo %}22{% else %}25{% endif %}%;">部署</th>
+        <th style="width: {% if show_memo %}22{% else %}25{% endif %}%;">名前</th>
+        <th style="width: {% if show_memo %}14{% else %}20{% endif %}%;">{{ role_header }}</th>
+        {% if show_memo %}<th style="width: 14%;">メモ</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>
+            {% if row.person.effective_company %}
+              {% url 'companies:company_detail' pk=row.person.effective_company.id as row_company_url %}
+              <a href="{% append_back_url row_company_url back %}">{{ row.person.effective_company.organization }}</a>
+            {% elif row.person.effective_company_name %}
+              {{ row.person.effective_company_name }}
+            {% else %}-{% endif %}
+          </td>
+          <td>{{ row.person.effective_department|default:"-" }}</td>
+          <td>
+            {% if row.can_view_person %}
+              {% url 'persons:person_detail' pk=row.person.effective_person.id as row_person_url %}
+              <a href="{% append_back_url row_person_url back %}" style="font-weight:600;">{{ row.person.display_name }}</a>
+            {% else %}
+              <span style="font-weight:600;">{{ row.person.display_name }}</span>
+            {% endif %}
+          </td>
+          <td><span class="app-badge app-badge--neutral app-people__badge">{{ row.role_display }}</span></td>
+          {% if show_memo %}<td>{% if row.memo_display %}{{ row.memo_display|linebreaksbr }}{% else %}-{% endif %}</td>{% endif %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="{% if show_memo %}5{% else %}4{% endif %}" class="app-muted app-people__empty">{{ empty_text }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

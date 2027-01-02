@@ -179,7 +179,7 @@
           <table class="app-table app-doc-list-table">
             <thead>
               <tr>
-                {% include "mailings/_sortable_th.html" with key="name" label="氏名" toggle_storage_key="mailing_list_visible_columns_detail" %}
+                {% include "mailings/_sortable_th.html" with key="name" label="氏名" %}
                 {% include "mailings/_sortable_th.html" with key="company" label="会社" %}
                 {% include "mailings/_sortable_th.html" with key="title" label="役職" %}
                 {% include "mailings/_sortable_th.html" with key="department" label="部署" %}
@@ -188,6 +188,7 @@
                 {% include "mailings/_sortable_th.html" with key="email" label="メール" %}
                 <th style="width:1%;" data-col-key="added_by">追加者</th>
                 <th data-col-key="created_at" class="app-table__col--date" style="width:1%;">追加日時</th>
+                <th class="app-table__col--columns" aria-label="表示列の選択">{% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_detail" %}</th>
               </tr>
             </thead>
             <tbody>
@@ -209,6 +210,7 @@
                     <td class="app-doc-list-table__wrap" data-col-key="email" style="font-weight:bold;">{{ surviving.primary_contact.email|default:"-" }}</td>
                     <td class="app-doc-list-table__nowrap" data-col-key="added_by">{{ m.added_by.username|default:"-" }}</td>
                     <td class="app-doc-list-table__nowrap" data-col-key="created_at">{{ m.created_at|date:"Y/m/d H:i" }}</td>
+                    <td class="app-table__col--columns"></td>
                   </tr>
                 {% endwith %}
               {% endfor %}
@@ -224,7 +226,7 @@
       {% include "mailings/_limited_list_script.html" %}
       {% include "mailings/_sort_script.html" %}
     {% else %}
-      {% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_detail" %}
+      <div class="app-column-toggle-end">{% include "mailings/_column_toggle.html" with storage_key="mailing_list_visible_columns_detail" %}</div>
       {% if hidden_member_count > 0 %}
         <p class="app-muted">あなたが見られるメンバーがいません（あなたが見られない宛先が {{ hidden_member_count }} 件あります）。</p>
       {% else %}

@@ -131,7 +131,7 @@
     </form>
   </section>
 
-  <section class="app-card" style="padding: 16px;">
+  <section class="app-card js-list-board" style="padding: 16px;">
     <div class="qt-list-toolbar">
       <div class="qt-sort-controls">
         <form method="get" class="qt-sort-form">
@@ -171,10 +171,10 @@
       </div>
     </div>
     <div class="app-table-wrapper">
-      <table class="app-table app-doc-list-table qt-list-table js-doc-list-table">
+      <table class="app-table app-doc-list-table app-doc-list-table--whole-badge qt-list-table js-doc-list-table">
         <thead>
           <tr>
-            <th style="width: 48px; text-align: left;" aria-label="操作">{% include "quotations/_column_toggle.html" with doc_kind="quotation" %}</th>
+            <th style="width: 48px; text-align: left;" aria-label="操作"></th>
             <th aria-sort="{{ sort_headers.number.aria_sort }}">
               <a href="{% querystring sort=sort_headers.number.next_sort dir=None page=None %}" class="qt-sort-link">
                 <span>見積番号</span>{% if sort_headers.number.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.number.indicator }}</span>{% endif %}
@@ -205,7 +205,6 @@
                 <span>案件</span>{% if sort_headers.deal.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.deal.indicator }}</span>{% endif %}
               </a>
             </th>
-            <th data-col-key="access_list">リスト</th>
             <th data-col-key="issued_on" aria-sort="{{ sort_headers.issued_on.aria_sort }}">
               <a href="{% querystring sort=sort_headers.issued_on.next_sort dir=None page=None %}" class="qt-sort-link">
                 <span>見積日</span>{% if sort_headers.issued_on.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.issued_on.indicator }}</span>{% endif %}
@@ -216,6 +215,8 @@
                 <span>有効期限</span>{% if sort_headers.valid_until.indicator %}<span class="qt-sort-indicator" aria-hidden="true">{{ sort_headers.valid_until.indicator }}</span>{% endif %}
               </a>
             </th>
+            <th data-col-key="access_list">リスト</th>
+            <th class="app-table__col--columns" aria-label="表示列の選択">{% include "quotations/_column_toggle.html" with doc_kind="quotation" %}</th>
           </tr>
         </thead>
         <tbody>
@@ -266,6 +267,8 @@
                   <span class="app-doc-list-table__nowrap" style="color: var(--app-muted, #64748b);">案件なし</span>
                 {% endif %}
               </td>
+              <td class="app-doc-list-table__nowrap" data-col-key="issued_on">{{ q.issued_on|date:"Y-m-d" }}</td>
+              <td class="app-doc-list-table__nowrap" data-col-key="due_date">{{ q.valid_until|date:"Y-m-d"|default:"-" }}</td>
               <td class="app-doc-list-table__wrap" data-col-key="access_list">
                 {% if q.quotation_list_id %}
                   <div class="app-doc-list-table__list-stack">
@@ -283,12 +286,11 @@
                   -
                 {% endif %}
               </td>
-              <td class="app-doc-list-table__nowrap" data-col-key="issued_on">{{ q.issued_on|date:"Y-m-d" }}</td>
-              <td class="app-doc-list-table__nowrap" data-col-key="due_date">{{ q.valid_until|date:"Y-m-d"|default:"-" }}</td>
+              <td class="app-table__col--columns"></td>
             </tr>
           {% empty %}
             <tr>
-              <td colspan="10" style="text-align: center; color: var(--app-muted, #64748b);">
+              <td colspan="11" style="text-align: center; color: var(--app-muted, #64748b);">
                 該当する見積書はありません。
               </td>
             </tr>
@@ -334,4 +336,5 @@
     });
   })();
 </script>
+{% include "_list_filter_modal.html" %}
 {% endblock %}

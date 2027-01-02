@@ -48,13 +48,14 @@
       <table class="app-table app-table--nowrap app-company-list-table js-company-list-table">
         <thead>
           <tr>
-            <th style="width:70px; min-width:70px; white-space:nowrap;" aria-label="操作">{% include "companies/_column_toggle.html" %}</th>
+            <th style="width:70px; min-width:70px; white-space:nowrap;" aria-label="操作"></th>
             <th>会社名</th>
             <th data-col-key="domain">ドメイン</th>
             <th data-col-key="phone">電話番号</th>
             <th data-col-key="address">住所</th>
             <th data-col-key="website">Webサイト</th>
             <th data-col-key="status">状態</th>
+            <th class="app-table__col--columns" aria-label="表示列の選択">{% include "companies/_column_toggle.html" %}</th>
           </tr>
         </thead>
         <tbody>
@@ -84,6 +85,7 @@
               <td data-col-key="status">
                 <span class="app-status-badge">{{ company.get_status_display }}</span>
               </td>
+              <td class="app-table__col--columns"></td>
             </tr>
           {% endfor %}
         </tbody>

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -25,6 +27,7 @@ from .list_pref_services import (
     has_display_name,
     sanitize_hex_color,
     save_list_colors,
+    set_list_visibility,
     toggle_list_visibility,
     will_hiding_list_hide_all_editable,
 )
@@ -256,6 +259,37 @@ class _BaseListPrefToggleVisibilityView(_BaseListPrefActionView):
 
         back = BackNavigator(request)
         return redirect(back.append_url(reverse("permissions:list_pref_index")))
+
+
+class ListPrefSetVisibilityView(LoginRequiredMixin, View):
+    """一覧画面のサイドバーのチェックの保存（「リスト表示設定」の表示・非表示と同じ設定を書く）。
+
+    切り替え（反転）ではなく、画面のチェックの状態を受け取る。閲覧できないリストは 404。
+    """
+
+    def post(self, request: HttpRequest, kind: str) -> HttpResponse:
+        spec = LIST_PREF_SPEC_BY_KIND.get(kind)
+        if spec is None:
+            raise Http404("指定されたリストは見つかりません。")
+        shown = request.POST.get("shown")
+        if shown not in ("0", "1"):
+            return JsonResponse({"ok": False}, status=400)
+        try:
+            list_id = uuid.UUID(request.POST.get("list", ""))
+        except ValueError:
+            list_id = None
+        target_list = None
+        if list_id:
+            target_list = spec.get_list_model().objects.filter(
+                pk=list_id,
+                pk__in=accessible_list_ids_for_kind(request.user, kind),
+            ).first()
+        if target_list is None:
+            return JsonResponse({"ok": False}, status=404)
+        set_list_visibility(
+            user=request.user, kind=kind, target_list=target_list, is_hidden=shown == "0"
+        )
+        return JsonResponse({"ok": True})
 
 
 class DealListPreferenceColorUpdateView(_BaseListPrefColorUpdateView):

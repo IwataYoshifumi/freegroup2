@@ -22,4 +22,7 @@
       <a href="{% url 'quotations:bank_account_list' %}" {% if active_menu == 'quotations:bank_account_list' %}class="is-active"{% endif %}>自社口座</a>
     {% endif %}
   {% endif %}
+  {% if sidebar_list_filter %}
+    {% include "_sidebar_list_filter.html" %}
+  {% endif %}
 </nav>

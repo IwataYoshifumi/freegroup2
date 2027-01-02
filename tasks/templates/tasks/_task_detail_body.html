@@ -78,6 +78,12 @@
       <span>登録日時: {{ task.created_at|date:"Y-m-d H:i" }}</span>
       <span>更新日時: {{ task.updated_at|date:"Y-m-d H:i" }}</span>
     </div>
+    {% if not in_window %}
+      <div class="app-people-group">
+        {% include "_people_collapsible.html" with title="参加者" count=participants|length body_template="_people/_participant_table.html" rows=participants edit_url="" %}
+        {% include "_people_collapsible.html" with title="相手（社外）" count=persons|length body_template="_people/_partner_table.html" rows=persons edit_url="" %}
+      </div>
+    {% endif %}
   </section>
 
   <section class="app-card">
@@ -129,41 +135,18 @@
     </div>
   </section>
 
+  {# 参加者と相手：ウインドウは開いたままの表、詳細の画面は内容のカードの中の開閉（HIG 7.6・7.10） #}
+  {% if in_window %}
   <section class="app-card">
     <div class="app-section__header app-form__band"><h2>参加者（{{ participants|length }}名）</h2></div>
-    <div class="app-table-wrapper">
-      <table class="app-table app-table--stack">
-        <thead><tr><th>氏名</th><th>部署</th></tr></thead>
-        <tbody>
-          {% for u in participants %}
-            <tr><td data-label="氏名">{{ u.display_name|default:u.username }}</td><td data-label="部署">{{ u.department.name|default:"-" }}</td></tr>
-          {% empty %}
-            <tr><td colspan="2" class="app-muted">参加者はいません。</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% include "_people/_participant_table.html" with rows=participants %}
   </section>
 
   <section class="app-card">
     <div class="app-section__header app-form__band"><h2>相手（社外）</h2></div>
-    <div class="app-table-wrapper">
-      <table class="app-table app-table--stack">
-        <thead><tr><th>氏名</th><th>会社名</th></tr></thead>
-        <tbody>
-          {% for person in persons %}
-            {% url 'persons:person_detail' pk=person.effective_person.pk as person_url %}
-            <tr>
-              <td data-label="氏名"><a href="{% append_back_url person_url back %}">{{ person.display_name }}</a></td>
-              <td data-label="会社名">{{ person.effective_company_name|default:"-" }}</td>
-            </tr>
-          {% empty %}
-            <tr><td colspan="2" class="app-muted">表示する相手はありません。</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% include "_people/_partner_table.html" with rows=persons %}
   </section>
+  {% endif %}
 
   <section class="app-card" id="attachments" style="scroll-margin-top:72px;">
     <div class="app-section__header app-form__band">

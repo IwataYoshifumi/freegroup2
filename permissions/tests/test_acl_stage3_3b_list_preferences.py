@@ -128,6 +128,7 @@ class AclStage33bListPreferencesTests(TestCase):
             ("deals", "view_deallist"),
             ("persons", "view_person"),
             ("persons", "change_person"),
+            ("companies", "view_company"),
             ("persons", "view_personlist"),
             ("contacts", "view_contact"),
             ("contacts", "add_contact"),

@@ -11,6 +11,7 @@ from django.apps import apps
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import FilteredRelation, Q
+from django.urls import reverse
 
 from common.list_colors import calc_effective_list_colors
 from permissions.list_registry import LIST_SPEC_BY_KEY
@@ -301,6 +302,65 @@ def get_list_pref_map(user, kind: str) -> dict[uuid.UUID, dict]:
             item["display_name"] = row["display_name"] or ""
         result[row[fk_id_field]] = item
     return result
+
+
+def build_sidebar_list_filter(
+    user, kind: str, *, visibility_url: str = "", field: str = "list"
+) -> dict:
+    """
+    一覧画面のサイドバーに出す、リストの絞り込み（チェック・色・歯車）の内容を作る。
+
+    対象は表示名を持たない種類（案件・パーソン・見積・キャンペーン・活動の各リスト）。
+    出すのは閲覧できるリストだけで、非表示のものもチェックを外した状態で含める。
+
+    [性質] 準関数（DB読み取り）
+    [入力] user, kind,
+           visibility_url: チェックの保存先（空なら共通の保存先）, field: 保存で送るリストIDの名前
+    [出力] {label, visibility_url, field, items: [{pk, name, is_disabled, checked, save_url,
+           background_color, text_color, own_background_color, own_text_color,
+           default_background_color, default_text_color}]}
+    """
+    spec = LIST_PREF_SPEC_BY_KIND[kind]
+    pref_map = get_list_pref_map(user, kind)
+    lists = (
+        spec.get_list_model()
+        .objects.filter(pk__in=accessible_list_ids_for_kind(user, kind))
+        .order_by("name", "pk")
+    )
+    items = []
+    for target in lists:
+        pref = pref_map.get(target.pk, {})
+        own_bg = pref.get("background_color", "")
+        own_fg = pref.get("text_color", "")
+        default_bg = default_fg = ""
+        background, text = own_bg, own_fg
+        if hasattr(target, "default_background_color"):
+            list_bg = sanitize_hex_color(target.default_background_color)
+            list_fg = sanitize_hex_color(target.default_text_color)
+            default_bg, default_fg = calc_effective_list_colors("", "", list_bg, list_fg)
+            background, text = calc_effective_list_colors(own_bg, own_fg, list_bg, list_fg)
+        items.append(
+            {
+                "pk": target.pk,
+                "name": target.name,
+                "is_disabled": target.is_disabled,
+                "checked": not pref.get("is_hidden", False),
+                "save_url": reverse(spec.colors_url_name, args=[target.pk]),
+                "background_color": background,
+                "text_color": text,
+                "own_background_color": own_bg,
+                "own_text_color": own_fg,
+                "default_background_color": default_bg,
+                "default_text_color": default_fg,
+            }
+        )
+    return {
+        "label": spec.kind_label,
+        "visibility_url": visibility_url
+        or reverse("permissions:list_pref_set_visibility", args=[kind]),
+        "field": field,
+        "items": items,
+    }
 
 
 def get_named_list_pref_map(user, kind: str) -> dict[uuid.UUID, dict]:

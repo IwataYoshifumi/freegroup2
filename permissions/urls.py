@@ -69,6 +69,11 @@ urlpatterns = [
         name="list_pref_index",
     ),
     path(
+        "list-prefs/<str:kind>/set-visibility/",
+        list_pref_views.ListPrefSetVisibilityView.as_view(),
+        name="list_pref_set_visibility",
+    ),
+    path(
         "list-prefs/deal-lists/<uuid:list_pk>/colors/",
         list_pref_views.DealListPreferenceColorUpdateView.as_view(),
         name="deal_list_pref_colors",

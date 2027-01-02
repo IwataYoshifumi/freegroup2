@@ -111,7 +111,7 @@ class FreshDatabaseTests(TestCase):
         self.client.force_login(user)
         response = self.client.get(reverse("schedules:month"))
         self.assertContains(response, ">施設予約</a>")
-        self.assertContains(response, ">スケジュール</a>")
+        self.assertContains(response, ">スケジュール・タスク</a>")
 
 
 class DuplicateContentTypeTests(TestCase):

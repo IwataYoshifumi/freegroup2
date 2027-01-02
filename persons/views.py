@@ -39,6 +39,7 @@ from contacts.services.permissions import (
 )
 from contacts.views import _create_sns_from_formset
 from duplicates.models import PersonMergeLog
+from permissions.list_pref_services import build_sidebar_list_filter
 from permissions.services import AccessListService
 from persons.permissions import (
     can_add_additional_role,
@@ -237,6 +238,9 @@ class PersonListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
         context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
         context["person_list_pref_map"] = AccessListService.get_person_list_pref_map(
             self.request.user
+        )
+        context["sidebar_list_filter"] = build_sidebar_list_filter(
+            self.request.user, "person_list"
         )
 
         # 検索フォーム内ソートコントロール用（sort_rows / sort_is_active / sort_value）。

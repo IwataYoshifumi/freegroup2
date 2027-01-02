@@ -26,7 +26,11 @@ from back_navigator.back_navigator import BackNavigator
 from companies.models import Company
 from deals.models import Deal, Stage
 from deals.permissions import can_edit_deal, can_view_deal, visible_deals_for
-from permissions.list_pref_services import get_list_pref_map, hidden_list_ids
+from permissions.list_pref_services import (
+    build_sidebar_list_filter,
+    get_list_pref_map,
+    hidden_list_ids,
+)
 from persons.models import Person
 from quotations.currencies import format_currency_amount
 from quotations.forms import (
@@ -454,6 +458,9 @@ class QuotationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         context["selected_status_count"] = len(checked_statuses)
         context["include_archived"] = self.request.GET.get("include_archived") == "1"
         context["include_hidden"] = self.request.GET.get("include_hidden") == "1"
+        context["sidebar_list_filter"] = build_sidebar_list_filter(
+            self.request.user, "quotation_list"
+        )
         context["ql_pref_map"] = get_list_pref_map(
             self.request.user, "quotation_list"
         )

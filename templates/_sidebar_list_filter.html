@@ -1,0 +1,30 @@
+{% comment %}
+一覧画面のサイドバーの「○○リスト」（チェックで表示の切り替え、色の札、歯車で色の設定）。
+案件・活動・見積/請求・キャンペーン・パーソン/コンタクトの一覧で共通（HIG 6章）。
+内容は permissions.list_pref_services.build_sidebar_list_filter の sidebar_list_filter。
+チェックは「リスト表示設定」の表示・非表示と同じ設定で、押すとすぐ保存して一覧（js-list-board）を取り直す。
+非表示のリストも、チェックを外した状態で出し続ける。色は一覧の札と同じ。
+チェックと歯車は、JavaScript が動き出してから押せるようになる（その前に押すと保存されないため）。
+歯車の小窓は、画面の本文の側で _list_filter_modal.html を1回だけ読み込む。
+{% endcomment %}
+<div class="app-calendar-sidebar js-list-filter-sidebar" data-visibility-url="{{ sidebar_list_filter.visibility_url }}" data-field="{{ sidebar_list_filter.field }}">
+  {% csrf_token %}
+  <div class="app-sidebar__section-title">{{ sidebar_list_filter.label }}<span class="app-visually-hidden">（チェックで表示を切り替えます）</span></div>
+  {% for item in sidebar_list_filter.items %}
+    <div class="app-calendar-sidebar__row">
+      <label class="app-calendar-sidebar__item" title="{{ item.name }}{% if item.is_disabled %}（無効）{% endif %}">
+        <input type="checkbox" class="js-list-filter-toggle" value="{{ item.pk }}" autocomplete="off" {% if item.checked %}checked{% endif %} disabled>
+        <span class="app-calendar-sidebar__name"><span class="app-list-badge" data-calendar-label="{{ item.pk }}"{% if item.background_color or item.text_color %} style="{% if item.background_color %}background-color: {{ item.background_color }}; border-color: rgba(15, 23, 42, 0.22); {% endif %}{% if item.text_color %}color: {{ item.text_color }};{% endif %}"{% endif %}>{{ item.name }}</span>{% if item.is_disabled %}（無効）{% endif %}</span>
+      </label>
+      <button type="button" class="app-calendar-sidebar__setting js-calendar-setting"
+              data-action="open-modal" data-target="calendarPrefModal"
+              data-calendar-id="{{ item.pk }}" data-name="{{ item.name }}"
+              data-bg="{{ item.own_background_color }}" data-fg="{{ item.own_text_color }}"
+              data-default-bg="{{ item.default_background_color }}" data-default-fg="{{ item.default_text_color }}"
+              data-save-url="{{ item.save_url }}"
+              title="色の設定" aria-label="「{{ item.name }}」の色の設定"><i class="bi bi-gear-fill" aria-hidden="true"></i></button>
+    </div>
+  {% empty %}
+    <div class="app-calendar-sidebar__item app-muted">表示できる{{ sidebar_list_filter.label }}がありません。</div>
+  {% endfor %}
+</div>

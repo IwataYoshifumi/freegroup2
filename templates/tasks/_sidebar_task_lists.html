@@ -1,7 +1,7 @@
 {# タスクリストの選択と色の説明（スケジュール・タスクの共通サイドバーで、タスク一覧と月・週・日の画面に出す）。 #}
 {# チェックは表示・非表示の設定で、押すとすぐ保存する。JavaScript が動き出してから押せるようになる。 #}
 {# sortable を渡した側（タスク一覧の画面）だけ、名前のドラッグか Alt+上下キーで順番を入れ替える。 #}
-<div class="app-calendar-sidebar js-calendar-sidebar" data-field="task_list" data-visibility-url="{% url 'tasks:list_visibility' %}"{% if sortable %} data-order-url="{% url 'tasks:sidebar_order' %}"{% endif %}>
+<div class="app-calendar-sidebar app-calendar-sidebar--wrap js-calendar-sidebar" data-field="task_list" data-visibility-url="{% url 'tasks:list_visibility' %}"{% if sortable %} data-order-url="{% url 'tasks:sidebar_order' %}"{% endif %}>
   {% csrf_token %}
   <div class="app-sidebar__section-title">タスクリスト<span class="app-visually-hidden">（チェックで表示を切り替えます{% if sortable %}。Alt+上下キーで順番を入れ替えます{% endif %}）</span></div>
   <p class="app-visually-hidden js-calendar-status" aria-live="polite"></p>
